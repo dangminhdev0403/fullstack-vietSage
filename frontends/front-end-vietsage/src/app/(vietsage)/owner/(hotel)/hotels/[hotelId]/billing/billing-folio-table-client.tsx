@@ -7,6 +7,7 @@ import { showConfirmDialog } from "@/libs/swal";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import type { BillingPage, FolioListItem } from "@/features/billing/types/billing-contract";
 import { formatDateTime, formatMoney } from "@/features/billing/utils/money";
+import { VIETNAM_TIME_ZONE } from "@/libs/vietnam-temporal";
 
 type BillingFolioTableClientProps = {
   hotelId: string;
@@ -29,8 +30,11 @@ function toDisplayStatus(status?: string) {
 function formatShortDate(iso?: string | null): string {
   if (!iso) return "—";
   try {
-    const d = new Date(iso);
-    return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+    return new Intl.DateTimeFormat("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: VIETNAM_TIME_ZONE,
+    }).format(new Date(iso));
   } catch {
     return iso;
   }

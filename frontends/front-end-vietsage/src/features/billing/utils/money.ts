@@ -1,4 +1,5 @@
 import type { MoneyValue } from "@/features/billing/types/billing-contract";
+import { VIETNAM_TIME_ZONE } from "@/libs/vietnam-temporal";
 
 export function formatMoney(value: MoneyValue | null | undefined, currency = "VND"): string {
   const amount = typeof value === "number" ? value : Number(value ?? 0);
@@ -7,5 +8,9 @@ export function formatMoney(value: MoneyValue | null | undefined, currency = "VN
 
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return "-";
-  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: VIETNAM_TIME_ZONE,
+  }).format(new Date(value));
 }

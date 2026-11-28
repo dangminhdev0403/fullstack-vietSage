@@ -333,27 +333,10 @@ export function ChannexHubTab({
                 (p) => p.type !== "hidden",
               );
 
-              const isCardInteractive = isConnected || canManage;
-
               return (
                 <article
                   key={provider.code}
-                  role={isCardInteractive ? "button" : "article"}
-                  tabIndex={isCardInteractive ? 0 : -1}
-                  onClick={() => {
-                    if (isCardInteractive) handleProviderAction(provider);
-                  }}
-                  onKeyDown={(e) => {
-                    if (isCardInteractive && (e.key === "Enter" || e.key === " ")) {
-                      e.preventDefault();
-                      handleProviderAction(provider);
-                    }
-                  }}
-                  className={`group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-all duration-200 select-none ${
-                    isCardInteractive
-                      ? "hover:-translate-y-0.5 hover:border-emerald-600/50 hover:shadow-md cursor-pointer"
-                      : "cursor-default"
-                  }`}
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs"
                 >
                   <div className="space-y-4">
                     {/* Header Row: Logo & Title */}
@@ -390,10 +373,7 @@ export function ChannexHubTab({
                                 <button
                                   key={conn.id}
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedManageChannelId(conn.id);
-                                  }}
+                                  onClick={() => setSelectedManageChannelId(conn.id)}
                                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-emerald-900 cursor-pointer shadow-2xs transition"
                                   title={`${canManage ? "Quản lý" : "Xem"} chi tiết: ${conn.title || conn.id}`}
                                 >
@@ -459,10 +439,7 @@ export function ChannexHubTab({
                     <div className="mt-5 pt-3.5 border-t border-slate-100">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleProviderAction(provider);
-                        }}
+                        onClick={() => handleProviderAction(provider)}
                         disabled={!propertyMapping || channelSession.isPending}
                         className={`min-h-11 w-full rounded-xl px-4 text-sm font-bold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2 shadow-2xs ${
                           isConnected

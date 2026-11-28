@@ -214,7 +214,12 @@ function CheckoutSettlementForm({
         }),
         checkOutStay: () => stay.status === "CHECKED_OUT" ? Promise.resolve() :
           staffRoomsRepository.checkOutStay(hotelId, stay.id, { nextRoomStatus: "PROCESSING" }),
-        markRoomReady: () => staffRoomsRepository.markRoomReady(hotelId, room.id, room.updatedAt),
+        markRoomReady: async () => {
+          const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
+          const currentRoom = items.find((item) => item.id === room.id);
+          if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
+          await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
+        },
       });
       await showSuccessAlert("Trả phòng thành công", result.roomReady
         ? `Phòng ${room.roomNumber} đã sẵn sàng đón khách mới.`

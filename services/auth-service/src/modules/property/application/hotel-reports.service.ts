@@ -1153,10 +1153,20 @@ export class HotelReportsService {
       return true;
     });
 
-    const inPeriod = (date: string) => date >= startPlain.toString() && date <= endPlain.toString();
+    const today = Temporal.Now.zonedDateTimeISO(timeZone).toPlainDate();
+    const forecastStart = Temporal.PlainDate.compare(today, startPlain) > 0 ? today : startPlain;
+    const forecastStartKey = forecastStart.toString();
+    const periodEndKey = endPlain.toString();
+    const periodStartKey = startPlain.toString();
+    const inPeriod = (date: string) => date >= periodStartKey && date <= periodEndKey;
     const activeUnconvertedReservations = unconvertedReservations
       .filter((res) => res.plannedCheckInAt <= endDate && res.plannedCheckOutAt >= startDate)
-      .map((res) => ({ ...res, projection: projectedNights(res, timeZone).filter((n) => inPeriod(n.date)) }))
+      .map((res) => ({
+        ...res,
+        projection: projectedNights(res, timeZone).filter(
+          (night) => night.date >= forecastStartKey && night.date <= periodEndKey,
+        ),
+      }))
       .filter((res) => res.projection.length > 0);
     const forecastNights = activeUnconvertedReservations.flatMap((res) => res.projection);
     const projectedRoomNights = forecastNights.length;

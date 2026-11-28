@@ -1160,7 +1160,14 @@ describe("HotelReportsService", () => {
   });
 
   describe("Workstream C: Advance on-books, projections, pacing, deduplication and weighted metrics", () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
     it("tính toán doanh thu dự kiến và tỷ lệ lấp đầy trên sổ (on-books) từ các đơn đặt trước (advance reservations)", async () => {
+      jest.spyOn(Temporal.Now, "zonedDateTimeISO").mockImplementation((timeZone) =>
+        Temporal.Instant.from("2026-11-19T18:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
+      );
       mockPrisma.room.count
         .mockResolvedValueOnce(10) // totalRooms
         .mockResolvedValueOnce(2); // occupiedRoomsNow
@@ -1204,7 +1211,7 @@ describe("HotelReportsService", () => {
 
       mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
 
-      const advCheckIn = new Date("2026-11-20T14:00:00+07:00");
+      const advCheckIn = new Date("2026-11-19T14:00:00+07:00");
       const advCheckOut = new Date("2026-11-25T12:00:00+07:00");
 
       (mockPrisma as any).reservation = {
@@ -1242,6 +1249,7 @@ describe("HotelReportsService", () => {
       // Advance projections: 5 nights from 20 to 25 @ 1,200,000 = 6,000,000
       expect(result.summary.projectedRoomNights).toBe(5);
       expect(result.summary.projectedRoomRevenue).toBe(6000000);
+      expect(result.revenueByDay.find((day) => day.date === "2026-11-19")?.projectedRooms).toBe(0);
 
       // On-books totals
       expect(result.summary.onBooksRoomNights).toBe(9);
@@ -1443,6 +1451,9 @@ describe("HotelReportsService", () => {
     });
 
     it("báo cáo theo kênh phân phối phản ánh doanh thu thực tế và trên sổ mà không tự suy diễn hoa hồng", async () => {
+      jest.spyOn(Temporal.Now, "zonedDateTimeISO").mockImplementation((timeZone) =>
+        Temporal.Instant.from("2026-11-15T00:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
+      );
       mockPrisma.room.count
         .mockResolvedValueOnce(10)
         .mockResolvedValueOnce(0);

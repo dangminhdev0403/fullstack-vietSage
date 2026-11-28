@@ -9846,7 +9846,7 @@ export function StaffRoomsClient({
                             Đã chọn:{" "}
                             <span
                               className={`font-black ${
-                                bulkSelectedRoomIds.size >= 2 &&
+                                bulkSelectedRoomIds.size >= 1 &&
                                 bulkSelectedRoomIds.size <= 50
                                   ? "text-purple-700"
                                   : "text-amber-600"
@@ -9855,9 +9855,9 @@ export function StaffRoomsClient({
                               {bulkSelectedRoomIds.size} / 50 phòng
                             </span>
                           </span>
-                          {bulkSelectedRoomIds.size < 2 ? (
+                          {bulkSelectedRoomIds.size < 1 ? (
                             <span className="text-amber-600 font-medium whitespace-nowrap">
-                              (Cần chọn tối thiểu 2 phòng)
+                              (Cần chọn tối thiểu 1 phòng)
                             </span>
                           ) : null}
                           {bulkConflictRoomIds.size > 0 ? (
