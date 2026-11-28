@@ -6610,7 +6610,7 @@ export function StaffRoomsClient({
   function renderCompactRoomCard(room: HotelRoomSummary) {
     const {
       stay, isInToday, incomingOta, resDetails, incomingCheckInAt,
-      incomingGroupCode, stateCategory, targetYmd,
+      incomingGroupCode, stateCategory, targetYmd, incomingGuestName,
     } = getRoomCardState(room, true);
     const roomNumber = getRoomNumber(room);
     const clock = (value: string | null | undefined, includeDate = false) => {
