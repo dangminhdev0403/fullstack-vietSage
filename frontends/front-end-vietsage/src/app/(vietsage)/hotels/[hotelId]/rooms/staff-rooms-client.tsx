@@ -6666,6 +6666,16 @@ export function StaffRoomsClient({
       openRoomContextPanel(room, trigger);
     }
 
+    const guestName =
+      cleanGuestDisplayName(
+        stay?.guestDisplayName ||
+          incomingGuestName ||
+          room.upcomingReservation?.guestDisplayName,
+      ) || "";
+
+    const rawRoomType = (room.type ?? "").trim();
+    const shortRoomType = rawRoomType.replace(/phòng\s*/i, "").trim() || "Tiêu chuẩn";
+
     return (
       <button
         key={room.id}
@@ -6675,23 +6685,55 @@ export function StaffRoomsClient({
         }}
         type="button"
         onClick={(e) => openRoom(e.currentTarget)}
-        className={`flex h-full min-h-[68px] w-full min-w-0 cursor-pointer flex-col justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${tone}`}
+        className={`flex h-full min-h-[76px] w-full min-w-0 cursor-pointer flex-col justify-between gap-1.5 rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${tone}`}
       >
-        <span className="flex w-full items-center justify-between gap-2">
+        {/* Row 1: Số phòng + Trạng thái (pill) */}
+        <span className="flex w-full items-center justify-between gap-1.5">
           <span className="text-base font-extrabold leading-5 tabular-nums text-slate-950 [overflow-wrap:anywhere]">
             {roomNumber}
           </span>
-          <span className="shrink-0 whitespace-nowrap text-xs font-semibold leading-4">
+          <span className="shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-bold leading-none border shadow-2xs">
             {label}
           </span>
         </span>
-        <span
-          className={`block min-h-4 truncate text-xs leading-4 tabular-nums ${
-            timing ? "font-medium opacity-85" : "invisible"
-          }`}
-          aria-hidden={!timing}
-        >
-          {timing || "\u00A0"}
+
+        {/* Row 2: Tên khách đại diện HOẶC Loại phòng khi trống */}
+        <span className="flex w-full items-center gap-1 min-w-0">
+          {guestName ? (
+            <>
+              <VsIcon
+                name="person"
+                className={`text-xs shrink-0 ${
+                  stateCategory === "overdue"
+                    ? "text-rose-600"
+                    : stateCategory === "arriving_today"
+                      ? "text-violet-600"
+                      : "text-sky-700"
+                }`}
+              />
+              <span
+                className="truncate text-xs font-bold text-slate-900"
+                title={guestName}
+              >
+                {guestName}
+              </span>
+            </>
+          ) : (
+            <span className="truncate text-xs font-medium text-slate-500">
+              {shortRoomType}
+            </span>
+          )}
+        </span>
+
+        {/* Row 3: Thời gian liên quan (Timing) HOẶC Loại phòng phụ trợ */}
+        <span className="flex w-full items-center justify-between gap-1 min-w-0 text-xs leading-4">
+          <span
+            className={`truncate tabular-nums ${
+              timing ? "font-semibold opacity-90" : "font-normal text-slate-400"
+            }`}
+          >
+            {timing || (guestName ? shortRoomType : "\u00A0")}
+          </span>
         </span>
       </button>
     );
