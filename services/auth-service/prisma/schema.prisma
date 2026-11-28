@@ -308,7 +308,6 @@ enum PaymentStatus {
 
 enum PaymentMethod {
   CASH
-  CARD
   BANK_TRANSFER
   MOMO
   VNPAY
