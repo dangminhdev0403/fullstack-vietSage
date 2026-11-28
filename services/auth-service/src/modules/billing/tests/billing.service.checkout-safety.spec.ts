@@ -909,7 +909,7 @@ describe("BillingService checkout safety", () => {
 
     await expect(
       service.confirmManualPayment("staff-1", "frontdesk-role", "hotel-1", "invoice-1", {
-        method: PaymentMethod.CARD,
+        method: PaymentMethod.BANK_TRANSFER,
         amount: 200000,
         clientRequestId: "req-conflict-1",
       }),

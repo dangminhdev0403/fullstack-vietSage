@@ -8383,7 +8383,7 @@ export interface operations {
                 /** @description Lọc theo nguồn chứng từ */
                 source?: "FOLIO" | "MANUAL" | "DEPOSIT" | "RECEIVABLE";
                 /** @description Lọc theo phương thức thanh toán đã thu trong kỳ */
-                paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER";
                 /** @description Lọc theo nhóm dịch vụ đang kích hoạt của khách sạn */
                 serviceCategoryId?: string;
                 /** @description Lọc theo nhóm doanh thu */
@@ -8541,11 +8541,11 @@ export interface operations {
                         receivedAt: string;
                         amount?: number;
                         /** @enum {string} */
-                        method?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                        method?: "CASH" | "BANK_TRANSFER" | "OTHER";
                         destinationAccount?: string | null;
                         splits?: {
                             /** @enum {string} */
-                            method: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                            method: "CASH" | "BANK_TRANSFER" | "OTHER";
                             amount: number;
                             destinationAccount?: string | null;
                         }[];
@@ -8645,11 +8645,11 @@ export interface operations {
                     receivedAt: string;
                     amount?: number;
                     /** @enum {string} */
-                    method?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                    method?: "CASH" | "BANK_TRANSFER" | "OTHER";
                     destinationAccount?: string | null;
                     splits?: {
                         /** @enum {string} */
-                        method: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                        method: "CASH" | "BANK_TRANSFER" | "OTHER";
                         amount: number;
                         destinationAccount?: string | null;
                     }[];
@@ -8841,7 +8841,7 @@ export interface operations {
                                 /** @enum {string} */
                                 paymentStatus: "PAID" | "PARTIAL" | "UNPAID";
                                 /** @enum {string|null} */
-                                paymentMethod: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER" | null;
+                                paymentMethod: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
                                 paymentAccount: string | null;
                                 /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
                                 paidAt: string | null;
@@ -8904,7 +8904,7 @@ export interface operations {
                      */
                     paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
                     /** @enum {string|null} */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER" | null;
+                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
                     paymentAccount?: string | null;
                     /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
                     paidAt?: string | null;
@@ -8968,7 +8968,7 @@ export interface operations {
                      */
                     paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
                     /** @enum {string|null} */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER" | null;
+                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
                     paymentAccount?: string | null;
                     /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
                     paidAt?: string | null;
@@ -9024,7 +9024,7 @@ export interface operations {
                      * @default BANK_TRANSFER
                      * @enum {string}
                      */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER";
                     paymentAccount?: string | null;
                     /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
                     paidAt?: string | null;

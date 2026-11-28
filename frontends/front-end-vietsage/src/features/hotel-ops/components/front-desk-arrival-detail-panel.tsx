@@ -359,11 +359,10 @@ export function FrontDeskArrivalDetailPanel({
         const method = (p.paymentMethod || "CASH").toUpperCase();
         if (method === "CASH") acc.cash += val;
         else if (method === "BANK_TRANSFER" || method === "QR") acc.bankTransfer += val;
-        else if (method === "CARD") acc.card += val;
         else acc.other += val;
         return acc;
       },
-      { total: 0, cash: 0, bankTransfer: 0, card: 0, other: 0 },
+      { total: 0, cash: 0, bankTransfer: 0, other: 0 },
     );
   })();
 
@@ -1315,11 +1314,6 @@ export function FrontDeskArrivalDetailPanel({
                     <span className="bg-emerald-100/80 px-1.5 py-0.5 rounded text-emerald-800 whitespace-nowrap">
                       CK: {formatVnd(paidDepositsSummary.bankTransfer)}
                     </span>
-                    {paidDepositsSummary.card > 0 ? (
-                      <span className="bg-emerald-100/80 px-1.5 py-0.5 rounded text-emerald-800 whitespace-nowrap">
-                        Thẻ: {formatVnd(paidDepositsSummary.card)}
-                      </span>
-                    ) : null}
                   </div>
                 </div>
 
@@ -1433,7 +1427,7 @@ export function FrontDeskArrivalDetailPanel({
                       ? (nextTotal) => setDepositAmount(nextTotal > 0 ? String(nextTotal) : "")
                       : undefined
                   }
-                  allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                  allowedMethods={["CASH", "BANK_TRANSFER"]}
                   disabled={isSubmittingDeposit || isSubmittingReceivable}
                   idPrefix="arrival-deposit-payment"
                 />
@@ -1508,10 +1502,6 @@ export function FrontDeskArrivalDetailPanel({
                                 {method === "BANK_TRANSFER" || method === "QR" ? (
                                   <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-800 border border-blue-200">
                                     🏦 Chuyển khoản (CK)
-                                  </span>
-                                ) : method === "CARD" ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-xs font-bold text-purple-800 border border-purple-200">
-                                    💳 Quẹt thẻ (POS)
                                   </span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200">

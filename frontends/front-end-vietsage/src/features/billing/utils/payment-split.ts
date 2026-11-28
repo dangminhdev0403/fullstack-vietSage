@@ -1,4 +1,4 @@
-export type PaymentSingleMethod = "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+export type PaymentSingleMethod = "CASH" | "BANK_TRANSFER" | "OTHER";
 export type PaymentSelectionMode = PaymentSingleMethod | "MIXED";
 
 export type PaymentSplitLeg = {
@@ -41,7 +41,6 @@ export type PaymentSplitResolution =
 export const SINGLE_METHOD_LABELS: Record<PaymentSingleMethod, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
-  CARD: "Quẹt thẻ",
   OTHER: "Khác",
 };
 
@@ -254,7 +253,7 @@ export function resolvePaymentSplit(
 }
 
 export type FolioPaymentAllocation = {
-  method: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL";
+  method: "CASH" | "BANK_TRANSFER" | "MANUAL";
   amount: number;
   splits?: PaymentSplitLeg[];
 };

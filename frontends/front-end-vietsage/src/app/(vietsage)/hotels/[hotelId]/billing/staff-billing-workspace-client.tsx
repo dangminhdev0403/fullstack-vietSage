@@ -2551,7 +2551,7 @@ export function StaffBillingWorkspaceClient({
                           value={groupPaymentSplit}
                           onChange={setGroupPaymentSplit}
                           totalAmount={computedGroupTotal}
-                          allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                          allowedMethods={["CASH", "BANK_TRANSFER"]}
                           currency={currency}
                           variant="gold-dark"
                           compact
@@ -3029,7 +3029,7 @@ export function StaffBillingWorkspaceClient({
                             setPaymentSplit(next);
                           }}
                           totalAmount={computedTotal}
-                          allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                          allowedMethods={["CASH", "BANK_TRANSFER"]}
                           currency={currency}
                           variant="gold-dark"
                           compact

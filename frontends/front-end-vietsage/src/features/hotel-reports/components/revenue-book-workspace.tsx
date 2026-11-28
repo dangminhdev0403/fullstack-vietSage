@@ -85,7 +85,6 @@ const PAYMENT_METHOD_FILTER_OPTIONS: ReadonlyArray<{
   { value: "", label: "Tất cả" },
   { value: "CASH", label: "Tiền mặt" },
   { value: "BANK_TRANSFER", label: "Chuyển khoản" },
-  { value: "CARD", label: "Thẻ" },
   { value: "OTHER", label: "Khác" },
 ];
 

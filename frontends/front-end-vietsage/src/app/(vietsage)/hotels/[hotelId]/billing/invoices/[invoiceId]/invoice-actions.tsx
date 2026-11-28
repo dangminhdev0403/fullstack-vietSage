@@ -170,7 +170,7 @@ export function InvoiceActions({
                     setPaymentSplit(next);
                   }}
                   totalAmount={balanceAmount}
-                  allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                  allowedMethods={["CASH", "BANK_TRANSFER"]}
                   currency={currency}
                   disabled={saving}
                   idPrefix="invoice-collect-payment"

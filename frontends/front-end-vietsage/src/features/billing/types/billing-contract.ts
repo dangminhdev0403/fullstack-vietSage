@@ -343,7 +343,7 @@ export type CashMovementsResponse = {
 };
 
 export type PaymentSplitItemInput = {
-  method: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL" | string;
+  method: "CASH" | "BANK_TRANSFER" | "MANUAL" | string;
   amount: number;
   receivingAccount?: string | null;
   destinationAccount?: string | null;
@@ -353,7 +353,7 @@ export type CollectReceivableInput = {
   amount?: number;
   collectedAmount?: number;
   collectedAt?: string | null;
-  paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "QR" | "EWALLET" | "MANUAL" | string;
+  paymentMethod?: "CASH" | "BANK_TRANSFER" | "QR" | "EWALLET" | "MANUAL" | string;
   destinationAccount?: string | null;
   receivingAccount?: string | null;
   idempotencyKey?: string;

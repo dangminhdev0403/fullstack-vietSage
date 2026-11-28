@@ -10,7 +10,7 @@ import type {
   RevenueBookSourceFilter,
 } from "./schemas/hotel-revenue-book.schema";
 
-const STANDARD_PAYMENT_METHODS = new Set(["CASH", "BANK_TRANSFER", "CARD"]);
+const STANDARD_PAYMENT_METHODS = new Set(["CASH", "BANK_TRANSFER"]);
 
 export type RevenueBookBucket = RevenueBookCategory | "CHANNEL";
 

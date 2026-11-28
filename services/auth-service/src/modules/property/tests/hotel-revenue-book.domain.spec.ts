@@ -157,7 +157,7 @@ describe("hotel revenue book monetary projection", () => {
       category: null,
       amount: null,
       charges: [],
-      collections: [{ id: "p-4", date: from, amount: 300, method: "CARD" }],
+      collections: [{ id: "p-4", date: from, amount: 300, method: "OTHER" }],
     }), from, end, zone)!; // closingBalance = -300 (OVERPAID)
 
     const all = [folioEntry, manualSettled, manualAdvance, depositEntry];
@@ -172,8 +172,7 @@ describe("hotel revenue book monetary projection", () => {
 
     expect(filterRevenueBookEntries(all, { paymentMethod: "CASH" }).map((e) => e.id)).toEqual(["manual-settled"]);
     expect(filterRevenueBookEntries(all, { paymentMethod: "BANK_TRANSFER" }).map((e) => e.id)).toEqual(["folio:1"]);
-    expect(filterRevenueBookEntries(all, { paymentMethod: "CARD" }).map((e) => e.id)).toEqual(["deposit:1"]);
-    expect(filterRevenueBookEntries(all, { paymentMethod: "OTHER" }).map((e) => e.id)).toEqual(["manual-advance"]);
+    expect(filterRevenueBookEntries(all, { paymentMethod: "OTHER" }).map((e) => e.id)).toEqual(["manual-advance", "deposit:1"]);
 
     expect(filterRevenueBookEntries(all, { settlementStatus: "UNPAID" }).map((e) => e.id)).toEqual(["folio:1"]);
     expect(filterRevenueBookEntries(all, { settlementStatus: "SETTLED" }).map((e) => e.id)).toEqual(["manual-settled"]);

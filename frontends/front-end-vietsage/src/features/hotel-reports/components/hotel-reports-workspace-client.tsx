@@ -3405,7 +3405,6 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
     let txCount = 0;
     let cash = 0;
     let bank = 0;
-    let card = 0;
     let other = 0;
     let stays = 0;
     for (const s of revenueByStaff) {
@@ -3413,11 +3412,10 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
       txCount += s.transactionCount;
       cash += s.cashAmount;
       bank += s.bankTransferAmount;
-      card += s.cardAmount;
       other += s.otherAmount;
       stays += s.staysHandled;
     }
-    return { collected, txCount, cash, bank, card, other, stays };
+    return { collected, txCount, cash, bank, other, stays };
   }, [revenueByStaff]);
 
   const columns = useMemo<ColumnDef<StaffRevenueItem>[]>(
@@ -3511,22 +3509,6 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
         ),
       },
       {
-        accessorKey: "cardAmount",
-        header: ({ column }) => (
-          <SortHeaderButton
-            label="Thẻ POS"
-            align="right"
-            sorted={column.getIsSorted()}
-            onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
-          />
-        ),
-        cell: ({ row }) => (
-          <div className="text-right font-medium text-slate-800 tabular-nums whitespace-nowrap dark:text-slate-200">
-            {formatVnd(row.original.cardAmount)}
-          </div>
-        ),
-      },
-      {
         accessorKey: "otherAmount",
         header: ({ column }) => (
           <SortHeaderButton
@@ -3579,7 +3561,7 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
             Doanh thu thực thu &amp; giao dịch theo nhân viên
           </h2>
           <p className="mt-1 text-sm text-slate-600 text-pretty dark:text-slate-400">
-            Đối soát số tiền thực thu qua từng thu ngân lễ tân, phân tách đầy đủ theo tiền mặt, chuyển khoản, thẻ POS và cổng thanh toán điện tử.
+            Đối soát số tiền thực thu qua từng thu ngân lễ tân, phân tách đầy đủ theo tiền mặt, chuyển khoản và cổng thanh toán điện tử.
           </p>
         </div>
 
@@ -3650,9 +3632,6 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
                   </td>
                   <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
                     {formatVnd(totals.bank)}
-                  </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
-                    {formatVnd(totals.card)}
                   </td>
                   <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
                     {formatVnd(totals.other)}

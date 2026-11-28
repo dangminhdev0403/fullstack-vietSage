@@ -129,14 +129,14 @@ test("multiple same-day receipts retain one revenue row and exact cent totals", 
     revenueLines: [{ date: "2026-10-01", roomRevenue: 1, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 1 }],
     collections: [
       { id: "a", amount: 0.1, method: "CASH", receivedAt: "2026-10-01T00:00:00Z", reference: null },
-      { id: "b", amount: 0.2, method: "CARD", receivedAt: "2026-10-01T01:00:00Z", reference: null },
+      { id: "b", amount: 0.2, method: "OTHER", receivedAt: "2026-10-01T01:00:00Z", reference: null },
     ],
   });
   const rows = rowsOf(book([entry]));
   const details = rows.filter((row) => typeof row.A === "number");
   assert.equal(details.length, 2);
   assert.equal(details.filter((row) => row.I !== undefined).length, 1);
-  assert.equal(details[1].O, 0.2, "Card payment remains an explicit other payment");
+  assert.equal(details[1].O, 0.2, "Other payment remains an explicit other payment");
   assert.equal(rows.find((row) => String(row.A).startsWith("Cộng ngày"))!.N, 0.3);
 });
 

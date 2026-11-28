@@ -463,10 +463,9 @@ export function EditReservationModal({
         const method = (item.paymentMethod || "CASH").toUpperCase();
         if (method === "CASH") acc.cash += val;
         else if (method === "BANK_TRANSFER" || method === "QR") acc.bankTransfer += val;
-        else if (method === "CARD") acc.card += val;
         return acc;
       },
-      { total: 0, cash: 0, bankTransfer: 0, card: 0 },
+      { total: 0, cash: 0, bankTransfer: 0 },
     );
   }, [bookingPaymentsPage?.items]);
 
@@ -2125,7 +2124,7 @@ export function EditReservationModal({
                       value={depositSplit}
                       onChange={setDepositSplit}
                       totalAmount={numericDeposit - paidDeposits.total}
-                      allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                      allowedMethods={["CASH", "BANK_TRANSFER"]}
                       disabled={isSubmitting}
                       idPrefix="edit-reservation-deposit"
                     />

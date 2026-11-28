@@ -415,7 +415,7 @@ function CheckoutSettlementForm({
                       setPaymentSplit(next);
                     }}
                     totalAmount={Number(paymentAmount ?? remainingDue) || 0}
-                    allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                    allowedMethods={["CASH", "BANK_TRANSFER"]}
                     disabled={isSubmitting}
                     idPrefix="checkout-settlement-payment"
                   />

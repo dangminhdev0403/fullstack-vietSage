@@ -10,7 +10,7 @@ import {
 } from "@/app/api/hotel-ops/_utils";
 
 type Params = { params: Promise<{ hotelId: string; invoiceId: string }> };
-const paymentMethodEnum = z.enum(["CASH", "BANK_TRANSFER", "CARD", "MANUAL"]);
+const paymentMethodEnum = z.enum(["CASH", "BANK_TRANSFER", "MANUAL"]);
 const paymentSplitSchema = z
   .object({
     method: paymentMethodEnum,

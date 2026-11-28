@@ -28,7 +28,7 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory | "SAAS_FEE", strin
 export const EXPENSE_PAYMENT_STATUSES = ["PAID", "PARTIAL", "UNPAID"] as const;
 export type ExpensePaymentStatus = (typeof EXPENSE_PAYMENT_STATUSES)[number];
 
-export const EXPENSE_PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "CARD", "OTHER"] as const;
+export const EXPENSE_PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "OTHER"] as const;
 export type ExpensePaymentMethod = (typeof EXPENSE_PAYMENT_METHODS)[number];
 
 const optionalTrimmed = (max: number) =>

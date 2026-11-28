@@ -9,11 +9,11 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const optionalText = (max: number) => z.string().trim().max(max).nullable().optional();
 export const revenueBookCategorySchema = z.enum(["ROOM", "MINIBAR", "LAUNDRY", "OTHER"]);
 export const revenueBookCategoryFilterSchema = z.enum(["ROOM", "CHANNEL", "MINIBAR", "LAUNDRY", "OTHER"]);
-export const revenueBookPaymentMethodFilterSchema = z.enum(["CASH", "BANK_TRANSFER", "CARD", "OTHER"]);
+export const revenueBookPaymentMethodFilterSchema = z.enum(["CASH", "BANK_TRANSFER", "OTHER"]);
 export const revenueBookSourceFilterSchema = z.enum(["FOLIO", "MANUAL", "DEPOSIT", "RECEIVABLE"]);
 export const revenueBookSettlementStatusFilterSchema = z.enum(["SETTLED", "UNPAID", "OVERPAID"]);
 export const revenueBookSplitItemSchema = z.object({
-  method: z.enum(["CASH", "BANK_TRANSFER", "CARD", "OTHER"]),
+  method: z.enum(["CASH", "BANK_TRANSFER", "OTHER"]),
   amount: money,
   destinationAccount: optionalText(120),
 }).strict();
@@ -37,7 +37,7 @@ export function resolveRevenueCollectionAmount(value: { amount?: number; splits?
 const revenueBookCollectionBaseSchema = z.object({
   receivedAt: z.iso.datetime({ offset: true }),
   amount: money.optional(),
-  method: z.enum(["CASH", "BANK_TRANSFER", "CARD", "OTHER"]).optional(),
+  method: z.enum(["CASH", "BANK_TRANSFER", "OTHER"]).optional(),
   destinationAccount: optionalText(120),
   splits: z.array(revenueBookSplitItemSchema).min(1).max(4).optional(),
   reference: optionalText(120),

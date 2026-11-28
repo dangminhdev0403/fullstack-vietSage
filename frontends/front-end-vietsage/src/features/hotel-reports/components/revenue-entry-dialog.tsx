@@ -29,7 +29,6 @@ export const REVENUE_CATEGORIES: Partial<Record<RevenueCategory, string>> = {
 export const REVENUE_METHODS: Record<RevenuePaymentMethod, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
-  CARD: "Thẻ",
   OTHER: "Khác",
 };
 export const revenueInputClass =
@@ -337,7 +336,7 @@ export function RevenueEntryDialog({
                     ? Number(amount) || 0
                     : Number(collectedAmount || amount) || 0
                 }
-                allowedMethods={["CASH", "BANK_TRANSFER", "CARD", "OTHER"]}
+                allowedMethods={["CASH", "BANK_TRANSFER", "OTHER"]}
                 currency={book.currency}
                 disabled={busy}
                 idPrefix="revenue-entry-payment"

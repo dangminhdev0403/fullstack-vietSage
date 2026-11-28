@@ -3777,7 +3777,7 @@ export function StaffRoomsClient({
               value={bulkDepositSplit}
               onChange={setBulkDepositSplit}
               totalAmount={bulkDepositNumeric}
-              allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+              allowedMethods={["CASH", "BANK_TRANSFER"]}
               compact
               disabled={isBulkSubmitting}
               idPrefix="bulk-deposit-payment"
@@ -3850,7 +3850,7 @@ export function StaffRoomsClient({
               value={reservationDepositSplit}
               onChange={setReservationDepositSplit}
               totalAmount={reservationDepositNumeric}
-              allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+              allowedMethods={["CASH", "BANK_TRANSFER"]}
               compact
               disabled={reservationSubmitting}
               idPrefix="single-reservation-deposit-payment"
@@ -6607,7 +6607,7 @@ export function StaffRoomsClient({
     return roomsByFloor.filter(([floorTitle]) => floorTitle === activeFloorTab);
   }, [roomsByFloor, activeFloorTab]);
 
-  function renderCompactRoomCard(room: HotelRoomSummary, floorLabel?: string) {
+  function renderCompactRoomCard(room: HotelRoomSummary) {
     const {
       stay, isInToday, incomingOta, resDetails, incomingCheckInAt,
       incomingGroupCode, stateCategory, targetYmd,
@@ -6623,20 +6623,17 @@ export function StaffRoomsClient({
     const arrival = clock(incomingCheckInAt);
     const nextArrival = clock(room.upcomingReservation?.plannedCheckInAt);
     const status: Record<typeof stateCategory, [string, string, string?]> = {
-      available: ["Sẵn sàng", "border-emerald-200 bg-white text-emerald-900", nextArrival ? `Đặt ${nextArrival}` : undefined],
-      occupied: ["Đang ở", "border-sky-200 bg-sky-50/70 text-sky-950"],
-      overdue: ["Quá hạn", "border-rose-400 bg-rose-50 text-rose-950", departure],
-      departing_today: ["Trả hôm nay", "border-amber-300 bg-amber-50 text-amber-950", departure],
-      arriving_today: ["Nhận hôm nay", "border-violet-300 bg-violet-50 text-violet-950", arrival],
-      turnaround: ["Trả và nhận", "border-amber-400 bg-amber-50 text-amber-950", [departure && `Trả ${departure}`, arrival && `Nhận ${arrival}`].filter(Boolean).join(" · ")],
-      processing: ["Chờ dọn", "border-amber-200 bg-amber-50/70 text-amber-950", isInToday && arrival ? `Nhận ${arrival}` : undefined],
-      blocked: ["Đã khóa", "border-slate-300 bg-slate-100 text-slate-800"],
-      maintenance: ["Bảo trì", "border-slate-300 bg-slate-100 text-slate-800"],
+      available: ["Sẵn sàng", "border-emerald-200 bg-white text-emerald-900 hover:border-emerald-300 hover:bg-emerald-50/40", nextArrival ? `Đặt ${nextArrival}` : undefined],
+      occupied: ["Đang ở", "border-sky-200 bg-sky-50/70 text-sky-950 hover:border-sky-300 hover:bg-sky-50"],
+      overdue: ["Quá hạn", "border-rose-400 bg-rose-50 text-rose-950 hover:border-rose-500 hover:bg-rose-100/70", departure],
+      departing_today: ["Trả hôm nay", "border-amber-300 bg-amber-50 text-amber-950 hover:border-amber-400 hover:bg-amber-100/60", departure],
+      arriving_today: ["Nhận hôm nay", "border-violet-300 bg-violet-50 text-violet-950 hover:border-violet-400 hover:bg-violet-100/60", arrival],
+      turnaround: ["Trả và nhận", "border-amber-400 bg-amber-50 text-amber-950 hover:border-amber-500 hover:bg-amber-100/60", [departure && `Trả ${departure}`, arrival && `Nhận ${arrival}`].filter(Boolean).join(" · ")],
+      processing: ["Chờ dọn", "border-amber-200 bg-amber-50/70 text-amber-950 hover:border-amber-300 hover:bg-amber-50", isInToday && arrival ? `Nhận ${arrival}` : undefined],
+      blocked: ["Đã khóa", "border-slate-300 bg-slate-100 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70"],
+      maintenance: ["Bảo trì", "border-slate-300 bg-slate-100 text-slate-800 hover:border-slate-400 hover:bg-slate-200/70"],
     };
     const [label, tone, timing] = status[stateCategory];
-    const canWalkIn =
-      !isFutureDate && stateCategory === "available" &&
-      canCheckInStay && canManageStays && isAvailable(room);
 
     function openRoom(trigger: HTMLButtonElement) {
       if (stateCategory === "available") {
@@ -6670,36 +6667,33 @@ export function StaffRoomsClient({
     }
 
     return (
-      <div key={room.id} className="flex min-w-0 flex-col justify-end">
-        {floorLabel ? <h3 className="mb-0.5 hidden truncate text-xs font-semibold leading-4 text-slate-700 2xl:block" title={floorLabel}>{floorLabel}</h3> : null}
-        <div className={`flex min-h-11 min-w-0 grow flex-col rounded-lg border ${tone}`}>
-          <button
-            ref={(el) => {
-              if (el) cardTriggerRefMap.current.set(room.id, el);
-              else cardTriggerRefMap.current.delete(room.id);
-            }}
-            type="button"
-            onClick={(e) => openRoom(e.currentTarget)}
-            className="min-w-0 grow cursor-pointer rounded-lg px-1.5 text-left hover:bg-slate-900/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 pointer-coarse:min-h-11"
-          >
-            <span className="flex flex-wrap items-baseline justify-between gap-x-1">
-              <span className="text-base font-extrabold leading-5 text-slate-950 [overflow-wrap:anywhere]">{roomNumber}</span>
-              <span className="text-xs font-semibold leading-4">{label}</span>
-            </span>
-            {timing ? <span className="block text-xs tabular-nums leading-4">{timing}</span> : null}
-          </button>
-          {canWalkIn ? (
-            <button
-              type="button"
-              aria-label={`Nhận phòng ${roomNumber}`}
-              onClick={() => openWalkIn(room)}
-              className="min-h-6 cursor-pointer rounded-b-lg border-t border-emerald-100 px-1.5 text-left text-sm font-semibold leading-5 text-emerald-900 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 pointer-coarse:min-h-11"
-            >
-              Nhận phòng
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <button
+        key={room.id}
+        ref={(el) => {
+          if (el) cardTriggerRefMap.current.set(room.id, el);
+          else cardTriggerRefMap.current.delete(room.id);
+        }}
+        type="button"
+        onClick={(e) => openRoom(e.currentTarget)}
+        className={`flex h-full min-h-[68px] w-full min-w-0 cursor-pointer flex-col justify-between gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${tone}`}
+      >
+        <span className="flex w-full items-center justify-between gap-2">
+          <span className="text-base font-extrabold leading-5 tabular-nums text-slate-950 [overflow-wrap:anywhere]">
+            {roomNumber}
+          </span>
+          <span className="shrink-0 whitespace-nowrap text-xs font-semibold leading-4">
+            {label}
+          </span>
+        </span>
+        <span
+          className={`block min-h-4 truncate text-xs leading-4 tabular-nums ${
+            timing ? "font-medium opacity-85" : "invisible"
+          }`}
+          aria-hidden={!timing}
+        >
+          {timing || "\u00A0"}
+        </span>
+      </button>
     );
   }
 
@@ -6709,15 +6703,18 @@ export function StaffRoomsClient({
         key={floorTitle}
         id={`floor-group-${encodeURIComponent(floorTitle)}`}
         aria-label={floorTitle}
-        className="min-w-0 2xl:contents"
+        className="min-w-0"
       >
-        <h3 className="mb-1 text-sm font-semibold text-slate-800 2xl:hidden">
-          {floorTitle} <span className="font-normal text-slate-600">· {floorRooms.length} phòng</span>
-        </h3>
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-1 2xl:contents">
-          {floorRooms.map((room, index) =>
-            renderCompactRoomCard(room, index === 0 ? floorTitle : undefined),
-          )}
+        <div className="mb-1.5 flex items-baseline gap-2">
+          <h3 className="text-xs font-extrabold text-slate-800 text-balance">
+            {floorTitle}
+          </h3>
+          <span className="whitespace-nowrap text-xs font-medium tabular-nums text-slate-500">
+            · {floorRooms.length} phòng
+          </span>
+        </div>
+        <div className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8">
+          {floorRooms.map((room) => renderCompactRoomCard(room))}
         </div>
       </section>
     );
@@ -7702,7 +7699,7 @@ export function StaffRoomsClient({
               })}
             </div>
           ) : isCompactRoomGrid ? (
-            <div aria-label="Lưới phòng gọn" className="grid grid-cols-1 gap-2 2xl:grid-cols-10 2xl:gap-1">
+            <div aria-label="Lưới phòng gọn" className="space-y-3">
               {displayedRoomsByFloor.map(([floorTitle, floorRooms]) =>
                 renderCompactFloorGroup(floorTitle, floorRooms),
               )}

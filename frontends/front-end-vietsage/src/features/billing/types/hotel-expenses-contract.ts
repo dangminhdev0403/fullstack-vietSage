@@ -9,7 +9,7 @@ export type ExpenseCategory =
   | "OTHER";
 
 export type ExpensePaymentStatus = "PAID" | "PARTIAL" | "UNPAID";
-export type ExpensePaymentMethod = "CASH" | "BANK_TRANSFER" | "CARD" | "OTHER";
+export type ExpensePaymentMethod = "CASH" | "BANK_TRANSFER" | "OTHER";
 
 export const EXPENSE_CATEGORY_OPTIONS: Array<{ value: ExpenseCategory; label: string }> = [
   { value: "PAYROLL", label: "Nhân sự & Lương thưởng" },
@@ -31,7 +31,6 @@ export const EXPENSE_PAYMENT_STATUS_LABELS: Record<ExpensePaymentStatus, string>
 export const EXPENSE_PAYMENT_METHOD_OPTIONS: Array<{ value: ExpensePaymentMethod; label: string }> = [
   { value: "BANK_TRANSFER", label: "Chuyển khoản" },
   { value: "CASH", label: "Tiền mặt" },
-  { value: "CARD", label: "Thẻ / Ví điện tử" },
   { value: "OTHER", label: "Hình thức khác" },
 ];
 

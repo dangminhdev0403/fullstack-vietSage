@@ -199,10 +199,9 @@ function normalizeNationality(raw: string | null | undefined): string {
   return raw.trim();
 }
 
-const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+const PAYMENT_METHOD_LABELS: Partial<Record<PaymentMethod, string>> = {
   [PaymentMethod.CASH]: "Tiền mặt",
   [PaymentMethod.BANK_TRANSFER]: "Chuyển khoản ngân hàng",
-  [PaymentMethod.CARD]: "Thẻ POS / Tín dụng",
   [PaymentMethod.MOMO]: "Ví điện tử MoMo",
   [PaymentMethod.VNPAY]: "Cổng thanh toán VNPAY",
   [PaymentMethod.STRIPE]: "Cổng thanh toán Stripe",
@@ -342,7 +341,6 @@ export interface HotelReportsData {
     staysHandled: number;
     cashAmount: number;
     bankTransferAmount: number;
-    cardAmount: number;
     otherAmount: number;
   }>;
   revenueByBookingOwner?: Array<{
@@ -2246,7 +2244,6 @@ export class HotelReportsService {
         staysHandled: number;
         cashAmount: number;
         bankTransferAmount: number;
-        cardAmount: number;
         otherAmount: number;
       }
     >();
@@ -2263,7 +2260,6 @@ export class HotelReportsService {
         staysHandled: 0,
         cashAmount: 0,
         bankTransferAmount: 0,
-        cardAmount: 0,
         otherAmount: 0,
       });
     }
@@ -2281,7 +2277,6 @@ export class HotelReportsService {
           staysHandled: 0,
           cashAmount: 0,
           bankTransferAmount: 0,
-          cardAmount: 0,
           otherAmount: 0,
         };
         staffMap.set(uid, entry);
@@ -2295,8 +2290,6 @@ export class HotelReportsService {
         entry.cashAmount += val;
       } else if (p.method === PaymentMethod.BANK_TRANSFER) {
         entry.bankTransferAmount += val;
-      } else if (p.method === PaymentMethod.CARD) {
-        entry.cardAmount += val;
       } else {
         entry.otherAmount += val;
       }

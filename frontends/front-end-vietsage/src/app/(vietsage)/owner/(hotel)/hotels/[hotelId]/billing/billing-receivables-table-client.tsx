@@ -632,7 +632,7 @@ function CollectReceivableModal({
                 value={paymentSplit}
                 onChange={setPaymentSplit}
                 totalAmount={num}
-                allowedMethods={["CASH", "BANK_TRANSFER", "CARD"]}
+                allowedMethods={["CASH", "BANK_TRANSFER"]}
                 disabled={isSubmitting}
                 idPrefix="collect-receivable-payment"
               />

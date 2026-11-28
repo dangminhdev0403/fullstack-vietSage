@@ -413,25 +413,25 @@ describe("Finance Workstream B Test Suite", () => {
       ).rejects.toThrow("Không đủ dữ liệu để đối soát sổ thu chi");
     });
 
-    it("loại trừ phân bổ cọc tổng hợp tại checkout, tách biệt thẻ CARD và ghi nhận từng đợt thanh toán chi phí qua HotelExpensePayment", async () => {
+    it("loại trừ phân bổ cọc tổng hợp tại checkout, tách biệt phương thức thanh toán và ghi nhận từng đợt thanh toán chi phí qua HotelExpensePayment", async () => {
       const mockPayments = [
         {
-          id: "p-card-1",
+          id: "p-cash-1",
           hotelId,
-          stayId: "stay-card",
-          invoiceId: "inv-card",
-          folioId: "folio-card",
-          paymentNumber: "PAY-CARD-1",
+          stayId: "stay-cash",
+          invoiceId: "inv-cash",
+          folioId: "folio-cash",
+          paymentNumber: "PAY-CASH-1",
           status: PaymentStatus.SUCCEEDED,
           provider: "MANUAL",
-          method: "CARD",
+          method: "CASH",
           paidAmount: new Prisma.Decimal(700000),
           refundedAmount: new Prisma.Decimal(0),
           currency: "VND",
           confirmedAt: new Date("2026-11-25T16:00:00+07:00"),
-          metadataJson: { source: "front_desk", destinationAccount: "Vietcombank - POS" },
-          invoice: { invoiceNumber: "INV-CARD" },
-          stay: { guestDisplayName: "Khách Quẹt Thẻ", reservationCode: "BK-C", room: { roomNumber: "401" } },
+          metadataJson: { source: "front_desk", destinationAccount: "Két tiền mặt lễ tân" },
+          invoice: { invoiceNumber: "INV-CASH" },
+          stay: { guestDisplayName: "Khách Tiền Mặt", reservationCode: "BK-C", room: { roomNumber: "401" } },
           transactions: [],
         },
         {
@@ -516,10 +516,10 @@ describe("Finance Workstream B Test Suite", () => {
       expect(realDepositItem?.sourceType).toBe("BOOKING_DEPOSIT");
       expect(realDepositItem?.amount).toBe(1000000);
 
-      // 2. Thẻ quẹt CARD được phân biệt rõ ràng:
-      const cardItem = result.items.find((i) => i.id === "pay-p-card-1");
-      expect(cardItem).toBeDefined();
-      expect(cardItem?.paymentMethod).toBe("CARD");
+      // 2. Thanh toán tại quầy được phân biệt rõ ràng:
+      const cashItem = result.items.find((i) => i.id === "pay-p-cash-1");
+      expect(cashItem).toBeDefined();
+      expect(cashItem?.paymentMethod).toBe("CASH");
 
       // 3. Đợt thanh toán chi phí giao dịch độc lập:
       const legItem = result.items.find((i) => i.id === "exp-leg-leg-exp-1");

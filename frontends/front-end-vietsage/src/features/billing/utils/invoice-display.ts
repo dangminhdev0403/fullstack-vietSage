@@ -10,7 +10,6 @@ export const itemTypeLabels: Record<string, string> = {
 
 export const paymentMethodLabels: Record<string, string> = {
   CASH: "Tiền mặt",
-  CARD: "Thẻ ngân hàng / POS",
   BANK_TRANSFER: "Chuyển khoản",
   MOMO: "Ví MoMo",
   VNPAY: "VNPAY",

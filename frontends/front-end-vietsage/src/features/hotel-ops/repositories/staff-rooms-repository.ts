@@ -132,7 +132,7 @@ export type ListBookingPaymentsQuery = {
 };
 
 export type PaymentSplitPayloadItem = {
-  method: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL";
+  method: "CASH" | "BANK_TRANSFER" | "MANUAL";
   amount: number;
   receivingAccount?: string | null;
   destinationAccount?: string | null;
@@ -149,7 +149,7 @@ export type CreateBookingPaymentInput = {
   percentValue?: number;
   amount?: number;
   receivedAmount?: number;
-  paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "QR" | "EWALLET" | "MANUAL" | string;
+  paymentMethod?: "CASH" | "BANK_TRANSFER" | "QR" | "EWALLET" | "MANUAL" | string;
   destinationAccount?: string;
   splits?: PaymentSplitPayloadItem[];
   referenceCode?: string;
@@ -225,7 +225,7 @@ export type CollectReceivableInput = {
   amount?: number;
   collectedAmount?: number;
   collectedAt?: string | null;
-  paymentMethod?: "CASH" | "BANK_TRANSFER" | "CARD" | "QR" | "EWALLET" | "MANUAL" | string;
+  paymentMethod?: "CASH" | "BANK_TRANSFER" | "QR" | "EWALLET" | "MANUAL" | string;
   destinationAccount?: string | null;
   receivingAccount?: string | null;
   idempotencyKey?: string;
@@ -246,7 +246,7 @@ export const staffRoomsRepository = {
   },
 
   async confirmCheckoutPayment(hotelId: string, invoiceId: string, input: {
-    method?: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL";
+    method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
     amount?: number;
     destinationAccount?: string;
     splits?: PaymentSplitPayloadItem[];

@@ -44,7 +44,6 @@ function formatIsoDateTimeVi(iso: string): string {
 const methodLabels: Record<string, string> = {
   CASH: "Tiền mặt",
   BANK_TRANSFER: "Chuyển khoản",
-  CARD: "Thẻ",
   QR: "Mã QR",
   MANUAL: "Thủ công",
   OTHER: "Hình thức khác",
@@ -354,7 +353,6 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
               <option value="">Tất cả phương thức</option>
               <option value="CASH">Tiền mặt</option>
               <option value="BANK_TRANSFER">Chuyển khoản</option>
-              <option value="CARD">Thẻ</option>
               <option value="OTHER">Khác</option>
             </select>
 

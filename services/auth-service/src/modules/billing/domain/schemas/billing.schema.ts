@@ -102,7 +102,6 @@ export const createPaymentSessionBodySchema = z
 
 const counterPaymentMethodEnum = z.enum([
   PaymentMethod.CASH,
-  PaymentMethod.CARD,
   PaymentMethod.BANK_TRANSFER,
   PaymentMethod.MANUAL,
 ]);

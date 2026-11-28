@@ -25,7 +25,7 @@ export type PaymentMethodSplitInputProps = {
   totalAmount: number;
   /** Optional callback to sync total amount when user edits split inputs while totalAmount <= 0. */
   onTotalChange?: (nextTotal: number) => void;
-  /** Single methods shown alongside "TM + CK". Defaults to CASH, BANK_TRANSFER, CARD. */
+  /** Single methods shown alongside "TM + CK". Defaults to CASH, BANK_TRANSFER. */
   allowedMethods?: PaymentSingleMethod[];
   currency?: string;
   variant?: "light" | "gold-dark";
@@ -44,7 +44,6 @@ type MethodOption = {
 const METHOD_META: Record<PaymentSelectionMode, { label: string; icon: string }> = {
   CASH: { label: SINGLE_METHOD_LABELS.CASH, icon: "payments" },
   BANK_TRANSFER: { label: SINGLE_METHOD_LABELS.BANK_TRANSFER, icon: "account_balance" },
-  CARD: { label: SINGLE_METHOD_LABELS.CARD, icon: "credit_card" },
   OTHER: { label: SINGLE_METHOD_LABELS.OTHER, icon: "more_horiz" },
   MIXED: { label: "TM + CK", icon: "call_split" },
 };
@@ -55,7 +54,7 @@ export function PaymentMethodSplitInput({
   onChange,
   totalAmount,
   onTotalChange,
-  allowedMethods = ["CASH", "BANK_TRANSFER", "CARD"],
+  allowedMethods = ["CASH", "BANK_TRANSFER"],
   currency = "VND",
   variant = "light",
   compact = false,

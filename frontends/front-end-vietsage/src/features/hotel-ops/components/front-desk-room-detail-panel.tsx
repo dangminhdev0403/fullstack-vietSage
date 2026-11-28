@@ -653,17 +653,20 @@ export function FrontDeskRoomDetailPanel({
     >
       <div
         ref={panelRef}
-        className="my-auto flex flex-col w-full max-w-4xl lg:max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-900 overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-200"
+        className="my-auto flex flex-col w-full max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-900 overflow-hidden max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
       >
         {/* Header */}
-        <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4.5 bg-slate-50 shrink-0">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 id={titleId} className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">
+        <header className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 bg-slate-50 shrink-0">
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id={titleId}
+                className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 text-balance whitespace-nowrap"
+              >
                 Phòng {roomNumberDisplay}
               </h2>
               {activeReservationCode ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-xs sm:text-sm font-black text-blue-900 shadow-2xs">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 font-mono text-xs sm:text-sm font-black text-blue-900 shadow-2xs whitespace-nowrap shrink-0">
                   <span>#{activeReservationCode}</span>
                   <button
                     type="button"
@@ -686,78 +689,40 @@ export function FrontDeskRoomDetailPanel({
               ) : null}
               {/* Text + Icon + Color status */}
               <span
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-black uppercase tracking-wider border shadow-2xs whitespace-nowrap ${roomStatusModel.operational.badgeClass}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs sm:text-sm font-black uppercase tracking-wider border shadow-2xs whitespace-nowrap shrink-0 ${roomStatusModel.operational.badgeClass}`}
               >
                 <VsIcon name={roomStatusModel.operational.icon} className="text-base shrink-0" />
                 <span>{roomStatusModel.operational.label}</span>
               </span>
 
-
               {/* Conflict indicator badge */}
               {roomStatusModel.conflict.hasConflict && (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold border shadow-2xs whitespace-nowrap ${roomStatusModel.conflict.badgeClass}`}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold border shadow-2xs whitespace-nowrap shrink-0 ${roomStatusModel.conflict.badgeClass}`}
                   title={roomStatusModel.conflict.label}
                 >
                   <VsIcon name={roomStatusModel.conflict.icon} className="text-xs text-amber-600 shrink-0" />
                   <span>{roomStatusModel.conflict.label}</span>
                 </span>
               )}
-
             </div>
-            <p id={descId} className="text-sm font-bold text-slate-600 mt-1">
+            <p id={descId} className="text-sm font-semibold text-slate-600 text-pretty">
               {[displayData.type, displayData.floor, displayData.zone]
                 .filter((s) => s && s !== "—" && s !== "-")
                 .join(" · ") || "Phòng nghỉ"}
               {businessDate ? ` · Ngày: ${businessDate}` : ""}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {isOccupiedMode && canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
-              <button
-                type="button"
-                onClick={() => setIsCheckoutSettlementOpen(true)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white px-3.5 text-xs sm:text-sm font-black shadow-xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-              >
-                <VsIcon name="payments" className="text-base" />
-                <span>Trả phòng</span>
-              </button>
-            )}
-            {isReservedMode && reservation && (
-              <>
-                {canCheckInStay && onCheckInReservation && (
-                  <button
-                    type="button"
-                    disabled={isCheckingIn}
-                    onClick={() => void handleExecuteCheckIn()}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white px-3.5 text-xs sm:text-sm font-black shadow-xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-                  >
-                    <VsIcon name="login" className="text-base" />
-                    <span>{isCheckingIn ? "Đang nhận..." : isToday ? "Nhận phòng ngay" : "Nhận phòng sớm"}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3.5 text-xs sm:text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-                >
-                  <VsIcon name="edit" className="text-base text-amber-700" />
-                  <span>Sửa đơn</span>
-                </button>
-              </>
-            )}
-            <button
-              ref={closeButtonRef}
-              type="button"
-              onClick={onClose}
-              aria-label="Quay lại"
-              title="Quay lại"
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-3.5 text-xs sm:text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-            >
-              <VsIcon name="arrow_back" className="text-lg text-slate-600" />
-              <span>Quay lại</span>
-            </button>
-          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng"
+            title="Đóng"
+            className="inline-flex h-11 w-11 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900 hover:border-slate-300 shadow-2xs transition active:scale-[0.97] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+          >
+            <VsIcon name="close" className="text-xl" />
+          </button>
         </header>
 
         {/* Body */}
@@ -839,55 +804,57 @@ export function FrontDeskRoomDetailPanel({
             )}
 
           {/* Room Profile & Compatibility Spec Grid */}
-          <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-2.5">
-            <div className="flex items-center justify-between border-b border-slate-200/80 pb-2">
+          <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
               <div className="flex items-center gap-2">
-                <VsIcon name="meeting_room" className="text-slate-700 text-lg" />
-                <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
+                <VsIcon name="meeting_room" className="text-slate-700 text-lg shrink-0" />
+                <h3 className="text-sm font-black uppercase tracking-wider text-slate-800 text-balance">
                   Thông tin phòng & Vận hành
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {room.activeGuestDeviceCount !== undefined && room.activeGuestDeviceCount !== null && room.activeGuestDeviceCount > 0 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200 whitespace-nowrap">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                     <span>{room.activeGuestDeviceCount} thiết bị GuestOS</span>
                   </span>
                 )}
-                <span className="text-xs font-bold text-slate-500">
+                <span className="text-xs font-bold text-slate-500 whitespace-nowrap tabular-nums">
                   Khoảng đặt: <strong className="text-slate-800">{bookingInterval}</strong>
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 text-xs">
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Số phòng</span>
-                <span className="font-bold text-slate-900 text-sm">{displayData.roomNumber}</span>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Số phòng</span>
+                <span className="block font-bold text-slate-900 text-sm truncate mt-0.5">{displayData.roomNumber}</span>
               </div>
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Loại phòng</span>
-                <span className="font-bold text-slate-900 text-sm truncate">{displayData.type}</span>
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Loại phòng</span>
+                <span className="block font-bold text-slate-900 text-sm truncate mt-0.5" title={displayData.type}>
+                  {displayData.type}
+                </span>
               </div>
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Đơn giá / đêm</span>
-                <span className="font-bold text-slate-900 text-sm truncate">
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Đơn giá / đêm</span>
+                <span className="block font-bold text-slate-900 text-sm truncate tabular-nums mt-0.5">
                   {formatVnd(effectiveNightlyRate ?? stay?.nightlyRateSnapshot ?? room.price)}
                 </span>
               </div>
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Tầng / Vị trí</span>
-                <span className="font-bold text-slate-900 text-sm truncate">
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Tầng / Vị trí</span>
+                <span className="block font-bold text-slate-900 text-sm truncate mt-0.5">
                   {displayData.floor !== "—" ? displayData.floor : ""}{displayData.floor !== "—" && displayData.zone !== "—" ? " · " : ""}{displayData.zone !== "—" ? displayData.zone : (displayData.floor === "—" ? "—" : "")}
                 </span>
               </div>
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Sức chứa</span>
-                <span className="font-bold text-slate-900 text-sm">{displayData.capacity}</span>
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Sức chứa</span>
+                <span className="block font-bold text-slate-900 text-sm truncate mt-0.5">{displayData.capacity}</span>
               </div>
-              <div className="rounded-lg bg-white p-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs">Ghi chú</span>
-                <span className="font-bold text-slate-900 text-sm truncate" title={displayData.notes}>
+              <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
+                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Ghi chú</span>
+                <span className="block font-bold text-slate-900 text-sm truncate mt-0.5" title={displayData.notes}>
                   {displayData.notes}
                 </span>
               </div>
@@ -906,48 +873,60 @@ export function FrontDeskRoomDetailPanel({
               {/* Guest & Stay Snapshot */}
               <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4">
                 {/* Header */}
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    <VsIcon name="person" className="text-slate-700 text-lg" />
-                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <VsIcon name="person" className="text-slate-700 text-lg shrink-0" />
+                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-800 text-balance">
                       Thông tin khách & Lưu trú
                     </h3>
                   </div>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-800 border border-blue-200">
-                    <VsIcon name="badge" className="text-xs" />
+                  <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-800 border border-blue-200 whitespace-nowrap shrink-0">
+                    <VsIcon name="badge" className="text-xs shrink-0" />
                     <span>Khách chính</span>
                   </span>
                 </div>
 
                 {/* Primary Guest Info */}
                 <div className="space-y-2.5 text-sm">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-slate-600">Khách đại diện:</span>
-                    <span className="font-black text-slate-900 text-base sm:text-lg">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-medium text-slate-600 whitespace-nowrap shrink-0">Khách đại diện:</span>
+                    <span
+                      className="font-black text-slate-900 text-base sm:text-lg truncate"
+                      title={stay.guestDisplayName || "Chưa rõ"}
+                    >
                       {stay.guestDisplayName || "Chưa rõ"}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-0.5">
-                    <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
-                      <span className="text-slate-500 block font-medium text-xs">Số điện thoại</span>
-                      <span className="font-bold text-slate-900 font-mono text-xs sm:text-sm truncate block">
+                    <div className="min-w-0 rounded-lg bg-slate-50 p-2.5 border border-slate-100">
+                      <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Số điện thoại</span>
+                      <span
+                        className="font-bold text-slate-900 font-mono text-xs sm:text-sm truncate block mt-0.5"
+                        title={stay.guestPhone || "Chưa cập nhật"}
+                      >
                         {stay.guestPhone || "Chưa cập nhật"}
                       </span>
                     </div>
 
-                    <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
-                      <span className="text-slate-500 block font-medium text-xs">CCCD / Định danh</span>
-                      <span className="font-bold text-slate-900 font-mono text-xs truncate block">
+                    <div className="min-w-0 rounded-lg bg-slate-50 p-2.5 border border-slate-100">
+                      <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">CCCD / Định danh</span>
+                      <span
+                        className="font-bold text-slate-900 font-mono text-xs sm:text-sm truncate block mt-0.5"
+                        title={stay.guestIdentityNumber || "Chưa đăng ký"}
+                      >
                         {stay.guestIdentityNumber || (
                           <span className="text-slate-400 font-normal italic">Chưa đăng ký</span>
                         )}
                       </span>
                     </div>
 
-                    <div className="rounded-lg bg-slate-50 p-2.5 border border-slate-100">
-                      <span className="text-slate-500 block font-medium text-xs">Quốc tịch</span>
-                      <span className="font-bold text-slate-900 text-xs sm:text-sm truncate block">
+                    <div className="min-w-0 rounded-lg bg-slate-50 p-2.5 border border-slate-100">
+                      <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Quốc tịch</span>
+                      <span
+                        className="font-bold text-slate-900 text-xs sm:text-sm truncate block mt-0.5"
+                        title={stay.guestNationality || "Việt Nam (VNM)"}
+                      >
                         {stay.guestNationality || "Việt Nam (VNM)"}
                       </span>
                     </div>
@@ -1063,15 +1042,15 @@ export function FrontDeskRoomDetailPanel({
               {/* FOLIO & BILLABLE SERVICES */}
               {canViewBilling ? (
                 <section className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <VsIcon name="receipt" className="text-slate-600 text-xl" />
-                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-700">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <VsIcon name="receipt" className="text-slate-600 text-xl shrink-0" />
+                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-700 text-balance">
                         Hóa đơn & Dịch vụ phát sinh
                       </h3>
                     </div>
                     {folioContext?.folio && (
-                      <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded">
+                      <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded whitespace-nowrap shrink-0">
                         {folioContext.folio.status === "OPEN" ? "ĐANG MỞ" : folioContext.folio.status === "CLOSED" ? "ĐÃ ĐÓNG" : (folioContext.folio.status || "ĐANG MỞ")}
                       </span>
                     )}
@@ -1469,119 +1448,124 @@ export function FrontDeskRoomDetailPanel({
           })()}
         </div>
 
-        {/* Bottom Actions Bar (Horizontal for Desktop, touch target >= 44px) */}
-        <footer className="border-t border-slate-200 px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 bg-slate-50 shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          {isOccupiedMode && (
-            <>
-              <div className="flex flex-wrap items-center gap-2.5">
-                {onOpenQrPreview && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenQrPreview(room)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-4 py-2.5 text-slate-800 font-bold text-sm transition cursor-pointer min-h-[46px]"
-                  >
-                    <VsIcon name="qr_code_2" className="text-lg text-slate-700" />
-                    <span>Xem QR GuestOS</span>
-                  </button>
-                )}
-                {canManageStays && onExtendStay && (
-                  <button
-                    type="button"
-                    onClick={() => onExtendStay(room)}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-4 py-2.5 text-slate-800 font-bold text-sm transition cursor-pointer min-h-[46px]"
-                  >
-                    <VsIcon name="schedule" className="text-lg text-slate-700" />
-                    <span>Gia hạn lưu trú</span>
-                  </button>
-                )}
-              </div>
+        {/* Bottom Actions Bar (Balanced single-row horizontal layout on desktop, touch target >= 44px) */}
+        {(isOccupiedMode || (isReservedMode && reservation) || Boolean(onOpenFutureReservation && room)) && (
+          <footer className="border-t border-slate-200 px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5 bg-slate-50 shrink-0">
+            {isOccupiedMode && (
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onOpenQrPreview && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenQrPreview(room)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="qr_code_2" className="text-lg text-slate-700 shrink-0" />
+                      <span>Xem QR GuestOS</span>
+                    </button>
+                  )}
+                  {canManageStays && onExtendStay && (
+                    <button
+                      type="button"
+                      onClick={() => onExtendStay(room)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="schedule" className="text-lg text-slate-700 shrink-0" />
+                      <span>Gia hạn lưu trú</span>
+                    </button>
+                  )}
+                </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2.5">
-                {onOpenFutureReservation && room && (
+                <div className="flex flex-wrap items-center sm:justify-end gap-2.5">
+                  {onOpenFutureReservation && room && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenFutureReservation(room);
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-3.5 py-2 text-purple-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                      title="Tạo lịch đặt trước phòng này cho ngày khác"
+                    >
+                      <VsIcon name="event" className="text-base text-purple-700 shrink-0" />
+                      <span>Đặt trước ngày khác</span>
+                    </button>
+                  )}
+                  {canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
+                    <button
+                      type="button"
+                      onClick={() => setIsCheckoutSettlementOpen(true)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00003c] via-[#091540] to-[#172554] hover:from-[#0a0f30] hover:to-[#1e3a8a] px-5 py-2 text-white font-black text-sm shadow-md shadow-blue-950/20 border border-blue-900/50 transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="receipt_long" className="text-lg text-amber-300 shrink-0" />
+                      <span>Rà soát trả phòng & thanh toán</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isReservedMode && reservation && (
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0 flex-1 text-sm text-purple-950 font-medium">
+                  <VsIcon name="event_available" className="text-lg text-purple-700 shrink-0" />
+                  <span className="text-pretty">
+                    Đã giữ chỗ theo mã đặt <strong>#{reservation.reservationCode}</strong> ({reservation.guestDisplayName})
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenFutureReservation(room);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2.5 text-purple-900 font-bold text-sm transition cursor-pointer min-h-[46px] whitespace-nowrap shadow-2xs"
-                    title="Tạo lịch đặt trước phòng này cho ngày khác"
+                    onClick={() => setIsEditModalOpen(true)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-4 py-2 text-amber-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <VsIcon name="event" className="text-base text-purple-700" />
-                    <span>Đặt trước ngày khác</span>
+                    <VsIcon name="edit" className="text-base text-amber-700 shrink-0" />
+                    <span>Sửa thông tin</span>
                   </button>
-                )}
+                  {canCheckInStay && onCheckInReservation ? (
+                    <button
+                      type="button"
+                      disabled={isCheckingIn}
+                      onClick={() => void handleExecuteCheckIn()}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-5 py-2 text-white font-black text-sm shadow-md transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="login" className="text-lg shrink-0" />
+                      <span>
+                        {isCheckingIn
+                          ? "Đang nhận phòng..."
+                          : isToday
+                            ? "Nhận phòng ngay"
+                            : "Nhận phòng sớm"}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-slate-200/80 px-4 py-2 text-slate-800 text-sm font-bold border border-slate-300 whitespace-nowrap shrink-0">
+                      <span>Chế độ xem lịch đặt</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!isOccupiedMode && !isReservedMode && onOpenFutureReservation && room && (
+              <div className="flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={onClose}
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-5 py-2.5 text-slate-800 font-bold text-sm transition cursor-pointer min-h-[46px]"
+                  onClick={() => {
+                    onClose();
+                    onOpenFutureReservation(room);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2 text-purple-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                  title="Tạo lịch đặt trước phòng này cho ngày khác"
                 >
-                  <span>Đóng</span>
+                  <VsIcon name="event" className="text-base text-purple-700 shrink-0" />
+                  <span>Đặt trước ngày khác</span>
                 </button>
-                {canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
-                  <button
-                    type="button"
-                    onClick={() => setIsCheckoutSettlementOpen(true)}
-                    className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-gradient-to-r from-[#00003c] via-[#091540] to-[#172554] hover:from-[#0a0f30] hover:to-[#1e3a8a] px-6 py-2.5 text-white font-black text-sm sm:text-base shadow-md shadow-blue-950/20 border border-blue-900/50 transition active:scale-[0.98] cursor-pointer min-h-[46px]"
-                  >
-                    <VsIcon name="receipt_long" className="text-xl text-amber-300 shrink-0" />
-                    <span className="tracking-wide">Rà soát trả phòng & thanh toán</span>
-                  </button>
-                )}
               </div>
-            </>
-          )}
-
-          {isReservedMode && reservation && (
-            <>
-              <div className="flex items-center gap-2 text-sm text-purple-950 font-medium">
-                <VsIcon name="event_available" className="text-lg text-purple-700 shrink-0" />
-                <span>
-                  Đã giữ chỗ theo mã đặt <strong>#{reservation.reservationCode}</strong> ({reservation.guestDisplayName})
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-4 py-2.5 text-amber-900 font-bold text-sm transition cursor-pointer min-h-[46px]"
-                >
-                  <VsIcon name="edit" className="text-base text-amber-700" />
-                  <span>Sửa thông tin</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-5 py-2.5 text-slate-800 font-bold text-sm transition cursor-pointer min-h-[46px]"
-                >
-                  <span>Đóng</span>
-                </button>
-                {canCheckInStay && onCheckInReservation ? (
-                  <button
-                    type="button"
-                    disabled={isCheckingIn}
-                    onClick={() => void handleExecuteCheckIn()}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-6 py-2.5 text-white font-black text-sm sm:text-base shadow-md transition active:scale-[0.98] cursor-pointer min-h-[46px] whitespace-nowrap"
-                  >
-                    <VsIcon name="login" className="text-lg" />
-                    <span>
-                      {isCheckingIn
-                        ? "Đang nhận phòng..."
-                        : isToday
-                          ? "Nhận phòng ngay"
-                          : "Nhận phòng sớm"}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="inline-flex min-h-[46px] items-center justify-center rounded-xl bg-slate-200/80 px-4 py-2 text-slate-800 text-sm font-bold border border-slate-300">
-                    <span>Chế độ xem lịch đặt</span>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </footer>
+            )}
+          </footer>
+        )}
 
         {reservation && (
           <EditReservationModal

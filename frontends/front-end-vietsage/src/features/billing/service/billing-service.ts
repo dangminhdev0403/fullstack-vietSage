@@ -203,10 +203,10 @@ export class BillingService {
     hotelId: string,
     invoiceId: string,
     input: {
-      method?: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL";
+      method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
       note?: string;
       amount?: number;
-      splits?: Array<{ method: "CASH" | "BANK_TRANSFER" | "CARD" | "MANUAL"; amount: number }>;
+      splits?: Array<{ method: "CASH" | "BANK_TRANSFER" | "MANUAL"; amount: number }>;
       clientRequestId?: string;
     },
     options: AuthRequestOptions = {},

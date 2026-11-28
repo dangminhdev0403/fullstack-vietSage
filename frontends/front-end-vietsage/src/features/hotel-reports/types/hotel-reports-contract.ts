@@ -128,7 +128,6 @@ export type StaffRevenueItem = {
   staysHandled: number;
   cashAmount: number;
   bankTransferAmount: number;
-  cardAmount: number;
   otherAmount: number;
 };
 
