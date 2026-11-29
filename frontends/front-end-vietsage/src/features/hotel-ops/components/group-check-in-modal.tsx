@@ -2271,6 +2271,7 @@ function GroupCheckInForm({
               {intakeMethod === "scanner" && (
                 <CccdCheckInPanel
                   hotelId={hotelId}
+                  active={isOpen && intakeMethod === "scanner"}
                   onCapture={handleCapture}
                   activeGuestLabel={`Phòng ${activeRoom.roomNumber} · ${activeGuestLabel}`}
                   autoRequestScanKey={activeRoom.activeGuestIndex}

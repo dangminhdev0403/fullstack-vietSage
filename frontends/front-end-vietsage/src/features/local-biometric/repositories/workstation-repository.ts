@@ -65,11 +65,11 @@ export const workstationRepository = {
   },
 
   async discardScan(scanRequestId: string, hotelId: string): Promise<void> {
-    // Best-effort: use ack route to clear payload from volatile store
+    // Best-effort: use ack route with keepalive so cancel survives modal close / tab exit
     try {
       await fetch(
         `/api/biometric-workstations/scans/${encodeURIComponent(scanRequestId)}/ack?hotelId=${encodeURIComponent(hotelId)}`,
-        { method: "DELETE" },
+        { method: "DELETE", keepalive: true },
       );
     } catch {
       // discard is best-effort; TTL is the fail-safe

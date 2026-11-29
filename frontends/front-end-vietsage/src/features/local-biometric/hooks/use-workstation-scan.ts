@@ -23,6 +23,8 @@ export function useWorkstationScan(hotelId: string) {
   
   const currentScanIdRef = useRef<string | null>(null);
   const pollingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const scanEpochRef = useRef(0);
   
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
@@ -69,9 +71,27 @@ export function useWorkstationScan(hotelId: string) {
   }, [checkStatus, state.phase, pairCode]);
 
   const requestScan = useCallback(async () => {
+    const epoch = ++scanEpochRef.current;
     try {
+      const previousScanId = currentScanIdRef.current;
+      currentScanIdRef.current = null;
+      if (scanTimerRef.current) {
+        clearInterval(scanTimerRef.current);
+        scanTimerRef.current = null;
+      }
       setState({ phase: 'checking' });
+      if (previousScanId) {
+        await workstationRepository.discardScan(previousScanId, hotelId);
+      }
+      if (!mountedRef.current || scanEpochRef.current !== epoch) {
+        return;
+      }
       const res = await workstationRepository.requestScan(hotelId);
+      if (!mountedRef.current || scanEpochRef.current !== epoch) {
+        // Component unmounted or scan was cancelled while POST /scans was in flight
+        void workstationRepository.discardScan(res.scanRequestId, hotelId);
+        return;
+      }
       currentScanIdRef.current = res.scanRequestId;
       setState({ phase: 'requested', scanRequestId: res.scanRequestId, expiresAt: res.expiresAt });
       
@@ -121,6 +141,7 @@ export function useWorkstationScan(hotelId: string) {
         }
       }, 750);
     } catch (error) {
+      if (!mountedRef.current || scanEpochRef.current !== epoch) return;
       setState({
         phase: "error",
         message: error instanceof Error ? error.message : "Không thể bắt đầu quét CCCD",
@@ -140,7 +161,27 @@ export function useWorkstationScan(hotelId: string) {
     setState({ phase: "offline" });
   }, [hotelId]);
 
+  const cancelScan = useCallback(async () => {
+    scanEpochRef.current += 1;
+    const activeScanId = currentScanIdRef.current;
+    currentScanIdRef.current = null;
+    if (scanTimerRef.current) {
+      clearInterval(scanTimerRef.current);
+      scanTimerRef.current = null;
+    }
+    if (activeScanId) {
+      await workstationRepository.discardScan(activeScanId, hotelId);
+    }
+    if (!mountedRef.current) return;
+    setState((prev) =>
+      prev.phase === "requested" || prev.phase === "receiving" || prev.phase === "expired"
+        ? { phase: "ready" }
+        : prev,
+    );
+  }, [hotelId]);
+
   const reset = useCallback(() => {
+    scanEpochRef.current += 1;
     if (currentScanIdRef.current) {
       workstationRepository.discardScan(currentScanIdRef.current, hotelId).catch(() => {});
       currentScanIdRef.current = null;
@@ -152,18 +193,28 @@ export function useWorkstationScan(hotelId: string) {
     setState({ phase: 'checking' });
     checkStatus();
   }, [hotelId, checkStatus]);
-  
+
   useEffect(() => {
-    return () => {
-      clearTimers();
-      if (currentScanIdRef.current) {
-        workstationRepository.discardScan(currentScanIdRef.current, hotelId).catch(() => {});
+    mountedRef.current = true;
+    const handlePageExit = () => {
+      scanEpochRef.current += 1;
+      const activeScanId = currentScanIdRef.current;
+      if (activeScanId) {
+        currentScanIdRef.current = null;
+        void workstationRepository.discardScan(activeScanId, hotelId);
       }
+    };
+    window.addEventListener("pagehide", handlePageExit);
+    return () => {
+      mountedRef.current = false;
+      window.removeEventListener("pagehide", handlePageExit);
+      clearTimers();
+      handlePageExit();
     };
   }, [clearTimers, hotelId]);
 
   return {
-    state, pairCode, requestScan, createPairing, disconnect, reset,
+    state, pairCode, requestScan, cancelScan, createPairing, disconnect, reset,
     workstationStatus: workstationStatus?.hotelId === hotelId ? workstationStatus : null,
   };
 }

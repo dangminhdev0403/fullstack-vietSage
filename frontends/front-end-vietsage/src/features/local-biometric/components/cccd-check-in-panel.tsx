@@ -20,6 +20,7 @@ export type CccdCheckInCapture = {
 type Props = {
   hotelId: string;
   onCapture: (capture: CccdCheckInCapture | null) => void;
+  active?: boolean;
   activeGuestLabel?: string;
   autoRequestScanKey?: string | number;
   mobileTargetContext?: string;
@@ -30,14 +31,16 @@ type Props = {
 export function CccdCheckInPanel({
   hotelId,
   onCapture,
+  active = true,
   activeGuestLabel,
   autoRequestScanKey,
   mobileTargetContext,
   mobileTargetLabel,
   onOpenDeviceSetup,
 }: Props) {
-  const { state, requestScan, workstationStatus } = useWorkstationScan(hotelId);
+  const { state, requestScan, cancelScan, workstationStatus } = useWorkstationScan(hotelId);
   const [now, setNow] = useState(() => Date.now());
+  const [cancelling, setCancelling] = useState(false);
   const [internalModalOpen, setInternalModalOpen] = useState(false);
   const handleOpenSetup = onOpenDeviceSetup ?? (() => setInternalModalOpen(true));
   const emittedTransferId = useRef<string | null>(null);
@@ -66,9 +69,17 @@ export function CccdCheckInPanel({
     });
   }, [onCapture, state]);
 
+  // Auto-cancel pending scan whenever the check-in panel is hidden/closed
+  useEffect(() => {
+    if (!active) {
+      autoRequestedForRef.current = undefined;
+      void cancelScan();
+    }
+  }, [active, cancelScan]);
+
   // Continuous auto-scan stream when active guest slot changes or scanner becomes ready
   useEffect(() => {
-    if (autoRequestScanKey === undefined) return;
+    if (!active || autoRequestScanKey === undefined) return;
     if (prevScanKeyRef.current !== autoRequestScanKey) {
       prevScanKeyRef.current = autoRequestScanKey;
       emittedTransferId.current = null;
@@ -76,9 +87,9 @@ export function CccdCheckInPanel({
     }
     if (state.phase === "ready" && autoRequestedForRef.current !== autoRequestScanKey) {
       autoRequestedForRef.current = autoRequestScanKey;
-      requestScan();
+      void requestScan();
     }
-  }, [autoRequestScanKey, onCapture, requestScan, state.phase]);
+  }, [active, autoRequestScanKey, onCapture, requestScan, state.phase]);
 
   const timeLeft = state.phase === "requested" ? Math.max(0, Math.ceil((state.expiresAt - now) / 1000)) : 0;
   const online = (state.phase === "error" && workstationStatus?.online) ||
@@ -98,6 +109,16 @@ export function CccdCheckInPanel({
   if (state.phase === "error") { title = "Chưa bắt đầu quét CCCD"; message = ""; }
 
   const error = state.phase === "error" ? state.message : null;
+
+  const handleCancelScan = async () => {
+    if (cancelling) return;
+    setCancelling(true);
+    try {
+      await cancelScan();
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return (
     <section className={`rounded-2xl border p-4 md:p-5 ${received ? "border-emerald-200 bg-emerald-50" : "border-slate-200 bg-white"}`} aria-live="polite">
@@ -136,11 +157,21 @@ export function CccdCheckInPanel({
               <span>Cấu hình</span>
             </button>
           )}
+          {busy ? (
+            <button
+              type="button"
+              onClick={() => void handleCancelScan()}
+              disabled={cancelling}
+              className="min-h-[44px] rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-100 transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {cancelling ? "Đang hủy..." : "Hủy"}
+            </button>
+          ) : null}
           <button
             type="button"
-            onClick={() => { onCapture(null); autoRequestedForRef.current = undefined; requestScan(); }}
-            disabled={!online || busy}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-base font-bold transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${received ? "border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100" : "bg-blue-700 text-white hover:bg-blue-800"}`}
+            onClick={() => { onCapture(null); autoRequestedForRef.current = undefined; void requestScan(); }}
+            disabled={!online || busy || cancelling}
+            className={`min-h-[44px] rounded-xl px-4 py-2 text-base font-bold transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer whitespace-nowrap ${received ? "border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100" : "bg-blue-700 text-white hover:bg-blue-800"}`}
           >
             {busy ? "Đang chờ CCCD..." : received ? "Quét lại slot này" : "Quét CCCD"}
           </button>

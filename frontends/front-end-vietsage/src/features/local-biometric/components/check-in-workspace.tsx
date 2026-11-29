@@ -1140,6 +1140,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
               {isScannerEnabled ? <div className={intakeMethod === "scanner" ? "block" : "hidden"}>
                 <CccdCheckInPanel
                   hotelId={hotelId}
+                  active={open && intakeMethod === "scanner"}
                   onCapture={handleCapture}
                   activeGuestLabel={`Phòng ${room.roomNumber} — Khách ${activeGuestIndex + 1}`}
                   autoRequestScanKey={activeGuestIndex}
