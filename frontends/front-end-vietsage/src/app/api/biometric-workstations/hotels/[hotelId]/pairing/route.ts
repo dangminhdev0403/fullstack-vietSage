@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
 import { authorizeHotelWorkstation } from "@/features/local-biometric/workstation/authorize-hotel-workstation";
+import { validateChallenge } from "@/features/local-biometric/utils/loopback-uri";
 import {
   disconnectPersistentWorkstations,
   issuePersistentPairing,
@@ -31,9 +32,40 @@ export async function POST(request: Request, routeContext: Context) {
   try {
     const authorized = await context(request, routeContext, { requireFeature: true });
     if ("response" in authorized) return authorized.response;
-    return NextResponse.json(await issuePersistentPairing(authorized.hotelId, authorized.accessToken), { status: 201, headers });
-  } catch {
-    return NextResponse.json({ error: "Không có quyền kết nối máy quét" }, { status: 403, headers });
+
+    let challenge: string | undefined;
+    try {
+      const raw = await request.text();
+      if (raw.trim()) {
+        const body: unknown = JSON.parse(raw);
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body");
+        if ("challenge" in body) {
+          if (typeof body.challenge !== "string") throw new Error("Invalid challenge");
+          challenge = validateChallenge(body.challenge);
+        } else if (Object.keys(body).length) {
+          throw new Error("Invalid body");
+        }
+      }
+    } catch {
+      return NextResponse.json({ error: "Yêu cầu kết nối máy quét không hợp lệ" }, { status: 400, headers });
+    }
+
+    return NextResponse.json(
+      await issuePersistentPairing(authorized.hotelId, authorized.accessToken, challenge),
+      { status: 201, headers },
+    );
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    if (status === 409) {
+      return NextResponse.json(
+        { error: "Hãy ngắt kết nối trạm hiện tại của khách sạn trước khi kết nối trạm mới." },
+        { status, headers },
+      );
+    }
+    if (status === 400 || status === 401 || status === 403 || status === 404) {
+      return NextResponse.json({ error: "Không thể cấp quyền kết nối máy quét" }, { status, headers });
+    }
+    return NextResponse.json({ error: "Chưa kết nối được máy chủ VietSage" }, { status: 503, headers });
   }
 }
 

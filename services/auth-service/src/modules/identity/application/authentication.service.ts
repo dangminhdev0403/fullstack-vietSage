@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { AuthSessionRevokeReason, AuthSessionStatus, UserStatus } from "@prisma/client";
 import { JwtService } from "@nestjs/jwt";
 import { Interval } from "@nestjs/schedule";
@@ -148,29 +148,67 @@ export class AuthService {
     refreshToken: string,
     suppliedIdempotencyKey?: string,
   ): Promise<AuthTokensResponse> {
+    return (await this.refreshForClient(refreshToken, suppliedIdempotencyKey, false)).tokens;
+  }
+
+  private async refreshForClient(
+    refreshToken: string,
+    suppliedIdempotencyKey: string | undefined,
+    scannerClient: boolean,
+  ): Promise<{ tokens: AuthTokensResponse; email?: string }> {
     const idempotencyKey = suppliedIdempotencyKey?.trim() || randomUUID();
     const tokenHash = this.hashToken(refreshToken);
     const fingerprint = this.hashToken(`refresh:${tokenHash}`);
 
     if (!/^vsr_[A-Za-z0-9_-]{64}$/.test(refreshToken)) {
-      if (refreshToken.split(".").length !== 3) {
+      if (scannerClient || refreshToken.split(".").length !== 3) {
         throw this.unauthorized("AUTH_REFRESH_INVALID", "Invalid refresh token");
       }
-      return this.migrateLegacyRefresh(refreshToken, tokenHash, idempotencyKey, fingerprint);
+      return { tokens: await this.migrateLegacyRefresh(refreshToken, tokenHash, idempotencyKey, fingerprint) };
     }
 
     const current = await this.authRepository.findAuthSessionByCurrentRefreshHash(tokenHash);
 
     if (current) {
-      return this.rotateCurrentSession(current, refreshToken, idempotencyKey, fingerprint);
+      this.assertClient(Boolean(current.scannerClient), scannerClient);
+      return {
+        tokens: await this.rotateCurrentSession(current, refreshToken, idempotencyKey, fingerprint),
+        email: current.user.email,
+      };
     }
 
     const historical = await this.authRepository.findAuthSessionByHistoricalRefreshHash(tokenHash);
     if (historical) {
-      return this.resolveHistoricalRefresh(historical.session, idempotencyKey, fingerprint);
+      this.assertClient(Boolean(historical.session.scannerClient), scannerClient);
+      return {
+        tokens: await this.resolveHistoricalRefresh(historical.session, idempotencyKey, fingerprint),
+        email: historical.session.user.email,
+      };
     }
 
     throw this.unauthorized("AUTH_REFRESH_INVALID", "Invalid refresh token");
+  }
+
+  async refreshScannerSession(
+    refreshToken: string,
+    suppliedIdempotencyKey?: string,
+  ): Promise<AuthTokensResponse & { email: string; accessTokenExpiresAt: number }> {
+    const { tokens, email } = await this.refreshForClient(refreshToken, suppliedIdempotencyKey, true);
+
+    return {
+      ...tokens,
+      email: email ?? "",
+      accessTokenExpiresAt: new Date(tokens.accessExpiresAt).getTime(),
+    };
+  }
+
+  private assertClient(sessionIsScanner: boolean, expectsScanner: boolean): void {
+    if (sessionIsScanner !== expectsScanner) {
+      throw new ForbiddenException({
+        code: "AUTH_SESSION_CLIENT_MISMATCH",
+        message: "Phiên đăng nhập không được cấp cho ứng dụng này",
+      });
+    }
   }
 
   async logout(sessionId: string): Promise<void> {
@@ -241,7 +279,7 @@ export class AuthService {
     await this.authRepository.deleteExpiredAuthArtifacts(new Date());
   }
 
-  async validateJwtPayload(payload: AccessTokenPayload): Promise<AuthenticatedUser> {
+  async validateJwtPayload(payload: AccessTokenPayload, scannerClient = false): Promise<AuthenticatedUser> {
     if (payload.type !== ACCESS_TOKEN_TYPE || !payload.sid) {
       throw this.unauthorized("AUTH_ACCESS_TOKEN_INVALID", "Invalid access token");
     }
@@ -250,6 +288,7 @@ export class AuthService {
     if (!session || session.userId !== payload.sub || session.roleId !== payload.roleId) {
       throw this.unauthorized("AUTH_SESSION_INVALID", "Auth session is invalid");
     }
+    this.assertClient(Boolean(session.scannerClient), scannerClient);
 
     const now = Date.now();
     if (

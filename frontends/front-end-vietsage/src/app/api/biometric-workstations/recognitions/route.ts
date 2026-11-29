@@ -4,6 +4,7 @@ import {
   acceptsRecognitionBodyLength,
   bearerToken,
   recognitionRelayAvailable,
+  workstationAuthenticationStatus,
 } from "@/features/local-biometric/workstation/workstation-auth";
 import { workstationStore, type RecognitionInput } from "@/features/local-biometric/workstation/workstation-store";
 
@@ -30,8 +31,12 @@ export async function POST(request: Request) {
   let workstation: { hotelId: string };
   try {
     workstation = await authenticatePersistentWorkstation(token);
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
+  } catch (error) {
+    const status = workstationAuthenticationStatus(error);
+    return NextResponse.json(
+      { error: status === 503 ? "Chưa kết nối được VietSage" : "Trạm máy quét không có quyền kết nối" },
+      { status, headers },
+    );
   }
   if (!acceptsRecognitionBodyLength(request.headers.get("content-length"))) {
     return NextResponse.json({ error: "Invalid recognition size" }, { status: 413, headers });

@@ -489,6 +489,7 @@ model User {
   userRoles             UserRole[]
   refreshTokens         RefreshToken[]
   authSessions          AuthSession[]
+  scannerAuthTickets    ScannerAuthTicket[]
   tenantUsers           TenantUser[]
   hotelAssignments      HotelStaffAssignment[]     @relation("HotelStaffAssignmentUser")
   assignedHotelStaff    HotelStaffAssignment[]     @relation("HotelStaffAssignmentAssignedBy")
@@ -616,12 +617,40 @@ model AuthSession {
   user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
   refreshHistory     AuthRefreshTokenHistory[]
   refreshIdempotency AuthRefreshIdempotency[]
+  scannerClient          Boolean   @default(false)
+  scannerTrustedAt       DateTime?
+  sourceScannerSessionId String?   @db.VarChar(64)
 
   @@index([userId, status])
   @@index([roleId])
   @@index([refreshFamilyId, status])
   @@index([status, idleExpiresAt])
   @@index([status, absoluteExpiresAt])
+  @@index([sourceScannerSessionId])
+}
+
+enum ScannerAuthTicketPurpose {
+  DESKTOP_EXCHANGE
+  WEB_RESTORE
+}
+
+model ScannerAuthTicket {
+  id              String                   @id @default(cuid())
+  ticketHash      String                   @unique @db.VarChar(255)
+  purpose         ScannerAuthTicketPurpose
+  challenge       String?                  @db.VarChar(255)
+  sourceSessionId String?                  @db.VarChar(64)
+  userId          String
+  roleId          String
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  createdAt       DateTime                 @default(now())
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([ticketHash, purpose])
+  @@index([expiresAt, consumedAt])
+  @@index([sourceSessionId])
 }
 
 model AuthRefreshTokenHistory {
@@ -1104,14 +1133,15 @@ model HotelRoomStaffAssignment {
 }
 
 model BiometricWorkstationPairing {
-  id         String    @id @default(cuid())
-  codeHash   String    @unique @db.Char(64)
-  hotelId    String
-  operatorId String
-  expiresAt  DateTime
-  consumedAt DateTime?
-  createdAt  DateTime  @default(now())
-  hotel      Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  id                String    @id @default(cuid())
+  codeHash          String    @unique @db.Char(64)
+  verifierChallenge String?   @db.VarChar(64)
+  hotelId           String
+  operatorId        String
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  hotel             Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
   @@index([hotelId, expiresAt])
 }
@@ -1122,7 +1152,7 @@ model BiometricWorkstation {
   hotelId    String
   pairedAt   DateTime  @default(now())
   lastSeenAt DateTime
-  expiresAt  DateTime
+  expiresAt  DateTime?
   revokedAt  DateTime?
   hotel      Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { signOut } from "next-auth/react";
 import { type ReactNode, useEffect, useRef } from "react";
 
 import {
@@ -19,18 +18,6 @@ type AuthRefreshGateProps = {
 
 function loginUrl(pathname: string): string {
   return `/dangnhap?reauth=1&callbackUrl=${encodeURIComponent(pathname)}`;
-}
-
-async function logoutToLogin(pathname: string): Promise<void> {
-  try {
-    await signOut({
-      callbackUrl: loginUrl(pathname),
-    });
-  } catch {
-    if (typeof window !== "undefined") {
-      window.location.href = loginUrl(pathname);
-    }
-  }
 }
 
 export function AuthRefreshGate({
@@ -58,7 +45,7 @@ export function AuthRefreshGate({
         timestamp: Date.now(),
       });
 
-      void logoutToLogin(pathname);
+      window.location.replace(loginUrl(pathname));
     }
 
     window.addEventListener(AUTH_LOGOUT_REQUIRED_EVENT_NAME, handleLogoutRequired);
@@ -97,7 +84,7 @@ export function AuthRefreshGate({
           timestamp: Date.now(),
         });
 
-        await logoutToLogin(pathname);
+        window.location.replace(loginUrl(pathname));
       }
     }
 

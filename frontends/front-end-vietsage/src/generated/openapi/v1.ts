@@ -2234,6 +2234,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Ghép nối trạm sinh trắc học bằng mã dùng một lần (legacy) */
         post: operations["BiometricWorkstationsController_pair"];
         delete?: never;
         options?: never;
@@ -2250,6 +2251,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Xác thực credential trạm sinh trắc học */
         post: operations["BiometricWorkstationsController_authenticate"];
         delete?: never;
         options?: never;
@@ -2266,6 +2268,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Cấp mã ghép nối trạm sinh trắc học */
         post: operations["BiometricWorkstationsController_issuePairing"];
         delete?: never;
         options?: never;
@@ -2280,6 +2283,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Kiểm tra trạng thái trạm sinh trắc học */
         get: operations["BiometricWorkstationsController_status"];
         put?: never;
         post?: never;
@@ -2299,6 +2303,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Thu hồi kết nối trạm sinh trắc học theo khách sạn */
         delete: operations["BiometricWorkstationsController_disconnect"];
         options?: never;
         head?: never;
@@ -5211,6 +5216,136 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["HousekeepingController_markNotificationRead"];
+        trace?: never;
+    };
+    "/auth/scanner/account/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_authorize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ScannerAuthController_logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/web-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_createWebTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/biometric-workstations/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier */
+        post: operations["BiometricWorkstationsController_enroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/biometric-workstations/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Thu hồi kết nối trạm sinh trắc học hiện tại */
+        delete: operations["BiometricWorkstationsController_revokeCurrent"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -11756,9 +11891,43 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mã ghép nối một lần */
+                    code: string;
+                };
+            };
+        };
         responses: {
+            /** @description Ghép nối thành công */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token?: string;
+                        hotelId?: string;
+                    };
+                };
+            };
+            /** @description Mã ghép nối không hợp lệ */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mã kết nối không hợp lệ hoặc đã hết hạn */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Khách sạn đã có trạm máy quét */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11777,7 +11946,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Xác thực thành công */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id?: string;
+                        hotelId?: string;
+                    };
+                };
+            };
+            /** @description Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11794,9 +11976,38 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Mã thử thách PKCE S256 challenge (43 ký tự base64url) */
+                    challenge?: string;
+                };
+            };
+        };
         responses: {
+            /** @description Cấp mã ghép nối thành công */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Mã ghép nối */
+                        code?: string;
+                        /** @description Thời điểm hết hạn (epoch ms) */
+                        expiresAt?: number;
+                    };
+                };
+            };
+            /** @description Dữ liệu yêu cầu không hợp lệ */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Khách sạn đã có trạm máy quét */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11815,11 +12026,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Trạng thái trực tuyến của trạm */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        online: boolean;
+                        bound: boolean;
+                    };
+                };
             };
         };
     };
@@ -11834,11 +12051,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Thu hồi thành công */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        disconnected?: boolean;
+                        revoked?: number;
+                    };
+                };
             };
         };
     };
@@ -17202,6 +17425,360 @@ export interface operations {
         responses: {
             /** @description Đã đánh dấu thông báo đã đọc */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ScannerAuthController_authorize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Cổng loopback cục bộ của Windows Scanner
+                     * @example 45678
+                     */
+                    port: number;
+                    /** @description Chuỗi trạng thái chống CSRF */
+                    state: string;
+                    /** @description PKCE S256 code challenge */
+                    challenge: string;
+                    /**
+                     * @description Cấp quyền tin cậy máy tính quét này
+                     * @default false
+                     */
+                    trustedConsent?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi cấp mã xác thực scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Cấp mã xác thực scanner thành công */
+                        message: string;
+                        data: {
+                            /** @example auth_code_xyz */
+                            code: string;
+                            /** @example http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=... */
+                            redirectUrl: string;
+                            /** @description Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền. */
+                            consentProof: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example auth_code_xyz */
+                    code: string;
+                    verifier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi đổi mã scanner lấy token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đổi mã scanner lấy token thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_refresh: {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": string;
+                /** @description Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự) */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example vsr_refresh_token_xyz */
+                    refreshToken: string;
+                    /** @example idemp_123 */
+                    idempotencyKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi làm mới token scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Làm mới token scanner thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bao phản hồi đăng xuất scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đăng xuất tài khoản scanner thành công */
+                        message: string;
+                        data: {
+                            /** @example true */
+                            success: boolean;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_createWebTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bao phản hồi tạo vé khôi phục phiên web */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Tạo vé khôi phục phiên web thành công */
+                        message: string;
+                        data: {
+                            /** @description URL VietSage với vé khôi phục dùng một lần trong fragment. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example ticket_xyz */
+                    ticket: string;
+                    consentProof: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi khôi phục phiên web từ scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Khôi phục phiên web từ scanner thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                            userId: string;
+                            roleId: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    BiometricWorkstationsController_enroll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mã kết nối trạm quét */
+                    code: string;
+                    /** @description Mã xác thực PKCE S256 verifier (43-128 ký tự) */
+                    verifier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Đăng ký trạm quét thành công, trả về chứng thực bền vững */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Mã token trạm quét bền vững */
+                        token?: string;
+                        /** @description ID khách sạn được ủy quyền */
+                        hotelId?: string;
+                        /** @description ID trạm quét */
+                        workstationId?: string;
+                    };
+                };
+            };
+            /** @description Dữ liệu đăng ký không hợp lệ */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Khách sạn đã có trạm máy quét */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BiometricWorkstationsController_revokeCurrent: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thu hồi thành công */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revoked?: boolean;
+                        workstationId?: string;
+                        hotelId?: string;
+                    };
+                };
+            };
+            /** @description Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

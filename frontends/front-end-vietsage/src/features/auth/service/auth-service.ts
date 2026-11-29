@@ -9,6 +9,12 @@ import type {
   AuthTokensData,
   AuthLoginRequest,
   AuthRefreshRequest,
+  ScannerExchangeRequest,
+  ScannerRefreshRequest,
+  ScannerTokenData,
+  ScannerWebTicketData,
+  ScannerRestoreData,
+  ScannerRestoreRequest,
 } from "@/features/auth/types/auth-contract";
 import { computeTokenExpiryEpochMs } from "@/features/auth/utils/token-ttl";
 
@@ -49,6 +55,11 @@ export type AuthIdentity = {
 export type AuthLoginResult = {
   identity: AuthIdentity;
   tokens: AuthTokens;
+};
+
+type ScannerRestoreResult = {
+  identity: AuthIdentity;
+  tokens: Pick<AuthTokens, "accessToken" | "refreshToken" | "accessTokenExpiresAt">;
 };
 
 export type AuthMeResult = {
@@ -124,6 +135,23 @@ function toAuthServiceError(error: unknown): AuthServiceError {
   }
 
   return new AuthServiceError("UNKNOWN", "Unexpected auth service error");
+}
+
+export function scannerAuthError(error: unknown): { status: number; code: string } {
+  if (!(error instanceof HttpError) || error.status === 0 || error.status === 408 || error.status >= 500) {
+    return { status: 503, code: "SCANNER_AUTH_UNAVAILABLE" };
+  }
+  const response = error.data;
+  const code =
+    response && typeof response === "object" && "data" in response &&
+    response.data && typeof response.data === "object" && "code" in response.data &&
+    typeof response.data.code === "string"
+      ? response.data.code
+      : response && typeof response === "object" && "message" in response &&
+          typeof response.message === "string" && /^[A-Z0-9_]+$/.test(response.message)
+        ? response.message
+      : "SCANNER_AUTH_FAILED";
+  return { status: error.status, code };
 }
 
 export class AuthService {
@@ -225,6 +253,86 @@ export class AuthService {
     } catch (error) {
       throw toAuthServiceError(error);
     }
+  }
+
+  async exchangeScannerAccount(req: ScannerExchangeRequest): Promise<ScannerTokenData> {
+    const payload = await this.httpClient.request<{ data: ScannerTokenData }, ScannerExchangeRequest>({
+      method: "POST",
+      path: "/auth/scanner/account/exchange",
+      body: req,
+      isPublic: true,
+    });
+    return unwrapApiEnvelope<ScannerTokenData>(payload).data;
+  }
+
+  async refreshScannerAccount(
+    req: ScannerRefreshRequest,
+    idempotencyKey?: string,
+  ): Promise<ScannerTokenData> {
+    const payload = await this.httpClient.request<{ data: ScannerTokenData }, ScannerRefreshRequest>({
+      method: "POST",
+      path: "/auth/scanner/account/refresh",
+      body: req,
+      headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+      isPublic: true,
+    });
+    return unwrapApiEnvelope<ScannerTokenData>(payload).data;
+  }
+
+  async logoutScannerAccount(accessToken: string): Promise<boolean> {
+    const payload = await this.httpClient.request<{ data: { success: boolean } }>({
+      method: "DELETE",
+      path: "/auth/scanner/account",
+      accessToken,
+    });
+    return unwrapApiEnvelope<{ success?: boolean }>(payload).data.success === true;
+  }
+
+  async createScannerWebTicket(accessToken: string): Promise<ScannerWebTicketData> {
+    const payload = await this.httpClient.request<{ data: ScannerWebTicketData }>({
+      method: "POST",
+      path: "/auth/scanner/account/web-ticket",
+      accessToken,
+    });
+    return unwrapApiEnvelope<ScannerWebTicketData>(payload).data;
+  }
+
+  async restoreScannerSession(ticket: string, consentProof: string): Promise<ScannerRestoreResult> {
+    try {
+      const payload = await this.httpClient.request<
+        { data: ScannerRestoreData },
+        ScannerRestoreRequest
+      >({
+        method: "POST",
+        path: "/auth/scanner/account/restore",
+        body: { ticket, consentProof },
+        isPublic: true,
+      });
+      const { accessToken, refreshToken, accessTokenExpiresAt } = unwrapApiEnvelope<ScannerRestoreData>(payload).data;
+      const identity = await this.getProfile(accessToken);
+      return {
+        identity,
+        tokens: { accessToken, refreshToken, accessTokenExpiresAt },
+      };
+    } catch (error) {
+      throw toAuthServiceError(error);
+    }
+  }
+
+  async authorizeScannerAccount(
+    payload: { port: number; state: string; challenge: string; trustedConsent: boolean },
+    accessToken: string,
+  ): Promise<{ code: string; redirectUrl: string; consentProof?: string }> {
+    const res = await this.httpClient.request<
+      { data: { code: string; redirectUrl: string; consentProof?: string } },
+      typeof payload
+    >({
+      method: "POST",
+      path: "/auth/scanner/account/authorize",
+      body: payload,
+      accessToken,
+    });
+    return unwrapApiEnvelope<{ code: string; redirectUrl: string; consentProof?: string }>(res).data;
   }
 }
 

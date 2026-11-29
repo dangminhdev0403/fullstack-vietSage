@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { toLogSafePayload } from "./http-log-redactor.ts";
+import { toLogSafePayload, toLogSafeResponsePayload } from "./http-log-redactor.ts";
+
+test("omits scanner authorization codes and browser restore links from HTTP payload logs", () => {
+  for (const pathname of [
+    "/auth/scanner/account/authorize",
+    "/auth/scanner/account/web-ticket",
+  ]) {
+    assert.equal(toLogSafeResponsePayload(pathname, { data: { code: "fixture" } }), "[redacted]");
+  }
+
+  assert.deepEqual(toLogSafeResponsePayload("/auth/me", { code: "INVALID_ROLE" }), {
+    code: "INVALID_ROLE",
+  });
+});
 
 test("redacts nested credential fields without hiding safe expiry metadata", () => {
   const sanitized = toLogSafePayload({

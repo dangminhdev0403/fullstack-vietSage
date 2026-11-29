@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { AppToaster } from "./_components/app-toaster";
 import { ReactQueryProvider } from "./_components/react-query-provider";
+import { VietSageAnalytics } from "./_components/vietsage-analytics";
 
 const beVietnamPro = Be_Vietnam_Pro({
   variable: "--font-be-vietnam-pro",
@@ -91,21 +92,9 @@ export default function RootLayout({
             `,
           }}
         />
-        <Script
-          async
-          src="https://www.googletagmanager.com/gtag/js?id=G-S5153HRYYD"
-          strategy="afterInteractive"
-        />
-        <Script id="vietsage-google-analytics" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', 'G-S5153HRYYD');
-          `}
-        </Script>
       </head>
       <body className="min-h-full">
+        <VietSageAnalytics />
         <ReactQueryProvider>{children}</ReactQueryProvider>
         <AppToaster />
       </body>

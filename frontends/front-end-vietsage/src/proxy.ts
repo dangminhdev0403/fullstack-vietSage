@@ -6,6 +6,7 @@ import { isAllowedApiMutationRequest } from "./features/security/api-mutation-or
 import {
   LEGACY_LOGIN_PATH,
   LOGIN_PATH,
+  isScannerApprovalPath,
 } from "./features/auth/utils/login-route";
 import {
   canAccessPathByRoles,
@@ -176,7 +177,8 @@ const authenticatedProxy = auth((request) => {
 
   const isProtectedRoute =
     !isPublicLocalMateRoute(pathname) &&
-    protectedPrefixes.some((prefix) => matchesPrefix(pathname, prefix));
+    (isScannerApprovalPath(pathname) ||
+      protectedPrefixes.some((prefix) => matchesPrefix(pathname, prefix)));
   const isAuthRoute = authRoutes.has(pathname);
 
   if (!isProtectedRoute && !isAuthRoute) {
@@ -301,5 +303,9 @@ export async function proxy(...args: Parameters<typeof authenticatedProxy>) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
+  matcher: [
+    "/((?!api|_next/static|_next/image|.*\\..*).*)",
+    "/api/biometric-workstations/hotels/:hotelId/pairing",
+    "/api/auth/scanner/account/authorize",
+  ],
 };

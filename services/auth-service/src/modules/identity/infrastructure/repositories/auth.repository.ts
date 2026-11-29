@@ -360,6 +360,48 @@ export class AuthRepository {
     reason: AuthSessionRevokeReason,
     status: AuthSessionStatus = AuthSessionStatus.REVOKED,
   ) {
+    if (reason === AuthSessionRevokeReason.LOGOUT) {
+      return this.prisma.$transaction(async (tx) => {
+        const target = await tx.authSession.findUnique({
+          where: { id: sessionId },
+          select: { id: true, userId: true, scannerClient: true, sourceScannerSessionId: true },
+        });
+        if (!target) return { count: 0 };
+        // Use the same lock as scanner ticket redemption so sign-out also catches a
+        // restored session that was created immediately before it.
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${target.userId} FOR UPDATE`;
+
+        const relatedScannerSessions = await tx.authSession.findMany({
+          where: {
+            userId: target.userId,
+            scannerClient: true,
+            OR: [
+              { id: { in: [target.id, target.sourceScannerSessionId ?? target.id] } },
+              { sourceScannerSessionId: target.id },
+            ],
+          },
+          select: { id: true },
+        });
+        const linkedIds = relatedScannerSessions.map((session) => session.id);
+
+        await tx.authSession.updateMany({
+          where: { id: { in: linkedIds } },
+          data: { scannerTrustedAt: null },
+        });
+        return tx.authSession.updateMany({
+          where: {
+            userId: target.userId,
+            status: AuthSessionStatus.ACTIVE,
+            OR: [
+              { id: { in: [target.id, ...(target.scannerClient && target.sourceScannerSessionId
+                ? [target.sourceScannerSessionId] : [])] } },
+              { scannerClient: false, sourceScannerSessionId: { in: linkedIds } },
+            ],
+          },
+          data: { status, revokeReason: reason, revokedAt: new Date() },
+        });
+      });
+    }
     return this.prisma.authSession.updateMany({
       where: { id: sessionId, status: AuthSessionStatus.ACTIVE },
       data: { status, revokeReason: reason, revokedAt: new Date() },
@@ -421,6 +463,7 @@ export class AuthRepository {
     return this.prisma.$transaction([
       this.prisma.authRefreshIdempotency.deleteMany({ where: { expiresAt: { lte: now } } }),
       this.prisma.authRefreshTokenHistory.deleteMany({ where: { expiresAt: { lte: now } } }),
+      this.prisma.scannerAuthTicket.deleteMany({ where: { expiresAt: { lte: now } } }),
     ]);
   }
 

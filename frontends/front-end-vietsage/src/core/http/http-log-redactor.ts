@@ -2,6 +2,10 @@ const MAX_LOG_STRING_LENGTH = 1_200;
 const MAX_LOG_ARRAY_ITEMS = 20;
 const MAX_LOG_OBJECT_KEYS = 20;
 const MAX_LOG_DEPTH = 4;
+const SCANNER_PROOF_RESPONSE_PATHS = new Set([
+  "/auth/scanner/account/authorize",
+  "/auth/scanner/account/web-ticket",
+]);
 const LOG_REDACTED_KEYS = new Set([
   "apikey",
   "apisecret",
@@ -13,6 +17,11 @@ const LOG_REDACTED_KEYS = new Set([
   "proxyauthorization",
   "setcookie",
 ]);
+
+export function toLogSafeResponsePayload(pathname: string, payload: unknown): unknown {
+  if (SCANNER_PROOF_RESPONSE_PATHS.has(pathname)) return "[redacted]";
+  return toLogSafePayload(payload);
+}
 
 function isSensitiveLogKey(key: string): boolean {
   const normalized = key.replace(/[^a-z0-9]/gi, "").toLowerCase();

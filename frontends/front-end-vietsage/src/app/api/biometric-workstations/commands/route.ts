@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { authenticatePersistentWorkstation } from "@/features/local-biometric/workstation/persistent-workstation-client";
-import { bearerToken } from "@/features/local-biometric/workstation/workstation-auth";
+import { bearerToken, workstationAuthenticationStatus } from "@/features/local-biometric/workstation/workstation-auth";
 import { workstationStore } from "@/features/local-biometric/workstation/workstation-store";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +25,11 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({ command }, { headers });
-  } catch {
+  } catch (error) {
+    const status = workstationAuthenticationStatus(error);
     return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers },
+      { error: status === 503 ? "Chưa kết nối được VietSage" : "Trạm máy quét không có quyền kết nối" },
+      { status, headers },
     );
   }
 }

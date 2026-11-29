@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 // @ts-expect-error Node strip-types requires explicit extension.
-import { acceptsRecognitionBodyLength, recognitionRelayAvailable } from "./workstation-auth.ts";
+import { acceptsRecognitionBodyLength, recognitionRelayAvailable, workstationAuthenticationStatus } from "./workstation-auth.ts";
 // @ts-expect-error Node strip-types requires explicit extension.
 import { WorkstationStore } from "./workstation-store.ts";
 
@@ -93,6 +93,44 @@ test("persistent workstation claim stays isolated between two workstations at on
   assert.equal(store.pollWorkstation("hotel-1", "station-b"), null);
   assert.equal(store.completeWorkstation("hotel-1", "station-b", scan.scanRequestId, result), false);
   assert.equal(store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result), true);
+});
+
+test("persistent scanner retries confirm the same transfer without overwriting or recreating it", () => {
+  let now = 1_000;
+  const store = new WorkstationStore(() => now);
+  const scan = store.requestScan("hotel-1", "operator-1");
+  const submit = (payload: typeof result) =>
+    store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, payload);
+
+  store.pollWorkstation("hotel-1", "station-a");
+  assert.equal(submit(result), true);
+  const changed = { ...result, guest: { ...result.guest, displayName: "Fixture khác" } };
+  assert.equal(submit(changed), true);
+  assert.equal(submit({ ...result, transferId: "44444444-4444-4444-8444-444444444444" }), false);
+  assert.equal(store.readScan(scan.scanRequestId, "hotel-1", "operator-1")?.payload, result);
+  assert.equal(store.acknowledgeScan(scan.scanRequestId, "hotel-1", "operator-1"), true);
+  assert.equal(submit(result), true);
+  assert.equal(store.readScan(scan.scanRequestId, "hotel-1", "operator-1"), null);
+  now = scan.expiresAt;
+  assert.equal(submit(result), false);
+});
+
+test("a busy station keeps its active task while another operator can scan after completion", () => {
+  const store = new WorkstationStore(() => 1_000);
+  const first = store.requestAvailableWorkstationScan("hotel-1", "operator-1");
+  assert.ok(first);
+  assert.equal(store.requestAvailableWorkstationScan("hotel-1", "operator-2"), null);
+  assert.ok(store.requestAvailableWorkstationScan("hotel-2", "operator-2"));
+  assert.equal(store.pollWorkstation("hotel-1", "station-a")?.scanRequestId, first.scanRequestId);
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", first.scanRequestId, result), true);
+  assert.ok(store.requestAvailableWorkstationScan("hotel-1", "operator-2"));
+});
+
+test("scanner transport distinguishes access denial from an upstream outage", () => {
+  assert.equal(workstationAuthenticationStatus({ status: 401 }), 401);
+  assert.equal(workstationAuthenticationStatus({ status: 403 }), 403);
+  assert.equal(workstationAuthenticationStatus({ status: 500 }), 503);
+  assert.equal(workstationAuthenticationStatus(new TypeError("fetch failed")), 503);
 });
 
 test("expired pairing, scan, and workstation token are rejected", () => {

@@ -34,3 +34,15 @@ export type AuthProfileData = AuthMeResponseEnvelope["data"];
 export type AuthActiveRole = AuthProfileData["activeRole"];
 export type AuthTenant = AuthProfileData["tenants"][number];
 export type AuthAccessibleHotel = AuthProfileData["accessibleHotels"][number];
+
+type ScannerExchangeOperation = paths["/auth/scanner/account/exchange"]["post"];
+type ScannerRefreshOperation = paths["/auth/scanner/account/refresh"]["post"];
+type ScannerWebTicketOperation = paths["/auth/scanner/account/web-ticket"]["post"];
+type ScannerRestoreOperation = paths["/auth/scanner/account/restore"]["post"];
+
+export type ScannerExchangeRequest = JsonRequestBody<ScannerExchangeOperation>;
+export type ScannerRefreshRequest = JsonRequestBody<ScannerRefreshOperation>;
+export type ScannerTokenData = ResponseByStatus<ScannerExchangeOperation, 200>["data"];
+export type ScannerWebTicketData = ResponseByStatus<ScannerWebTicketOperation, 200>["data"];
+export type ScannerRestoreRequest = JsonRequestBody<ScannerRestoreOperation>;
+export type ScannerRestoreData = ResponseByStatus<ScannerRestoreOperation, 200>["data"];

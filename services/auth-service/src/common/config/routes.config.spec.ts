@@ -1,6 +1,18 @@
 import { publicMatcher } from "./routes.config";
 
 describe("public route configuration", () => {
+  it("allows only exact scanner routes that verify their own proof or device credential", () => {
+    expect(publicMatcher.isPublic("/biometric-workstations/enroll")).toBe(true);
+    expect(publicMatcher.isPublic("/biometric-workstations/current")).toBe(true);
+    expect(publicMatcher.isPublic("/auth/scanner/account/exchange")).toBe(true);
+    expect(publicMatcher.isPublic("/auth/scanner/account/refresh")).toBe(true);
+    expect(publicMatcher.isPublic("/auth/scanner/account/restore")).toBe(true);
+    expect(publicMatcher.isPublic("/auth/scanner/account/authorize")).toBe(false);
+    expect(publicMatcher.isPublic("/auth/scanner/account/web-ticket")).toBe(false);
+    expect(publicMatcher.isPublic("/auth/scanner/account")).toBe(false);
+    expect(publicMatcher.isPublic("/hotels/hotel-a/biometric-workstations/pairing")).toBe(false);
+  });
+
   it("allows only inventoried guest-session routes without JWT", () => {
     const guestRoutes = [
       "/guest/qr/scan",

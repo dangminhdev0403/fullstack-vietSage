@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseIntakePayload } from "@/features/local-biometric/intake/intake-contract";
 import { authenticatePersistentWorkstation } from "@/features/local-biometric/workstation/persistent-workstation-client";
-import { bearerToken } from "@/features/local-biometric/workstation/workstation-auth";
+import { bearerToken, workstationAuthenticationStatus } from "@/features/local-biometric/workstation/workstation-auth";
 import { workstationStore } from "@/features/local-biometric/workstation/workstation-store";
 
 export const dynamic = "force-dynamic";
@@ -15,8 +15,12 @@ export async function POST(request: Request, context: Context) {
   let workstation: { id: string; hotelId: string };
   try {
     workstation = await authenticatePersistentWorkstation(token);
-  } catch {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
+  } catch (error) {
+    const status = workstationAuthenticationStatus(error);
+    return NextResponse.json(
+      { error: status === 503 ? "Chưa kết nối được VietSage" : "Trạm máy quét không có quyền kết nối" },
+      { status, headers },
+    );
   }
   const length = Number(request.headers.get("content-length") ?? "0");
   if (!Number.isSafeInteger(length) || length < 1 || length > MAX) {

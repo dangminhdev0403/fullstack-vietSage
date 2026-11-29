@@ -1,6 +1,6 @@
 import { clampBackendApiLimit } from "@/core/http/backend-api-config";
 import { HttpError } from "@/core/http/http-error";
-import { toLogSafePayload } from "@/core/http/http-log-redactor";
+import { toLogSafeResponsePayload } from "@/core/http/http-log-redactor";
 import { isPublicApiPath } from "@/core/http/public-api-paths";
 import { HTTP_HEADER_TENANT_ID } from "@/core/http/tenant-scope";
 import { runtimeConsole } from "@/core/logging/runtime-console";
@@ -192,7 +192,7 @@ function logApiResponse(params: {
 
   log(HTTP_RESPONSE_LOG_PREFIX, {
     ...metadata,
-    response: toLogSafePayload(params.responseBody),
+    response: toLogSafeResponsePayload(pathname, params.responseBody),
   });
 }
 

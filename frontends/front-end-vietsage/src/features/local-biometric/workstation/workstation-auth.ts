@@ -14,3 +14,8 @@ export function acceptsRecognitionBodyLength(value: string | null) {
 export function recognitionRelayAvailable(nodeEnv = process.env.NODE_ENV) {
   return nodeEnv !== "production";
 }
+export function workstationAuthenticationStatus(error: unknown): 401 | 403 | 503 {
+  const status = (error as { status?: number } | null)?.status;
+  if (status === 401 || status === 403) return status;
+  return 503;
+}

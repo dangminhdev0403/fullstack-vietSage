@@ -5,16 +5,20 @@ import { SwalVietSage } from "@/libs/swal";
 import { useWorkstationScan } from "../hooks/use-workstation-scan";
 
 export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
-  const { state, pairCode, createPairing, disconnect } = useWorkstationScan(hotelId);
+  const { state, pairCode, createPairing, disconnect, workstationStatus } = useWorkstationScan(hotelId);
   const [actionError, setActionError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const online = ["ready", "requested", "receiving", "received", "expired"].includes(state.phase);
+  const online = workstationStatus?.online ?? false;
+  const bound = workstationStatus?.bound ?? false;
 
   const handleCreatePairing = async () => {
     setIsGenerating(true);
+    setActionError(null);
     try {
       await createPairing();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Không thể tạo mã kết nối máy quét");
     } finally {
       setIsGenerating(false);
     }
@@ -46,9 +50,6 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
               <h2 className="text-2xl sm:text-3xl font-extrabold text-[#00003c]">
                 Kết nối máy quét CCCD
               </h2>
-              <p className="mt-1 text-sm sm:text-base text-stone-500">
-                {online ? "Máy quét tại quầy đang sẵn sàng." : "Tạo mã một lần, sau đó nhập mã tại trạm HN-212."}
-              </p>
             </div>
           </div>
 
@@ -61,7 +62,7 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
             ) : (
               <span className="inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-amber-900">
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                Ngoại tuyến
+                {bound ? "Ngoại tuyến" : workstationStatus ? "Chưa kết nối" : "Chưa xác định"}
               </span>
             )}
           </div>
@@ -69,7 +70,11 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
 
         {/* Content Body */}
         <div className="flex flex-1 flex-col justify-center py-6">
-          {!online ? (
+          {!workstationStatus ? (
+            <p className="text-base text-stone-700">
+              {state.phase === "checking" ? "Đang kiểm tra máy quét…" : "Chưa kiểm tra được trạng thái máy quét."}
+            </p>
+          ) : !bound ? (
             <div className="flex flex-1 flex-col items-center justify-center text-center py-4 space-y-6">
               <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-blue-50 text-[#000080]">
                 <svg className="h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -82,11 +87,14 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                   Trạm đọc chuyên dụng HN-212
                 </p>
                 <p className="text-sm sm:text-base text-stone-600">
-                  Cắm cáp USB vào máy tính quầy lễ tân, khởi động daemon sau đó bấm tạo mã ghép nối một lần.
+                  Trên máy tính quầy, mở VietSage Scanner và chọn <strong>Kết nối trạm VietSage</strong>.
                 </p>
               </div>
 
-              <div>
+              <details>
+                <summary className="cursor-pointer px-3 py-2 text-base font-medium text-stone-700">
+                  Dùng ứng dụng máy quét phiên bản cũ
+                </summary>
                 <button
                   type="button"
                   disabled={isGenerating}
@@ -109,7 +117,6 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                   )}
                   <span>{isGenerating ? "Đang tạo mã..." : pairCode ? "Tạo lại mã" : "Tạo mã ghép nối"}</span>
                 </button>
-              </div>
 
               {pairCode ? (
                 <div className="w-full max-w-lg rounded-2xl border border-amber-300 bg-amber-50/70 p-4 sm:p-5 text-center shadow-xs">
@@ -118,9 +125,7 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                   <div className="mt-3.5 flex items-center justify-center gap-2">
                     <div className="min-w-0 flex-1">
                       <code
-                        onClick={copyCode}
-                        title="Nhấn để sao chép mã"
-                        className={`block w-full cursor-pointer rounded-xl border border-amber-200 bg-white px-3 py-2 font-mono text-[#000080] shadow-2xs transition-colors hover:border-amber-400 whitespace-nowrap overflow-x-auto select-all text-center tracking-tight ${
+                        className={`block w-full rounded-xl border border-amber-200 bg-white px-3 py-2 font-mono text-[#000080] shadow-2xs whitespace-nowrap overflow-x-auto select-all text-center tracking-tight ${
                           pairCode.length <= 8
                             ? "text-xl sm:text-2xl font-bold tracking-widest"
                             : "text-xs sm:text-[13px] font-bold"
@@ -154,10 +159,11 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                   </div>
                 </div>
               ) : null}
+              </details>
             </div>
           ) : (
             <div className="flex flex-1 flex-col justify-center space-y-6 py-2">
-              <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
+              {online ? <div className="flex items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800">
                   <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -168,10 +174,14 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                     Máy quét HN-212 đã kết nối và đang trực tuyến
                   </p>
                   <p className="mt-0.5 text-sm sm:text-base text-emerald-800">
-                    Sẵn sàng đọc chip NFC và mã QR Căn cước công dân trực tiếp tại quầy.
+                    Trạm đang nhận yêu cầu quét từ VietSage.
                   </p>
                 </div>
-              </div>
+              </div> : (
+                <p className="text-base text-stone-700">
+                  Trạm vẫn gắn với khách sạn. Mở VietSage Scanner trên máy quầy để kết nối lại.
+                </p>
+              )}
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
@@ -194,7 +204,7 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                       setActionError(error instanceof Error ? error.message : "Không thể hủy kết nối máy quét");
                     }
                   }}
-                  className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-stone-300 bg-white px-6 py-3 text-sm sm:text-base font-semibold text-stone-700 shadow-2xs transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700"
+                  className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-red-200 bg-white px-6 py-3 text-base font-semibold text-red-800 shadow-2xs transition-colors hover:border-red-300 hover:bg-red-50"
                 >
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />

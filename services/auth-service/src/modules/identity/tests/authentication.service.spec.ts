@@ -352,6 +352,25 @@ describe("AuthService", () => {
     );
   });
 
+  it("keeps desktop renewals and access tokens scoped to the Scanner client", async () => {
+    const scannerSession = { ...activeSession(), scannerClient: true };
+    repository.findAuthSessionById.mockResolvedValue(scannerSession);
+    repository.findAuthSessionByCurrentRefreshHash.mockResolvedValue(scannerSession);
+    repository.countActiveRoleByUserId.mockResolvedValue(1);
+    repository.rotateAuthSession.mockResolvedValue(true);
+    const refreshToken = `vsr_${"a".repeat(64)}`;
+
+    await expect(service.refresh(refreshToken, "browser-key")).rejects.toMatchObject({ status: 403 });
+    expect(repository.rotateAuthSession).not.toHaveBeenCalled();
+    await expect(service.refreshScannerSession(refreshToken, "scanner-key"))
+      .resolves.toMatchObject({ email: scannerSession.user.email });
+    await expect(service.validateJwtPayload(accessPayload())).rejects.toMatchObject({ status: 403 });
+    await expect(service.validateJwtPayload(accessPayload(), true)).resolves.toMatchObject({ sessionId: "s1" });
+
+    repository.findAuthSessionById.mockResolvedValue(activeSession());
+    await expect(service.validateJwtPayload(accessPayload(), true)).rejects.toMatchObject({ status: 403 });
+  });
+
   it("migrates a valid legacy refresh JWT once", async () => {
     repository.findAuthSessionByCurrentRefreshHash.mockResolvedValue(null);
     repository.findAuthSessionByHistoricalRefreshHash.mockResolvedValue(null);

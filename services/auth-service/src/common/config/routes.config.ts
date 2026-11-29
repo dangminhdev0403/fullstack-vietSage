@@ -6,8 +6,13 @@ export const PUBLIC_PATTERNS = [
   "/health/ready",
   "/auth/login",
   "/auth/refresh",
+  "/auth/scanner/account/exchange",
+  "/auth/scanner/account/refresh",
+  "/auth/scanner/account/restore",
   "/biometric-workstations/pair",
   "/biometric-workstations/authenticate",
+  "/biometric-workstations/enroll",
+  "/biometric-workstations/current",
   // Bypass global JWT because they are protected by LocalmateKnowledgeKeyGuard
   "/localmate/knowledge",
   "/localmate/tours",

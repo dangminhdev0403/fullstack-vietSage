@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+// @ts-expect-error Node's strip-types runner requires the explicit TypeScript extension.
+import { workstationRepository } from "../repositories/workstation-repository.ts";
 
 const source = readFileSync(new URL("./workstation-connection-panel.tsx", import.meta.url), "utf8");
 const dashboard = readFileSync(new URL("../../../app/(vietsage)/hotels/[hotelId]/dashboard/page.tsx", import.meta.url), "utf8");
@@ -27,9 +29,13 @@ test("connected workstation can be disconnected safely before pairing again", ()
   assert.doesNotMatch(source, /void disconnect\(\)/);
 });
 
-test("workstation errors retain HTTP status for diagnosis", () => {
-  const repository = readFileSync(new URL("../repositories/workstation-repository.ts", import.meta.url), "utf8");
-  assert.match(repository, /HTTP \$\{response\.status\}/);
+test("workstation errors retain HTTP status and use the action message for operators", async (context) => {
+  const message = "Hãy ngắt kết nối trạm hiện tại";
+  context.mock.method(globalThis, "fetch", async () => Response.json({ error: message }, { status: 409 }));
+  await assert.rejects(workstationRepository.createPairing("hotel-fixture"), {
+    message,
+    status: 409,
+  });
 });
 
 test("disconnect route does not disguise runtime failures as permission errors", () => {

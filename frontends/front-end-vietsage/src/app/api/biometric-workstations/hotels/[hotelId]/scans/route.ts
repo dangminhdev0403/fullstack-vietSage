@@ -34,10 +34,14 @@ export async function POST(request: Request, context: Context) {
         { status: 409, headers },
       );
     }
-    return NextResponse.json(
-      workstationStore.requestScan(hotelId, session.user.id),
-      { status: 201, headers },
-    );
+    const scan = workstationStore.requestAvailableWorkstationScan(hotelId, session.user.id);
+    if (!scan) {
+      return NextResponse.json(
+        { error: "Máy quét đang xử lý lượt khác. Hãy thử lại sau khi lượt đó hoàn tất." },
+        { status: 409, headers },
+      );
+    }
+    return NextResponse.json(scan, { status: 201, headers });
   } catch {
     return NextResponse.json(
       { error: "Không thể bắt đầu quét CCCD" },

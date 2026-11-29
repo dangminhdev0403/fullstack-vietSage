@@ -1,6 +1,6 @@
 import type { IntakePayloadV2 } from "../intake/intake-contract";
 
-export type WorkstationPairingStatus = { online: boolean };
+export type WorkstationPairingStatus = { online: boolean; bound: boolean };
 export type ScanRequest = { scanRequestId: string; expiresAt: number };
 export type ScanResult = {
   status: "waiting" | "claimed" | "received";
@@ -12,7 +12,11 @@ export type ScanResult = {
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const body = await response.json().catch(() => ({})) as T & { error?: string };
-  if (!response.ok) throw new Error((body as { error?: string }).error ?? "Request failed");
+  if (!response.ok) {
+    throw Object.assign(new Error(body.error ?? "Không thể xử lý yêu cầu máy quét"), {
+      status: response.status,
+    });
+  }
   return body;
 }
 

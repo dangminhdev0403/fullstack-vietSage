@@ -36,7 +36,7 @@ export function CccdCheckInPanel({
   mobileTargetLabel,
   onOpenDeviceSetup,
 }: Props) {
-  const { state, requestScan } = useWorkstationScan(hotelId);
+  const { state, requestScan, workstationStatus } = useWorkstationScan(hotelId);
   const [now, setNow] = useState(() => Date.now());
   const [internalModalOpen, setInternalModalOpen] = useState(false);
   const handleOpenSetup = onOpenDeviceSetup ?? (() => setInternalModalOpen(true));
@@ -81,7 +81,8 @@ export function CccdCheckInPanel({
   }, [autoRequestScanKey, onCapture, requestScan, state.phase]);
 
   const timeLeft = state.phase === "requested" ? Math.max(0, Math.ceil((state.expiresAt - now) / 1000)) : 0;
-  const online = ["ready", "requested", "receiving", "received", "expired"].includes(state.phase);
+  const online = (state.phase === "error" && workstationStatus?.online) ||
+    ["ready", "requested", "receiving", "received", "expired"].includes(state.phase);
   const busy = state.phase === "requested" || state.phase === "receiving";
   const received = state.phase === "received";
 
@@ -94,6 +95,7 @@ export function CccdCheckInPanel({
   if (busy) { title = `Đang đọc chip CCCD${guestSuffix}`; message = `Giữ nguyên thẻ trên máy. Còn ${timeLeft} giây.`; }
   if (received) { title = `Đã đọc CCCD${guestSuffix}`; message = "Tự động nạp thông tin vị trí này. Đang chờ thẻ tiếp theo..."; }
   if (state.phase === "expired") { title = `Lượt quét đã hết hạn${guestSuffix}`; message = "Bấm 'Quét CCCD' để bắt đầu lượt quét mới."; }
+  if (state.phase === "error") { title = "Chưa bắt đầu quét CCCD"; message = ""; }
 
   const error = state.phase === "error" ? state.message : null;
 
@@ -138,7 +140,7 @@ export function CccdCheckInPanel({
             type="button"
             onClick={() => { onCapture(null); autoRequestedForRef.current = undefined; requestScan(); }}
             disabled={!online || busy}
-            className={`min-h-[44px] rounded-xl px-4 py-2 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${received ? "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50" : "bg-blue-700 text-white hover:bg-blue-800"}`}
+            className={`min-h-[44px] rounded-xl px-4 py-2 text-base font-bold transition disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${received ? "border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100" : "bg-blue-700 text-white hover:bg-blue-800"}`}
           >
             {busy ? "Đang chờ CCCD..." : received ? "Quét lại slot này" : "Quét CCCD"}
           </button>

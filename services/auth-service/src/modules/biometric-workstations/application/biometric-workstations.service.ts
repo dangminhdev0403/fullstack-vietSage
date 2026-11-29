@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -13,6 +14,8 @@ import { HotelFeatureEntitlementsService } from "../../property/property-public"
 
 export const BIOMETRIC_CLOCK = Symbol("BIOMETRIC_CLOCK");
 export const BIOMETRIC_SECRET_FACTORY = Symbol("BIOMETRIC_SECRET_FACTORY");
+
+const WORKSTATION_ALREADY_CONNECTED = "Khách sạn đã có trạm máy quét. Hãy ngắt kết nối trạm hiện tại trước khi kết nối trạm mới.";
 
 @Injectable()
 export class BiometricWorkstationsService {
@@ -35,15 +38,29 @@ export class BiometricWorkstationsService {
     }
   }
 
-  async issuePairing(hotelId: string, operatorId: string, ttlSeconds = 300) {
+  async issuePairing(
+    hotelId: string,
+    operatorId: string,
+    options?: { challenge?: string; ttlSeconds?: number } | number,
+  ) {
     await this.assertFeatureEnabled(hotelId);
+    const ttlSeconds =
+      typeof options === "number" ? options : options?.ttlSeconds ?? 300;
+    const challenge = typeof options === "object" ? options?.challenge : undefined;
+
+    const now = this.now();
+    if (challenge && await this.repository.hasBoundWorkstation(hotelId, now)) {
+      throw new ConflictException(WORKSTATION_ALREADY_CONNECTED);
+    }
+
     const code = this.createSecret();
-    const expiresAt = new Date(this.now().getTime() + ttlSeconds * 1_000);
+    const expiresAt = new Date(now.getTime() + ttlSeconds * 1_000);
     await this.repository.createPairing({
       codeHash: hashOpaqueToken(code),
       hotelId,
       operatorId,
       expiresAt,
+      verifierChallenge: challenge ?? null,
     });
     return { code, expiresAt: expiresAt.getTime() };
   }
@@ -60,7 +77,27 @@ export class BiometricWorkstationsService {
       workstationExpiresAt: new Date(pairedAt.getTime() + ttlSeconds * 1_000),
     });
     if (!pairing) throw new NotFoundException("Mã kết nối không hợp lệ hoặc đã hết hạn");
+    if ("conflict" in pairing) throw new ConflictException(WORKSTATION_ALREADY_CONNECTED);
     return { token, hotelId: pairing.hotelId };
+  }
+
+  async enroll(code: string, verifier: string) {
+    if (!code || code.length > 256 || !verifier || verifier.length < 43 || verifier.length > 128) {
+      throw new NotFoundException("Mã kết nối không hợp lệ hoặc đã hết hạn");
+    }
+    const enrolledAt = this.now();
+    const token = this.createSecret();
+    const result = await this.repository.consumeEnrollment({
+      codeHash: hashOpaqueToken(code),
+      consumedAt: enrolledAt,
+      workstationTokenHash: hashOpaqueToken(token),
+      verifier,
+    });
+    if (!result) {
+      throw new NotFoundException("Mã kết nối không hợp lệ hoặc đã hết hạn");
+    }
+    if ("conflict" in result) throw new ConflictException(WORKSTATION_ALREADY_CONNECTED);
+    return { token, hotelId: result.hotelId, workstationId: result.workstationId };
   }
 
   async authenticate(token: string, ttlSeconds = 30 * 24 * 60 * 60) {
@@ -75,10 +112,19 @@ export class BiometricWorkstationsService {
     return workstation;
   }
 
-  async hasOnlineWorkstation(hotelId: string, freshnessMs = 10_000) {
+  async revokeCurrentWorkstation(token: string) {
+    const revokedAt = this.now();
+    const result = await this.repository.revokeWorkstation(hashOpaqueToken(token), revokedAt);
+    if (!result) {
+      throw new UnauthorizedException("Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn");
+    }
+    return { revoked: true, workstationId: result.id, hotelId: result.hotelId };
+  }
+
+  async getWorkstationStatus(hotelId: string, freshnessMs = 10_000) {
     await this.assertFeatureEnabled(hotelId);
     const at = this.now();
-    return this.repository.hasOnlineWorkstation(hotelId, new Date(at.getTime() - freshnessMs), at);
+    return this.repository.getWorkstationStatus(hotelId, new Date(at.getTime() - freshnessMs), at);
   }
 
   disconnectHotel(hotelId: string) {

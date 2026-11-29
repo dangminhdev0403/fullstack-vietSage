@@ -1,4 +1,5 @@
 import { getPrimaryAppRole, hasAppRole } from "@/features/auth/utils/auth-role";
+import { isScannerApprovalPath } from "@/features/auth/utils/login-route";
 import { getWorkspaceDefinition } from "@/features/workspace/config/workspace-registry";
 import { resolveWorkspacePersona } from "@/features/workspace/utils/workspace-context";
 import { type UserRole } from "@/libs/auth";
@@ -55,6 +56,7 @@ function isKnownRedirectPath(pathname: string): boolean {
 
   return (
     pathname === "/" ||
+    isScannerApprovalPath(pathname) ||
     routePolicies.some((policy) => matchesPrefix(pathname, policy.prefix))
   );
 }

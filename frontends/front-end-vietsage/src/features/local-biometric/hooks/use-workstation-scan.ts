@@ -16,6 +16,7 @@ export type WorkstationScanState =
 export function useWorkstationScan(hotelId: string) {
   const [state, setState] = useState<WorkstationScanState>({ phase: "checking" });
   const [pairCode, setPairCode] = useState<string | null>(null);
+  const [workstationStatus, setWorkstationStatus] = useState<{ hotelId: string; bound: boolean; online: boolean } | null>(null);
   
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -37,23 +38,29 @@ export function useWorkstationScan(hotelId: string) {
   const checkStatus = useCallback(async () => {
     try {
       const res = await workstationRepository.getPairingStatus(hotelId);
+      setWorkstationStatus({ hotelId, bound: res.bound || res.online, online: res.online });
       if (res.online) {
-        setState((prev) => (prev.phase === 'checking' || prev.phase === 'offline' ? { phase: 'ready' } : prev));
+        setState((prev) => (prev.phase === 'checking' || prev.phase === 'offline' || prev.phase === 'error' ? { phase: 'ready' } : prev));
         setPairCode(null);
       } else {
-        setState((prev) => (prev.phase === 'checking' || prev.phase === 'ready' ? { phase: 'offline' } : prev));
+        setState((prev) => (prev.phase === 'checking' || prev.phase === 'ready' || prev.phase === 'error' ? { phase: 'offline' } : prev));
       }
     } catch {
-      setState({ phase: 'error', message: 'Failed to check status' });
+      setState((prev) => prev.phase === "checking"
+        ? { phase: "error", message: "Chưa kiểm tra được trạng thái máy quét" }
+        : prev);
     }
   }, [hotelId]);
 
   useEffect(() => {
     const initialCheck = setTimeout(() => void checkStatus(), 0);
+    return () => clearTimeout(initialCheck);
+  }, [checkStatus]);
+
+  useEffect(() => {
     const interval = state.phase === "offline" || pairCode ? 3_000 : 30_000;
     timerRef.current = setInterval(checkStatus, interval);
     return () => {
-      clearTimeout(initialCheck);
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
@@ -73,10 +80,23 @@ export function useWorkstationScan(hotelId: string) {
         scanTimerRef.current = null;
       }
       scanTimerRef.current = setInterval(async () => {
-        if (!currentScanIdRef.current || pollingRef.current) return;
+        if (currentScanIdRef.current !== res.scanRequestId || pollingRef.current) return;
+        const expireScan = () => {
+          setState({ phase: "expired" });
+          currentScanIdRef.current = null;
+          if (scanTimerRef.current) {
+            clearInterval(scanTimerRef.current);
+            scanTimerRef.current = null;
+          }
+        };
+        if (Date.now() >= res.expiresAt) {
+          expireScan();
+          return;
+        }
         pollingRef.current = true;
         try {
-          const scan = await workstationRepository.readScan(currentScanIdRef.current, hotelId);
+          const scan = await workstationRepository.readScan(res.scanRequestId, hotelId);
+          if (currentScanIdRef.current !== res.scanRequestId) return;
           if (scan.status === "received" && scan.payload) {
             setState({ phase: 'received', payload: scan.payload, capturedTransferId: scan.payload.transferId });
             const completedScanId = scan.scanRequestId;
@@ -87,43 +107,36 @@ export function useWorkstationScan(hotelId: string) {
             }
             await workstationRepository.acknowledgeScan(completedScanId, hotelId);
           } else if (Date.now() >= scan.expiresAt) {
-            setState({ phase: 'expired' });
-            currentScanIdRef.current = null;
-            if (scanTimerRef.current) {
-              clearInterval(scanTimerRef.current);
-              scanTimerRef.current = null;
-            }
+            expireScan();
           }
         } catch (error: unknown) {
-          if (error instanceof Error && error.message.includes('hết hạn')) {
-             setState({ phase: 'expired' });
-             currentScanIdRef.current = null;
-             if (scanTimerRef.current) {
-               clearInterval(scanTimerRef.current);
-               scanTimerRef.current = null;
-             }
+          if (
+            currentScanIdRef.current === res.scanRequestId &&
+            (Date.now() >= res.expiresAt || (error as { status?: number } | null)?.status === 404)
+          ) {
+            expireScan();
           }
         } finally {
           pollingRef.current = false;
         }
       }, 750);
-    } catch {
-      setState({ phase: 'error', message: 'Lỗi yêu cầu quét' });
+    } catch (error) {
+      setState({
+        phase: "error",
+        message: error instanceof Error ? error.message : "Không thể bắt đầu quét CCCD",
+      });
     }
   }, [hotelId]);
 
   const createPairing = useCallback(async () => {
-    try {
-      const res = await workstationRepository.createPairing(hotelId);
-      setPairCode(res.code);
-    } catch {
-      // ignore
-    }
+    const res = await workstationRepository.createPairing(hotelId);
+    setPairCode(res.code);
   }, [hotelId]);
 
   const disconnect = useCallback(async () => {
     await workstationRepository.disconnect(hotelId);
     setPairCode(null);
+    setWorkstationStatus({ hotelId, bound: false, online: false });
     setState({ phase: "offline" });
   }, [hotelId]);
 
@@ -149,5 +162,8 @@ export function useWorkstationScan(hotelId: string) {
     };
   }, [clearTimers, hotelId]);
 
-  return { state, pairCode, requestScan, createPairing, disconnect, reset };
+  return {
+    state, pairCode, requestScan, createPairing, disconnect, reset,
+    workstationStatus: workstationStatus?.hotelId === hotelId ? workstationStatus : null,
+  };
 }

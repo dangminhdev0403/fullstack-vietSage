@@ -2,7 +2,7 @@ import "server-only";
 
 import { clampBackendApiLimit, getBackendApiBaseUrl } from "@/core/http/backend-api-config";
 import { HttpError } from "@/core/http/http-error";
-import { toLogSafePayload } from "@/core/http/http-log-redactor";
+import { toLogSafeResponsePayload } from "@/core/http/http-log-redactor";
 import type { HttpMethod, HttpQuery } from "@/core/http/http-client";
 import { isPublicApiPath } from "@/core/http/public-api-paths";
 import { HTTP_HEADER_TENANT_ID } from "@/core/http/tenant-scope";
@@ -84,7 +84,7 @@ function logApiResponse(params: {
 
   log(HTTP_RESPONSE_LOG_PREFIX, {
     ...metadata,
-    response: toLogSafePayload(params.responseBody),
+    response: toLogSafeResponsePayload(pathname, params.responseBody),
   });
 }
 

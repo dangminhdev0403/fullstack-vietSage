@@ -1,3 +1,11 @@
+## 2026-11-30 — VietSage Scanner enrollment and account handoff
+
+- A signed-in operator can approve a desktop scanner for a hotel they can access. The enrollment endpoint exchanges a short-lived, one-use code and its PKCE verifier for a workstation credential.
+- New workstation credentials survive reopening, inactivity and ordinary staff sign-out. The current-workstation endpoint revokes the presented device credential. The legacy pairing path retains its expiration policy.
+- A hotel with a valid connected workstation must explicitly disconnect it before enrolling another one. A conflicting enrollment leaves the current workstation active.
+- Workstation status distinguishes a registered workstation from a live connection, so hotel staff can revoke an offline device. Only one workstation scan can wait for the same hotel at a time. A retransmission of a completed scan confirms the same transfer without overwriting it.
+- Scanner account routes use a separate user session. Trusted browser restoration uses a short-lived one-use ticket. Explicit logout blocks further restoration for the linked session.
+
 ## 2026-11-28 — Service category revenue columns and individual booking lookup
 
 - Revenue book adds serviceCategoryId filtering, ordered active serviceCategories, per-category serviceCategoryRevenues, and otherServiceRevenue for uncategorized or inactive categories. The response includes channelRevenue and removes openingBalance from displayed revenue aggregates.

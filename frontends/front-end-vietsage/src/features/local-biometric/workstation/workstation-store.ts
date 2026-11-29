@@ -9,6 +9,7 @@ type Scan = {
   operatorId: string;
   expiresAt: number;
   payload: IntakePayload | IntakePayloadV2 | null;
+  receivedTransferId?: string;
   claimedBy: string | null;
   source: "workstation" | "mobile";
   status: "waiting" | "claimed" | "received" | "acknowledged" | "discarded";
@@ -66,6 +67,7 @@ export class WorkstationStore {
   }
 
   private createScan(hotelId: string, operatorId: string, ttlSeconds: number, source: Scan["source"]) {
+    this.cleanupExpired();
     const scanRequestId = randomUUID();
     const scan: Scan = {
       scanRequestId,
@@ -78,11 +80,21 @@ export class WorkstationStore {
       status: "waiting",
     };
     this.scans.set(scanRequestId, scan);
+    setTimeout(() => this.cleanupExpired(), Math.max(0, ttlSeconds * 1_000)).unref();
     return { scanRequestId, expiresAt: scan.expiresAt };
   }
 
   requestScan(hotelId: string, operatorId: string, ttlSeconds = 60) {
     return this.createScan(hotelId, operatorId, ttlSeconds, "workstation");
+  }
+
+  requestAvailableWorkstationScan(hotelId: string, operatorId: string) {
+    const now = this.now();
+    const busy = [...this.scans.values()].some((scan) =>
+      scan.hotelId === hotelId && scan.source === "workstation" && scan.expiresAt > now &&
+      (scan.status === "waiting" || scan.status === "claimed"),
+    );
+    return busy ? null : this.requestScan(hotelId, operatorId);
   }
 
   requestMobileScan(hotelId: string, operatorId: string, ttlSeconds = 120) {
@@ -154,8 +166,16 @@ export class WorkstationStore {
 
   completeWorkstation(hotelId: string, workstationId: string, scanRequestId: string, payload: IntakePayload | IntakePayloadV2) {
     const scan = this.scans.get(scanRequestId);
-    if (!scan || scan.hotelId !== hotelId || scan.claimedBy !== workstationId || this.now() >= scan.expiresAt || scan.status !== "claimed") return false;
+    if (
+      !scan || scan.source !== "workstation" || scan.hotelId !== hotelId ||
+      scan.claimedBy !== workstationId || this.now() >= scan.expiresAt
+    ) return false;
+    if (scan.status === "received" || scan.status === "acknowledged") {
+      return (scan.receivedTransferId ?? scan.payload?.transferId) === payload.transferId;
+    }
+    if (scan.status !== "claimed") return false;
     scan.payload = payload;
+    scan.receivedTransferId = payload.transferId;
     scan.status = "received";
     return true;
   }

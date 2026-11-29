@@ -1,11 +1,13 @@
 import type { NextAuthConfig } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 
+import { getToken } from "@auth/core/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { z } from "zod";
 
 import { AuthServiceError } from "@/features/auth/service/auth-service";
 import { authService } from "@/features/auth/service/auth-service-instance";
+import { resolveSessionCookiePolicy } from "@/libs/auth-cookie-policy";
 import { resolveAuthSecret } from "@/libs/auth-secret";
 
 export type UserRole = "admin" | "tenant_owner" | "staff" | "guest";
@@ -26,13 +28,22 @@ type SessionTokenUpdate = {
   authError?: unknown;
 };
 
-const credentialsSchema = z.object({
+const standardCredentialsSchema = z.object({
   email: z
     .string()
     .transform((val) => val.replace(/\s+/g, ""))
     .pipe(z.string().email()),
   password: z.string().min(8),
 });
+
+const scannerRestoreCredentialsSchema = z.object({
+  scannerRestoreTicket: z.string().min(16),
+});
+
+const credentialsSchema = z.union([
+  standardCredentialsSchema,
+  scannerRestoreCredentialsSchema,
+]);
 
 function toMinimalJwtToken(token: JWT): JWT {
   const minimalToken: JWT = {};
@@ -119,17 +130,37 @@ export const authOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         const parsed = credentialsSchema.safeParse(credentials);
         if (!parsed.success) {
           return null;
         }
 
         try {
-          const result = await authService.login({
-            email: parsed.data.email.toLowerCase(),
-            password: parsed.data.password,
-          });
+          let result;
+          if ("scannerRestoreTicket" in parsed.data) {
+            const { cookies } = await import("next/headers");
+            const consentCookie = (await cookies()).get("vs_scanner_consent_proof")?.value;
+            const secret = resolveAuthSecret();
+            if (!consentCookie || !secret) return null;
+
+            const browserSession = await getToken({
+              req: { headers: request.headers },
+              secret,
+              ...resolveSessionCookiePolicy(request.headers),
+            });
+            if (browserSession?.userId || browserSession?.sub) return null;
+
+            result = await authService.restoreScannerSession(
+              parsed.data.scannerRestoreTicket,
+              consentCookie,
+            );
+          } else {
+            result = await authService.login({
+              email: parsed.data.email.toLowerCase(),
+              password: parsed.data.password,
+            });
+          }
 
           const user: AuthorizedUser = {
             id: result.identity.id,
@@ -144,7 +175,19 @@ export const authOptions = {
         } catch (error) {
           if (
             error instanceof AuthServiceError &&
-            error.code === "INVALID_CREDENTIALS"
+            (error.code === "INVALID_CREDENTIALS" || error.code === "UNAUTHORIZED")
+          ) {
+            return null;
+          }
+
+          if (
+            error &&
+            typeof error === "object" &&
+            "status" in error &&
+            (error.status === 400 ||
+              error.status === 401 ||
+              error.status === 403 ||
+              error.status === 409)
           ) {
             return null;
           }
@@ -204,6 +247,9 @@ export const authOptions = {
   },
   events: {
     async signOut(message) {
+      const { cookies } = await import("next/headers");
+      (await cookies()).delete("vs_scanner_consent_proof");
+
       const token = "token" in message ? message.token : null;
       const accessToken =
         typeof token?.accessToken === "string" ? token.accessToken : null;
@@ -211,7 +257,16 @@ export const authOptions = {
         return;
       }
 
-      await authService.logout(accessToken);
+      if (await authService.logout(accessToken)) return;
+
+      if (typeof token?.refreshToken === "string") {
+        try {
+          const renewed = await authService.refresh(token.refreshToken, crypto.randomUUID());
+          await authService.logout(renewed.accessToken);
+        } catch {
+          // An expired or already revoked refresh token cannot establish a new session.
+        }
+      }
     },
   },
 } satisfies NextAuthConfig;

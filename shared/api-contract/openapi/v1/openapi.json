@@ -15542,11 +15542,55 @@
       "post": {
         "operationId": "BiometricWorkstationsController_pair",
         "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "Mã ghép nối một lần"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
           }
         },
+        "responses": {
+          "201": {
+            "description": "Ghép nối thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string"
+                    },
+                    "hotelId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Mã ghép nối không hợp lệ"
+          },
+          "404": {
+            "description": "Mã kết nối không hợp lệ hoặc đã hết hạn"
+          },
+          "409": {
+            "description": "Khách sạn đã có trạm máy quét"
+          }
+        },
+        "summary": "Ghép nối trạm sinh trắc học bằng mã dùng một lần (legacy)",
         "tags": [
           "biometric-workstations"
         ]
@@ -15567,9 +15611,33 @@
         ],
         "responses": {
           "201": {
-            "description": ""
+            "description": "Xác thực thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "hotelId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn"
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xác thực credential trạm sinh trắc học",
         "tags": [
           "biometric-workstations"
         ]
@@ -15588,9 +15656,48 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "challenge": {
+                    "type": "string",
+                    "description": "Mã thử thách PKCE S256 challenge (43 ký tự base64url)"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": ""
+            "description": "Cấp mã ghép nối thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "description": "Mã ghép nối"
+                    },
+                    "expiresAt": {
+                      "type": "number",
+                      "description": "Thời điểm hết hạn (epoch ms)"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dữ liệu yêu cầu không hợp lệ"
+          },
+          "409": {
+            "description": "Khách sạn đã có trạm máy quét"
           }
         },
         "security": [
@@ -15598,6 +15705,7 @@
             "bearer": []
           }
         ],
+        "summary": "Cấp mã ghép nối trạm sinh trắc học",
         "tags": [
           "biometric-workstations"
         ]
@@ -15618,7 +15726,26 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Trạng thái trực tuyến của trạm",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "bound": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "online",
+                    "bound"
+                  ]
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15626,6 +15753,7 @@
             "bearer": []
           }
         ],
+        "summary": "Kiểm tra trạng thái trạm sinh trắc học",
         "tags": [
           "biometric-workstations"
         ]
@@ -15646,7 +15774,22 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "Thu hồi thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "disconnected": {
+                      "type": "boolean"
+                    },
+                    "revoked": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -15654,6 +15797,7 @@
             "bearer": []
           }
         ],
+        "summary": "Thu hồi kết nối trạm sinh trắc học theo khách sạn",
         "tags": [
           "biometric-workstations"
         ]
@@ -23114,6 +23258,656 @@
         },
         "tags": [
           "housekeeping"
+        ]
+      }
+    },
+    "/auth/scanner/account/authorize": {
+      "post": {
+        "operationId": "ScannerAuthController_authorize",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 65535,
+                    "example": 45678,
+                    "description": "Cổng loopback cục bộ của Windows Scanner"
+                  },
+                  "state": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{8,255}$",
+                    "description": "Chuỗi trạng thái chống CSRF"
+                  },
+                  "challenge": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "PKCE S256 code challenge"
+                  },
+                  "trustedConsent": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Cấp quyền tin cậy máy tính quét này"
+                  }
+                },
+                "required": [
+                  "port",
+                  "state",
+                  "challenge"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi cấp mã xác thực scanner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Cấp mã xác thực scanner thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "example": "auth_code_xyz"
+                        },
+                        "redirectUrl": {
+                          "type": "string",
+                          "example": "http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=..."
+                        },
+                        "consentProof": {
+                          "type": "string",
+                          "description": "Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền."
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "redirectUrl",
+                        "consentProof"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/exchange": {
+      "post": {
+        "operationId": "ScannerAuthController_exchange",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "auth_code_xyz"
+                  },
+                  "verifier": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._~-]{43,128}$"
+                  }
+                },
+                "required": [
+                  "code",
+                  "verifier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi đổi mã scanner lấy token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đổi mã scanner lấy token thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "accessTokenExpiresAt": {
+                          "type": "integer",
+                          "description": "Thời điểm hết hạn, mili giây Unix."
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        }
+                      },
+                      "required": [
+                        "accessToken",
+                        "refreshToken",
+                        "accessTokenExpiresAt",
+                        "email"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/refresh": {
+      "post": {
+        "operationId": "ScannerAuthController_refresh",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "refreshToken": {
+                    "type": "string",
+                    "example": "vsr_refresh_token_xyz"
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "example": "idemp_123"
+                  }
+                },
+                "required": [
+                  "refreshToken"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi làm mới token scanner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Làm mới token scanner thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "accessTokenExpiresAt": {
+                          "type": "integer",
+                          "description": "Thời điểm hết hạn, mili giây Unix."
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        }
+                      },
+                      "required": [
+                        "accessToken",
+                        "refreshToken",
+                        "accessTokenExpiresAt",
+                        "email"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account": {
+      "delete": {
+        "operationId": "ScannerAuthController_logout",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi đăng xuất scanner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đăng xuất tài khoản scanner thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "success": {
+                          "type": "boolean",
+                          "example": true
+                        }
+                      },
+                      "required": [
+                        "success"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/web-ticket": {
+      "post": {
+        "operationId": "ScannerAuthController_createWebTicket",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi tạo vé khôi phục phiên web",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Tạo vé khôi phục phiên web thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "URL VietSage với vé khôi phục dùng một lần trong fragment."
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/restore": {
+      "post": {
+        "operationId": "ScannerAuthController_restore",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticket": {
+                    "type": "string",
+                    "example": "ticket_xyz"
+                  },
+                  "consentProof": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "ticket",
+                  "consentProof"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bao phản hồi khôi phục phiên web từ scanner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Khôi phục phiên web từ scanner thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "accessToken": {
+                          "type": "string"
+                        },
+                        "refreshToken": {
+                          "type": "string"
+                        },
+                        "accessTokenExpiresAt": {
+                          "type": "integer",
+                          "description": "Thời điểm hết hạn, mili giây Unix."
+                        },
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        },
+                        "userId": {
+                          "type": "string"
+                        },
+                        "roleId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accessToken",
+                        "refreshToken",
+                        "accessTokenExpiresAt",
+                        "email",
+                        "userId",
+                        "roleId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/biometric-workstations/enroll": {
+      "post": {
+        "operationId": "BiometricWorkstationsController_enroll",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "description": "Mã kết nối trạm quét"
+                  },
+                  "verifier": {
+                    "type": "string",
+                    "description": "Mã xác thực PKCE S256 verifier (43-128 ký tự)"
+                  }
+                },
+                "required": [
+                  "code",
+                  "verifier"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đăng ký trạm quét thành công, trả về chứng thực bền vững",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "description": "Mã token trạm quét bền vững"
+                    },
+                    "hotelId": {
+                      "type": "string",
+                      "description": "ID khách sạn được ủy quyền"
+                    },
+                    "workstationId": {
+                      "type": "string",
+                      "description": "ID trạm quét"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dữ liệu đăng ký không hợp lệ"
+          },
+          "404": {
+            "description": "Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng"
+          },
+          "409": {
+            "description": "Khách sạn đã có trạm máy quét"
+          }
+        },
+        "summary": "Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier",
+        "tags": [
+          "biometric-workstations"
+        ]
+      }
+    },
+    "/biometric-workstations/current": {
+      "delete": {
+        "operationId": "BiometricWorkstationsController_revokeCurrent",
+        "parameters": [
+          {
+            "name": "authorization",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thu hồi thành công",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "boolean"
+                    },
+                    "workstationId": {
+                      "type": "string"
+                    },
+                    "hotelId": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Thu hồi kết nối trạm sinh trắc học hiện tại",
+        "tags": [
+          "biometric-workstations"
         ]
       }
     }
