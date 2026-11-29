@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import {
   showConfirmDialog,
   showErrorAlert,
@@ -51,6 +51,7 @@ const emptyHotelForm: HotelFormState = {
 };
 
 type FormMode = "create" | "edit";
+type HotelDialogTab = "basic" | "features";
 
 const createHotelFormSchema = z.object({
   tenantId: z.string().trim().min(1, "Vui lòng chọn tổ chức."),
@@ -198,13 +199,18 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
   const [query, setQuery] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
+  const [activeTab, setActiveTab] = useState<HotelDialogTab>("basic");
   const [editingHotel, setEditingHotel] = useState<Hotel | null>(null);
   const [form, setForm] = useState(emptyHotelForm);
   const [isSaving, setIsSaving] = useState(false);
   const [loadingHotelId, setLoadingHotelId] = useState<string | null>(null);
+  const basicTabRef = useRef<HTMLButtonElement | null>(null);
+  const featuresTabRef = useRef<HTMLButtonElement | null>(null);
   const updateGoogleSheetConfig = useAdminGoogleSheetConfig(
     editingHotel?.id ?? "not-selected",
   );
+  const showFeaturesTab =
+    formMode === "edit" && canManageFeatures && Boolean(editingHotel);
 
   const tenantOptions = useMemo(() => buildTenantOptions(initialTenantOwners), [initialTenantOwners]);
   const hasTenantOptions = tenantOptions.length > 0;
@@ -232,6 +238,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
     }
 
     setFormMode("create");
+    setActiveTab("basic");
     setEditingHotel(null);
     setForm({ ...emptyHotelForm, tenantId: tenantOptions[0]?.id ?? "" });
     setIsDialogOpen(true);
@@ -244,6 +251,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
         method: "GET",
       });
       setFormMode("edit");
+      setActiveTab("basic");
       setEditingHotel(detail);
       setForm(hotelToForm(detail));
       setIsDialogOpen(true);
@@ -268,8 +276,37 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
 
     setIsDialogOpen(false);
     setFormMode("create");
+    setActiveTab("basic");
     setEditingHotel(null);
     setForm(emptyHotelForm);
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    let nextTab: HotelDialogTab;
+    if (event.key === "Home") {
+      nextTab = "basic";
+    } else if (event.key === "End") {
+      nextTab = "features";
+    } else {
+      nextTab = activeTab === "basic" ? "features" : "basic";
+    }
+
+    setActiveTab(nextTab);
+    if (nextTab === "basic") {
+      basicTabRef.current?.focus();
+    } else {
+      featuresTabRef.current?.focus();
+    }
   }
 
   async function submitHotel(event: FormEvent<HTMLFormElement>) {
@@ -345,6 +382,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
       });
       setIsDialogOpen(false);
       setFormMode("create");
+      setActiveTab("basic");
       setEditingHotel(null);
       setForm(emptyHotelForm);
       await showSuccessAlert(
@@ -487,117 +525,242 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
       </section>
 
       {isDialogOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <form onSubmit={submitHotel} className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-8 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-6 flex items-start justify-between gap-4 border-b border-slate-100 pb-5 dark:border-slate-800">
-              <div>
-                <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-                  {formMode === "create" ? "Tạo khách sạn mới" : "Cập nhật khách sạn"}
-                </h2>
-                <p className="mt-1.5 text-sm font-semibold text-slate-500 dark:text-slate-400">
-                  {formMode === "create" ? "Khách sạn sẽ được phân quyền quản lý dưới Tổ chức đã chọn." : "Cập nhật cấu hình chi tiết khách sạn."}
-                </p>
-              </div>
-              <button type="button" onClick={closeDialog} className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800" aria-label="Đóng">
-                <VsIcon name="close" className="text-2xl" />
-              </button>
-            </div>
-
-            <div className="grid gap-5 md:grid-cols-2">
-              {formMode === "create" ? (
-                <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
-                  Tổ chức sở hữu
-                  <select
-                    value={form.tenantId}
-                    onChange={(event) => setForm((current) => ({ ...current, tenantId: event.target.value }))}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="hotel-dialog-title"
+        >
+          <div
+            className={`flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 ${
+              showFeaturesTab ? "sm:h-[min(760px,90vh)]" : ""
+            }`}
+          >
+            <div className="shrink-0 border-b border-slate-200 bg-white px-6 pt-6 dark:border-slate-800 dark:bg-slate-900 sm:px-8">
+              <div className={`flex items-start justify-between gap-4 ${showFeaturesTab ? "pb-4" : "pb-5"}`}>
+                <div className="min-w-0">
+                  <h2
+                    id="hotel-dialog-title"
+                    className="text-balance text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white"
                   >
-                    {tenantOptions.map((tenant) => (
-                      <option key={tenant.id} value={tenant.id}>
-                        {formatTenantDisplayName(tenant.name, tenant.code)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
-
-              <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
-                Tên khách sạn
-                <input
-                  value={form.name}
-                  onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-                  placeholder="Ví dụ: Khách sạn Grand Saigon"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </label>
-
-
-              {formMode === "edit" ? (
-                <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
-                  Trạng thái hoạt động
-                  <select
-                    value={form.status}
-                    onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as HotelFormState["status"] }))}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value="ACTIVE">Đang hoạt động</option>
-                    <option value="DISABLED">Tạm ngưng</option>
-                  </select>
-                </label>
-              ) : null}
-
-              <details
-                open={Boolean(form.googleSheetUrl)}
-                className="group md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4 transition-all dark:border-slate-700 dark:bg-slate-800/40"
-              >
-                <summary className="cursor-pointer text-sm font-semibold text-slate-700 select-none flex items-center justify-between dark:text-slate-200">
-                  <span className="flex items-center gap-2">
-                    <VsIcon name="table_chart" className="text-base text-emerald-600" />
-                    Tùy chọn nâng cao: Tích hợp Google Sheets
-                  </span>
-                  <span className="text-xs text-slate-400 group-open:rotate-180 transition-transform">▼</span>
-                </summary>
-                <div className="mt-3 space-y-2">
-                  <input
-                    type="url"
-                    value={form.googleSheetUrl}
-                    onChange={(event) => setForm((current) => ({ ...current, googleSheetUrl: event.target.value }))}
-                    placeholder="https://docs.google.com/spreadsheets/d/.../edit"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                  <span className="block text-xs font-normal text-slate-500">
-                    {formMode === "create"
-                      ? "Có thể để trống và cấu hình sau. Nếu nhập, hệ thống sẽ kiểm tra quyền truy cập trước khi tạo."
-                      : "Để trống để ngắt kết nối. Hệ thống kiểm tra quyền truy cập trước khi lưu."}
-                  </span>
+                    {formMode === "create" ? "Tạo khách sạn mới" : "Cập nhật khách sạn"}
+                  </h2>
+                  {formMode === "edit" && editingHotel ? (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {editingHotel.name}
+                      </span>
+                      {editingHotel.code ? (
+                        <span className="whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {editingHotel.code}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-              </details>
+                <button
+                  type="button"
+                  onClick={closeDialog}
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d]/40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  aria-label="Đóng"
+                >
+                  <VsIcon name="close" className="text-2xl" />
+                </button>
+              </div>
 
-              {formMode === "edit" ? <div className="md:col-span-2"><LocationFields value={form} onChange={(location) => setForm((current) => ({ ...current, ...location }))} /></div> : null}
-
-              {canManageFeatures && editingHotel ? <div className="md:col-span-2"><HotelFeaturesSection hotelId={editingHotel.id} hotelName={editingHotel.name} /></div> : null}
-
-
+              {showFeaturesTab ? (
+                <div
+                  role="tablist"
+                  aria-label="Phân mục cập nhật khách sạn"
+                  className="-mb-px flex items-center gap-1 overflow-x-auto"
+                >
+                  <button
+                    ref={basicTabRef}
+                    id="hotel-dialog-tab-basic"
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "basic"}
+                    aria-controls="hotel-dialog-panel-basic"
+                    tabIndex={activeTab === "basic" ? 0 : -1}
+                    onClick={() => setActiveTab("basic")}
+                    onKeyDown={handleTabKeyDown}
+                    className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#24473d]/40 sm:text-base ${
+                      activeTab === "basic"
+                        ? "border-[#24473d] bg-[#24473d]/[0.06] text-[#24473d] dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-300"
+                        : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                    }`}
+                  >
+                    <VsIcon name="hotel" className="text-lg" />
+                    Thông tin cơ bản
+                  </button>
+                  <button
+                    ref={featuresTabRef}
+                    id="hotel-dialog-tab-features"
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "features"}
+                    aria-controls="hotel-dialog-panel-features"
+                    tabIndex={activeTab === "features" ? 0 : -1}
+                    onClick={() => setActiveTab("features")}
+                    onKeyDown={handleTabKeyDown}
+                    className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#24473d]/40 sm:text-base ${
+                      activeTab === "features"
+                        ? "border-[#24473d] bg-[#24473d]/[0.06] text-[#24473d] dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-300"
+                        : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                    }`}
+                  >
+                    <VsIcon name="tune" className="text-lg" />
+                    Tính năng
+                  </button>
+                </div>
+              ) : null}
             </div>
 
-            <div className="mt-8 flex items-center justify-end gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={closeDialog}
-                disabled={isSaving}
-                className="rounded-xl border border-slate-300 px-5 py-3 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
+              <div
+                id="hotel-dialog-panel-basic"
+                role={showFeaturesTab ? "tabpanel" : undefined}
+                aria-labelledby={showFeaturesTab ? "hotel-dialog-tab-basic" : undefined}
+                hidden={showFeaturesTab && activeTab !== "basic"}
+                className={showFeaturesTab && activeTab !== "basic" ? "hidden" : undefined}
               >
-                Hủy
-              </button>
-              <button
-                type="submit"
-                disabled={isSaving || (formMode === "create" && !hasTenantOptions)}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-500 active:scale-98 disabled:opacity-50"
-              >
-                {isSaving ? "Đang lưu..." : "Lưu thay đổi"}
-              </button>
+                <form
+                  id="hotel-admin-form"
+                  onSubmit={submitHotel}
+                  className="grid gap-5 md:grid-cols-2"
+                >
+                  {formMode === "create" ? (
+                    <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300 md:col-span-2">
+                      Tổ chức sở hữu
+                      <select
+                        value={form.tenantId}
+                        onChange={(event) => setForm((current) => ({ ...current, tenantId: event.target.value }))}
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      >
+                        {tenantOptions.map((tenant) => (
+                          <option key={tenant.id} value={tenant.id}>
+                            {formatTenantDisplayName(tenant.name, tenant.code)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+
+                  <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                    Tên khách sạn
+                    <input
+                      value={form.name}
+                      onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                      placeholder="Ví dụ: Khách sạn Grand Saigon"
+                      className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </label>
+
+                  {formMode === "edit" ? (
+                    <label className="space-y-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+                      Trạng thái hoạt động
+                      <select
+                        value={form.status}
+                        onChange={(event) => setForm((current) => ({ ...current, status: event.target.value as HotelFormState["status"] }))}
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      >
+                        <option value="ACTIVE">Đang hoạt động</option>
+                        <option value="DISABLED">Tạm ngưng</option>
+                      </select>
+                    </label>
+                  ) : null}
+
+                  <details
+                    open={Boolean(form.googleSheetUrl)}
+                    className="group md:col-span-2 rounded-xl border border-slate-200 bg-slate-50/50 p-4 transition-all dark:border-slate-700 dark:bg-slate-800/40"
+                  >
+                    <summary className="cursor-pointer text-sm font-semibold text-slate-700 select-none flex items-center justify-between dark:text-slate-200">
+                      <span className="flex items-center gap-2">
+                        <VsIcon name="table_chart" className="text-base text-emerald-600" />
+                        Tùy chọn nâng cao: Tích hợp Google Sheets
+                      </span>
+                      <span className="text-xs text-slate-400 group-open:rotate-180 transition-transform">▼</span>
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      <input
+                        type="url"
+                        value={form.googleSheetUrl}
+                        onChange={(event) => setForm((current) => ({ ...current, googleSheetUrl: event.target.value }))}
+                        placeholder="https://docs.google.com/spreadsheets/d/.../edit"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-medium text-slate-900 outline-none transition-all focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      />
+                      <span className="block text-pretty text-xs font-normal text-slate-500 dark:text-slate-400">
+                        {formMode === "create"
+                          ? "Có thể để trống và cấu hình sau. Nếu nhập, hệ thống sẽ kiểm tra quyền truy cập trước khi tạo."
+                          : "Để trống để ngắt kết nối. Hệ thống kiểm tra quyền truy cập trước khi lưu."}
+                      </span>
+                    </div>
+                  </details>
+
+                  {formMode === "edit" ? (
+                    <div className="md:col-span-2">
+                      <LocationFields
+                        value={form}
+                        onChange={(location) => setForm((current) => ({ ...current, ...location }))}
+                      />
+                    </div>
+                  ) : null}
+                </form>
+              </div>
+
+              {showFeaturesTab && editingHotel ? (
+                <div
+                  id="hotel-dialog-panel-features"
+                  role="tabpanel"
+                  aria-labelledby="hotel-dialog-tab-features"
+                  hidden={activeTab !== "features"}
+                  className={activeTab !== "features" ? "hidden" : undefined}
+                >
+                  <HotelFeaturesSection
+                    hotelId={editingHotel.id}
+                    hotelName={editingHotel.name}
+                    embeddedInTab
+                  />
+                </div>
+              ) : null}
             </div>
-          </form>
+
+            <div className="shrink-0 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/90 sm:px-8">
+              {showFeaturesTab && activeTab === "features" ? (
+                <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+                  <p className="text-pretty text-sm text-slate-500 dark:text-slate-400">
+                    Thay đổi tính năng được áp dụng ngay sau khi xác nhận.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={closeDialog}
+                    className="min-h-11 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d]/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={closeDialog}
+                    disabled={isSaving}
+                    className="min-h-11 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    form="hotel-admin-form"
+                    disabled={isSaving || (formMode === "create" && !hasTenantOptions)}
+                    className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 transition-colors hover:bg-emerald-500 active:scale-98 disabled:opacity-50"
+                  >
+                    {isSaving ? "Đang lưu..." : "Lưu thay đổi"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       ) : null}
     </div>
