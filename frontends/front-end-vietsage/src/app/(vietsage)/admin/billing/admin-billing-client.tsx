@@ -835,112 +835,146 @@ export function AdminBillingClient({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Công nợ còn lại */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => {
             handleTabChange("invoices");
             setStatusFilter("UNPAID");
           }}
-          className="group cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:border-amber-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTabChange("invoices");
+              setStatusFilter("UNPAID");
+            }
+          }}
+          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-amber-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Công nợ còn lại
               </p>
-              <p className="mt-2.5 text-2xl font-extrabold tabular-nums tracking-tight text-amber-600 dark:text-amber-400">
+              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-amber-600 dark:text-amber-400">
                 {Number(summary?.outstandingAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-sm font-bold text-amber-600/70">VND</span>
+                <span className="ml-1 text-xs font-bold text-amber-600/70">VND</span>
               </p>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Phí đã chốt:{" "}
                 <span className="font-semibold text-slate-700 dark:text-slate-300">
                   {Number(summary?.finalizedAmount ?? 0).toLocaleString("vi-VN")} đ
                 </span>
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-500 dark:bg-amber-950/50 dark:text-amber-400">
-              <VsIcon name="pending_actions" className="text-xl" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-500 dark:bg-amber-950/50 dark:text-amber-400">
+              <VsIcon name="pending_actions" className="text-base" />
             </span>
           </div>
         </div>
 
         {/* Card 2: Quá hạn thu hồi */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => {
             handleTabChange("invoices");
             setStatusFilter("OVERDUE");
           }}
-          className="group cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:border-red-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTabChange("invoices");
+              setStatusFilter("OVERDUE");
+            }
+          }}
+          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-red-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-red-500/30 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Quá hạn thu hồi
               </p>
-              <p className="mt-2.5 text-2xl font-extrabold tabular-nums tracking-tight text-red-600 dark:text-red-400">
+              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-red-600 dark:text-red-400">
                 {Number(summary?.overdueAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-sm font-bold text-red-600/70">VND</span>
+                <span className="ml-1 text-xs font-bold text-red-600/70">VND</span>
               </p>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 <span className="font-semibold text-slate-700 dark:text-slate-300">
                   {summary?.overduePeriodCount ?? 0} kỳ
                 </span>{" "}
                 cần ưu tiên thu hồi
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-500 dark:bg-red-950/50 dark:text-red-400">
-              <VsIcon name="warning" className="text-xl" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-500 dark:bg-red-950/50 dark:text-red-400">
+              <VsIcon name="warning" className="text-base" />
             </span>
           </div>
         </div>
 
         {/* Card 3: Đã thu */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => {
             handleTabChange("invoices");
             setStatusFilter("PAID");
           }}
-          className="group cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:border-emerald-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTabChange("invoices");
+              setStatusFilter("PAID");
+            }
+          }}
+          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-emerald-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Đã thu
               </p>
-              <p className="mt-2.5 text-2xl font-extrabold tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">
+              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">
                 {Number(summary?.collectedAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-sm font-bold text-emerald-600/70">VND</span>
+                <span className="ml-1 text-xs font-bold text-emerald-600/70">VND</span>
               </p>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Ghi nhận thanh toán thực tế
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-400">
-              <VsIcon name="payments" className="text-xl" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-400">
+              <VsIcon name="payments" className="text-base" />
             </span>
           </div>
         </div>
 
         {/* Card 4: Hợp đồng Active */}
         <div
+          role="button"
+          tabIndex={0}
           onClick={() => handleTabChange("contracts")}
-
-          className="group cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition-all hover:border-blue-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              handleTabChange("contracts");
+            }
+          }}
+          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-blue-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-slate-800 dark:bg-slate-900"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Hợp đồng hoạt động
               </p>
-              <p className="mt-2.5 text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white">
+              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
                 {summary?.activeContracts ?? 0}
-                <span className="ml-1 text-sm font-bold text-slate-500">khách sạn</span>
+                <span className="ml-1 text-xs font-bold text-slate-500">khách sạn</span>
               </p>
-              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Đang tính phí theo lượt check-in
               </p>
             </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-500 dark:bg-blue-950/50 dark:text-blue-400">
-              <VsIcon name="description" className="text-xl" />
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-500 dark:bg-blue-950/50 dark:text-blue-400">
+              <VsIcon name="description" className="text-base" />
             </span>
           </div>
         </div>
@@ -1610,60 +1644,60 @@ export function AdminBillingClient({
       {activeTab === "localmate" && (
         <div className="space-y-6">
           {/* Header & KPI Summary */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/60 to-white p-5 shadow-sm dark:border-teal-900/60 dark:bg-slate-900">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-teal-200/80 bg-gradient-to-br from-teal-50/60 to-white p-3.5 sm:p-4 shadow-2xs dark:border-teal-900/60 dark:bg-slate-900">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                  <p className="text-sm font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
                     Phí VietSage thu
                   </p>
-                  <p className="mt-2 text-3xl font-extrabold text-teal-900 dark:text-white">
+                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-teal-900 dark:text-white">
                     {localMateFeeRate}%
                   </p>
                 </div>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-md shadow-teal-600/20">
-                  <VsIcon name="payments" className="text-2xl" />
+                <span className="flex size-9 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
+                  <VsIcon name="payments" className="text-lg" />
                 </span>
               </div>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Hoa hồng trích từ mỗi booking tour hoàn thành
               </p>
             </div>
 
-            <div className="rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/60 to-white p-5 shadow-sm dark:border-emerald-900/60 dark:bg-slate-900">
+            <div className="rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/60 to-white p-3.5 sm:p-4 shadow-2xs dark:border-emerald-900/60 dark:bg-slate-900">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     LocalMate thực nhận
                   </p>
-                  <p className="mt-2 text-3xl font-extrabold text-emerald-900 dark:text-white">
+                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-emerald-900 dark:text-white">
                     {100 - localMateFeeRate}%
                   </p>
                 </div>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/20">
-                  <VsIcon name="handshake" className="text-2xl" />
+                <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                  <VsIcon name="handshake" className="text-lg" />
                 </span>
               </div>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Thu nhập ròng chuyển về ví Hướng dẫn viên
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     Phạm vi áp dụng
                   </p>
-                  <p className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
+                  <p className="mt-1.5 text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
                     Toàn sàn LocalMate
                   </p>
                 </div>
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  <VsIcon name="explore" className="text-2xl" />
+                <span className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <VsIcon name="explore" className="text-lg" />
                 </span>
               </div>
-              <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Độc lập với Marketplace &amp; SaaS khách sạn
               </p>
             </div>

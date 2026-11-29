@@ -454,82 +454,64 @@ export function HotelReportsWorkspaceClient({
       />
 
       {activeTab === "overview" && (
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Total Revenue */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm md:p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+        <section
+          aria-label="Chỉ số hiệu quả vận hành cốt lõi"
+          className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 print:hidden"
+        >
+          {/* Total Revenue */}
+          <article className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               Tổng doanh thu trong kỳ
             </span>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <VsIcon name="payments" className="text-xl" />
+            <p className="mt-1.5 text-lg font-bold tracking-tight text-slate-900 tabular-nums sm:text-xl dark:text-white">
+              {formatVnd(summary.totalRevenue)}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2 text-xs font-medium text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-400">
+              <span>Tiền phòng: <strong className="text-slate-900 dark:text-slate-200">{formatVnd(summary.roomRevenue)}</strong></span>
+              <span>Dịch vụ: <strong className="text-slate-900 dark:text-slate-200">{formatVnd(summary.serviceRevenue)}</strong></span>
             </div>
-          </div>
-          <p className="mt-3 text-2xl font-black tracking-tight text-slate-900 md:text-3xl tabular-nums dark:text-white">
-            {formatVnd(summary.totalRevenue)}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-sm font-medium text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-400">
-            <span>Tiền phòng: <strong className="text-slate-900 dark:text-slate-200">{formatVnd(summary.roomRevenue)}</strong></span>
-            <span>Dịch vụ: <strong className="text-slate-900 dark:text-slate-200">{formatVnd(summary.serviceRevenue)}</strong></span>
-          </div>
-        </article>
+          </article>
 
-        {/* ADR (Average Daily Rate) */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm md:p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+          {/* ADR (Average Daily Rate) */}
+          <article className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               Giá bán bình quân (ADR)
             </span>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
-              <VsIcon name="trending_up" className="text-xl" />
-            </div>
-          </div>
-          <p className="mt-3 text-2xl font-black tracking-tight text-blue-700 md:text-3xl tabular-nums dark:text-blue-400">
-            {formatVnd(summary.adr)}
-          </p>
-          <p className="mt-3 border-t border-slate-100 pt-2.5 text-sm text-slate-600 text-pretty dark:border-slate-800 dark:text-slate-400">
-            Bình quân trên <strong className="text-slate-900 dark:text-slate-200">{summary.totalRoomNights} đêm phòng</strong> đã sử dụng.
-          </p>
-        </article>
+            <p className="mt-1.5 text-lg font-bold tracking-tight text-blue-700 tabular-nums sm:text-xl dark:text-blue-400">
+              {formatVnd(summary.adr)}
+            </p>
+            <p className="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-600 text-pretty dark:border-slate-800 dark:text-slate-400">
+              Bình quân trên <strong className="text-slate-900 dark:text-slate-200">{summary.totalRoomNights} đêm phòng</strong> đã sử dụng.
+            </p>
+          </article>
 
-        {/* OCC (Occupancy Rate) */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm md:p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+          {/* OCC (Occupancy Rate) */}
+          <article className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               Công suất phòng (OCC)
             </span>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
-              <VsIcon name="bed" className="text-xl" />
+            <p className="mt-1.5 text-lg font-bold tracking-tight text-purple-700 tabular-nums sm:text-xl dark:text-purple-400">
+              {formatPercent(summary.occupancyRate)}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2 text-xs font-medium text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-400">
+              <span>Hiện tại: <strong className="text-purple-700 dark:text-purple-300">{formatPercent(summary.currentOccupancyRate)}</strong></span>
+              <span>Đang ở: <strong className="text-slate-900 dark:text-slate-200">{summary.occupiedRoomsNow}/{summary.totalRooms} phòng</strong></span>
             </div>
-          </div>
-          <p className="mt-3 text-2xl font-black tracking-tight text-purple-700 md:text-3xl tabular-nums dark:text-purple-400">
-            {formatPercent(summary.occupancyRate)}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-sm font-medium text-slate-600 tabular-nums dark:border-slate-800 dark:text-slate-400">
-            <span>Hiện tại: <strong className="text-purple-700 dark:text-purple-300">{formatPercent(summary.currentOccupancyRate)}</strong></span>
-            <span>Đang ở: <strong className="text-slate-900 dark:text-slate-200">{summary.occupiedRoomsNow}/{summary.totalRooms} phòng</strong></span>
-          </div>
-        </article>
+          </article>
 
-        {/* RevPAR */}
-        <article className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm md:p-6 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold uppercase tracking-wide text-slate-700 dark:text-slate-300">
+          {/* RevPAR */}
+          <article className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               Doanh thu mỗi phòng (RevPAR)
             </span>
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
-              <VsIcon name="hotel" className="text-xl" />
-            </div>
-          </div>
-          <p className="mt-3 text-2xl font-black tracking-tight text-amber-700 md:text-3xl tabular-nums dark:text-amber-400">
-            {formatVnd(summary.revpar)}
-          </p>
-          <p className="mt-3 border-t border-slate-100 pt-2.5 text-sm text-slate-600 text-pretty dark:border-slate-800 dark:text-slate-400">
-            Tính trên tổng quỹ <strong className="text-slate-900 dark:text-slate-200">{summary.totalRooms} phòng</strong> kinh doanh.
-          </p>
-        </article>
-      </section>
-
+            <p className="mt-1.5 text-lg font-bold tracking-tight text-amber-700 tabular-nums sm:text-xl dark:text-amber-400">
+              {formatVnd(summary.revpar)}
+            </p>
+            <p className="mt-2.5 border-t border-slate-100 pt-2 text-xs text-slate-600 text-pretty dark:border-slate-800 dark:text-slate-400">
+              Tính trên tổng quỹ <strong className="text-slate-900 dark:text-slate-200">{summary.totalRooms} phòng</strong> kinh doanh.
+            </p>
+          </article>
+        </section>
       )}
 
       {/* In-Place Sub-Tab Panels */}
@@ -780,10 +762,10 @@ function PnlReportPanel({
 
               <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
                 <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3.5 dark:border-amber-900/50 dark:bg-amber-950/20">
-                  <p className="text-xs font-semibold text-amber-900 dark:text-amber-300">
+                  <p className="text-sm font-medium text-amber-900 dark:text-amber-300">
                     Khách chưa thanh toán
                   </p>
-                  <p className="mt-1 text-base font-extrabold text-amber-800 tabular-nums dark:text-amber-300">
+                  <p className="mt-1 text-lg font-bold text-amber-800 tabular-nums sm:text-xl dark:text-amber-300">
                     {formatVnd(uncollectedRevenue)}
                   </p>
                   {receivables && (
@@ -795,10 +777,10 @@ function PnlReportPanel({
                 </div>
 
                 <div className="rounded-xl border border-rose-200/80 bg-rose-50/60 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/20">
-                  <p className="text-xs font-semibold text-rose-900 dark:text-rose-300">
+                  <p className="text-sm font-medium text-rose-900 dark:text-rose-300">
                     Chi phí chờ thanh toán
                   </p>
-                  <p className="mt-1 text-base font-extrabold text-rose-700 tabular-nums dark:text-rose-300">
+                  <p className="mt-1 text-lg font-bold text-rose-700 tabular-nums sm:text-xl dark:text-rose-300">
                     {formatVnd(unpaidOperatingExpense)}
                   </p>
                   <p className="mt-1 text-xs text-rose-700 text-pretty dark:text-rose-400">
@@ -1187,13 +1169,13 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
           </div>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {/* 1. Thực tế lưu trú */}
-          <div className="rounded-xl border border-slate-200/80 bg-white/90 p-4 dark:border-slate-800 dark:bg-slate-800/60">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-slate-200/80 bg-white/90 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/60">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               1. Thực tế đã lưu trú
             </span>
-            <p className="mt-2 text-xl font-extrabold text-slate-900 tabular-nums dark:text-white">
+            <p className="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:text-xl dark:text-white">
               {formatVnd(summary.roomRevenue)}
             </p>
             <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
@@ -1213,11 +1195,11 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
           </div>
 
           {/* 2. Đặt trước trên sổ */}
-          <div className="rounded-xl border border-teal-200/80 bg-white/90 p-4 dark:border-teal-800/60 dark:bg-slate-800/60">
-            <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+          <div className="rounded-xl border border-teal-200/80 bg-white/90 p-3.5 sm:p-4 dark:border-teal-800/60 dark:bg-slate-800/60">
+            <span className="block text-sm font-medium text-teal-700 dark:text-teal-300">
               2. Đặt trước tương lai (On-Books)
             </span>
-            <p className="mt-2 text-xl font-extrabold text-teal-700 tabular-nums dark:text-teal-400">
+            <p className="mt-1.5 text-lg font-bold text-teal-700 tabular-nums sm:text-xl dark:text-teal-400">
               {formatVnd(summary.projectedRoomRevenue ?? 0)}
             </p>
             <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
@@ -1241,11 +1223,11 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
           </div>
 
           {/* 3. Tổng trên sổ (On-Books Total) */}
-          <div className="rounded-xl border border-emerald-200/80 bg-white/90 p-4 dark:border-emerald-800/60 dark:bg-slate-800/60">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+          <div className="rounded-xl border border-emerald-200/80 bg-white/90 p-3.5 sm:p-4 dark:border-emerald-800/60 dark:bg-slate-800/60">
+            <span className="block text-sm font-medium text-emerald-700 dark:text-emerald-300">
               3. Tổng tiền phòng trên sổ
             </span>
-            <p className="mt-2 text-xl font-extrabold text-emerald-800 tabular-nums dark:text-emerald-300">
+            <p className="mt-1.5 text-lg font-bold text-emerald-800 tabular-nums sm:text-xl dark:text-emerald-300">
               {formatVnd(summary.onBooksRoomRevenue ?? summary.onBooksRevenue ?? (summary.roomRevenue + (summary.projectedRoomRevenue ?? 0)))}
             </p>
             <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400 tabular-nums">
@@ -1271,11 +1253,11 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
           </div>
 
           {/* 4. Tiến độ lấp đầy (Pacing Bar) */}
-          <div className="rounded-xl border border-slate-200/80 bg-white/90 p-4 dark:border-slate-800 dark:bg-slate-800/60">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="rounded-xl border border-slate-200/80 bg-white/90 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/60">
+            <span className="block text-sm font-medium text-slate-600 dark:text-slate-300">
               4. Tiến độ lấp đầy quỹ phòng
             </span>
-            <p className="mt-2 text-xl font-extrabold text-slate-900 tabular-nums dark:text-white">
+            <p className="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:text-xl dark:text-white">
               {formatPercent(summary.onBooksOccupancyRate ?? summary.occupancyRate)}
             </p>
             <div className="mt-3">
@@ -1336,11 +1318,11 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
           So sánh nhanh hiệu quả doanh thu và giá bán bình quân (ADR) giữa các kênh OTA và đặt trực tiếp.
         </p>
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {revenueBySource.map((s) => (
             <div
               key={s.sourceKey}
-              className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40"
+              className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/40"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-slate-900 truncate dark:text-white">
@@ -1350,10 +1332,10 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
                   {formatPercent(s.sharePercent)}
                 </span>
               </div>
-              <p className="mt-2.5 text-xl font-extrabold text-slate-900 tabular-nums dark:text-white">
+              <p className="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:text-xl dark:text-white">
                 {formatVnd(s.totalRevenue)}
               </p>
-              <div className="mt-2 flex items-center justify-between text-sm text-slate-600 tabular-nums dark:text-slate-400">
+              <div className="mt-2 flex items-center justify-between text-xs text-slate-600 tabular-nums dark:text-slate-400">
                 <span>{s.bookingCount} lượt đặt</span>
                 <span>ADR: {formatVnd(s.adr)}</span>
               </div>
@@ -2459,7 +2441,7 @@ function MonthlyRevenuePanel({
               Tổng hợp thực đạt so với mục tiêu doanh thu và lợi nhuận từng quý.
             </p>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {quarterlySummary.map((item) => {
               const hasTarget =
                 item.targetRevenue != null && item.targetRevenue > 0;
@@ -2475,7 +2457,7 @@ function MonthlyRevenuePanel({
               return (
                 <article
                   key={item.quarter}
-                  className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                  className="rounded-xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4 dark:border-slate-800 dark:bg-slate-900"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-bold text-slate-900 dark:text-white">
@@ -2499,7 +2481,7 @@ function MonthlyRevenuePanel({
                       </span>
                     )}
                   </div>
-                  <p className="mt-2 text-xl font-black tracking-tight text-slate-900 tabular-nums dark:text-white">
+                  <p className="mt-1.5 text-lg font-bold text-slate-900 tabular-nums sm:text-xl dark:text-white">
                     {formatVnd(item.actualRevenue)}
                   </p>
                   {hasTarget && (

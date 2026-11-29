@@ -652,78 +652,52 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       )}
       {book && !query.isError && (
         <>
-          {/* Executive Stat Cards */}
-          <div className="grid gap-4 sm:grid-cols-3 print:hidden">
-            {/* Card 1: Doanh thu phát sinh */}
-            <div className="rounded-2xl border border-sky-100 bg-linear-to-br from-sky-50/60 to-white p-4.5 shadow-xs transition-shadow hover:shadow-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold uppercase tracking-wider text-sky-800">
-                  Phát sinh trong kỳ
-                </span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
-                  <VsIcon name="trending_up" className="text-xl" />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+          {/* Executive Stat Summary (Compact DL) */}
+          <dl
+            aria-label="Tổng hợp sổ doanh thu toàn kỳ"
+            className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200/90 bg-white shadow-xs sm:grid-cols-3 sm:divide-y-0 sm:divide-x print:hidden"
+          >
+            {/* Stat 1: Doanh thu phát sinh */}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
+              <dt className="text-sm font-medium text-slate-600">
+                Phát sinh toàn kỳ
+              </dt>
+              <dd className="text-lg font-bold tracking-tight text-slate-900 tabular-nums sm:mt-0.5 sm:text-xl">
                 {money(book.summary.revenueTotal, currency)}
-              </div>
+              </dd>
             </div>
 
-            {/* Card 2: Đã thu trong kỳ */}
-            <div className="rounded-2xl border border-emerald-100 bg-linear-to-br from-emerald-50/60 to-white p-4.5 shadow-xs transition-shadow hover:shadow-sm">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-800">
-                  Đã thu trong kỳ
-                </span>
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-                  <VsIcon name="payments" className="text-xl" />
-                </span>
-              </div>
-              <div className="mt-2 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
+            {/* Stat 2: Đã thu trong kỳ */}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
+              <dt className="text-sm font-medium text-slate-600">
+                Đã thu toàn kỳ
+              </dt>
+              <dd className="text-lg font-bold tracking-tight text-emerald-700 tabular-nums sm:mt-0.5 sm:text-xl">
                 {money(book.summary.collectedTotal, currency)}
-              </div>
+              </dd>
             </div>
 
-            {/* Card 3: Số dư cuối kỳ */}
-            <div
-              className={`rounded-2xl border p-4.5 shadow-xs transition-shadow hover:shadow-sm ${
-                book.summary.closingBalance < 0
-                  ? "border-amber-200 bg-linear-to-br from-amber-50/60 to-white"
-                  : "border-slate-200 bg-linear-to-br from-slate-50/60 to-white"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span
-                  className={`text-xs font-semibold uppercase tracking-wider ${
-                    book.summary.closingBalance < 0 ? "text-amber-800" : "text-slate-700"
-                  }`}
-                >
-                  Số dư công nợ cuối kỳ
-                </span>
-                <span
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                    book.summary.closingBalance < 0
-                      ? "bg-amber-100 text-amber-700"
-                      : "bg-slate-100 text-slate-700"
-                  }`}
-                >
-                  <VsIcon name="account_balance_wallet" className="text-xl" />
-                </span>
-              </div>
-              <div
-                className={`mt-2 text-2xl font-bold tracking-tight tabular-nums ${
-                  book.summary.closingBalance < 0 ? "text-amber-900" : "text-slate-900"
+            {/* Stat 3: Số dư cuối kỳ */}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
+              <dt className="text-sm font-medium text-slate-600">
+                Số dư công nợ cuối kỳ
+              </dt>
+              <dd
+                className={`text-lg font-bold tracking-tight tabular-nums sm:mt-0.5 sm:text-xl ${
+                  book.summary.closingBalance < 0
+                    ? "text-amber-800"
+                    : "text-slate-900"
                 }`}
               >
-                {money(book.summary.closingBalance, currency)}
-              </div>
-              <p className="mt-1 text-xs text-slate-500 text-pretty">
-                {book.summary.closingBalance < 0
-                  ? "Khách trả trước hoặc dư đặt cọc"
-                  : "Công nợ còn phải thu"}
-              </p>
+                <span>{money(book.summary.closingBalance, currency)}</span>
+                {book.summary.closingBalance < 0 && (
+                  <span className="block text-xs font-normal text-amber-700">
+                    Khách trả trước hoặc dư đặt cọc
+                  </span>
+                )}
+              </dd>
             </div>
-          </div>
+          </dl>
 
           <RevenueBookSpreadsheet
             book={book}

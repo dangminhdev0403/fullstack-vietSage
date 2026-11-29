@@ -46,17 +46,17 @@ function showRunCompletionAlert(run: {
   const html = `
     <div class="space-y-4 text-left pt-1">
       <div class="grid grid-cols-3 gap-2.5 text-center">
-        <div class="rounded-2xl border border-emerald-200/90 bg-emerald-50/70 p-3.5 shadow-2xs">
-          <div class="text-xs sm:text-sm font-bold text-emerald-800">Thành công</div>
-          <div class="mt-1 text-2xl sm:text-3xl font-black text-emerald-700 tabular-nums">${run.successCount}</div>
+        <div class="rounded-xl border border-emerald-200/90 bg-emerald-50/70 p-3 shadow-2xs">
+          <div class="text-sm font-semibold text-emerald-800">Thành công</div>
+          <div class="mt-1 text-lg sm:text-xl font-bold text-emerald-700 tabular-nums">${run.successCount}</div>
         </div>
-        <div class="rounded-2xl border ${failures > 0 ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-slate-50/80"} p-3.5 shadow-2xs">
-          <div class="text-xs sm:text-sm font-bold ${failures > 0 ? "text-rose-800" : "text-slate-500"}">Lỗi</div>
-          <div class="mt-1 text-2xl sm:text-3xl font-black ${failures > 0 ? "text-rose-700" : "text-slate-400"} tabular-nums">${failures}</div>
+        <div class="rounded-xl border ${failures > 0 ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-slate-50/80"} p-3 shadow-2xs">
+          <div class="text-sm font-semibold ${failures > 0 ? "text-rose-800" : "text-slate-500"}">Lỗi</div>
+          <div class="mt-1 text-lg sm:text-xl font-bold ${failures > 0 ? "text-rose-700" : "text-slate-400"} tabular-nums">${failures}</div>
         </div>
-        <div class="rounded-2xl border ${unknown > 0 ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50/80"} p-3.5 shadow-2xs">
-          <div class="text-xs sm:text-sm font-bold ${unknown > 0 ? "text-amber-800" : "text-slate-500"}">Chưa rõ</div>
-          <div class="mt-1 text-2xl sm:text-3xl font-black ${unknown > 0 ? "text-amber-700" : "text-slate-400"} tabular-nums">${unknown}</div>
+        <div class="rounded-xl border ${unknown > 0 ? "border-amber-300 bg-amber-50" : "border-slate-200 bg-slate-50/80"} p-3 shadow-2xs">
+          <div class="text-sm font-semibold ${unknown > 0 ? "text-amber-800" : "text-slate-500"}">Chưa rõ</div>
+          <div class="mt-1 text-lg sm:text-xl font-bold ${unknown > 0 ? "text-amber-700" : "text-slate-400"} tabular-nums">${unknown}</div>
         </div>
       </div>
       <div class="rounded-2xl border border-slate-200/90 bg-slate-50/80 p-4 sm:p-5 text-sm sm:text-base text-slate-700 space-y-3.5 shadow-2xs">
@@ -207,7 +207,7 @@ export function KbttAutoSubmitSection({
   const nextCatchUpAt = data?.nextCatchUpAt ?? connectionNextCatchUpAt ?? null;
 
   return (
-    <div className={toolsOnly ? "space-y-3" : "rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 sm:p-5 space-y-4"}>
+    <div className={toolsOnly ? "space-y-3" : "rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5 sm:p-4 space-y-3"}>
       {!toolsOnly ? <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <KbttAutoSubmitSwitch hotelId={hotelId} canManage={canManage} isConnected={isConnected} />
@@ -218,22 +218,22 @@ export function KbttAutoSubmitSection({
         ) : null}
       </div>
       {autoSubmit.isError ? <p className="text-pretty text-sm font-medium text-red-700" role="alert">{errorText(autoSubmit.error)}</p> : null}
-      <dl className="grid gap-3 sm:grid-cols-3">
-        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
-          <dt className="text-sm font-medium text-slate-500">Khung giờ gửi tự động cố định</dt>
-          <dd className="mt-1 text-base font-bold text-slate-900">
+      <dl className="grid gap-2.5 sm:gap-3 sm:grid-cols-3">
+        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs">
+          <dt className="text-sm font-semibold text-slate-600">Khung giờ gửi tự động cố định</dt>
+          <dd className="mt-1 text-base sm:text-lg font-bold text-slate-900">
             {KBTT_FIXED_SCHEDULE_SLOTS.join(" và ")}
           </dd>
         </div>
-        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
-          <dt className="text-sm font-medium text-slate-500">Phiên định kỳ tiếp theo</dt>
-          <dd className="mt-1 text-base font-bold text-slate-900">
+        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs">
+          <dt className="text-sm font-semibold text-slate-600">Phiên định kỳ tiếp theo</dt>
+          <dd className="mt-1 text-base sm:text-lg font-bold text-slate-900">
             {formatDateTime(nextScheduledSlotAt)}
           </dd>
         </div>
-        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-2xs">
-          <dt className="text-sm font-medium text-slate-500">Gửi bù 10 phút tiếp theo</dt>
-          <dd className="mt-1 text-base font-bold text-slate-900">
+        <div className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs">
+          <dt className="text-sm font-semibold text-slate-600">Gửi bù 10 phút tiếp theo</dt>
+          <dd className="mt-1 text-base sm:text-lg font-bold text-slate-900">
             {nextCatchUpAt ? formatDateTime(nextCatchUpAt) : "Không có hồ sơ chờ gửi bù"}
           </dd>
         </div>
@@ -330,7 +330,7 @@ export function KbttAutoSubmitSection({
                     void showRunCompletionAlert(run);
                   }
                 }}
-                className={`group/alert cursor-pointer rounded-xl border p-3.5 sm:p-4 shadow-2xs transition-all hover:border-[#003B2A]/40 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A] ${containerTheme}`}
+                className={`group/alert cursor-pointer rounded-xl border p-3 sm:p-3.5 shadow-2xs transition-all hover:border-[#003B2A]/40 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A] ${containerTheme}`}
                 title="Nhấn để xem thông báo chi tiết (SweetAlert2)"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">

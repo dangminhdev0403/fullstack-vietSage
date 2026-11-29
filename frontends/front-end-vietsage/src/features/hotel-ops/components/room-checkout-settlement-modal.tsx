@@ -286,45 +286,26 @@ function CheckoutSettlementForm({
         ) : null}
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-5">
-          {/* 3 Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-1">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                Tổng tiền phòng &amp; Dịch vụ
-              </span>
-              <div className="text-2xl font-black text-slate-900 tabular-nums">
+          <dl className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:grid-cols-3">
+            <div className="min-w-0 px-2 py-1.5">
+              <dt className="text-sm font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>
+              <dd className="text-lg font-bold tabular-nums text-slate-900 wrap-anywhere">
                 {formatVnd(folioTotal)}
-              </div>
-              <span className="text-xs text-slate-500 font-medium block">
-                {effectiveFolioContext?.items?.length ?? 1} khoản phí phát sinh
-              </span>
+              </dd>
             </div>
-
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1">
-              <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">
+            <div className="min-w-0 px-2 py-1.5">
+              <dt className="text-sm font-semibold text-slate-700">
                 {currentInvoice ? "Đã thanh toán" : "Đã đặt cọc / Trả trước"}
-              </span>
-              <div className="text-2xl font-black text-emerald-700 tabular-nums">
+              </dt>
+              <dd className="text-lg font-bold tabular-nums text-emerald-700 wrap-anywhere">
                 {formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
-              </div>
+              </dd>
             </div>
-
-            <div className={`rounded-2xl border p-4 space-y-1 ${
-              remainingDue === 0
-                ? "border-emerald-200 bg-emerald-50/40 text-emerald-950"
-                : "border-amber-300 bg-amber-50/80 text-amber-950"
-            }`}>
-              <span className="text-xs font-bold uppercase tracking-wider block opacity-75">
-                Còn nợ phải thu (Số dư)
-              </span>
-              <div className={`text-2xl font-black tabular-nums ${remainingDue === 0 ? "text-emerald-700" : "text-amber-800"}`}>
-                {formatVnd(remainingDue)}
-              </div>
-              <span className="text-xs font-bold block">
-                {remainingDue === 0 ? "✓ Đã thanh toán đủ 100%" : "⚠ Cần thu nốt số dư"}
-              </span>
+            <div className={`min-w-0 rounded-lg px-2 py-1.5 ${remainingDue === 0 ? "bg-emerald-50 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>
+              <dt className="text-sm font-semibold">Còn phải thu</dt>
+              <dd className="text-xl font-bold tabular-nums wrap-anywhere">{formatVnd(remainingDue)}</dd>
             </div>
-          </div>
+          </dl>
 
           {/* Bảng rà soát chi tiết bảng kê tiền phòng & dịch vụ */}
           <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">

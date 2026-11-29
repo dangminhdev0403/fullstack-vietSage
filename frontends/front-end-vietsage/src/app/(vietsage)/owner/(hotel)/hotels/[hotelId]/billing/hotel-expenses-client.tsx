@@ -554,11 +554,11 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header & KPI Strip */}
-      <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm md:p-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      {/* Readonly KPI Metrics Strip above Table */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 text-balance dark:text-white">
+            <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 text-balance dark:text-white">
               Kiểm soát chi phí vận hành
             </h2>
             <p className="text-sm text-slate-600 text-pretty dark:text-slate-400">
@@ -569,58 +569,58 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-800 whitespace-nowrap cursor-pointer"
+            className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-800 whitespace-nowrap cursor-pointer shrink-0"
           >
-            <VsIcon name="add" className="text-lg" />
+            <VsIcon name="add" className="text-base" />
             <span>Ghi khoản chi mới</span>
           </button>
         </div>
 
-        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-              Tổng chi phí (gồm SaaS)
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              <span>Tổng chi phí (gồm SaaS)</span>
             </div>
-            <div className="mt-1.5 text-2xl font-black text-rose-700 tabular-nums dark:text-rose-400">
+            <div className="mt-1 text-lg sm:text-xl font-extrabold text-rose-700 tabular-nums tracking-tight dark:text-rose-400">
               {formatMoney(summary?.totalWithSaas ?? 0, currency)}
             </div>
-            <div className="mt-1 text-xs font-medium text-slate-600 dark:text-slate-400">
+            <div className="mt-1 text-xs font-medium text-slate-600 text-pretty dark:text-slate-400">
               Vận hành {formatMoney(summary?.totalExpense ?? 0, currency)} · {summary?.entryCount ?? 0} phiếu chi
             </div>
           </div>
 
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-            <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-              Đã thanh toán thực chi
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 sm:p-4 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+            <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-emerald-900 dark:text-emerald-300">
+              <span>Đã thanh toán thực chi</span>
             </div>
-            <div className="mt-1.5 text-2xl font-black text-emerald-800 tabular-nums dark:text-emerald-400">
+            <div className="mt-1 text-lg sm:text-xl font-extrabold text-emerald-800 tabular-nums tracking-tight dark:text-emerald-400">
               {formatMoney(summary?.paidExpense ?? 0, currency)}
             </div>
-            <div className="mt-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+            <div className="mt-1 text-xs font-medium text-emerald-700 text-pretty dark:text-emerald-300">
               Dòng tiền đã chi ra trong kỳ
             </div>
           </div>
 
-          <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
-            <div className="text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-              Công nợ chi chưa trả
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 sm:p-4 dark:border-amber-900/50 dark:bg-amber-950/30">
+            <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+              <span>Công nợ chi chưa trả</span>
             </div>
-            <div className="mt-1.5 text-2xl font-black text-amber-800 tabular-nums dark:text-amber-400">
+            <div className="mt-1 text-lg sm:text-xl font-extrabold text-amber-800 tabular-nums tracking-tight dark:text-amber-400">
               {formatMoney(summary?.unpaidExpense ?? 0, currency)}
             </div>
-            <div className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-300">
+            <div className="mt-1 text-xs font-medium text-amber-700 text-pretty dark:text-amber-300">
               {summary?.unpaidCount ?? 0} khoản chưa tất toán
             </div>
           </div>
 
-          <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-4 dark:border-blue-900/50 dark:bg-blue-950/30">
-            <div className="text-xs font-bold uppercase tracking-wider text-blue-800 dark:text-blue-300">
-              Phí VietSage SaaS kỳ này
+          <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 p-3.5 sm:p-4 dark:border-blue-900/50 dark:bg-blue-950/30">
+            <div className="flex items-center justify-between text-sm font-semibold uppercase tracking-wider text-blue-900 dark:text-blue-300">
+              <span>Phí VietSage SaaS kỳ này</span>
             </div>
-            <div className="mt-1.5 text-2xl font-black text-blue-800 tabular-nums dark:text-blue-400">
+            <div className="mt-1 text-lg sm:text-xl font-extrabold text-blue-800 tabular-nums tracking-tight dark:text-blue-400">
               {formatMoney(summary?.saasFeeInPeriod ?? 0, currency)}
             </div>
-            <div className="mt-1 text-xs font-medium text-blue-700 dark:text-blue-300">
+            <div className="mt-1 text-xs font-medium text-blue-700 text-pretty dark:text-blue-300">
               Tự động tổng hợp từ phí phòng/ngày
             </div>
           </div>
@@ -628,11 +628,11 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
 
         {/* Category breakdown bar */}
         {activeCategories.length > 0 ? (
-          <div className="mt-5 grid gap-2.5 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800">
+          <div className="mt-4 grid gap-2 border-t border-slate-100 pt-3 sm:grid-cols-2 lg:grid-cols-4 dark:border-slate-800">
             {activeCategories.map((cat) => (
               <div
                 key={cat.category}
-                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-900"
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white px-3 py-1.5 text-sm dark:border-slate-800 dark:bg-slate-900"
               >
                 <span className="truncate font-semibold text-slate-700 dark:text-slate-300">
                   {cat.categoryLabel}

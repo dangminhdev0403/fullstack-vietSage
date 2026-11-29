@@ -222,13 +222,13 @@ export default async function AdminDashboardPage({
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6">
       {/* 1. Hero banner: 1 compact block only */}
-      <header className="rounded-xl border border-[#dfe3e1] bg-white p-5 sm:p-6">
+      <header className="rounded-xl border border-[#dfe3e1] bg-white p-4 sm:p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-[#17201b] sm:text-2xl">
+            <h1 className="text-xl font-semibold tracking-tight text-[#17201b] sm:text-2xl text-balance">
               Trung tâm quản trị VietSage
             </h1>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#5f6b63]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#5f6b63]">
               <span className="font-semibold text-[#24473d]">
                 {context.activeRole.name}
               </span>
@@ -261,29 +261,29 @@ export default async function AdminDashboardPage({
       </header>
 
       {/* 2. KPI grid: 3 columns × 2 rows */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {kpiMetrics.map((kpi) => (
           <div
             key={kpi.label}
-            className="flex flex-col justify-between rounded-xl border border-[#dfe3e1] bg-white p-4 transition-colors hover:border-[#24473d]/35"
+            className="flex flex-col justify-between rounded-xl border border-[#dfe3e1] bg-white p-3.5 sm:p-4 transition-colors hover:border-[#24473d]/35"
           >
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#5f6b63]">
+                <span className="text-sm font-semibold uppercase tracking-wider text-[#5f6b63]">
                   {kpi.label}
                 </span>
-                <span className="grid size-9 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
-                  <VsIcon name={kpi.icon} className="text-lg" />
+                <span className="grid size-8 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
+                  <VsIcon name={kpi.icon} className="text-base" />
                 </span>
               </div>
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="text-2xl font-bold tracking-tight text-[#17201b]">
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <span className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-[#17201b]">
                   {kpi.value}
                 </span>
                 <span className="text-xs text-[#5f6b63]">{kpi.unit}</span>
               </div>
             </div>
-            <div className="mt-3 flex items-center justify-between border-t border-[#e7eae8] pt-3 text-xs">
+            <div className="mt-2.5 flex items-center justify-between border-t border-[#e7eae8] pt-2.5 text-xs">
               <span className="text-xs font-medium text-[#5f6b63]">
                 {kpi.badge}
               </span>
@@ -459,17 +459,17 @@ export default async function AdminDashboardPage({
           </p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
           {managementModules.map((item) => (
             <Link
               key={item.key}
               href={item.href}
-              className="group flex min-h-40 flex-col justify-between rounded-xl border border-[#dfe3e1] bg-white p-4 transition-colors hover:border-[#24473d]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] focus-visible:ring-offset-2"
+              className="group flex min-h-36 flex-col justify-between rounded-xl border border-[#dfe3e1] bg-white p-3.5 transition-colors hover:border-[#24473d]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] focus-visible:ring-offset-2"
             >
               <div>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="grid size-9 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
-                    <VsIcon name={item.icon} className="text-lg" />
+                  <span className="grid size-8 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
+                    <VsIcon name={item.icon} className="text-base" />
                   </span>
                   <span className="text-xs font-medium text-[#5f6b63]">
                     {item.badge}
@@ -482,7 +482,7 @@ export default async function AdminDashboardPage({
                   {item.description}
                 </p>
               </div>
-              <div className="mt-3 flex items-center justify-between border-t border-[#e7eae8] pt-3 text-xs font-semibold text-[#24473d]">
+              <div className="mt-2.5 flex items-center justify-between border-t border-[#e7eae8] pt-2.5 text-xs font-semibold text-[#24473d]">
                 <span>Truy cập</span>
                 <VsIcon name="arrow_forward" className="text-xs" />
               </div>
@@ -492,14 +492,14 @@ export default async function AdminDashboardPage({
       </section>
 
       {/* 5. Platform Financial & SaaS Receivables Hub */}
-      <section className="rounded-xl border border-[#dfe3e1] bg-white p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      <section className="rounded-xl border border-[#dfe3e1] bg-white p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-9 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
-              <VsIcon name="account_balance_wallet" className="text-lg" />
+            <span className="grid size-8 place-items-center rounded-lg bg-[#eef2f0] text-[#24473d]">
+              <VsIcon name="account_balance_wallet" className="text-base" />
             </span>
             <div>
-              <h2 className="text-sm sm:text-base font-bold text-[#17201b]">
+              <h2 className="text-sm sm:text-base font-bold text-[#17201b] text-balance">
                 Giám sát dòng tiền &amp; Đối soát cước phí SaaS
               </h2>
               <p className="text-xs text-[#5f6b63]">
@@ -518,53 +518,53 @@ export default async function AdminDashboardPage({
         </div>
 
         {/* 4 financial highlights */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-4">
-          <div className="rounded-lg border border-[#dfe3e1] bg-[#fafbfa] p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#5f6b63]">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 mb-3.5">
+          <div className="rounded-lg border border-[#dfe3e1] bg-[#fafbfa] p-3 sm:p-3.5">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#5f6b63]">
               Tổng cước đã phát sinh
             </p>
-            <p className="mt-1.5 text-xl sm:text-2xl font-extrabold text-[#17201b]">
+            <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#17201b]">
               {formatVnd(billingSummary?.finalizedAmount ?? 0)}
             </p>
-            <p className="mt-1 text-xs text-[#5f6b63]">
+            <p className="mt-0.5 text-xs text-[#5f6b63]">
               {billingSummary?.finalizedPeriods ?? 0} kỳ cước đã kết chuyển
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#dfe3e1] bg-[#fafbfa] p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#5f6b63]">
+          <div className="rounded-lg border border-[#dfe3e1] bg-[#fafbfa] p-3 sm:p-3.5">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#5f6b63]">
               Thực thu về quỹ nền tảng
             </p>
-            <p className="mt-1.5 text-xl font-bold text-[#17201b] sm:text-2xl">
+            <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#17201b]">
               {formatVnd(billingSummary?.collectedAmount ?? 0)}
             </p>
-            <p className="mt-1 text-xs text-[#5f6b63]">
+            <p className="mt-0.5 text-xs text-[#5f6b63]">
               {billingSummary && billingSummary.finalizedAmount > 0
                 ? `Đạt ${Math.round((billingSummary.collectedAmount / billingSummary.finalizedAmount) * 100)}% tổng cước`
                 : "Đã ghi nhận thanh toán"}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#eadca6] bg-[#fffcf0] p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#854d0e]">
+          <div className="rounded-lg border border-[#eadca6] bg-[#fffcf0] p-3 sm:p-3.5">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#854d0e]">
               Công nợ chờ thu
             </p>
-            <p className="mt-1.5 text-xl sm:text-2xl font-extrabold text-[#854d0e]">
+            <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#854d0e]">
               {formatVnd(billingSummary?.outstandingAmount ?? 0)}
             </p>
-            <p className="mt-1 text-xs text-[#854d0e]">
+            <p className="mt-0.5 text-xs text-[#854d0e]">
               {billingSummary?.unpaidPeriodCount ?? 0} kỳ chưa thanh toán đầy đủ
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#efc2c2] bg-[#fff7f7] p-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#b91c1c]">
+          <div className="rounded-lg border border-[#efc2c2] bg-[#fff7f7] p-3 sm:p-3.5">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#b91c1c]">
               Nợ quá hạn cần đôn đốc
             </p>
-            <p className="mt-1.5 text-xl sm:text-2xl font-extrabold text-[#b91c1c]">
+            <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#b91c1c]">
               {formatVnd(billingSummary?.overdueAmount ?? 0)}
             </p>
-            <p className="mt-1 text-xs text-[#b91c1c]">
+            <p className="mt-0.5 text-xs text-[#b91c1c]">
               {billingSummary?.overduePeriodCount ?? 0} kỳ đã vượt quá hạn thanh
               toán
             </p>

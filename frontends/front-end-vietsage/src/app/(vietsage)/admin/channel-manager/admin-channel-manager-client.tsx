@@ -599,22 +599,22 @@ export function AdminChannelManagerClient({
                       <h5 className="text-xs font-bold uppercase tracking-wider text-[var(--on-surface-variant)]">
                         Tình trạng hiện tại của khách sạn
                       </h5>
-                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                         <div className="rounded-xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-3">
-                          <span className="block text-xs text-[var(--on-surface-variant)]">Trạng thái hạm đội</span>
-                          <span className="mt-1 block text-sm font-bold text-gray-900">
+                          <span className="block text-sm font-semibold text-[var(--on-surface-variant)]">Trạng thái hạm đội</span>
+                          <span className="mt-1 block text-base font-bold text-gray-900">
                             {FRIENDLY_STATE_LABELS[selectedHotel.state]}
                           </span>
                         </div>
                         <div className="rounded-xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-3">
-                          <span className="block text-xs text-[var(--on-surface-variant)]">Đơn chờ đối soát</span>
-                          <span className="mt-1 block text-sm font-bold text-amber-700">
+                          <span className="block text-sm font-semibold text-[var(--on-surface-variant)]">Đơn chờ đối soát</span>
+                          <span className="mt-1 block text-base font-bold text-amber-700">
                             {selectedHotel.pendingReconciliations} đơn
                           </span>
                         </div>
                         <div className="rounded-xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-3">
-                          <span className="block text-xs text-[var(--on-surface-variant)]">Đồng bộ gần nhất</span>
-                          <span className="mt-1 block text-sm font-bold text-gray-900">
+                          <span className="block text-sm font-semibold text-[var(--on-surface-variant)]">Đồng bộ gần nhất</span>
+                          <span className="mt-1 block text-base font-bold text-gray-900">
                             {formatLastSyncText(selectedHotel.lastSyncAt)}
                           </span>
                         </div>
@@ -643,30 +643,30 @@ export function AdminChannelManagerClient({
       {/* Exactly 6 Frozen Summary KPI Cards */}
       <section
         aria-label="Chỉ số vận hành hạm đội"
-        className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6"
+        className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 lg:grid-cols-6"
       >
         {/* 1. Tổng khách sạn */}
         <button
           type="button"
           onClick={() => handleStateFilterChange("ALL")}
-          className={`group relative flex flex-col justify-between rounded-2xl border p-4.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#24473d]/30 ${
+          className={`group relative flex min-h-11 flex-col justify-between rounded-xl border p-3 sm:p-3.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-[#24473d]/30 ${
             filterState === "ALL"
-              ? "border-[#24473d] bg-white shadow-md ring-2 ring-[#24473d]/20 -translate-y-0.5"
-              : "border-[#e8dfd1] bg-white/90 hover:border-[#24473d]/30 hover:bg-white hover:shadow-sm"
+              ? "border-[#24473d] bg-white shadow-sm ring-2 ring-[#24473d]/20 -translate-y-0.5"
+              : "border-[#e8dfd1] bg-white/90 hover:border-[#24473d]/30 hover:bg-white hover:shadow-xs"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#69726b]">
+            <span className="text-sm font-semibold uppercase tracking-wider text-[#69726b]">
               Tổng khách sạn
             </span>
-            <span className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
+            <span className={`grid size-7 sm:size-8 place-items-center rounded-lg transition-colors ${
               filterState === "ALL" ? "bg-[#24473d] text-[#e8b363]" : "bg-[#24473d]/10 text-[#24473d]"
             }`}>
-              <VsIcon name="apartment" className="text-base" />
+              <VsIcon name="apartment" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-[#17201b]">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-[#17201b]">
               {summary?.totalHotels ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-[#69726b]">
@@ -676,17 +676,17 @@ export function AdminChannelManagerClient({
         </button>
 
         {/* 2. Đã cấu hình */}
-        <div className="relative flex flex-col justify-between rounded-2xl border border-[#e8dfd1] bg-white/90 p-4.5 text-left shadow-2xs">
+        <div className="relative flex flex-col justify-between rounded-xl border border-[#e8dfd1] bg-white/90 p-3 sm:p-3.5 text-left shadow-2xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-teal-800">
+            <span className="text-sm font-semibold uppercase tracking-wider text-teal-800">
               Đã cấu hình
             </span>
-            <span className="grid h-8 w-8 place-items-center rounded-xl bg-teal-100/70 text-teal-700">
-              <VsIcon name="task_alt" className="text-base" />
+            <span className="grid size-7 sm:size-8 place-items-center rounded-lg bg-teal-100/70 text-teal-700">
+              <VsIcon name="task_alt" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-teal-800">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-teal-800">
               {summary?.configuredHotels ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-teal-700/80">
@@ -699,24 +699,24 @@ export function AdminChannelManagerClient({
         <button
           type="button"
           onClick={() => handleStateFilterChange("ACTIVE")}
-          className={`group relative flex flex-col justify-between rounded-2xl border p-4.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
+          className={`group relative flex min-h-11 flex-col justify-between rounded-xl border p-3 sm:p-3.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 ${
             filterState === "ACTIVE"
-              ? "border-emerald-600 bg-emerald-50/40 shadow-md ring-2 ring-emerald-500/20 -translate-y-0.5"
-              : "border-[#e8dfd1] bg-white/90 hover:border-emerald-500/40 hover:bg-white hover:shadow-sm"
+              ? "border-emerald-600 bg-emerald-50/40 shadow-sm ring-2 ring-emerald-500/20 -translate-y-0.5"
+              : "border-[#e8dfd1] bg-white/90 hover:border-emerald-500/40 hover:bg-white hover:shadow-xs"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+            <span className="text-sm font-semibold uppercase tracking-wider text-emerald-800">
               Đang hoạt động
             </span>
-            <span className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
+            <span className={`grid size-7 sm:size-8 place-items-center rounded-lg transition-colors ${
               filterState === "ACTIVE" ? "bg-emerald-600 text-white" : "bg-emerald-100/70 text-emerald-700"
             }`}>
-              <VsIcon name="check_circle" className="text-base" />
+              <VsIcon name="check_circle" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-emerald-800">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-emerald-800">
               {summary?.activeHotels ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-emerald-700/80">
@@ -729,24 +729,24 @@ export function AdminChannelManagerClient({
         <button
           type="button"
           onClick={() => handleStateFilterChange("ATTENTION")}
-          className={`group relative flex flex-col justify-between rounded-2xl border p-4.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${
+          className={`group relative flex min-h-11 flex-col justify-between rounded-xl border p-3 sm:p-3.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-amber-500/30 ${
             filterState === "ATTENTION"
-              ? "border-amber-600 bg-amber-50/40 shadow-md ring-2 ring-amber-500/20 -translate-y-0.5"
-              : "border-[#e8dfd1] bg-white/90 hover:border-amber-500/40 hover:bg-white hover:shadow-sm"
+              ? "border-amber-600 bg-amber-50/40 shadow-sm ring-2 ring-amber-500/20 -translate-y-0.5"
+              : "border-[#e8dfd1] bg-white/90 hover:border-amber-500/40 hover:bg-white hover:shadow-xs"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+            <span className="text-sm font-semibold uppercase tracking-wider text-amber-800">
               Cần chú ý
             </span>
-            <span className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
+            <span className={`grid size-7 sm:size-8 place-items-center rounded-lg transition-colors ${
               filterState === "ATTENTION" ? "bg-amber-600 text-white" : "bg-amber-100/70 text-amber-700"
             }`}>
-              <VsIcon name="warning" className="text-base" />
+              <VsIcon name="warning" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-amber-800">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-amber-800">
               {summary?.needsAttention ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-amber-700/80">
@@ -759,24 +759,24 @@ export function AdminChannelManagerClient({
         <button
           type="button"
           onClick={() => handleStateFilterChange("UNCONFIGURED")}
-          className={`group relative flex flex-col justify-between rounded-2xl border p-4.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-slate-400/30 ${
+          className={`group relative flex min-h-11 flex-col justify-between rounded-xl border p-3 sm:p-3.5 text-left transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-slate-400/30 ${
             filterState === "UNCONFIGURED"
-              ? "border-slate-600 bg-slate-50 shadow-md ring-2 ring-slate-400/20 -translate-y-0.5"
-              : "border-[#e8dfd1] bg-white/90 hover:border-slate-400/50 hover:bg-white hover:shadow-sm"
+              ? "border-slate-600 bg-slate-50 shadow-sm ring-2 ring-slate-400/20 -translate-y-0.5"
+              : "border-[#e8dfd1] bg-white/90 hover:border-slate-400/50 hover:bg-white hover:shadow-xs"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            <span className="text-sm font-semibold uppercase tracking-wider text-slate-700">
               Chưa thiết lập
             </span>
-            <span className={`grid h-8 w-8 place-items-center rounded-xl transition-colors ${
+            <span className={`grid size-7 sm:size-8 place-items-center rounded-lg transition-colors ${
               filterState === "UNCONFIGURED" ? "bg-primary text-on-primary" : "bg-slate-100 text-slate-600"
             }`}>
-              <VsIcon name="settings" className="text-base" />
+              <VsIcon name="settings" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-slate-800">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-800">
               {summary?.unconfiguredHotels ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-slate-600">
@@ -786,17 +786,17 @@ export function AdminChannelManagerClient({
         </button>
 
         {/* 6. Chờ đối soát */}
-        <div className="relative flex flex-col justify-between rounded-2xl border border-[#e8dfd1] bg-white/90 p-4.5 text-left shadow-2xs">
+        <div className="relative flex flex-col justify-between rounded-xl border border-[#e8dfd1] bg-white/90 p-3 sm:p-3.5 text-left shadow-2xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-orange-800">
+            <span className="text-sm font-semibold uppercase tracking-wider text-orange-800">
               Chờ đối soát
             </span>
-            <span className="grid h-8 w-8 place-items-center rounded-xl bg-orange-100/70 text-orange-700">
-              <VsIcon name="receipt_long" className="text-base" />
+            <span className="grid size-7 sm:size-8 place-items-center rounded-lg bg-orange-100/70 text-orange-700">
+              <VsIcon name="receipt_long" className="text-sm sm:text-base" />
             </span>
           </div>
-          <div className="mt-3">
-            <p className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums text-orange-800">
+          <div className="mt-2">
+            <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-orange-800">
               {summary?.pendingReconciliations ?? 0}
             </p>
             <p className="mt-0.5 text-xs font-medium text-orange-700/80">

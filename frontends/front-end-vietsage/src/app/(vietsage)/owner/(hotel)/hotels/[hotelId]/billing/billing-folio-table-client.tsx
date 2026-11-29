@@ -136,9 +136,10 @@ export function BillingFolioTableClient({
 
   return (
     <>
-      <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm">
-        <div className="border-b border-slate-200/80 bg-gradient-to-br from-emerald-50/90 via-teal-50/40 to-slate-50 p-6 sm:p-7">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+        {/* Readonly Folio Metrics Strip Grouped Above Table */}
+        <div className="border-b border-slate-200/80 bg-slate-50/70 p-4 sm:p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Metric label="Tổng giá trị hóa đơn" value={formatMoney(totals.totalValue, summaryCurrency)} icon="payments" />
             <Metric label="Đã thực thu" value={formatMoney(totals.collectedAmount, summaryCurrency)} tone="emerald" icon="account_balance_wallet" />
             <Metric label="Đang mở / Chưa thu" value={formatMoney(totals.outstandingAmount, summaryCurrency)} tone="amber" icon="hourglass_top" />
@@ -244,7 +245,7 @@ export function BillingFolioTableClient({
                       <div className="font-bold text-sm sm:text-base flex items-center gap-1.5">
                         <span>Phòng {folio.room?.roomNumber ?? "-"}</span>
                         {folio.bookingCode ? (
-                          <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.2 font-mono text-xs font-bold text-blue-700 whitespace-nowrap">
+                          <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-xs font-bold text-blue-700 whitespace-nowrap">
                             #{folio.bookingCode}
                           </span>
                         ) : null}
@@ -385,12 +386,12 @@ function Metric({
       : "text-slate-900";
 
   return (
-    <div className={`flex flex-col justify-between rounded-2xl border p-4 sm:p-5 shadow-xs backdrop-blur-sm min-w-0 ${toneClass}`}>
+    <div className={`flex flex-col justify-between rounded-xl border p-3.5 sm:p-4 shadow-2xs min-w-0 ${toneClass}`}>
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs sm:text-sm font-extrabold uppercase tracking-wider opacity-75 text-balance">{label}</div>
+        <div className="text-sm font-semibold uppercase tracking-wider text-balance">{label}</div>
         {icon ? <VsIcon name={icon} className="shrink-0 text-base opacity-60" /> : null}
       </div>
-      <div className={`mt-2 text-2xl font-black tabular-nums tracking-tight break-words ${numClass}`}>{value}</div>
+      <div className={`mt-1.5 text-lg sm:text-xl font-extrabold tabular-nums tracking-tight break-words ${numClass}`}>{value}</div>
     </div>
   );
 }

@@ -183,31 +183,26 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {hasOverdue && (
-        <div className="rounded-2xl border border-red-200 bg-red-50/90 p-5 shadow-sm dark:border-red-900/50 dark:bg-red-950/40">
-          <div className="flex items-start gap-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300">
-              <VsIcon name="warning" className="text-xl" />
+        <div className="rounded-xl border border-red-200 bg-red-50/90 p-3.5 sm:p-4 shadow-xs dark:border-red-900/50 dark:bg-red-950/40">
+          <div className="flex items-start gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300">
+              <VsIcon name="warning" className="text-lg" />
             </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-bold text-red-900 dark:text-red-200">
-                Quá hạn thanh toán — Có {reminder?.overdueCount} kỳ hóa đơn quá
-                hạn
+            <div className="space-y-0.5">
+              <h4 className="text-sm font-bold text-red-900 text-balance dark:text-red-200">
+                Quá hạn thanh toán — Có {reminder?.overdueCount} kỳ hóa đơn quá hạn
               </h4>
-              <p className="text-sm text-red-700 dark:text-red-300">
+              <p className="text-xs text-red-700 text-pretty dark:text-red-300">
                 Tổng dư nợ quá hạn:{" "}
-                <strong className="font-extrabold">
+                <strong className="font-extrabold tabular-nums">
                   {formatVnd(reminder?.overdueOutstandingAmount)} VND
                 </strong>
-                .
-                {reminder?.nearestDueAt && (
+                .{reminder?.nearestDueAt && (
                   <span className="ml-1">
                     Hạn chót gần nhất:{" "}
-                    {new Date(reminder.nearestDueAt).toLocaleDateString(
-                      "vi-VN",
-                    )}
-                    .
+                    {new Date(reminder.nearestDueAt).toLocaleDateString("vi-VN")}.
                   </span>
                 )}
               </p>
@@ -217,29 +212,24 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
       )}
 
       {hasDueSoon && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/90 p-5 shadow-sm dark:border-amber-900/50 dark:bg-amber-950/40">
-          <div className="flex items-start gap-4">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
-              <VsIcon name="schedule" className="text-xl" />
+        <div className="rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 sm:p-4 shadow-xs dark:border-amber-900/50 dark:bg-amber-950/40">
+          <div className="flex items-start gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+              <VsIcon name="schedule" className="text-lg" />
             </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-bold text-amber-900 dark:text-amber-200">
-                Sắp đến hạn trong 7 ngày — Có {reminder?.dueSoonCount} kỳ hóa
-                đơn sắp đến hạn
+            <div className="space-y-0.5">
+              <h4 className="text-sm font-bold text-amber-900 text-balance dark:text-amber-200">
+                Sắp đến hạn trong 7 ngày — Có {reminder?.dueSoonCount} kỳ hóa đơn sắp đến hạn
               </h4>
-              <p className="text-sm text-amber-700 dark:text-amber-300">
+              <p className="text-xs text-amber-700 text-pretty dark:text-amber-300">
                 Tổng số tiền cần thanh toán:{" "}
-                <strong className="font-extrabold">
+                <strong className="font-extrabold tabular-nums">
                   {formatVnd(reminder?.dueSoonOutstandingAmount)} VND
                 </strong>
-                .
-                {reminder?.nearestDueAt && (
+                .{reminder?.nearestDueAt && (
                   <span className="ml-1">
                     Hạn thanh toán:{" "}
-                    {new Date(reminder.nearestDueAt).toLocaleDateString(
-                      "vi-VN",
-                    )}
-                    .
+                    {new Date(reminder.nearestDueAt).toLocaleDateString("vi-VN")}.
                   </span>
                 )}
               </p>
@@ -249,72 +239,71 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
       )}
 
       {/* Contract summary */}
-      <section className="rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent p-5 shadow-sm sm:p-6 dark:border-emerald-900/40 dark:bg-emerald-950/20">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-2.5">
+      <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:p-5 shadow-xs dark:border-emerald-900/40 dark:bg-emerald-950/20">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-sm font-bold tracking-wide text-white shadow-sm shadow-emerald-600/20">
-                <span className="h-2 w-2 rounded-full bg-white animate-pulse"></span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-xs">
+                <span className="h-1.5 w-1.5 rounded-full bg-white"></span>
                 Hợp đồng đang hoạt động
               </span>
-              <span className="rounded-lg bg-slate-900/5 px-2.5 py-1 text-sm font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
+              <span className="rounded-md bg-slate-900/5 px-2 py-0.5 text-xs font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
                 Mã HĐ:{" "}
                 {data.contract?.id
                   ? `${data.contract.id.slice(0, 12)}...`
                   : "ĐÃ KÍCH HOẠT"}
               </span>
             </div>
-            <h2 className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl dark:text-white">
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 text-balance dark:text-white">
               Hợp đồng phí VietSage SaaS — {hotelName}
             </h2>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-              Mỗi lượt check-in thành công phát sinh tối đa một khoản phí theo
-              đơn giá hợp đồng.
+            <p className="max-w-2xl text-xs sm:text-sm text-slate-600 text-pretty dark:text-slate-300">
+              Mỗi lượt check-in thành công phát sinh tối đa một khoản phí theo đơn giá hợp đồng.
             </p>
           </div>
-          <div className="shrink-0 rounded-2xl border border-emerald-200/60 bg-white p-4 shadow-sm lg:text-right dark:border-emerald-900/50 dark:bg-slate-900">
-            <div className="text-sm font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <div className="shrink-0 rounded-xl border border-emerald-200/70 bg-white p-3.5 shadow-xs lg:text-right dark:border-emerald-900/50 dark:bg-slate-900">
+            <div className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Đơn giá hợp đồng
             </div>
-            <div className="mt-1 text-2xl font-extrabold tabular-nums tracking-tight text-emerald-600 sm:text-3xl dark:text-emerald-400">
+            <div className="mt-0.5 text-lg sm:text-xl font-extrabold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
               {formatVnd(data.unitPrice)}
             </div>
-            <div className="text-sm font-semibold text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               VND / lượt check-in
             </div>
           </div>
         </div>
       </section>
 
-      {/* 5 main KPIs */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      {/* Readonly KPIs Strip grouped above tables */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {kpiCards.map((card) => (
           <div
             key={card.key}
-            className={`rounded-2xl border ${card.border} bg-white p-5 shadow-xs transition-shadow duration-200 hover:shadow-md dark:bg-slate-900`}
+            className={`rounded-xl border ${card.border} bg-white p-3.5 sm:p-4 shadow-2xs transition-shadow duration-150 hover:shadow-xs dark:bg-slate-900`}
           >
-            <div className="flex items-start justify-between gap-3">
-              <span className="text-sm font-extrabold uppercase leading-tight tracking-[0.12em] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 truncate">
                 {card.label}
               </span>
               <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${card.chip}`}
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${card.chip}`}
               >
-                <VsIcon name={card.icon} className="text-lg" />
+                <VsIcon name={card.icon} className="text-base" />
               </div>
             </div>
-            <div className="mt-3 flex items-baseline gap-1.5">
+            <div className="mt-1.5 flex items-baseline gap-1.5">
               <span
-                className={`text-2xl lg:text-3xl font-extrabold tabular-nums tracking-tight ${card.accent}`}
+                className={`text-lg sm:text-xl font-extrabold tabular-nums tracking-tight ${card.accent}`}
               >
                 {card.value}
               </span>
-              <span className="text-sm font-bold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500">
                 {card.unit}
               </span>
             </div>
             {card.chipText ? (
-              <p className="mt-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
+              <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400 truncate text-pretty">
                 {card.chipText}
               </p>
             ) : null}

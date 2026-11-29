@@ -99,56 +99,64 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
 
   return (
     <div className="space-y-6">
-      {/* Metrics Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider">
+      {/* Readonly Metrics Row Grouped Above Table */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-slate-600 uppercase tracking-wider">
             <span>Tổng công nợ gốc</span>
-            <VsIcon name="account_balance_wallet" className="text-lg text-slate-400" />
+            <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600 whitespace-nowrap">
+              Tổng phát sinh
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-slate-900 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums tracking-tight">
             {formatMoney(totals.original, "VND")}
           </div>
-          <span className="mt-1 text-xs text-slate-500 font-medium block">
+          <span className="mt-1 text-xs text-slate-500 font-medium block text-pretty">
             Từ các lượt khách &amp; đối tác
           </span>
         </div>
 
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-800 uppercase tracking-wider">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-emerald-900 uppercase tracking-wider">
             <span>Đã thu hồi nợ</span>
-            <VsIcon name="payments" className="text-lg text-emerald-600" />
+            <span className="inline-flex items-center rounded-md bg-emerald-100 px-1.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+              Đã ghi thu
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-700 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
             {formatMoney(totals.paid, "VND")}
           </div>
-          <span className="mt-1 text-xs text-emerald-700 font-medium block">
+          <span className="mt-1 text-xs text-emerald-700 font-medium block text-pretty">
             Kế toán đã ghi nhận thu
           </span>
         </div>
 
-        <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-amber-900 uppercase tracking-wider">
+        <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-amber-900 uppercase tracking-wider">
             <span>Còn phải thu (Dư nợ)</span>
-            <VsIcon name="pending_actions" className="text-lg text-amber-700" />
+            <span className="inline-flex items-center rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-900 whitespace-nowrap">
+              Cần thu
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-amber-800 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-amber-800 tabular-nums tracking-tight">
             {formatMoney(totals.outstanding, "VND")}
           </div>
-          <span className="mt-1 text-xs text-amber-800 font-semibold block">
+          <span className="mt-1 text-xs text-amber-800 font-semibold block text-pretty">
             {totals.openCount} khoản đang theo dõi thu hồi
           </span>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase tracking-wider">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-slate-600 uppercase tracking-wider">
             <span>Khoản nợ đang mở</span>
-            <VsIcon name="assignment" className="text-lg text-slate-400" />
+            <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600 whitespace-nowrap">
+              Hồ sơ
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-slate-900 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums tracking-tight">
             {totals.openCount} khoản
           </div>
-          <span className="mt-1 text-xs text-slate-500 font-medium block">
+          <span className="mt-1 text-xs text-slate-500 font-medium block text-pretty">
             Chưa tất toán công nợ
           </span>
         </div>
@@ -568,14 +576,14 @@ function CollectReceivableModal({
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {/* Debt Summary Pill */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <span className="text-slate-600 font-medium">Đối tượng nợ: </span>
-              <strong className="text-slate-900">{receivable.debtorName}</strong>
+              <span className="text-sm font-semibold text-slate-700">Đối tượng nợ: </span>
+              <strong className="text-sm font-bold text-slate-900">{receivable.debtorName}</strong>
             </div>
             <div className="text-right">
-              <span className="text-slate-600 block">Số tiền nợ còn lại:</span>
-              <strong className="text-base font-black text-rose-700 tabular-nums">
+              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider block">Số tiền nợ còn lại:</span>
+              <strong className="text-lg font-extrabold text-rose-700 tabular-nums tracking-tight">
                 {formatMoney(outstanding, "VND")}
               </strong>
             </div>

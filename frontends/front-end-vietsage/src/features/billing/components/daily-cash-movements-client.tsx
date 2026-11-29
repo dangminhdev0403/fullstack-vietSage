@@ -134,71 +134,79 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
           </div>
         </div>
       )}
-      {/* Top 4 Metrics Row */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Top 4 Readonly Metrics Row */}
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         {/* Metric 1: Total Cash In */}
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-800 uppercase tracking-wider">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-emerald-900 uppercase tracking-wider">
             <span>Tổng thực thu</span>
-            <VsIcon name="arrow_downward" className="text-lg text-emerald-600" />
+            <span className="inline-flex items-center rounded-md bg-emerald-100/90 px-1.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+              Thu vào
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-emerald-800 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-emerald-800 tabular-nums tracking-tight">
             +{formatMoney(summary?.totalCashIn ?? 0, currency)}
           </div>
-          <span className="mt-1 text-xs text-emerald-700 font-semibold block">
+          <span className="mt-1 text-xs text-emerald-700 font-medium block text-pretty">
             {summary?.receiptCount ?? 0} lượt thu thực tế
           </span>
         </div>
 
         {/* Metric 2: Total Cash Out */}
-        <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-rose-800 uppercase tracking-wider">
+        <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-rose-900 uppercase tracking-wider">
             <span>Tổng thực chi</span>
-            <VsIcon name="arrow_upward" className="text-lg text-rose-600" />
+            <span className="inline-flex items-center rounded-md bg-rose-100/90 px-1.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap">
+              Chi ra
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-rose-800 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-rose-800 tabular-nums tracking-tight">
             -{formatMoney(summary?.totalCashOut ?? 0, currency)}
           </div>
-          <span className="mt-1 text-xs text-rose-700 font-semibold block">
+          <span className="mt-1 text-xs text-rose-700 font-medium block text-pretty">
             {summary?.disbursementCount ?? 0} khoản chi đã trả (chi chưa trả: 0 đ)
           </span>
         </div>
 
         {/* Metric 3: Net Cash Flow */}
         <div
-          className={`rounded-2xl border p-4.5 shadow-2xs ${
+          className={`rounded-xl border p-3.5 sm:p-4 shadow-2xs ${
             (summary?.netCashFlow ?? 0) >= 0
               ? "border-emerald-300 bg-emerald-50/40"
               : "border-rose-300 bg-rose-50/40"
           }`}
         >
-          <div className="flex items-center justify-between text-xs font-bold text-slate-700 uppercase tracking-wider">
+          <div className="flex items-center justify-between text-sm font-semibold text-slate-700 uppercase tracking-wider">
             <span>Dòng tiền ròng (Net)</span>
-            <VsIcon name="account_balance_wallet" className="text-lg text-slate-500" />
+            <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-700 whitespace-nowrap">
+              {(summary?.netCashFlow ?? 0) >= 0 ? "Dương" : "Âm"}
+            </span>
           </div>
           <div
-            className={`mt-2 text-2xl font-black tabular-nums ${
+            className={`mt-1.5 text-lg sm:text-xl font-extrabold tabular-nums tracking-tight ${
               (summary?.netCashFlow ?? 0) >= 0 ? "text-emerald-800" : "text-rose-700"
             }`}
           >
             {(summary?.netCashFlow ?? 0) >= 0 ? "+" : ""}
             {formatMoney(summary?.netCashFlow ?? 0, currency)}
           </div>
-          <span className="mt-1 text-xs text-slate-600 font-medium block">
+          <span className="mt-1 text-xs text-slate-600 font-medium block text-pretty">
             Thực thu trừ thực chi trong kỳ
           </span>
         </div>
 
         {/* Metric 4: Total Movements Count */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-600 uppercase tracking-wider">
-            <span>Tổng lượt luân chuyển</span>
-            <VsIcon name="receipt_long" className="text-lg text-slate-400" />
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-2xs">
+          <div className="flex items-center justify-between text-sm font-semibold text-slate-700 uppercase tracking-wider">
+            <span>Lượt luân chuyển</span>
+            <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600 whitespace-nowrap">
+              Sổ quỹ
+            </span>
           </div>
-          <div className="mt-2 text-2xl font-black text-slate-900 tabular-nums">
+          <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums tracking-tight">
             {summary?.entryCount ?? 0} giao dịch
           </div>
-          <span className="mt-1 text-xs text-slate-500 font-medium block">
+          <span className="mt-1 text-xs text-slate-500 font-medium block text-pretty">
             {accounts.length} tài khoản ghi nhận
           </span>
         </div>
@@ -206,20 +214,17 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
 
       {/* Account Balances Strip */}
       {accounts.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <VsIcon name="account_balance" className="text-base text-slate-600" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 text-balance">
-                Phân bổ dòng tiền theo tài khoản đích
-              </h3>
-            </div>
-            <span className="text-xs text-slate-500 font-medium">
+        <section className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:p-4 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-700 text-balance">
+              Phân bổ dòng tiền theo tài khoản đích
+            </h3>
+            <span className="text-xs text-slate-500 font-medium text-pretty">
               Không tự gán tài khoản cho chứng từ thiếu thông tin
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
             {accounts.map((acc) => (
               <button
                 key={acc.accountName}
@@ -242,7 +247,7 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
               >
                 <div className="flex items-center justify-between gap-2">
                   <span
-                    className={`text-xs font-bold truncate ${
+                    className={`text-sm font-semibold truncate ${
                       acc.isLegacy ? "text-amber-800" : "text-slate-800"
                     }`}
                   >
@@ -254,7 +259,7 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
                     </span>
                   )}
                 </div>
-                <div className="mt-2 flex items-baseline justify-between text-xs">
+                <div className="mt-1.5 flex items-baseline justify-between text-xs">
                   <span className="text-emerald-700 font-bold tabular-nums">
                     +{formatMoney(acc.cashIn, currency)}
                   </span>
@@ -263,9 +268,9 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
                   </span>
                 </div>
                 <div className="mt-1 pt-1 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-500">Ròng:</span>
+                  <span className="text-slate-500 font-medium">Ròng:</span>
                   <span
-                    className={`font-black tabular-nums ${
+                    className={`font-extrabold tabular-nums ${
                       acc.netCash >= 0 ? "text-emerald-800" : "text-rose-700"
                     }`}
                   >
@@ -443,7 +448,7 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
                           <span className="font-semibold text-slate-700">· P.{item.roomNumber}</span>
                         )}
                         {item.bookingCode && (
-                          <span className="rounded bg-slate-100 px-1 py-0.2 font-mono text-xs font-bold text-slate-700">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-bold text-slate-700 whitespace-nowrap">
                             {item.bookingCode}
                           </span>
                         )}
@@ -468,7 +473,7 @@ export function DailyCashMovementsClient({ hotelId }: DailyCashMovementsClientPr
                             {item.destinationAccount}
                           </span>
                         ) : (
-                          <span className="inline-flex rounded bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-xs font-bold text-amber-800 whitespace-nowrap">
+                          <span className="inline-flex rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-xs font-bold text-amber-800 whitespace-nowrap">
                             Chưa xác định TK
                           </span>
                         )}
@@ -563,17 +568,17 @@ function CashMovementDetailModal({
         <div className="p-6 space-y-5 text-xs text-slate-700">
           {/* Main Amount Card */}
           <div
-            className={`rounded-2xl p-5 border text-center ${
+            className={`rounded-xl p-4 border text-center ${
               isReceipt
                 ? "border-emerald-200 bg-emerald-50/60"
                 : "border-rose-200 bg-rose-50/60"
             }`}
           >
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <div className="text-sm font-semibold uppercase tracking-wider text-slate-600">
               Số tiền giao dịch thực tế
             </div>
             <div
-              className={`mt-1.5 text-3xl font-black tabular-nums ${
+              className={`mt-1 text-xl sm:text-2xl font-extrabold tabular-nums tracking-tight ${
                 isReceipt ? "text-emerald-800" : "text-rose-800"
               }`}
             >

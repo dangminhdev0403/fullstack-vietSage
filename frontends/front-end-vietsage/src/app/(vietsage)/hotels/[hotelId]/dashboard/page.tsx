@@ -206,7 +206,7 @@ export default async function StaffHotelDashboardPage({
       {/* Tình trạng phòng & Biến động Check-in / Check-out (Compact Mini-Boxes) */}
       <section
         aria-label="Tình trạng phòng và biến động trong ngày"
-        className="rounded-xl border border-[var(--outline-variant)]/30 bg-white p-3.5 shadow-2xs space-y-2.5"
+        className="rounded-xl border border-[var(--outline-variant)]/30 bg-white p-3 shadow-2xs space-y-2"
       >
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {roomMetrics.map((metric) => (
@@ -214,14 +214,14 @@ export default async function StaffHotelDashboardPage({
               key={metric.label}
               href={metric.href}
               prefetch={true}
-              className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 transition hover:brightness-95 ${metric.border}`}
+              className={`flex min-h-10 items-center justify-between gap-2 rounded-lg border px-3 py-1.5 transition hover:brightness-95 ${metric.border}`}
             >
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 whitespace-nowrap">
                 <span className={`size-2 shrink-0 rounded-full ${metric.dot}`} aria-hidden="true" />
                 <span>{metric.label}</span>
               </span>
               <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-                <strong className={`text-lg font-extrabold tabular-nums leading-none ${metric.tone}`}>
+                <strong className={`text-lg font-bold tabular-nums leading-none ${metric.tone}`}>
                   {formatDashboardCount(metric.value)}
                 </strong>
                 {metric.percent !== undefined ? (
@@ -234,19 +234,19 @@ export default async function StaffHotelDashboardPage({
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 sm:grid-cols-3 lg:grid-cols-6">
           {operationMetrics.map((metric) => (
             <Link
               key={metric.label}
               href={metric.href}
               prefetch={true}
-              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 transition hover:border-slate-300 hover:bg-slate-50"
+              className="flex min-h-10 items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 transition hover:border-slate-300 hover:bg-slate-50"
             >
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 whitespace-nowrap min-w-0">
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-700 whitespace-nowrap min-w-0">
                 <VsIcon name={metric.icon} className={`text-sm shrink-0 ${metric.iconTone}`} />
                 <span className="truncate">{metric.label}</span>
               </span>
-              <strong className={`text-base font-extrabold tabular-nums leading-none shrink-0 ${metric.tone}`}>
+              <strong className={`text-lg font-bold tabular-nums leading-none shrink-0 ${metric.tone}`}>
                 {formatDashboardCount(metric.value)}
               </strong>
             </Link>
@@ -255,11 +255,11 @@ export default async function StaffHotelDashboardPage({
       </section>
 
       {/* Trung tâm Tài chính & Doanh thu Khách sạn */}
-      <section className="rounded-xl border border-[var(--outline-variant)]/30 bg-white p-3.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3 border-b border-[var(--outline-variant)]/20 pb-2.5">
+      <section className="rounded-xl border border-[var(--outline-variant)]/30 bg-white p-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5 border-b border-[var(--outline-variant)]/20 pb-2">
           <div className="flex items-center gap-2">
-            <span className="grid size-7 place-items-center rounded-lg bg-[#e6efe9] text-[var(--primary)]">
-              <VsIcon name="account_balance_wallet" className="text-base" />
+            <span className="grid size-6 place-items-center rounded-md bg-[#e6efe9] text-[var(--primary)]">
+              <VsIcon name="account_balance_wallet" className="text-sm" />
             </span>
             <h2 className="text-sm sm:text-base font-bold text-[var(--primary)] text-balance">
               Doanh thu &amp; Công nợ vận hành
@@ -268,47 +268,47 @@ export default async function StaffHotelDashboardPage({
           <Link
             href={`${baseRoutePrefix}/${hotelId}/billing`}
             prefetch={true}
-            className="text-xs font-bold text-[var(--primary)] hover:underline inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+            className="text-xs font-bold text-[var(--primary)] hover:underline inline-flex min-h-8 items-center gap-1 shrink-0 whitespace-nowrap"
           >
             <span>Chi tiết thu ngân</span>
             <VsIcon name="arrow_forward" className="text-xs" />
           </Link>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#166534]">Doanh thu hôm nay</p>
-            <p className="vs-display mt-1 text-xl lg:text-2xl font-bold tabular-nums text-[#14532d]">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#166534]">Doanh thu hôm nay</p>
+            <p className="vs-display mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#14532d]">
               {formatMoney(dashboard.revenue.today, dashboard.revenue.currency)}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] px-3 py-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[var(--on-surface-variant)]">7 ngày gần nhất</p>
-            <p className="vs-display mt-1 text-xl lg:text-2xl font-bold tabular-nums text-[var(--primary)]">
+          <div className="rounded-lg border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] px-3 py-2">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[var(--on-surface-variant)]">7 ngày gần nhất</p>
+            <p className="vs-display mt-1 text-lg sm:text-xl font-bold tabular-nums text-[var(--primary)]">
               {formatMoney(dashboard.revenue.last7Days, dashboard.revenue.currency)}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#fed7aa] bg-[#fffaf5] px-3 py-2.5">
-            <p className="text-xs font-bold uppercase tracking-wider text-[#9a3412]">Doanh thu tháng này</p>
-            <p className="vs-display mt-1 text-xl lg:text-2xl font-bold tabular-nums text-[#9a3412]">
+          <div className="rounded-lg border border-[#fed7aa] bg-[#fffaf5] px-3 py-2">
+            <p className="text-sm font-semibold uppercase tracking-wider text-[#9a3412]">Doanh thu tháng này</p>
+            <p className="vs-display mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#9a3412]">
               {formatMoney(dashboard.revenue.currentMonth, dashboard.revenue.currency)}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#fecaca] bg-[#fff5f5] px-3 py-2.5">
+          <div className="rounded-lg border border-[#fecaca] bg-[#fff5f5] px-3 py-2">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold uppercase tracking-wider text-[#991b1b]">Chờ thanh toán</p>
+              <p className="text-sm font-semibold uppercase tracking-wider text-[#991b1b]">Chờ thanh toán</p>
               <Link
                 href={`${baseRoutePrefix}/${hotelId}/billing`}
                 prefetch={true}
-                className="text-xs font-bold text-[#b91c1c] hover:underline whitespace-nowrap"
+                className="text-xs font-bold text-[#b91c1c] hover:underline whitespace-nowrap min-h-6 flex items-center"
               >
                 Thu tiền &rarr;
               </Link>
             </div>
-            <p className="vs-display mt-1 text-xl lg:text-2xl font-bold tabular-nums text-[#991b1b]">
+            <p className="vs-display mt-1 text-lg sm:text-xl font-bold tabular-nums text-[#991b1b]">
               {formatDashboardCount(dashboard.stays.pendingCheckOuts)}{" "}
               <span className="text-xs font-semibold">lượt chưa chốt</span>
             </p>

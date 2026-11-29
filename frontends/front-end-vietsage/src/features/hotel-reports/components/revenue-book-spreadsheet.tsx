@@ -1102,13 +1102,13 @@ export function RevenueBookSpreadsheet({
               })
             )}
 
-            {/* Grand Total Row (TỔNG KỲ) */}
+            {/* Grand Total Row (TỔNG KỲ hoặc TỔNG TÌM KIẾM) */}
             <tr className="bg-slate-200 font-bold border-t-2 border-slate-400 text-slate-950 divide-x divide-slate-300 text-sm">
               <td
                 colSpan={3 + (visibleColumns.docNumber ? 1 : 0) + 1}
                 className="px-3 py-2.5 text-left uppercase tracking-wider font-extrabold"
               >
-                TỔNG KỲ
+                {filter.trim() ? "TỔNG TÌM KIẾM" : "TỔNG KỲ"}
               </td>
               <td className="px-2 py-2.5 text-right tabular-nums">
                 {money(grandTotals.roomRevenue, currency)}
