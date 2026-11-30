@@ -10,8 +10,11 @@ export function scannerResponse(data: object, status = 200) {
 }
 
 export function scannerFailure(error: unknown, message: string) {
-  const { code, status } = scannerAuthError(error);
-  return scannerResponse({ error: code, message }, status);
+  const { code, status, detailMessage, extra } = scannerAuthError(error);
+  return scannerResponse(
+    { error: code, message: detailMessage ?? message, ...(extra ?? {}) },
+    status,
+  );
 }
 
 export function scannerBearer(request: Request) {

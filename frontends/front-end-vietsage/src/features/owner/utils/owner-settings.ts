@@ -9,8 +9,12 @@ const TAB_PERMISSIONS: Record<OwnerSettingsTab, readonly string[]> = {
   "confirmation-template": ["hotel.reservations.view", "hotel.reservations.manage"],
 };
 
-export function getOwnerSettingsTabs(permissions: readonly string[]): OwnerSettingsTab[] {
+export function getOwnerSettingsTabs(
+  permissions: readonly string[],
+  canViewCamera = false,
+): OwnerSettingsTab[] {
   return (Object.keys(TAB_PERMISSIONS) as OwnerSettingsTab[]).filter((tab) =>
+    (tab === "integrations" && canViewCamera) ||
     TAB_PERMISSIONS[tab].some((permission) => permissions.includes(permission)),
   );
 }

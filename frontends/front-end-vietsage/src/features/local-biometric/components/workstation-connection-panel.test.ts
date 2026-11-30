@@ -5,6 +5,7 @@ import test from "node:test";
 import { workstationRepository } from "../repositories/workstation-repository.ts";
 
 const source = readFileSync(new URL("./workstation-connection-panel.tsx", import.meta.url), "utf8");
+const hookSource = readFileSync(new URL("../hooks/use-workstation-scan.ts", import.meta.url), "utf8");
 const dashboard = readFileSync(new URL("../../../app/(vietsage)/hotels/[hotelId]/dashboard/page.tsx", import.meta.url), "utf8");
 const rooms = readFileSync(new URL("../../../app/(vietsage)/hotels/[hotelId]/rooms/page.tsx", import.meta.url), "utf8");
 const biometric = readFileSync(new URL("./biometric-owner-tabs.tsx", import.meta.url), "utf8");
@@ -16,6 +17,12 @@ test("workstation and phone controls are both available in biometric setup", () 
   assert.match(biometric, /WorkstationConnectionPanel/);
   assert.match(biometric, /WorkstationTestScanPanel/);
   assert.match(biometric, /MobileCccdConnectionPanel/);
+});
+
+test("legacy manual scanner pairing UI and logic are removed", () => {
+  assert.doesNotMatch(source, /Dùng ứng dụng máy quét phiên bản cũ|Tạo mã ghép nối|createPairing|pairCode/);
+  assert.doesNotMatch(hookSource, /createPairing|pairCode/);
+  assert.match(source, /VietSage Trạm lễ tân/);
 });
 
 test("connected workstation can be disconnected safely before pairing again", () => {
@@ -32,7 +39,7 @@ test("connected workstation can be disconnected safely before pairing again", ()
 test("workstation errors retain HTTP status and use the action message for operators", async (context) => {
   const message = "Hãy ngắt kết nối trạm hiện tại";
   context.mock.method(globalThis, "fetch", async () => Response.json({ error: message }, { status: 409 }));
-  await assert.rejects(workstationRepository.createPairing("hotel-fixture"), {
+  await assert.rejects(workstationRepository.disconnect("hotel-fixture"), {
     message,
     status: 409,
   });

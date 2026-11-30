@@ -67,6 +67,7 @@ async function bootstrap() {
       "NotificationsModule",
       "RequestRealtimeModule",
       "BiometricWorkstationsModule",
+      "CameraModule",
       "PlatformBillingModule",
       "LocalPartnersModule",
       "MarketplaceModule",

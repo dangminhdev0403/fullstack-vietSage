@@ -1,3 +1,5 @@
+import { CANONICAL_HOTEL_FEATURE_KEYS } from "../config/hotel-features.registry";
+
 export const USER_STATUS_ENUM = ["ACTIVE", "LOCKED", "DISABLED"] as const;
 export const TENANT_USER_STATUS_ENUM = ["ACTIVE", "INVITED", "DISABLED"] as const;
 export const ROLE_STATUS_ENUM = ["ACTIVE", "DISABLED"] as const;
@@ -165,11 +167,7 @@ export const authMeDataSchema = {
             type: "array",
             items: {
               type: "string",
-              enum: [
-                "guest.ai_floating_chat",
-                "frontdesk.hn2n_cccd_scanner",
-                "hotel.channel_manager",
-              ],
+              enum: [...CANONICAL_HOTEL_FEATURE_KEYS],
             },
           },
         },
@@ -867,11 +865,7 @@ export const listHotelsDataSchema = {
 };
 
 export const hotelFeatureStatusEnum = ["ENABLED", "DISABLED"];
-export const hotelFeatureKeyEnum = [
-  "guest.ai_floating_chat",
-  "frontdesk.hn2n_cccd_scanner",
-  "hotel.channel_manager",
-];
+export const hotelFeatureKeyEnum = [...CANONICAL_HOTEL_FEATURE_KEYS];
 
 export const hotelFeatureItemSchema = {
   type: "object",

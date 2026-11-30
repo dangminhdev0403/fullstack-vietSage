@@ -19,10 +19,11 @@ function createMockRepository(overrides: Record<string, jest.Mock> = {}) {
 }
 
 describe("HotelFeatureRegistry", () => {
-  it("defines exactly the 3 canonical feature keys", () => {
+  it("defines all 4 canonical feature keys", () => {
     expect(CANONICAL_HOTEL_FEATURE_KEYS).toEqual([
       "guest.ai_floating_chat",
       "frontdesk.hn2n_cccd_scanner",
+      "frontdesk.camera_integration",
       "hotel.channel_manager",
     ]);
   });
@@ -34,6 +35,7 @@ describe("HotelFeatureRegistry", () => {
   it("validates known keys and rejects arbitrary keys", () => {
     expect(isHotelFeatureKey("guest.ai_floating_chat")).toBe(true);
     expect(isHotelFeatureKey("frontdesk.hn2n_cccd_scanner")).toBe(true);
+    expect(isHotelFeatureKey("frontdesk.camera_integration")).toBe(true);
     expect(isHotelFeatureKey("hotel.channel_manager")).toBe(true);
     expect(isHotelFeatureKey("ai_chat")).toBe(false);
     expect(isHotelFeatureKey("unknown_feature")).toBe(false);
@@ -47,22 +49,29 @@ describe("HotelFeatureEntitlementsService", () => {
 
     const features = await service.getHotelFeatures("hotel-1");
 
-    expect(features).toHaveLength(3);
+    expect(features).toHaveLength(4);
     expect(features[0]).toEqual({
       key: "guest.ai_floating_chat",
-      label: "Trợ lý AI nổi trên GuestOS",
+      label: "Trợ lý AI cho khách",
       description: "Hiển thị và cho phép sử dụng trợ lý LocalMate AI trong GuestOS.",
       status: HotelFeatureStatus.DISABLED,
     });
     expect(features[1]).toEqual({
       key: "frontdesk.hn2n_cccd_scanner",
-      label: "Máy quét CCCD HN2N/HN-212 tại lễ tân",
+      label: "Máy quét CCCD",
       description: "Kết nối và vận hành máy quét CCCD HN2N/HN-212 cho luồng check-in tại lễ tân.",
       status: HotelFeatureStatus.DISABLED,
     });
     expect(features[2]).toEqual({
+      key: "frontdesk.camera_integration",
+      label: "Camera giám sát",
+      description:
+        "Kết nối trạm camera lễ tân/hành lang, tự động ghi nhận lượt vào/ra và đối soát trạng thái phòng.",
+      status: HotelFeatureStatus.DISABLED,
+    });
+    expect(features[3]).toEqual({
       key: "hotel.channel_manager",
-      label: "Kho phòng & kênh bán (Channel Manager)",
+      label: "Kho phòng & kênh bán",
       description:
         "Bật/tắt tính năng quản lý tồn kho, giá bán và đồng bộ đa kênh OTA (Channex, Booking, Agoda, Airbnb...).",
       status: HotelFeatureStatus.DISABLED,
@@ -83,11 +92,14 @@ describe("HotelFeatureEntitlementsService", () => {
 
     const features = await service.getHotelFeatures("hotel-1");
 
-    expect(features).toHaveLength(3);
+    expect(features).toHaveLength(4);
     expect(features.find((f) => f.key === "guest.ai_floating_chat")?.status).toBe(
       HotelFeatureStatus.ENABLED,
     );
     expect(features.find((f) => f.key === "frontdesk.hn2n_cccd_scanner")?.status).toBe(
+      HotelFeatureStatus.DISABLED,
+    );
+    expect(features.find((f) => f.key === "frontdesk.camera_integration")?.status).toBe(
       HotelFeatureStatus.DISABLED,
     );
     expect(features.find((f) => f.key === "hotel.channel_manager")?.status).toBe(
@@ -159,7 +171,7 @@ describe("HotelFeatureEntitlementsService", () => {
     });
     expect(result).toEqual({
       key: "guest.ai_floating_chat",
-      label: "Trợ lý AI nổi trên GuestOS",
+      label: "Trợ lý AI cho khách",
       description: "Hiển thị và cho phép sử dụng trợ lý LocalMate AI trong GuestOS.",
       status: HotelFeatureStatus.ENABLED,
     });

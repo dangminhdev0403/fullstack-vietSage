@@ -4,6 +4,7 @@ describe("public route configuration", () => {
   it("allows only exact scanner routes that verify their own proof or device credential", () => {
     expect(publicMatcher.isPublic("/biometric-workstations/enroll")).toBe(true);
     expect(publicMatcher.isPublic("/biometric-workstations/current")).toBe(true);
+    expect(publicMatcher.isPublic("/biometric-workstations/pair")).toBe(false);
     expect(publicMatcher.isPublic("/auth/scanner/account/exchange")).toBe(true);
     expect(publicMatcher.isPublic("/auth/scanner/account/refresh")).toBe(true);
     expect(publicMatcher.isPublic("/auth/scanner/account/restore")).toBe(true);
@@ -11,6 +12,15 @@ describe("public route configuration", () => {
     expect(publicMatcher.isPublic("/auth/scanner/account/web-ticket")).toBe(false);
     expect(publicMatcher.isPublic("/auth/scanner/account")).toBe(false);
     expect(publicMatcher.isPublic("/hotels/hotel-a/biometric-workstations/pairing")).toBe(false);
+  });
+
+  it("uses workstation authentication for camera inventory and keeps room assignment private", () => {
+    expect(publicMatcher.isPublic("/camera-inventory/sync")).toBe(true);
+    expect(publicMatcher.isPublic("/camera-inventory/sync/extra")).toBe(false);
+    expect(publicMatcher.isPublic("/hotels/hotel-a/cameras")).toBe(false);
+    expect(publicMatcher.isPublic("/camera-live/station/sessions")).toBe(true);
+    expect(publicMatcher.isPublic("/camera-live/station/sessions/sess-123/answer")).toBe(true);
+    expect(publicMatcher.isPublic("/hotels/hotel-a/cameras/cam-1/live-sessions")).toBe(false);
   });
 
   it("allows only inventoried guest-session routes without JWT", () => {

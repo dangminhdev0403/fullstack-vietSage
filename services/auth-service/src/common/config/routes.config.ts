@@ -6,13 +6,17 @@ export const PUBLIC_PATTERNS = [
   "/health/ready",
   "/auth/login",
   "/auth/refresh",
+  "/auth/scanner/account/login",
   "/auth/scanner/account/exchange",
   "/auth/scanner/account/refresh",
   "/auth/scanner/account/restore",
-  "/biometric-workstations/pair",
   "/biometric-workstations/authenticate",
   "/biometric-workstations/enroll",
   "/biometric-workstations/current",
+  "/camera-events/batch",
+  // CameraController validates the enrolled workstation bearer credential.
+  "/camera-inventory/sync",
+  "/camera-live/station/sessions",
   // Bypass global JWT because they are protected by LocalmateKnowledgeKeyGuard
   "/localmate/knowledge",
   "/localmate/tours",
@@ -34,6 +38,7 @@ export const PUBLIC_REGEX: RegExp[] = [
   /^\/public\/localmate\/(?:proposals(?:\/[^/]+\/select)?|candidates\/[^/]+|orders(?:\/[^/]+(?:\/payment-session|\/conversation(?:\/messages)?)?)?)$/,
   /^\/api\/v1\/channel-manager\/ical\/[^/]+(?:\.ics)?$/,
   /^\/(?:api\/v1\/)?channel-manager\/direct-booking(?:\/.*)?$/,
+  /^\/camera-live\/station\/sessions\/[^/]+\/answer$/,
 ];
 
 export const publicMatcher = new PublicRouteMatcher(PUBLIC_PATTERNS, PUBLIC_REGEX);

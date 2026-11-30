@@ -512,8 +512,9 @@ model User {
   assignedRoomStaff     HotelRoomStaffAssignment[] @relation("HotelRoomStaffAssignedBy")
   localMateProfile      LocalMateProfile?          @relation("UserLocalMateProfile")
   assignedHousekeepingTasks HousekeepingTask[]       @relation("HousekeepingTaskAssignee")
-  housekeepingHistories     HousekeepingTaskHistory[] @relation("HousekeepingTaskHistoryActor")
-  housekeepingNotifications HousekeepingNotification[] @relation("HousekeepingNotificationRecipient")
+  housekeepingHistories       HousekeepingTaskHistory[]  @relation("HousekeepingTaskHistoryActor")
+  housekeepingNotifications   HousekeepingNotification[] @relation("HousekeepingNotificationRecipient")
+  linkedBiometricWorkstations BiometricWorkstation[]     @relation("BiometricWorkstationLinkedBy")
 }
 
 model Role {
@@ -620,6 +621,7 @@ model AuthSession {
   scannerClient          Boolean   @default(false)
   scannerTrustedAt       DateTime?
   sourceScannerSessionId String?   @db.VarChar(64)
+  biometricWorkstations  BiometricWorkstation[] @relation("BiometricWorkstationAuthSession")
 
   @@index([userId, status])
   @@index([roleId])
@@ -813,6 +815,8 @@ model Hotel {
   expensePayments               HotelExpensePayment[]
   housekeepingTasks             HousekeepingTask[]
   housekeepingNotifications     HousekeepingNotification[]
+  cameras                       HotelCamera[]
+  cameraEvents                  CameraEvent[]
 }
 
 model HotelFeatureEntitlement {
@@ -1147,16 +1151,23 @@ model BiometricWorkstationPairing {
 }
 
 model BiometricWorkstation {
-  id         String    @id @default(cuid())
-  tokenHash  String    @unique @db.Char(64)
-  hotelId    String
-  pairedAt   DateTime  @default(now())
-  lastSeenAt DateTime
-  expiresAt  DateTime?
-  revokedAt  DateTime?
-  hotel      Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  id             String       @id @default(cuid())
+  tokenHash      String       @unique @db.Char(64)
+  hotelId        String
+  authSessionId  String?      @db.VarChar(64)
+  linkedByUserId String?
+  pairedAt       DateTime     @default(now())
+  lastSeenAt     DateTime
+  cameraInventoryAt DateTime?
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  hotel          Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  authSession    AuthSession? @relation("BiometricWorkstationAuthSession", fields: [authSessionId], references: [id], onDelete: SetNull)
+  linkedByUser   User?        @relation("BiometricWorkstationLinkedBy", fields: [linkedByUserId], references: [id], onDelete: SetNull)
 
   @@index([hotelId, revokedAt, expiresAt, lastSeenAt])
+  @@index([authSessionId])
+  @@index([linkedByUserId])
 }
 
 model RoomType {
@@ -1204,6 +1215,9 @@ model Room {
   roomStaffAssignment   HotelRoomStaffAssignment?
   channelRoomMappings   ChannelRoomMapping[]
   housekeepingTasks     HousekeepingTask[]
+  cameras               HotelCamera[]
+  cameraAssignments     HotelCameraRoomAssignment[]
+  cameraEvents          CameraEvent[]
 
   @@unique([hotelId, roomNumber])
   @@index([hotelId, status])
@@ -1330,6 +1344,7 @@ model GuestStay {
   kbttStayOperations          KbttStayOperation[]
   hotelReceivables            HotelReceivable[]
   housekeepingTasks           HousekeepingTask[]
+  cameraEvents                CameraEvent[]
 
   @@index([hotelId, status])
   @@index([hotelId, status, plannedCheckInAt, plannedCheckOutAt])
@@ -3328,4 +3343,89 @@ model HotelExpensePayment {
   @@unique([expenseId, idempotencyKey])
   @@index([hotelId, paidAt])
   @@index([expenseId])
+}
+
+enum CameraDirection {
+  IN
+  OUT
+  APPEARANCE
+  UNKNOWN
+}
+
+enum CameraOccupancyStatus {
+  CHECKED_IN
+  NOT_CHECKED_IN
+  AREA
+}
+
+enum CameraStreamStatus {
+  RUNNING
+  CONNECTING
+  STOPPED
+  ERROR
+}
+
+enum CameraAssignmentKind {
+  UNASSIGNED
+  AREA
+  ROOM
+}
+
+model HotelCamera {
+  id         String        @id @default(cuid())
+  hotelId    String
+  code       String        @db.VarChar(80)
+  name       String        @db.VarChar(120)
+  zone       String?       @db.VarChar(80)
+  roomId     String?
+  rtspUrl    String?       @db.VarChar(500)
+  cameraWorkstationId String?
+  streamStatus CameraStreamStatus?
+  assignmentKind CameraAssignmentKind?
+  status     String        @default("ACTIVE") @db.VarChar(40)
+  lastSeenAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  hotel      Hotel         @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room       Room?         @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  events     CameraEvent[]
+  roomAssignments HotelCameraRoomAssignment[]
+
+  @@unique([hotelId, code])
+  @@index([hotelId, status])
+  @@index([hotelId, cameraWorkstationId])
+}
+
+model HotelCameraRoomAssignment {
+  hotelCameraId String
+  effectiveAt   DateTime
+  roomId        String?
+  camera        HotelCamera @relation(fields: [hotelCameraId], references: [id], onDelete: Cascade)
+  room          Room?       @relation(fields: [roomId], references: [id], onDelete: SetNull)
+
+  @@id([hotelCameraId, effectiveAt])
+}
+
+model CameraEvent {
+  id               String                @id @default(cuid())
+  hotelId          String
+  cameraId         String                @db.VarChar(80)
+  hotelCameraId    String?
+  eventId          String                @db.VarChar(80)
+  occurredAt       DateTime
+  direction        CameraDirection       @default(UNKNOWN)
+  delta            Int                   @default(1)
+  occupancyAtEvent CameraOccupancyStatus @default(AREA)
+  roomId           String?
+  guestStayId      String?
+  receivedAt       DateTime              @default(now())
+  hotel            Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  hotelCamera      HotelCamera?          @relation(fields: [hotelCameraId], references: [id], onDelete: SetNull)
+  room             Room?                 @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  guestStay        GuestStay?            @relation(fields: [guestStayId], references: [id], onDelete: SetNull)
+
+  @@unique([hotelId, eventId])
+  @@index([hotelId, occurredAt])
+  @@index([hotelId, cameraId, occurredAt])
+  @@index([hotelId, occupancyAtEvent, occurredAt])
 }

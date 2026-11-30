@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { HttpError } from "@/core/http/http-error";
 import { adminService } from "@/features/admin/service/admin-service-instance";
 import type { Hotel } from "@/features/admin/types/admin-contract";
+import { FRONTDESK_CAMERA_INTEGRATION, hasHotelFeature } from "@/features/hotel-features/hotel-features";
 import { hotelOpsService } from "@/features/hotel-ops/service/hotel-ops-service-instance";
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 import { loadServerWorkspaceContext } from "@/libs/server-workspace-context";
@@ -31,7 +32,12 @@ export default async function OwnerHotelSettingsPage({ params, searchParams }: P
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
   const context = await loadServerWorkspaceContext(callbackUrl);
 
-  const availableTabs = getOwnerSettingsTabs(context.permissions);
+  const currentAccessibleHotel = context.accessibleHotels.find((h) => h.id === hotelId);
+  const canManageCamera = context.permissions.includes("hotel.stays.manage");
+  const canViewCamera =
+    hasHotelFeature(currentAccessibleHotel?.enabledFeatures, FRONTDESK_CAMERA_INTEGRATION) &&
+    (canManageCamera || context.permissions.includes("hotel.stays.view"));
+  const availableTabs = getOwnerSettingsTabs(context.permissions, canViewCamera);
   const requestedTab = resolvedSearchParams?.tab?.toLowerCase();
   const activeTab = availableTabs.find((tab) => tab === requestedTab) ?? availableTabs[0];
   if (!activeTab) return <p className="text-base">Bạn chưa được cấp quyền xem các mục thiết lập khách sạn.</p>;
@@ -81,7 +87,6 @@ export default async function OwnerHotelSettingsPage({ params, searchParams }: P
     notFound();
   }
 
-  const currentAccessibleHotel = context.accessibleHotels.find((h) => h.id === hotelId);
   const tenantId = hotel.tenantId ?? currentAccessibleHotel?.tenantId ?? null;
 
   return (
@@ -92,6 +97,8 @@ export default async function OwnerHotelSettingsPage({ params, searchParams }: P
       canManageServices={context.permissions.includes("hotel.services.manage")}
       canViewKbtt={context.permissions.some((p) => ["hotel.kbtt.view", "hotel.kbtt.manage"].includes(p))}
       canViewChannels={context.permissions.some((p) => ["hotel.channels.view", "hotel.channels.manage"].includes(p))}
+      canViewCamera={canViewCamera}
+      canManageCamera={canManageCamera}
       hotelId={hotelId}
       hotel={hotel}
       tenantId={tenantId}

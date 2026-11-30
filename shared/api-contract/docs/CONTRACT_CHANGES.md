@@ -1,3 +1,13 @@
+## 2026-11-30 — Đồng bộ camera Trạm lễ tân và gán phòng
+
+- `POST /camera-inventory/sync` dùng bearer token của trạm đã ghép nối. Gửi danh sách đầy đủ gồm `cameraId`, `name`, `status`. Danh sách rỗng xác nhận trạm không còn camera. Đường dẫn nguồn hình và thông tin đăng nhập ở lại app.
+- `GET /hotels/{hotelId}/cameras` trả thêm `assignment` và `connectionStatus`. Tình trạng camera dựa trên báo cáo từ trạm, độc lập với lượt đếm. `connectionStatus: null` biểu thị camera chưa đồng bộ hoặc đã được gỡ khỏi trạm.
+- `PATCH /hotels/{hotelId}/cameras` yêu cầu quyền `hotel.stays.manage` và lưu cả danh sách gán trong một giao dịch. `roomId` bắt buộc khi `assignment` là `ROOM`, và là `null` với `AREA` hoặc `UNASSIGNED`.
+- Sự kiện đồng bộ trễ dùng phòng có hiệu lực tại `occurredAt`. Migration bổ sung `20261130040000_camera_station_inventory` lưu tình trạng trạm và lịch sử gán phòng.
+- Migration `20261130050000_scope_camera_events_by_hotel` giới hạn chống đếm trùng theo cặp khách sạn và mã sự kiện.
+- Phiên xem trực tiếp dùng API `/hotels/{hotelId}/cameras/{cameraId}/live-sessions` và giới hạn theo camera, trạm đang chạy và quyền khách sạn. Trạm phản hồi SDP qua `/camera-live/station/sessions/{sessionId}/answer`.
+- Production tạm dừng tạo và gia hạn phiên xem trực tiếp cho đến khi xác minh đóng được luồng hình trên trạm.
+
 ## 2026-11-30 — VietSage Scanner enrollment and account handoff
 
 - A signed-in operator can approve a desktop scanner for a hotel they can access. The enrollment endpoint exchanges a short-lived, one-use code and its PKCE verifier for a workstation credential.

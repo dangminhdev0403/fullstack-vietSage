@@ -14,16 +14,13 @@ const result = {
   verification: { chipAuthenticated: true, sodVerified: true },
 };
 
-test("pair once then receive and complete one scan command", () => {
-  const store = new WorkstationStore(() => 1_000, () => "secret");
-  const pairing = store.issuePairing("hotel-1", "operator-1");
-  const workstation = store.pair(pairing.code);
-  assert.ok(workstation);
+test("persistent workstation polls and completes one scan command", () => {
+  const store = new WorkstationStore(() => 1_000);
   const scan = store.requestScan("hotel-1", "operator-1");
-  assert.equal(store.poll(workstation!.token)?.scanRequestId, scan.scanRequestId);
-  assert.equal(store.poll(workstation!.token)?.scanRequestId, scan.scanRequestId);
-  assert.equal(store.complete(workstation!.token, scan.scanRequestId, result), true);
-  assert.equal(store.poll(workstation!.token), null);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a")?.scanRequestId, scan.scanRequestId);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a")?.scanRequestId, scan.scanRequestId);
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result), true);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a"), null);
   const readResult = store.readScan(scan.scanRequestId, "hotel-1", "operator-1");
   assert.equal(readResult?.payload?.guest.identityNumber, "001234567890");
   assert.equal(readResult?.status, "received");
@@ -51,38 +48,21 @@ test("mobile capability expires at the boundary", () => {
 });
 
 test("workstations cannot claim a mobile scan session", () => {
-  const secrets = ["pair", "workstation", "mobile-capability"];
+  const secrets = ["mobile-capability"];
   const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const workstation = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
   const issued = store.requestMobileScan("hotel-1", "operator-1");
 
-  assert.equal(store.poll(workstation.token), null);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a"), null);
   assert.equal(store.completeMobile(issued.capability, result), true);
 });
 
 test("wrong hotel cannot read or complete scan", () => {
-  const secrets = ["pair-1", "token-1", "pair-2", "token-2"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const workstation = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
+  const store = new WorkstationStore(() => 1_000);
   const scan = store.requestScan("hotel-1", "operator-1");
   assert.equal(store.readScan(scan.scanRequestId, "hotel-2", "operator-1"), null);
-  const other = store.pair(store.issuePairing("hotel-2", "operator-2").code)!;
-  assert.equal(store.poll(workstation.token)?.scanRequestId, scan.scanRequestId);
-  assert.equal(store.complete(other.token, scan.scanRequestId, result), false);
-  assert.equal(store.complete(workstation.token, scan.scanRequestId, result), true);
-});
-
-test("one workstation claims a scan command", () => {
-  const secrets = ["pair-1", "token-1", "pair-2", "token-2"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const first = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
-  const second = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
-  const scan = store.requestScan("hotel-1", "operator-1");
-  assert.equal(store.poll(first.token)?.scanRequestId, scan.scanRequestId);
-  assert.equal(store.poll(first.token)?.scanRequestId, scan.scanRequestId);
-  assert.equal(store.poll(second.token), null);
-  assert.equal(store.complete(second.token, scan.scanRequestId, result), false);
-  assert.equal(store.complete(first.token, scan.scanRequestId, result), true);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a")?.scanRequestId, scan.scanRequestId);
+  assert.equal(store.completeWorkstation("hotel-2", "station-b", scan.scanRequestId, result), false);
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result), true);
 });
 
 test("persistent workstation claim stays isolated between two workstations at one hotel", () => {
@@ -133,162 +113,116 @@ test("scanner transport distinguishes access denial from an upstream outage", ()
   assert.equal(workstationAuthenticationStatus(new TypeError("fetch failed")), 503);
 });
 
-test("expired pairing, scan, and workstation token are rejected", () => {
+test("expired scan is rejected", () => {
   let now = 1_000;
-  const secrets = ["pair-expired", "pair-live", "token-live"];
-  const store = new WorkstationStore(() => now, () => secrets.shift()!);
-  const expiredPairing = store.issuePairing("hotel-1", "operator-1", 300);
-  now = expiredPairing.expiresAt;
-  assert.equal(store.pair(expiredPairing.code), null);
-
-  const workstation = store.pair(store.issuePairing("hotel-1", "operator-1").code, 60)!;
-  const scan = store.requestScan("hotel-1", "operator-1");
+  const store = new WorkstationStore(() => now);
+  const scan = store.requestScan("hotel-1", "operator-1", 60);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a")?.scanRequestId, scan.scanRequestId);
   now += 60_000;
-  assert.equal(store.poll(workstation.token), null);
-  assert.equal(store.complete(workstation.token, scan.scanRequestId, result), false);
+  assert.equal(store.pollWorkstation("hotel-1", "station-a"), null);
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result), false);
 });
 
 test("ACK deletes payload from store", () => {
-  const store = new WorkstationStore(() => 1_000, () => "secret2");
-  const pairing = store.issuePairing("hotel-1", "operator-1");
-  const workstation = store.pair(pairing.code);
+  const store = new WorkstationStore(() => 1_000);
   const scan = store.requestScan("hotel-1", "operator-1");
-  store.poll(workstation!.token);
-  store.complete(workstation!.token, scan.scanRequestId, result);
-  
+  store.pollWorkstation("hotel-1", "station-a");
+  store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result);
+
   assert.ok(store.readScan(scan.scanRequestId, "hotel-1", "operator-1")?.payload);
   assert.equal(store.acknowledgeScan(scan.scanRequestId, "hotel-1", "operator-1"), true);
-  
+
   const readAfterAck = store.readScan(scan.scanRequestId, "hotel-1", "operator-1");
-  assert.equal(readAfterAck, null); // readScan returns null for acknowledged scans
+  assert.equal(readAfterAck, null);
 });
 
 test("Discard clears payload", () => {
-  const store = new WorkstationStore(() => 1_000, () => "secret3");
-  const pairing = store.issuePairing("hotel-1", "operator-1");
-  const workstation = store.pair(pairing.code);
+  const store = new WorkstationStore(() => 1_000);
   const scan = store.requestScan("hotel-1", "operator-1");
-  store.poll(workstation!.token);
-  store.complete(workstation!.token, scan.scanRequestId, result);
-  
+  store.pollWorkstation("hotel-1", "station-a");
+  store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result);
+
   assert.equal(store.discardScan(scan.scanRequestId, "hotel-1", "operator-1"), true);
   const readAfterDiscard = store.readScan(scan.scanRequestId, "hotel-1", "operator-1");
   assert.equal(readAfterDiscard, null);
 });
 
 test("ACK or discard cannot be bypassed by completing the same scan again", () => {
-  const store = new WorkstationStore(() => 1_000, () => crypto.randomUUID());
-  const workstation = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
+  const store = new WorkstationStore(() => 1_000);
 
   const acknowledged = store.requestScan("hotel-1", "operator-1");
-  store.poll(workstation.token);
-  assert.equal(store.complete(workstation.token, acknowledged.scanRequestId, result), true);
+  store.pollWorkstation("hotel-1", "station-a");
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", acknowledged.scanRequestId, result), true);
   assert.equal(store.acknowledgeScan(acknowledged.scanRequestId, "hotel-1", "operator-1"), true);
-  assert.equal(store.complete(workstation.token, acknowledged.scanRequestId, result), false);
+  assert.equal(
+    store.completeWorkstation("hotel-1", "station-a", acknowledged.scanRequestId, {
+      ...result,
+      transferId: "44444444-4444-4444-8444-444444444444",
+    }),
+    false,
+  );
+  assert.equal(store.readScan(acknowledged.scanRequestId, "hotel-1", "operator-1"), null);
 
   const discarded = store.requestScan("hotel-1", "operator-1");
-  store.poll(workstation.token);
+  store.pollWorkstation("hotel-1", "station-a");
   assert.equal(store.discardScan(discarded.scanRequestId, "hotel-1", "operator-1"), true);
-  assert.equal(store.complete(workstation.token, discarded.scanRequestId, result), false);
+  assert.equal(store.completeWorkstation("hotel-1", "station-a", discarded.scanRequestId, result), false);
 });
 
 test("Wrong hotel/operator cannot ACK", () => {
-  const store = new WorkstationStore(() => 1_000, () => "secret4");
-  const pairing = store.issuePairing("hotel-1", "operator-1");
-  const workstation = store.pair(pairing.code);
+  const store = new WorkstationStore(() => 1_000);
   const scan = store.requestScan("hotel-1", "operator-1");
-  store.poll(workstation!.token);
-  store.complete(workstation!.token, scan.scanRequestId, result);
-  
+  store.pollWorkstation("hotel-1", "station-a");
+  store.completeWorkstation("hotel-1", "station-a", scan.scanRequestId, result);
+
   assert.equal(store.acknowledgeScan(scan.scanRequestId, "hotel-2", "operator-1"), false);
   assert.equal(store.acknowledgeScan(scan.scanRequestId, "hotel-1", "operator-2"), false);
 });
 
 test("TTL cleanup removes expired entries", () => {
   let now = 1_000;
-  const store = new WorkstationStore(() => now, () => crypto.randomUUID());
-  store.issuePairing("hotel-1", "operator-1", 300); // expires at 301,000
-  store.requestScan("hotel-1", "operator-1", 60); // expires at 61,000
-  
+  const store = new WorkstationStore(() => now);
+  store.requestScan("hotel-1", "operator-1", 60);
+  store.requestMobileScan("hotel-1", "operator-1", 120);
+
   assert.equal(store.cleanupExpired(), 0);
-  
+
   now = 100_000;
-  assert.equal(store.cleanupExpired(), 1); // scan expired
-  
-  now = 400_000;
-  assert.equal(store.cleanupExpired(), 1); // pairing expired
-});
+  assert.equal(store.cleanupExpired(), 1);
 
-test("disconnect revokes only the selected hotel's workstation credentials", () => {
-  const secrets = ["pair-1", "token-1", "pair-2", "token-2"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const first = store.pair(store.issuePairing("hotel-1", "operator-1").code)!;
-  const second = store.pair(store.issuePairing("hotel-2", "operator-2").code)!;
-
-  assert.equal(store.disconnectHotel("hotel-1"), 1);
-  assert.equal(store.poll(first.token), null);
-  assert.equal(store.hasOnlineWorkstation("hotel-1"), false);
-  assert.equal(store.poll(second.token), null);
-  assert.equal(store.hasOnlineWorkstation("hotel-2"), true);
+  now = 200_000;
+  assert.equal(store.cleanupExpired(), 2);
 });
 
 test("hot reload can upgrade an existing workstation store instance", () => {
   const store = new WorkstationStore();
   Object.setPrototypeOf(store, {});
-  assert.equal(typeof store.disconnectHotel, "undefined");
+  assert.equal(typeof store.completeWorkstation, "undefined");
   Object.setPrototypeOf(store, WorkstationStore.prototype);
-  assert.equal(typeof store.disconnectHotel, "function");
+  assert.equal(typeof store.completeWorkstation, "function");
 });
 
-test("recognition hotel is derived from workstation token and duplicate is idempotent", () => {
-  const secrets = ["pair-a", "token-a", "pair-b", "token-b"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const a = store.pair(store.issuePairing("hotel-a", "operator-a").code)!;
-  store.pair(store.issuePairing("hotel-b", "operator-b").code)!;
+test("recognition hotel duplicate is idempotent and isolated by hotel", () => {
+  const store = new WorkstationStore(() => 1_000);
   const payload = {
     providerEventId: "event-1", deviceId: "senseface-1", deviceUserId: "900000001",
     occurredAt: "2026-08-01T10:00:00.000Z", sourceTable: "ATTLOG", verifyType: "255", eventCode: "1",
     deviceIndex: "7", inOutStatus: "0",
   };
-  assert.deepEqual(store.ingestRecognition(a.token, payload), { accepted: true, duplicate: false });
-  assert.deepEqual(store.ingestRecognition(a.token, payload), { accepted: true, duplicate: true });
+  assert.deepEqual(store.ingestRecognitionHotel("hotel-a", payload), { accepted: true, duplicate: false });
+  assert.deepEqual(store.ingestRecognitionHotel("hotel-a", payload), { accepted: true, duplicate: true });
+  assert.deepEqual(store.ingestRecognitionHotel("hotel-b", payload), { accepted: true, duplicate: false });
   assert.equal(store.listRecognitions("hotel-a").length, 1);
-  assert.equal(store.listRecognitions("hotel-b").length, 0);
+  assert.equal(store.listRecognitions("hotel-b").length, 1);
   assert.equal(store.listRecognitions("hotel-a")[0]?.hotelId, "hotel-a");
   assert.equal(store.listRecognitions("hotel-a")[0]?.deviceIndex, "7");
   assert.equal(store.listRecognitions("hotel-a")[0]?.inOutStatus, "0");
 });
 
-test("unknown or expired workstation cannot ingest recognition", () => {
-  let now = 1_000;
-  const store = new WorkstationStore(() => now, () => "secret");
-  const workstation = store.pair(store.issuePairing("hotel-a", "operator-a").code, 1)!;
-  now = 2_000;
-  assert.equal(store.ingestRecognition(workstation.token, {
-    providerEventId: "event-1", deviceId: "senseface-1", deviceUserId: "900000001",
-    occurredAt: "2026-08-01T10:00:00.000Z", sourceTable: "ATTLOG", verifyType: "255", eventCode: "1",
-  }), null);
-});
-
-test("dedupe is isolated by hotel", () => {
-  const secrets = ["pair-a", "token-a", "pair-b", "token-b"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const a = store.pair(store.issuePairing("hotel-a", "operator-a").code)!;
-  const b = store.pair(store.issuePairing("hotel-b", "operator-b").code)!;
-  const payload = {
-    providerEventId: "event-1", deviceId: "senseface-1", deviceUserId: "900000001",
-    occurredAt: "2026-08-01T10:00:00.000Z", sourceTable: "ATTLOG", verifyType: "255", eventCode: "1",
-  };
-
-  assert.deepEqual(store.ingestRecognition(a.token, payload), { accepted: true, duplicate: false });
-  assert.deepEqual(store.ingestRecognition(b.token, payload), { accepted: true, duplicate: false });
-});
-
 test("recognitions expire and public listing omits device user id", () => {
   let now = 1_000;
-  const store = new WorkstationStore(() => now, () => "secret");
-  const workstation = store.pair(store.issuePairing("hotel-a", "operator-a").code)!;
-  store.ingestRecognition(workstation.token, {
+  const store = new WorkstationStore(() => now);
+  store.ingestRecognitionHotel("hotel-a", {
     providerEventId: "event-1", deviceId: "senseface-1", deviceUserId: "900000001",
     occurredAt: "2026-08-01T10:00:00.000Z", sourceTable: "ATTLOG", verifyType: "255", eventCode: "1",
   });
@@ -299,11 +233,9 @@ test("recognitions expire and public listing omits device user id", () => {
 });
 
 test("recognition storage is bounded", () => {
-  const secrets = ["pair-a", "token-a"];
-  const store = new WorkstationStore(() => 1_000, () => secrets.shift()!);
-  const workstation = store.pair(store.issuePairing("hotel-a", "operator-a").code)!;
+  const store = new WorkstationStore(() => 1_000);
   for (let index = 0; index <= 1_000; index++) {
-    store.ingestRecognition(workstation.token, {
+    store.ingestRecognitionHotel("hotel-a", {
       providerEventId: `event-${index}`, deviceId: "senseface-1", deviceUserId: `${index}`,
       occurredAt: "2026-08-01T10:00:00.000Z", sourceTable: "ATTLOG", verifyType: "255", eventCode: "1",
     });

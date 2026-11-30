@@ -691,6 +691,7 @@
                                   "enum": [
                                     "guest.ai_floating_chat",
                                     "frontdesk.hn2n_cccd_scanner",
+                                    "frontdesk.camera_integration",
                                     "hotel.channel_manager"
                                   ]
                                 }
@@ -5211,6 +5212,7 @@
                             "enum": [
                               "guest.ai_floating_chat",
                               "frontdesk.hn2n_cccd_scanner",
+                              "frontdesk.camera_integration",
                               "hotel.channel_manager"
                             ],
                             "example": "guest.ai_floating_chat"
@@ -5329,6 +5331,7 @@
                           "enum": [
                             "guest.ai_floating_chat",
                             "frontdesk.hn2n_cccd_scanner",
+                            "frontdesk.camera_integration",
                             "hotel.channel_manager"
                           ],
                           "example": "guest.ai_floating_chat"
@@ -7224,7 +7227,6 @@
               "enum": [
                 "CASH",
                 "BANK_TRANSFER",
-                "CARD",
                 "OTHER"
               ],
               "type": "string"
@@ -7775,7 +7777,6 @@
                         "enum": [
                           "CASH",
                           "BANK_TRANSFER",
-                          "CARD",
                           "OTHER"
                         ]
                       },
@@ -7800,7 +7801,6 @@
                               "enum": [
                                 "CASH",
                                 "BANK_TRANSFER",
-                                "CARD",
                                 "OTHER"
                               ]
                             },
@@ -8064,7 +8064,6 @@
                     "enum": [
                       "CASH",
                       "BANK_TRANSFER",
-                      "CARD",
                       "OTHER"
                     ]
                   },
@@ -8089,7 +8088,6 @@
                           "enum": [
                             "CASH",
                             "BANK_TRANSFER",
-                            "CARD",
                             "OTHER"
                           ]
                         },
@@ -8675,7 +8673,6 @@
                                 "enum": [
                                   "CASH",
                                   "BANK_TRANSFER",
-                                  "CARD",
                                   "OTHER"
                                 ],
                                 "nullable": true
@@ -8860,7 +8857,6 @@
                     "enum": [
                       "CASH",
                       "BANK_TRANSFER",
-                      "CARD",
                       "OTHER"
                     ],
                     "nullable": true
@@ -9047,7 +9043,6 @@
                     "enum": [
                       "CASH",
                       "BANK_TRANSFER",
-                      "CARD",
                       "OTHER"
                     ],
                     "nullable": true
@@ -9208,7 +9203,6 @@
                     "enum": [
                       "CASH",
                       "BANK_TRANSFER",
-                      "CARD",
                       "OTHER"
                     ],
                     "default": "BANK_TRANSFER"
@@ -15538,64 +15532,6 @@
         ]
       }
     },
-    "/biometric-workstations/pair": {
-      "post": {
-        "operationId": "BiometricWorkstationsController_pair",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "code": {
-                    "type": "string",
-                    "description": "Mã ghép nối một lần"
-                  }
-                },
-                "required": [
-                  "code"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Ghép nối thành công",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "token": {
-                      "type": "string"
-                    },
-                    "hotelId": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Mã ghép nối không hợp lệ"
-          },
-          "404": {
-            "description": "Mã kết nối không hợp lệ hoặc đã hết hạn"
-          },
-          "409": {
-            "description": "Khách sạn đã có trạm máy quét"
-          }
-        },
-        "summary": "Ghép nối trạm sinh trắc học bằng mã dùng một lần (legacy)",
-        "tags": [
-          "biometric-workstations"
-        ]
-      }
-    },
     "/biometric-workstations/authenticate": {
       "post": {
         "operationId": "BiometricWorkstationsController_authenticate",
@@ -15657,7 +15593,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -15667,7 +15603,10 @@
                     "type": "string",
                     "description": "Mã thử thách PKCE S256 challenge (43 ký tự base64url)"
                   }
-                }
+                },
+                "required": [
+                  "challenge"
+                ]
               }
             }
           }
@@ -23910,6 +23849,742 @@
           "biometric-workstations"
         ]
       }
+    },
+    "/auth/scanner/account/login": {
+      "post": {
+        "operationId": "ScannerAuthController_login",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/context": {
+      "get": {
+        "operationId": "ScannerAuthController_context",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/workstation/bind": {
+      "post": {
+        "operationId": "BiometricWorkstationsController_bindForAccount",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop",
+        "tags": [
+          "biometric-workstations"
+        ]
+      }
+    },
+    "/camera-events/batch": {
+      "post": {
+        "operationId": "CameraController_ingestBatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "events": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "eventId": {
+                          "type": "string"
+                        },
+                        "cameraId": {
+                          "type": "string"
+                        },
+                        "occurredAt": {
+                          "type": "string"
+                        },
+                        "direction": {
+                          "type": "string",
+                          "enum": [
+                            "IN",
+                            "OUT",
+                            "APPEARANCE",
+                            "UNKNOWN"
+                          ]
+                        },
+                        "type": {
+                          "type": "string"
+                        },
+                        "delta": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "eventId",
+                        "cameraId",
+                        "occurredAt"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "events"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ghi nhận đợt sự kiện thành công"
+          },
+          "401": {
+            "description": "Thông tin kết nối trạm camera không hợp lệ"
+          }
+        },
+        "summary": "Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống)",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/camera-inventory/sync": {
+      "post": {
+        "operationId": "CameraController_syncInventory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cameras"
+                ],
+                "properties": {
+                  "cameras": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "cameraId",
+                        "name",
+                        "status"
+                      ],
+                      "properties": {
+                        "cameraId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 120
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "RUNNING",
+                            "CONNECTING",
+                            "STOPPED",
+                            "ERROR"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Thông tin kết nối trạm camera không hợp lệ"
+          }
+        },
+        "security": [
+          {
+            "workstation": []
+          }
+        ],
+        "summary": "Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/camera/events": {
+      "get": {
+        "operationId": "CameraController_getSummary",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Thống kê lượt camera và danh sách sự kiện",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/cameras": {
+      "get": {
+        "operationId": "CameraController_listCameras",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "code",
+                      "name",
+                      "assignment",
+                      "roomId",
+                      "connectionStatus"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "hotelId": {
+                        "type": "string"
+                      },
+                      "code": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "status": {
+                        "type": "string"
+                      },
+                      "zone": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "roomId": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "assignment": {
+                        "type": "string",
+                        "enum": [
+                          "UNASSIGNED",
+                          "AREA",
+                          "ROOM"
+                        ]
+                      },
+                      "connectionStatus": {
+                        "type": "string",
+                        "nullable": true,
+                        "enum": [
+                          "RUNNING",
+                          "CONNECTING",
+                          "STOPPED",
+                          "ERROR",
+                          "OFFLINE"
+                        ]
+                      },
+                      "lastSeenAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "room": {
+                        "type": "object",
+                        "nullable": true,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "roomNumber": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Danh sách cấu hình camera",
+        "tags": [
+          "camera"
+        ]
+      },
+      "patch": {
+        "operationId": "CameraController_assignRooms",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "assignments"
+                ],
+                "properties": {
+                  "assignments": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "cameraId",
+                        "assignment",
+                        "roomId"
+                      ],
+                      "properties": {
+                        "cameraId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        },
+                        "assignment": {
+                          "type": "string",
+                          "enum": [
+                            "UNASSIGNED",
+                            "AREA",
+                            "ROOM"
+                          ]
+                        },
+                        "roomId": {
+                          "type": "string",
+                          "nullable": true,
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "updated"
+                  ],
+                  "properties": {
+                    "updated": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lưu gán phòng hoặc khu vực chung cho các camera",
+        "tags": [
+          "camera"
+        ]
+      },
+      "post": {
+        "operationId": "CameraController_registerCamera",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Thêm hoặc cập nhật camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/cameras/{cameraId}": {
+      "delete": {
+        "operationId": "CameraController_deleteCamera",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cameraId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Xóa cấu hình camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions": {
+      "post": {
+        "operationId": "CameraController_createLiveSession",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cameraId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tạo phiên xem trực tiếp camera qua WebRTC",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}": {
+      "get": {
+        "operationId": "CameraController_getLiveSession",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cameraId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lấy trạng thái và answer SDP của phiên xem trực tiếp",
+        "tags": [
+          "camera"
+        ]
+      },
+      "delete": {
+        "operationId": "CameraController_closeLiveSession",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cameraId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Đóng phiên xem trực tiếp camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew": {
+      "post": {
+        "operationId": "CameraController_renewLiveSession",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cameraId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Gia hạn thời gian sống của phiên xem trực tiếp",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/camera-live/station/sessions": {
+      "get": {
+        "operationId": "CameraController_getStationLiveSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workstation": []
+          }
+        ],
+        "summary": "Trạm lấy danh sách phiên xem camera trực tiếp mong muốn",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/camera-live/station/sessions/{sessionId}/answer": {
+      "post": {
+        "operationId": "CameraController_submitStationAnswer",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workstation": []
+          }
+        ],
+        "summary": "Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera",
+        "tags": [
+          "camera"
+        ]
+      }
     }
   },
   "info": {
@@ -23926,6 +24601,12 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http"
+      },
+      "workstation": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "Opaque credential issued to the paired VietSage station"
       }
     },
     "schemas": {}

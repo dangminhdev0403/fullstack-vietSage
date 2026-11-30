@@ -15,8 +15,12 @@ export type WorkstationScanState =
 
 export function useWorkstationScan(hotelId: string) {
   const [state, setState] = useState<WorkstationScanState>({ phase: "checking" });
-  const [pairCode, setPairCode] = useState<string | null>(null);
-  const [workstationStatus, setWorkstationStatus] = useState<{ hotelId: string; bound: boolean; online: boolean } | null>(null);
+  const [workstationStatus, setWorkstationStatus] = useState<{
+    hotelId: string;
+    bound: boolean;
+    online: boolean;
+    linkedBy?: { email: string; roleName: string };
+  } | null>(null);
   
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -40,10 +44,14 @@ export function useWorkstationScan(hotelId: string) {
   const checkStatus = useCallback(async () => {
     try {
       const res = await workstationRepository.getPairingStatus(hotelId);
-      setWorkstationStatus({ hotelId, bound: res.bound || res.online, online: res.online });
+      setWorkstationStatus({
+        hotelId,
+        bound: res.bound || res.online,
+        online: res.online,
+        linkedBy: res.linkedBy,
+      });
       if (res.online) {
         setState((prev) => (prev.phase === 'checking' || prev.phase === 'offline' || prev.phase === 'error' ? { phase: 'ready' } : prev));
-        setPairCode(null);
       } else {
         setState((prev) => (prev.phase === 'checking' || prev.phase === 'ready' || prev.phase === 'error' ? { phase: 'offline' } : prev));
       }
@@ -60,7 +68,7 @@ export function useWorkstationScan(hotelId: string) {
   }, [checkStatus]);
 
   useEffect(() => {
-    const interval = state.phase === "offline" || pairCode ? 3_000 : 30_000;
+    const interval = state.phase === "offline" ? 3_000 : 30_000;
     timerRef.current = setInterval(checkStatus, interval);
     return () => {
       if (timerRef.current) {
@@ -68,7 +76,7 @@ export function useWorkstationScan(hotelId: string) {
         timerRef.current = null;
       }
     };
-  }, [checkStatus, state.phase, pairCode]);
+  }, [checkStatus, state.phase]);
 
   const requestScan = useCallback(async () => {
     const epoch = ++scanEpochRef.current;
@@ -149,14 +157,8 @@ export function useWorkstationScan(hotelId: string) {
     }
   }, [hotelId]);
 
-  const createPairing = useCallback(async () => {
-    const res = await workstationRepository.createPairing(hotelId);
-    setPairCode(res.code);
-  }, [hotelId]);
-
   const disconnect = useCallback(async () => {
     await workstationRepository.disconnect(hotelId);
-    setPairCode(null);
     setWorkstationStatus({ hotelId, bound: false, online: false });
     setState({ phase: "offline" });
   }, [hotelId]);
@@ -214,7 +216,7 @@ export function useWorkstationScan(hotelId: string) {
   }, [clearTimers, hotelId]);
 
   return {
-    state, pairCode, requestScan, cancelScan, createPairing, disconnect, reset,
+    state, requestScan, cancelScan, disconnect, reset,
     workstationStatus: workstationStatus?.hotelId === hotelId ? workstationStatus : null,
   };
 }

@@ -17,10 +17,10 @@ const TROUBLESHOOTING_GUIDES: GuideItem[] = [
     category: "HN-212",
     steps: [
       "Kiểm tra dây cáp USB kết nối trực tiếp vào cổng USB phía sau máy tính, tránh cắm qua bộ chia cổng không đủ nguồn.",
-      "Đảm bảo ứng dụng trạm VietSage Device Daemon đang chạy dưới thanh tác vụ Windows tại cổng 8080.",
-      "Bấm nút 'Tạo mã ghép nối' trên màn hình này và nhập mã hiển thị vào máy đọc HN-212.",
+      "Đảm bảo ứng dụng VietSage Trạm lễ tân đang mở và đăng nhập đúng tài khoản (Chủ KS hoặc Lễ tân).",
+      "Chọn Kết nối trạm ngay trong ứng dụng VietSage Trạm lễ tân để gắn máy đọc HN-212 với khách sạn.",
     ],
-    recommendedFix: "Khởi động lại phần mềm trạm VietSage Daemon hoặc cắm lại cáp USB.",
+    recommendedFix: "Khởi động lại VietSage Trạm lễ tân, cắm lại cáp USB và chọn Kết nối trạm.",
   },
   {
     id: "guide-mobile-camera",

@@ -10,7 +10,6 @@ describe("BiometricWorkstationsController", () => {
 
   beforeEach(() => {
     service = {
-      pair: jest.fn().mockResolvedValue({ token: "workstation-token", hotelId: "hotel-1" }),
       enroll: jest.fn().mockResolvedValue({
         token: "enrolled-token",
         hotelId: "hotel-1",
@@ -25,6 +24,13 @@ describe("BiometricWorkstationsController", () => {
         code: "PAIR-123456",
         expiresAt: 1234567890,
       }),
+      bindForAccount: jest.fn().mockResolvedValue({
+        token: "bound-token",
+        hotelId: "hotel-1",
+        hotelName: "Hotel One",
+        workstationId: "ws-bound-1",
+        enabledFeatures: ["frontdesk.hn2n_cccd_scanner"],
+      }),
     };
     hotelAccessService = {
       assertHotelAccess: jest.fn().mockResolvedValue(undefined),
@@ -33,18 +39,6 @@ describe("BiometricWorkstationsController", () => {
       service as unknown as BiometricWorkstationsService,
       hotelAccessService as unknown as HotelAccessService,
     );
-  });
-
-  describe("pair", () => {
-    it("parses valid pairing code with parseWithZod", async () => {
-      const result = await controller.pair({ code: "PAIR-123456" });
-      expect(service.pair).toHaveBeenCalledWith("PAIR-123456");
-      expect(result).toEqual({ token: "workstation-token", hotelId: "hotel-1" });
-    });
-
-    it("rejects empty pairing code", () => {
-      expect(() => controller.pair({ code: "" })).toThrow(BadRequestException);
-    });
   });
 
   describe("enroll", () => {
@@ -110,18 +104,54 @@ describe("BiometricWorkstationsController", () => {
       expect(service.issuePairing).toHaveBeenCalledWith("hotel-1", "user-1", { challenge });
     });
 
-    it("works without challenge for legacy pairing", async () => {
-      await controller.issuePairing(mockRequest, "hotel-1");
+    it("rejects missing body, missing challenge, or malformed challenge with BadRequestException", async () => {
+      await expect(controller.issuePairing(mockRequest, "hotel-1")).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
 
-      expect(hotelAccessService.assertHotelAccess).toHaveBeenCalledWith("user-1", "role-1", "hotel-1");
-      expect(service.issuePairing).toHaveBeenCalledWith("hotel-1", "user-1", { challenge: undefined });
-    });
-
-    it("rejects a malformed supplied challenge instead of issuing a legacy pairing code", async () => {
-      for (const body of [null, [], { challenge: "!".repeat(43) }, { challenge: 123 }]) {
-        await expect(controller.issuePairing(mockRequest, "hotel-1", body)).rejects.toBeInstanceOf(BadRequestException);
+      for (const body of [
+        undefined,
+        {},
+        null,
+        [],
+        { challenge: "" },
+        { challenge: "   " },
+        { challenge: "!".repeat(43) },
+        { challenge: 123 },
+      ]) {
+        await expect(controller.issuePairing(mockRequest, "hotel-1", body)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
       }
+
+      expect(hotelAccessService.assertHotelAccess).not.toHaveBeenCalled();
       expect(service.issuePairing).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("bindForAccount", () => {
+    it("asserts hotel access and binds workstation for desktop account session", async () => {
+      const mockRequest = {
+        user: { userId: "frontdesk-1", roleId: "role-fd", sessionId: "sess-fd-1" },
+      } as any;
+
+      const result = await controller.bindForAccount(mockRequest, {
+        hotelId: "hotel-1",
+        replaceExisting: true,
+      });
+
+      expect(hotelAccessService.assertHotelAccess).toHaveBeenCalledWith(
+        "frontdesk-1",
+        "role-fd",
+        "hotel-1",
+      );
+      expect(service.bindForAccount).toHaveBeenCalledWith({
+        hotelId: "hotel-1",
+        userId: "frontdesk-1",
+        sessionId: "sess-fd-1",
+        replaceExisting: true,
+      });
+      expect(result).toMatchObject({ token: "bound-token", hotelId: "hotel-1" });
     });
   });
 });

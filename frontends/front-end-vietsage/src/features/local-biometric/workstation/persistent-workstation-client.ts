@@ -38,14 +38,6 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return unwrapApiEnvelope<T>(payload).data;
 }
 
-export function pairPersistentWorkstation(code: string) {
-  return request<{ token: string; hotelId: string }>("/biometric-workstations/pair", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-}
-
 export function enrollPersistentWorkstation(code: string, verifier: string) {
   return request<{ token: string; hotelId: string; workstationId: string }>("/biometric-workstations/enroll", {
     method: "POST",
@@ -55,7 +47,7 @@ export function enrollPersistentWorkstation(code: string, verifier: string) {
 }
 
 export function authenticatePersistentWorkstation(token: string) {
-  return request<{ id: string; hotelId: string }>("/biometric-workstations/authenticate", {
+  return request<{ id: string; hotelId: string; enabledFeatures?: string[] }>("/biometric-workstations/authenticate", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -68,19 +60,23 @@ export function revokeCurrentPersistentWorkstation(token: string) {
   });
 }
 
-export function issuePersistentPairing(hotelId: string, operatorToken: string, challenge?: string) {
+export function issuePersistentPairing(hotelId: string, operatorToken: string, challenge: string) {
   return request<{ code: string; expiresAt: number }>(`/hotels/${encodeURIComponent(hotelId)}/biometric-workstations/pairing`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${operatorToken}`,
-      ...(challenge ? { "Content-Type": "application/json" } : {}),
+      "Content-Type": "application/json",
     },
-    body: challenge ? JSON.stringify({ challenge }) : undefined,
+    body: JSON.stringify({ challenge }),
   });
 }
 
 export function persistentWorkstationStatus(hotelId: string, operatorToken: string) {
-  return request<{ online: boolean; bound: boolean }>(`/hotels/${encodeURIComponent(hotelId)}/biometric-workstations/status`, {
+  return request<{
+    online: boolean;
+    bound: boolean;
+    linkedBy?: { email: string; roleName: string };
+  }>(`/hotels/${encodeURIComponent(hotelId)}/biometric-workstations/status`, {
     method: "GET",
     headers: { Authorization: `Bearer ${operatorToken}` },
   });
@@ -91,4 +87,24 @@ export function disconnectPersistentWorkstations(hotelId: string, operatorToken:
     method: "DELETE",
     headers: { Authorization: `Bearer ${operatorToken}` },
   });
+}
+
+export type LiveCameraSessionItem = {
+  sessionId: string;
+  cameraCode: string;
+  offerSdp: string;
+  expiresAt: string;
+};
+
+export async function fetchStationLiveCameraSessions(token: string): Promise<LiveCameraSessionItem[] | null> {
+  try {
+    const res = await request<{ liveCameraSessions: LiveCameraSessionItem[] }>("/camera-live/station/sessions", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return Array.isArray(res?.liveCameraSessions) ? res.liveCameraSessions : null;
+  } catch (error) {
+    const status = (error as Partial<PersistentWorkstationError> | null)?.status;
+    return status === 401 || status === 403 ? [] : null;
+  }
 }

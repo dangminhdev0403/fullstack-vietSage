@@ -23,6 +23,11 @@ import { HttpError } from "@/core/http/http-error";
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 import { loadServerWorkspaceContext } from "@/libs/server-workspace-context";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import {
+  FRONTDESK_CAMERA_INTEGRATION,
+  hasHotelFeature,
+} from "@/features/hotel-features/hotel-features";
+import { CameraIntegrationTab } from "@/features/camera/components/camera-integration-tab";
 import { InHouseReconciliation } from "@/features/kbtt/components/in-house-reconciliation";
 import { FrontDeskInHouseTable } from "./front-desk-in-house-table";
 import { FrontDeskArrivalsTable } from "./front-desk-arrivals-table";
@@ -37,7 +42,7 @@ function isNextRouterError(error: unknown): boolean {
 
 const PAGE_SIZE = 20;
 
-type FrontDeskTab = "in-house" | "arrivals" | "groups" | "kbtt";
+type FrontDeskTab = "in-house" | "arrivals" | "groups" | "kbtt" | "traffic";
 type PageProps = {
   params: Promise<{ hotelId: string }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
@@ -135,13 +140,22 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
     redirect(`${baseRoutePrefix}/${encodeURIComponent(hotelId)}/rooms?status=processing`);
   }
 
+  const currentHotel = context.accessibleHotels.find((hotel) => hotel.id === hotelId);
   const canViewArrivals = context.permissions.includes("hotel.reservations.view");
   const canViewKbtt = context.permissions.some((p) =>
     ["hotel.kbtt.declarations.view", "hotel.kbtt.declarations.manage"].includes(p),
   );
   const canManageKbttDeclarations = context.permissions.includes("hotel.kbtt.declarations.manage");
   const canViewInHouse = context.permissions.includes("hotel.rooms.view");
-  if (!canUseHotelId(context, hotelId) || (!canViewArrivals && !canViewInHouse && !canViewKbtt)) {
+  const canViewCameraTraffic =
+    hasHotelFeature(currentHotel?.enabledFeatures, FRONTDESK_CAMERA_INTEGRATION) &&
+    (context.permissions.includes("hotel.stays.view") ||
+      context.permissions.includes("hotel.stays.manage"));
+  const canManageCamera = context.permissions.includes("hotel.stays.manage");
+  if (
+    !canUseHotelId(context, hotelId) ||
+    (!canViewArrivals && !canViewInHouse && !canViewKbtt && !canViewCameraTraffic)
+  ) {
     notFound();
   }
 
@@ -152,25 +166,33 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
   const requestedTab: FrontDeskTab =
     rawTab === "kbtt"
       ? "in-house"
-      : rawTab === "groups"
-        ? "groups"
-        : rawTab === "arrivals"
-          ? "arrivals"
-          : "in-house";
-  const tab: FrontDeskTab =
-    requestedTab === "in-house" && canViewKbtt && !canViewInHouse
-      ? "in-house"
-      : requestedTab === "groups" && canViewArrivals
-        ? "groups"
-        : requestedTab === "in-house" && canViewInHouse
-          ? "in-house"
-          : requestedTab === "arrivals" && canViewArrivals
+      : rawTab === "traffic"
+        ? "traffic"
+        : rawTab === "groups"
+          ? "groups"
+          : rawTab === "arrivals"
             ? "arrivals"
-            : canViewInHouse
+            : "in-house";
+  const tab: FrontDeskTab =
+    requestedTab === "traffic" && canViewCameraTraffic && !canViewKbtt
+      ? "traffic"
+      : requestedTab === "traffic" && canViewCameraTraffic && canViewKbtt
+        ? "in-house"
+        : requestedTab === "in-house" && canViewKbtt && !canViewInHouse
+          ? "in-house"
+          : requestedTab === "groups" && canViewArrivals
+            ? "groups"
+            : requestedTab === "in-house" && canViewInHouse
               ? "in-house"
-              : canViewArrivals
+              : requestedTab === "arrivals" && canViewArrivals
                 ? "arrivals"
-                : "in-house";
+                : canViewInHouse || canViewKbtt
+                  ? "in-house"
+                  : canViewCameraTraffic
+                    ? "traffic"
+                    : canViewArrivals
+                      ? "arrivals"
+                      : "in-house";
   const rawRange = first(query.range);
   const range: ArrivalRange =
     rawRange === "tomorrow" || rawRange === "week" ? rawRange : "today";
@@ -184,7 +206,6 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
     day: "2-digit",
   }).format(renderedAt);
   const dateRange = getArrivalDateRange(range, todayYmd);
-  const currentHotel = context.accessibleHotels.find((hotel) => hotel.id === hotelId);
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
 
   let arrivalsPage: HotelOpsPage<HotelArrival> | null = null;
@@ -361,7 +382,50 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
           canManage={canManageKbttDeclarations}
           canConfigureKbtt={context.permissions.includes("hotel.kbtt.manage")}
           initialQuery={q}
+          canViewCameraTraffic={canViewCameraTraffic}
+          initialTab={rawTab === "traffic" ? "TRAFFIC" : undefined}
+          cameraTrafficPanel={
+            canViewCameraTraffic ? (
+              <CameraIntegrationTab
+                hotelId={hotelId}
+                canManage={canManageCamera}
+              />
+            ) : null
+          }
         />
+      ) : tab === "traffic" && canViewCameraTraffic ? (
+        <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+            <h2 className="text-xl font-bold text-slate-900 text-balance">
+              Lượt ra vào
+            </h2>
+            {canViewInHouse ? (
+              <div
+                className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1.5"
+                role="tablist"
+                aria-label="Chế độ xem khách lưu trú"
+              >
+                <Link
+                  role="tab"
+                  aria-selected={false}
+                  href={frontDeskHref(hotelId, { tab: "in-house" }, baseRoutePrefix)}
+                  className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 transition-all hover:bg-white/60 hover:text-slate-900 whitespace-nowrap"
+                >
+                  Khách đang lưu trú
+                </Link>
+                <Link
+                  role="tab"
+                  aria-selected={true}
+                  href={frontDeskHref(hotelId, { tab: "traffic" }, baseRoutePrefix)}
+                  className="inline-flex items-center justify-center rounded-lg bg-[#003B2A] px-4 py-2 text-sm font-semibold text-white shadow-xs whitespace-nowrap"
+                >
+                  <span>Lượt ra vào</span>
+                </Link>
+              </div>
+            ) : null}
+          </div>
+          <CameraIntegrationTab hotelId={hotelId} canManage={canManageCamera} />
+        </section>
       ) : (
         <>
           {isBookingTab ? <FrontDeskLiveRefresh hotelId={hotelId} /> : null}
@@ -390,6 +454,30 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
               <p className="mt-1 text-xs text-red-600 text-pretty">Dữ liệu chưa tải được — vui lòng kiểm tra kết nối</p>
             ) : null}
           </div>
+          {!isBookingTab && canViewCameraTraffic ? (
+            <div
+              className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1.5"
+              role="tablist"
+              aria-label="Chế độ xem khách lưu trú"
+            >
+              <Link
+                role="tab"
+                aria-selected={true}
+                href={frontDeskHref(hotelId, { tab: "in-house" }, baseRoutePrefix)}
+                className="inline-flex items-center justify-center rounded-lg bg-[#003B2A] px-4 py-2 text-sm font-semibold text-white shadow-xs whitespace-nowrap"
+              >
+                Khách đang lưu trú
+              </Link>
+              <Link
+                role="tab"
+                aria-selected={false}
+                href={frontDeskHref(hotelId, { tab: "traffic" }, baseRoutePrefix)}
+                className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 transition-all hover:bg-white/60 hover:text-slate-900 whitespace-nowrap"
+              >
+                <span>Lượt ra vào</span>
+              </Link>
+            </div>
+          ) : null}
           {isBookingTab && canOperateArrivals ? (
             <Link
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-2xs whitespace-nowrap transition-all hover:bg-slate-50 hover:text-slate-900"

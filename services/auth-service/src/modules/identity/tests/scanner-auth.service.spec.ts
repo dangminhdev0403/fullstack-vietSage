@@ -24,12 +24,16 @@ describe("ScannerAuthService", () => {
         consumedAt: null,
         createdAt: new Date(),
       })),
+      createScannerAuthSession: jest.fn().mockResolvedValue(undefined),
+      findWorkstationBindingsByHotelIds: jest.fn().mockResolvedValue([]),
       findScannerAuthTicketByHash: jest.fn(),
       redeemScannerAuthTicket: jest.fn(),
       findAuthSessionById: jest.fn(),
     };
 
     authService = {
+      validateUser: jest.fn(),
+      getMe: jest.fn(),
       refreshScannerSession: jest.fn(),
       logout: jest.fn(),
     };
@@ -404,6 +408,77 @@ describe("ScannerAuthService", () => {
       await expect(
         service.createWebTicket(desktopSessionId),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe("Direct App Login & Super Admin Entitlement Context", () => {
+    it("allows frontdesk and tenant equally to sign in directly decoupled from browser and filters hotel features", async () => {
+      authService.validateUser.mockResolvedValue({
+        userId: "fd-1",
+        email: "letan@vietsage.vn",
+        roleId: "role-fd",
+      });
+      authService.getMe.mockResolvedValue({
+        id: "fd-1",
+        email: "letan@vietsage.vn",
+        fullName: "Lễ tân Ca Sáng",
+        activeRole: { id: "role-fd", code: "HOTEL_FRONTDESK", name: "Lễ tân khách sạn" },
+        permissions: ["hotel.stays.manage", "hotel.stays.check-in"],
+        accessibleHotels: [
+          {
+            id: "hotel-1",
+            tenantId: "t1",
+            code: "VS01",
+            name: "Khách sạn Hoa Sen",
+            enabledFeatures: ["frontdesk.hn2n_cccd_scanner"],
+          },
+        ],
+      });
+      repository.findWorkstationBindingsByHotelIds.mockResolvedValue([]);
+
+      const res = await service.loginWithPassword({
+        email: "letan@vietsage.vn",
+        password: "Password123!",
+      });
+
+      expect(res.roleCode).toBe("HOTEL_FRONTDESK");
+      expect(res.trustedWebHandoff).toBe(false);
+      expect(res.hotels).toEqual([
+        expect.objectContaining({
+          id: "hotel-1",
+          canUseScanner: true,
+          canUseCamera: false,
+          bound: false,
+        }),
+      ]);
+      expect(repository.createScannerAuthSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scannerClient: true,
+          scannerTrustedAt: null,
+          sourceScannerSessionId: null,
+        }),
+      );
+    });
+
+    it("rejects accounts without stays permission from signing into the station app", async () => {
+      authService.validateUser.mockResolvedValue({
+        userId: "fin-1",
+        email: "finance@vietsage.vn",
+        roleId: "role-fin",
+      });
+      authService.getMe.mockResolvedValue({
+        id: "fin-1",
+        email: "finance@vietsage.vn",
+        fullName: "Kế toán",
+        activeRole: { id: "role-fin", code: "HOTEL_FINANCE", name: "Kế toán" },
+        permissions: ["hotel.billing.view"],
+        accessibleHotels: [],
+      });
+
+      await expect(
+        service.loginWithPassword({ email: "finance@vietsage.vn", password: "Password123!" }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.createScannerAuthSession).not.toHaveBeenCalled();
     });
   });
 });

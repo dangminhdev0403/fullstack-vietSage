@@ -31,10 +31,6 @@ export const workstationResource = createResource<Scope>()({
       mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
         workstationRepository.requestScan(scope.hotelId),
     }),
-    createPairing: defineMutation({
-      mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
-        workstationRepository.createPairing(scope.hotelId),
-    }),
     acknowledgeScan: defineMutation({
       mutationFn: ({ scope, variables }: ResourceMutationContext<Scope, ScanInput>) =>
         workstationRepository.acknowledgeScan(variables.scanRequestId, scope.hotelId),

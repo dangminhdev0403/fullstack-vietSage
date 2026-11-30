@@ -2,11 +2,7 @@ import { z } from "zod";
 
 import { HttpError } from "@/core/http/http-error";
 import { adminService } from "@/features/admin/service/admin-service-instance";
-import {
-  FRONTDESK_HN2N_CCCD_SCANNER,
-  GUEST_AI_FLOATING_CHAT,
-  HOTEL_CHANNEL_MANAGER,
-} from "@/features/hotel-features/hotel-features";
+import { CANONICAL_HOTEL_FEATURE_KEYS } from "@/features/hotel-features/hotel-features";
 
 import {
   httpErrorResponse,
@@ -24,11 +20,7 @@ const updateHotelFeatureBodySchema = z
     status: z.enum(["ENABLED", "DISABLED"]),
   })
   .strict();
-const hotelFeatureKeySchema = z.enum([
-  GUEST_AI_FLOATING_CHAT,
-  FRONTDESK_HN2N_CCCD_SCANNER,
-  HOTEL_CHANNEL_MANAGER,
-]);
+const hotelFeatureKeySchema = z.enum(CANONICAL_HOTEL_FEATURE_KEYS);
 
 export const dynamic = "force-dynamic";
 

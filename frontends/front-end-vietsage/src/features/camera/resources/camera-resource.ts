@@ -1,0 +1,53 @@
+import {
+  createResource,
+  defineMutation,
+  defineQuery,
+  type ResourceMutationContext,
+  type ResourceQueryContext,
+} from "@dangminhdev04032005/query-resource";
+import { cameraRepository } from "../repositories/camera-repository";
+import type {
+  AssignCameraRoomsPayload,
+  CameraEventsQuery,
+} from "../types/camera-contract";
+
+type Scope = { hotelId: string };
+
+export const cameraResource = createResource<Scope>()({
+  namespace: ["vietsage"],
+  name: "camera-integration",
+  scopeKey: ({ hotelId }) => ["hotel", hotelId],
+  queries: {
+    summary: defineQuery({
+      inputKey: (query: CameraEventsQuery) => [
+        "summary",
+        query.from ?? "",
+        query.to ?? "",
+        query.roomId ?? "",
+        query.occupancyAtEvent ?? "",
+        query.limit ?? 50,
+      ],
+      queryFn: ({ scope, input, signal }: ResourceQueryContext<Scope, CameraEventsQuery>) =>
+        cameraRepository.getEventsSummary(scope.hotelId, input, signal),
+    }),
+    cameras: defineQuery({
+      inputKey: () => ["cameras"],
+      queryFn: ({ scope, signal }: ResourceQueryContext<Scope, void>) =>
+        cameraRepository.listCameras(scope.hotelId, signal),
+    }),
+    rooms: defineQuery({
+      inputKey: () => ["rooms"],
+      queryFn: ({ scope, signal }: ResourceQueryContext<Scope, void>) =>
+        cameraRepository.listRoomsForMapping(scope.hotelId, signal),
+    }),
+  },
+  mutations: {
+    assignRooms: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, AssignCameraRoomsPayload>) =>
+        cameraRepository.assignRooms(scope.hotelId, variables),
+    }),
+  },
+});

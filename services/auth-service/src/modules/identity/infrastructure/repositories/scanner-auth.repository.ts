@@ -154,6 +154,40 @@ export class ScannerAuthRepository {
     });
   }
 
+  async createScannerAuthSession(input: CreateScannerSessionInput) {
+    return this.prisma.authSession.create({ data: input });
+  }
+
+  async findWorkstationBindingsByHotelIds(hotelIds: string[], now: Date) {
+    if (hotelIds.length === 0) return [];
+    return this.prisma.biometricWorkstation.findMany({
+      where: {
+        hotelId: { in: hotelIds },
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      orderBy: { lastSeenAt: "desc" },
+      select: {
+        hotelId: true,
+        authSessionId: true,
+        lastSeenAt: true,
+        linkedByUser: {
+          select: {
+            email: true,
+            userRoles: {
+              where: { status: UserRoleStatus.ACTIVE },
+              select: { role: { select: { id: true, name: true } } },
+              take: 1,
+            },
+          },
+        },
+        authSession: {
+          select: { roleId: true },
+        },
+      },
+    });
+  }
+
   async findAuthSessionById(sessionId: string) {
     return this.prisma.authSession.findUnique({
       where: { id: sessionId },

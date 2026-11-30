@@ -1,13 +1,5 @@
 import { z } from "zod";
 
-export const pairBiometricWorkstationSchema = z
-  .object({
-    code: z.string().trim().min(1, "Pairing code is required"),
-  })
-  .strict();
-
-export type PairBiometricWorkstationInput = z.infer<typeof pairBiometricWorkstationSchema>;
-
 export const enrollBiometricWorkstationSchema = z
   .object({
     code: z.string().trim().min(1, "Pairing code is required").max(256),
@@ -24,8 +16,17 @@ export type EnrollBiometricWorkstationInput = z.infer<typeof enrollBiometricWork
 
 export const issueBiometricPairingSchema = z
   .object({
-    challenge: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+    challenge: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/),
   })
   .strict();
 
 export type IssueBiometricPairingInput = z.infer<typeof issueBiometricPairingSchema>;
+
+export const bindBiometricWorkstationSchema = z
+  .object({
+    hotelId: z.string().trim().min(1, "Mã khách sạn không được để trống").max(128),
+    replaceExisting: z.boolean().optional().default(false),
+  })
+  .strict();
+
+export type BindBiometricWorkstationInput = z.infer<typeof bindBiometricWorkstationSchema>;

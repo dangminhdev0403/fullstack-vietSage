@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCoreRowModel, getFilteredRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -243,8 +243,22 @@ export function getReconciliationConnectionBannerText(
   };
 }
 
-export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = false, initialQuery = "" }: {
-  hotelId: string; canManage: boolean; canConfigureKbtt?: boolean; initialQuery?: string;
+export function InHouseReconciliation({
+  hotelId,
+  canManage,
+  canConfigureKbtt = false,
+  initialQuery = "",
+  canViewCameraTraffic = false,
+  cameraTrafficPanel = null,
+  initialTab,
+}: {
+  hotelId: string;
+  canManage: boolean;
+  canConfigureKbtt?: boolean;
+  initialQuery?: string;
+  canViewCameraTraffic?: boolean;
+  cameraTrafficPanel?: ReactNode;
+  initialTab?: "VIETNAMESE" | "FOREIGN" | "TRAFFIC";
 }) {
   const resource = useMemo(() => kbttResource.bind({ hotelId }), [hotelId]);
   const queryClient = useQueryClient();
@@ -285,7 +299,13 @@ export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = f
   const refresh = useMutation(resource.mutations.refreshReconciliation.options());
   const submit = useMutation(resource.mutations.submit.options());
   const clearDeclarationMutation = useMutation(resource.mutations.clearDeclaration.options());
-  const [kind, setKind] = useState<"VIETNAMESE" | "FOREIGN">("VIETNAMESE");
+  const [kind, setKind] = useState<"VIETNAMESE" | "FOREIGN">(
+    initialTab === "FOREIGN" ? "FOREIGN" : "VIETNAMESE",
+  );
+  const [showTraffic, setShowTraffic] = useState(
+    Boolean(canViewCameraTraffic && cameraTrafficPanel && initialTab === "TRAFFIC"),
+  );
+  const isTrafficTab = Boolean(canViewCameraTraffic && cameraTrafficPanel && showTraffic);
   const [search, setSearch] = useState(initialQuery);
   const [bcaStatus, setBcaStatus] = useState("ALL");
   const [room, setRoom] = useState("");
@@ -438,7 +458,7 @@ export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = f
   );
 
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-5 shadow-xs" aria-label="Khách đang lưu trú" aria-busy={pending}>
+    <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-5 shadow-xs" aria-label="Khách đang lưu trú" aria-busy={!isTrafficTab && pending}>
       {/* Top Header & Actions Bar */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-slate-100 pb-4">
         <div>
@@ -479,17 +499,21 @@ export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = f
 
       {/* Sub-bar: Category Tabs & Search Bar with Active Filter Status */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex p-1.5 rounded-xl bg-slate-100/90 border border-slate-200/80" role="tablist" aria-label="Nhóm khách">
+        <div
+          className="inline-flex flex-wrap gap-1 p-1.5 rounded-xl bg-slate-100/90 border border-slate-200/80"
+          role="tablist"
+          aria-label={canViewCameraTraffic ? "Nhóm khách và lượt ra vào" : "Nhóm khách"}
+        >
           {([ ["VIETNAMESE", "Khách Việt Nam"], ["FOREIGN", "Khách nước ngoài"] ] as const).map(([value, label]) => {
-            const isActive = kind === value;
+            const isActive = !isTrafficTab && kind === value;
             return (
               <button
                 key={value}
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => { setKind(value); setPage(1); }}
-                className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm sm:text-base font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 ${
+                onClick={() => { setShowTraffic(false); setKind(value); setPage(1); }}
+                className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm sm:text-base font-semibold transition-all whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 ${
                   isActive
                     ? "bg-[#003B2A] text-white shadow-xs"
                     : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
@@ -499,50 +523,74 @@ export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = f
               </button>
             );
           })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {search || room || bcaStatus !== "ALL" || sortField ? (
+          {canViewCameraTraffic && cameraTrafficPanel ? (
             <button
               type="button"
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 text-xs font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition-colors"
-              onClick={() => { setSearch(""); setRoom(""); setBcaStatus("ALL"); setSortField(null); setSortDirection("asc"); setPage(1); }}
-              title="Đặt lại toàn bộ bộ lọc tìm kiếm và sắp xếp"
+              role="tab"
+              aria-selected={isTrafficTab}
+              onClick={() => setShowTraffic(true)}
+              className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm sm:text-base font-semibold transition-all whitespace-nowrap cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 ${
+                isTrafficTab
+                  ? "bg-[#003B2A] text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+              }`}
             >
-              <VsIcon name="filter_alt_off" className="h-3.5 w-3.5" />
-              <span>Xóa bộ lọc</span>
+              <span>Lượt ra vào</span>
             </button>
           ) : null}
-          {data ? (
-            <span role="status" className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 whitespace-nowrap">
-              {filtered.length} khách
-            </span>
-          ) : null}
-          <div className="relative min-w-[220px] sm:w-72">
-            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
-              <VsIcon name="search" className="h-4 w-4" />
-            </div>
-            <input
-              type="text"
-              aria-label="Tìm khách, giấy tờ, phòng hoặc đoàn"
-              value={search}
-              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-              placeholder="Tìm khách, giấy tờ, phòng…"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-slate-300 focus:bg-white focus:border-[#003B2A] focus:outline-none focus:ring-1 focus:ring-[#003B2A]"
-            />
-            {search ? (
+        </div>
+
+        {!isTrafficTab ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {search || room || bcaStatus !== "ALL" || sortField ? (
               <button
                 type="button"
-                onClick={() => { setSearch(""); setPage(1); }}
-                className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 focus:outline-none"
-                aria-label="Xóa tìm kiếm"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 text-xs font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition-colors"
+                onClick={() => { setSearch(""); setRoom(""); setBcaStatus("ALL"); setSortField(null); setSortDirection("asc"); setPage(1); }}
+                title="Đặt lại toàn bộ bộ lọc tìm kiếm và sắp xếp"
               >
-                <VsIcon name="close" className="h-4 w-4" />
+                <VsIcon name="filter_alt_off" className="h-3.5 w-3.5" />
+                <span>Xóa bộ lọc</span>
               </button>
             ) : null}
+            {data ? (
+              <span role="status" className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 whitespace-nowrap">
+                {filtered.length} khách
+              </span>
+            ) : null}
+            <div className="relative min-w-[220px] sm:w-72">
+              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                <VsIcon name="search" className="h-4 w-4" />
+              </div>
+              <input
+                type="text"
+                aria-label="Tìm khách, giấy tờ, phòng hoặc đoàn"
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                placeholder="Tìm khách, giấy tờ, phòng…"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-slate-300 focus:bg-white focus:border-[#003B2A] focus:outline-none focus:ring-1 focus:ring-[#003B2A]"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => { setSearch(""); setPage(1); }}
+                  className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 focus:outline-none"
+                  aria-label="Xóa tìm kiếm"
+                >
+                  <VsIcon name="close" className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
+
+      {isTrafficTab ? (
+        <div role="tabpanel" aria-label="Lượt ra vào qua camera">
+          {cameraTrafficPanel}
+        </div>
+      ) : (
+        <>
 
       {/* Structured Status / Alert Banner */}
       {hasIssues ? (
@@ -841,6 +889,8 @@ export function InHouseReconciliation({ hotelId, canManage, canConfigureKbtt = f
           </button>
         </nav>
       ) : null}
+        </>
+      )}
     </section>
   );
 }

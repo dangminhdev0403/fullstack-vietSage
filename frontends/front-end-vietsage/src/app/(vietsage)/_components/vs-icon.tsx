@@ -9,6 +9,15 @@ type VsIconProps = {
 
 function iconGlyph(name: string): ReactNode {
   switch (name) {
+    case "videocam":
+    case "camera":
+      return (
+        <>
+          <path d="M15 10l4.553-2.276A1 1 0 0 1 21 8.618v6.764a1 1 0 0 1-1.447.894L15 14v-4z" />
+          <rect width="14" height="12" x="1" y="6" rx="2" ry="2" />
+        </>
+      );
+
     case "menu":
     case "reorder":
       return (

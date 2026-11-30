@@ -13,6 +13,49 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store, private" };
 type Context = { params: Promise<{ hotelId: string }> };
 
+const CHALLENGE_REPLAY_TTL_MS = 10 * 60 * 1_000;
+const RATE_LIMIT_WINDOW_MS = 60 * 1_000;
+const RATE_LIMIT_MAX_ATTEMPTS = 5;
+const MAX_TRACKED_ENTRIES = 1_000;
+
+const consumedChallenges = new Map<string, number>();
+const pairingAttemptBuckets = new Map<string, number[]>();
+
+function pruneConsumedChallenges(now: number) {
+  for (const [key, expiresAt] of consumedChallenges) {
+    if (expiresAt <= now) consumedChallenges.delete(key);
+  }
+  if (consumedChallenges.size > MAX_TRACKED_ENTRIES) {
+    const excess = consumedChallenges.size - MAX_TRACKED_ENTRIES;
+    let removed = 0;
+    for (const key of consumedChallenges.keys()) {
+      consumedChallenges.delete(key);
+      removed += 1;
+      if (removed >= excess) break;
+    }
+  }
+}
+
+function isRateLimited(userId: string, now: number): boolean {
+  const recent = (pairingAttemptBuckets.get(userId) ?? []).filter(
+    (ts) => now - ts < RATE_LIMIT_WINDOW_MS,
+  );
+  if (recent.length >= RATE_LIMIT_MAX_ATTEMPTS) {
+    pairingAttemptBuckets.set(userId, recent);
+    return true;
+  }
+  recent.push(now);
+  pairingAttemptBuckets.set(userId, recent);
+  if (pairingAttemptBuckets.size > MAX_TRACKED_ENTRIES) {
+    for (const [key, timestamps] of pairingAttemptBuckets) {
+      if (timestamps.every((ts) => now - ts >= RATE_LIMIT_WINDOW_MS)) {
+        pairingAttemptBuckets.delete(key);
+      }
+    }
+  }
+  return false;
+}
+
 async function context(
   request: Request,
   routeContext: Context,
@@ -25,7 +68,7 @@ async function context(
   if (denied) return { response: denied };
   const { accessToken } = await readServerSessionTokens(request);
   if (!accessToken) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401, headers }) };
-  return { hotelId, accessToken };
+  return { hotelId, accessToken, userId: session.user.id };
 }
 
 export async function POST(request: Request, routeContext: Context) {
@@ -33,27 +76,47 @@ export async function POST(request: Request, routeContext: Context) {
     const authorized = await context(request, routeContext, { requireFeature: true });
     if ("response" in authorized) return authorized.response;
 
-    let challenge: string | undefined;
+    const now = Date.now();
+    if (isRateLimited(authorized.userId, now)) {
+      return NextResponse.json(
+        { error: "Bạn thao tác quá nhanh. Vui lòng chờ giây lát rồi thử lại." },
+        { status: 429, headers },
+      );
+    }
+
+    let challenge: string;
     try {
-      const raw = await request.text();
-      if (raw.trim()) {
-        const body: unknown = JSON.parse(raw);
-        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid body");
-        if ("challenge" in body) {
-          if (typeof body.challenge !== "string") throw new Error("Invalid challenge");
-          challenge = validateChallenge(body.challenge);
-        } else if (Object.keys(body).length) {
-          throw new Error("Invalid body");
-        }
+      const body: unknown = await request.json();
+      if (!body || typeof body !== "object" || Array.isArray(body) || !("challenge" in body)) {
+        throw new Error("Invalid body");
       }
+      if (typeof body.challenge !== "string") throw new Error("Invalid challenge");
+      challenge = validateChallenge(body.challenge);
     } catch {
       return NextResponse.json({ error: "Yêu cầu kết nối máy quét không hợp lệ" }, { status: 400, headers });
     }
 
-    return NextResponse.json(
-      await issuePersistentPairing(authorized.hotelId, authorized.accessToken, challenge),
-      { status: 201, headers },
+    pruneConsumedChallenges(now);
+    const existingExpiry = consumedChallenges.get(challenge);
+    if (existingExpiry && existingExpiry > now) {
+      return NextResponse.json(
+        {
+          code: "CHALLENGE_ALREADY_USED",
+          error: "Phiên kết nối này đã được sử dụng. Vui lòng mở lại ứng dụng máy quét để tạo phiên mới.",
+        },
+        { status: 409, headers },
+      );
+    }
+
+    const pairing = await issuePersistentPairing(
+      authorized.hotelId,
+      authorized.accessToken,
+      challenge,
     );
+
+    consumedChallenges.set(challenge, now + CHALLENGE_REPLAY_TTL_MS);
+
+    return NextResponse.json(pairing, { status: 201, headers });
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status === 409) {

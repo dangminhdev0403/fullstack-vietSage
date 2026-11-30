@@ -140,6 +140,27 @@ A service that owns tables owns:
 - Sensitive mutations (content sync, property configuration, channel create/update/activate/deactivate/delete, full sync, feed recovery, and manual reconciliation) record append-only actor audit in `AuditLog` attributing `actorId`, `tenantId`, and `hotelId`.
 - Sensitive fields (`apiKey`, `token`, `secret`, `webhookSecret`, `iframeUrl`, `credentials`, raw error objects) are strictly redacted before audit insertion. Failed provider calls never emit successful audit entries.
 
+### Camera Integration Contract (Lễ tân & Hành lang)
+
+- `POST /camera-inventory/sync`: Workstation-authenticated snapshot of up to 500 configured cameras with `cameraId`, `name`, and `status` (`RUNNING`, `CONNECTING`, `STOPPED`, `ERROR`). An empty snapshot retires cameras from the list. The workstation credential determines the hotel. Snapshots update names and connection status independently of assignments and event volume.
+- `POST /camera-events/batch`: Public transport endpoint protected by Bearer workstation token (`Authorization: Bearer <workstationToken>`).
+  - Resolves `hotelId` via active `BiometricWorkstation` credential.
+  - Requires `frontdesk.camera_integration` feature entitlement (returns `403` when disabled by Super Admin).
+  - Payload: `{ events: Array<{ eventId: string, cameraId: string, occurredAt: string, direction?: "IN"|"OUT"|"APPEARANCE"|"UNKNOWN", type?: string, delta?: number }> }` (max 500 items).
+  - Idempotency: `eventId` is deduplicated per hotel by a unique database index. A retry keeps the same ID.
+  - Room occupancy reconciliation rule:
+    - If the camera has a `roomId` effective at `occurredAt`: checks for active `GuestStay` where `checkedInAt <= occurredAt` and (`checkedOutAt IS NULL` or `checkedOutAt > occurredAt`).
+    - If an active stay exists: `occupancyAtEvent = "CHECKED_IN"`, links `guestStayId`.
+    - If no active stay exists: `occupancyAtEvent = "NOT_CHECKED_IN"` (tự đếm kể cả phòng trống / chưa check-in).
+    - If camera is not mapped to a room (e.g. sảnh, quầy lễ tân): `occupancyAtEvent = "AREA"`.
+  - Privacy guarantee: RTSP URLs and event snapshots remain strictly local on the hotel workstation machine; the app synchronizes camera inventory, connection status and count events.
+- `GET /hotels/:hotelId/camera/events`: Private endpoint (`hotel.stays.view` / `hotel.stays.manage`) returning event log and summary statistics (`inTotal`, `outTotal`, `appearanceTotal`, `checkedInCount`, `notCheckedInCount`, `areaCount`, `onlineCamerasCount`).
+- `GET /hotels/:hotelId/cameras`: Private list (`hotel.stays.view` / `hotel.stays.manage`) including `assignment` and `connectionStatus`. `OFFLINE` indicates a missing or stale station heartbeat. A null status indicates an unsynced or removed camera.
+- `PATCH /hotels/:hotelId/cameras`: Private batch assignment (`hotel.stays.manage`). Each item includes `cameraId`, `assignment`, and `roomId`. Rooms must belong to the hotel. `AREA` and `UNASSIGNED` require a null room. Changes take effect for new events.
+- Legacy `POST /hotels/:hotelId/cameras` and `DELETE /hotels/:hotelId/cameras/:cameraId` apply to manually registered cameras. Once a profile has synced, the app manages its identity and source.
+- Live viewing uses short leases scoped to an entitled hotel, camera, and its running workstation. The viewer creates, reads, renews, and closes leases under `/hotels/:hotelId/cameras/:cameraId/live-sessions`. Signaling exchanges SDP only. Views do not send frames through the API. Creation and renewal are disabled in production pending desktop media teardown verification.
+- Station command polling includes a live-session snapshot and the independent CCCD command. An empty list clears the station's desired sessions. A null list means the camera service could not supply a snapshot.
+
 ## Anti-patterns
 
 - Frontend-specific assumptions defining backend contracts.

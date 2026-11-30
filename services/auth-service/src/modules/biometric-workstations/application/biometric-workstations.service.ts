@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -8,7 +9,11 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { generateOpaqueToken, hashOpaqueToken } from "../../../common/security/token-hash.util";
-import { FRONTDESK_HN2N_CCCD_SCANNER } from "../../../common/config/hotel-features.registry";
+import {
+  FRONTDESK_CAMERA_INTEGRATION,
+  FRONTDESK_HN2N_CCCD_SCANNER,
+  type HotelFeatureKey,
+} from "../../../common/config/hotel-features.registry";
 import { BiometricWorkstationsRepository } from "../infrastructure/biometric-workstations.repository";
 import { HotelFeatureEntitlementsService } from "../../property/property-public";
 
@@ -28,28 +33,34 @@ export class BiometricWorkstationsService {
     private readonly createSecret: () => string = generateOpaqueToken,
   ) {}
 
-  private async assertFeatureEnabled(hotelId: string): Promise<void> {
+  private async assertFeatureEnabled(hotelId: string): Promise<HotelFeatureKey[]> {
     const enabledFeatures =
       await this.hotelFeatureEntitlementsService.getEnabledFeaturesForHotel(hotelId);
-    if (!enabledFeatures.includes(FRONTDESK_HN2N_CCCD_SCANNER)) {
+    if (
+      !enabledFeatures.includes(FRONTDESK_HN2N_CCCD_SCANNER) &&
+      !enabledFeatures.includes(FRONTDESK_CAMERA_INTEGRATION)
+    ) {
       throw new ForbiddenException(
-        "Tính năng máy quét CCCD HN2N chưa được kích hoạt cho khách sạn này",
+        "Tính năng máy quét CCCD hoặc Camera chưa được kích hoạt cho khách sạn này",
       );
     }
+    return enabledFeatures;
   }
 
   async issuePairing(
     hotelId: string,
     operatorId: string,
-    options?: { challenge?: string; ttlSeconds?: number } | number,
+    options: { challenge: string; ttlSeconds?: number },
   ) {
-    await this.assertFeatureEnabled(hotelId);
-    const ttlSeconds =
-      typeof options === "number" ? options : options?.ttlSeconds ?? 300;
-    const challenge = typeof options === "object" ? options?.challenge : undefined;
+    const challenge = typeof options?.challenge === "string" ? options.challenge.trim() : "";
+    if (!/^[A-Za-z0-9_-]{43}$/.test(challenge)) {
+      throw new BadRequestException("PKCE challenge không hợp lệ");
+    }
 
+    await this.assertFeatureEnabled(hotelId);
+    const ttlSeconds = options.ttlSeconds ?? 300;
     const now = this.now();
-    if (challenge && await this.repository.hasBoundWorkstation(hotelId, now)) {
+    if (await this.repository.hasBoundWorkstation(hotelId, now)) {
       throw new ConflictException(WORKSTATION_ALREADY_CONNECTED);
     }
 
@@ -60,25 +71,9 @@ export class BiometricWorkstationsService {
       hotelId,
       operatorId,
       expiresAt,
-      verifierChallenge: challenge ?? null,
+      verifierChallenge: challenge,
     });
     return { code, expiresAt: expiresAt.getTime() };
-  }
-
-  async pair(code: string, ttlSeconds = 30 * 24 * 60 * 60) {
-    if (!code || code.length > 256)
-      throw new NotFoundException("Mã kết nối không hợp lệ hoặc đã hết hạn");
-    const pairedAt = this.now();
-    const token = this.createSecret();
-    const pairing = await this.repository.consumePairing({
-      codeHash: hashOpaqueToken(code),
-      consumedAt: pairedAt,
-      workstationTokenHash: hashOpaqueToken(token),
-      workstationExpiresAt: new Date(pairedAt.getTime() + ttlSeconds * 1_000),
-    });
-    if (!pairing) throw new NotFoundException("Mã kết nối không hợp lệ hoặc đã hết hạn");
-    if ("conflict" in pairing) throw new ConflictException(WORKSTATION_ALREADY_CONNECTED);
-    return { token, hotelId: pairing.hotelId };
   }
 
   async enroll(code: string, verifier: string) {
@@ -100,7 +95,51 @@ export class BiometricWorkstationsService {
     return { token, hotelId: result.hotelId, workstationId: result.workstationId };
   }
 
+  async bindForAccount(input: {
+    hotelId: string;
+    userId: string;
+    sessionId: string | null;
+    replaceExisting?: boolean;
+  }) {
+    const enabledFeatures = await this.assertFeatureEnabled(input.hotelId);
+    const boundAt = this.now();
+    const token = this.createSecret();
+    const result = await this.repository.bindForAccount({
+      hotelId: input.hotelId,
+      userId: input.userId,
+      sessionId: input.sessionId,
+      workstationTokenHash: hashOpaqueToken(token),
+      consumedAt: boundAt,
+      replaceExisting: input.replaceExisting,
+    });
+    if (!result) {
+      throw new ForbiddenException(
+        "Tính năng máy quét CCCD hoặc Camera chưa được kích hoạt cho khách sạn này",
+      );
+    }
+    if ("conflict" in result) {
+      throw new ConflictException({
+        code: "WORKSTATION_ALREADY_CONNECTED",
+        message: WORKSTATION_ALREADY_CONNECTED,
+        boundByEmail: result.boundByEmail,
+        boundByRoleName: result.boundByRoleName,
+      });
+    }
+    return {
+      token,
+      hotelId: result.hotelId,
+      hotelName: result.hotelName,
+      workstationId: result.workstationId,
+      enabledFeatures: result.enabledFeatures.length ? result.enabledFeatures : enabledFeatures,
+    };
+  }
+
   async authenticate(token: string, ttlSeconds = 30 * 24 * 60 * 60) {
+    const workstation = await this.authenticateWithContext(token, ttlSeconds);
+    return { id: workstation.id, hotelId: workstation.hotelId };
+  }
+
+  async authenticateWithContext(token: string, ttlSeconds = 30 * 24 * 60 * 60) {
     const seenAt = this.now();
     const workstation = await this.repository.authenticate(
       hashOpaqueToken(token),
@@ -109,7 +148,11 @@ export class BiometricWorkstationsService {
     );
     if (!workstation)
       throw new UnauthorizedException("Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn");
-    return workstation;
+    return {
+      id: workstation.id,
+      hotelId: workstation.hotelId,
+      enabledFeatures: workstation.enabledFeatures ?? [],
+    };
   }
 
   async revokeCurrentWorkstation(token: string) {

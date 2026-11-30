@@ -9,6 +9,11 @@ import { AuthSessionRevokeReason, AuthSessionStatus, UserStatus } from "@prisma/
 import { JwtService } from "@nestjs/jwt";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { loadAppConfig } from "../../../common/config/env.config";
+import {
+  FRONTDESK_CAMERA_INTEGRATION,
+  FRONTDESK_HN2N_CCCD_SCANNER,
+  type HotelFeatureKey,
+} from "../../../common/config/hotel-features.registry";
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import type { AuthenticatedUser } from "../domain/authenticated-user";
 import { AuthService } from "./authentication.service";
@@ -18,17 +23,57 @@ import {
 import type {
   ScannerAuthorizeActionInput,
   ScannerExchangeBodyInput,
+  ScannerLoginBodyInput,
   ScannerRefreshBodyInput,
 } from "../domain/schemas/scanner-auth.schema";
 
 const ACCESS_TOKEN_TYPE = "access";
 const TICKET_TTL_SECONDS = 60;
+const WORKSTATION_ONLINE_FRESHNESS_MS = 10_000;
+const STATION_PERMISSIONS = ["hotel.stays.manage", "hotel.stays.check-in"] as const;
+
+export interface ScannerContextHotel {
+  id: string;
+  code: string;
+  name: string;
+  enabledFeatures: HotelFeatureKey[];
+  canUseScanner: boolean;
+  canUseCamera: boolean;
+  bound: boolean;
+  online: boolean;
+  boundByCurrentSession: boolean;
+  boundByEmail: string | null;
+  boundByRoleName: string | null;
+}
+
+export interface ScannerAccountContextResponse {
+  userId: string;
+  sessionId: string;
+  email: string;
+  fullName: string;
+  roleCode: string;
+  roleName: string;
+  trustedWebHandoff: boolean;
+  hotels: ScannerContextHotel[];
+}
 
 export interface ScannerTokenResponse {
   accessToken: string;
   refreshToken: string;
   accessTokenExpiresAt: number;
   email: string;
+  userId?: string;
+  sessionId?: string;
+}
+
+export interface ScannerLoginResponse extends ScannerTokenResponse {
+  userId: string;
+  sessionId: string;
+  fullName: string;
+  roleCode: string;
+  roleName: string;
+  trustedWebHandoff: boolean;
+  hotels: ScannerContextHotel[];
 }
 
 export interface ScannerWebTicketResponse {
@@ -251,10 +296,13 @@ export class ScannerAuthService {
     const refreshToken = this.createOpaqueRefreshToken();
     const accessTtlMs = this.parseTtlToMs(this.config.auth.jwtAccessTtl);
     const absoluteExpiresAt = new Date(
-      now.getTime() + this.parseTtlToMs(this.config.auth.sessionAbsoluteTtl),
+      now.getTime() + this.parseTtlToMs(this.config.auth.scannerSessionAbsoluteTtl),
     );
     const idleExpiresAt = new Date(
-      now.getTime() + this.parseTtlToMs(this.config.auth.sessionIdleTtl),
+      Math.min(
+        now.getTime() + this.parseTtlToMs(this.config.auth.scannerSessionIdleTtl),
+        absoluteExpiresAt.getTime(),
+      ),
     );
 
     const redeemed = await this.scannerRepo.redeemScannerAuthTicket(ticket.id, {
@@ -299,6 +347,176 @@ export class ScannerAuthService {
       refreshToken,
       accessTokenExpiresAt,
       email: user.email,
+      userId: ticket.userId,
+      sessionId: desktopSessionId,
+    };
+  }
+
+  private assertStationRole(me: Awaited<ReturnType<AuthService["getMe"]>>): void {
+    const isSuperAdmin =
+      me.activeRole.code === "SUPER_ADMIN" || me.activeRole.baseRoleCode === "SUPER_ADMIN";
+    const hasStationPerm =
+      isSuperAdmin ||
+      STATION_PERMISSIONS.some((permission) => me.permissions.includes(permission));
+    if (!hasStationPerm) {
+      throw new ForbiddenException({
+        code: "AUTH_SCANNER_FORBIDDEN",
+        message: "Tài khoản này chưa được phân quyền sử dụng VietSage Trạm lễ tân.",
+      });
+    }
+  }
+
+  private async resolveStationHotels(
+    me: Awaited<ReturnType<AuthService["getMe"]>>,
+    now: Date,
+    currentSessionId: string,
+  ): Promise<ScannerContextHotel[]> {
+    const hotelIds = me.accessibleHotels.map((hotel) => hotel.id);
+    const bindings = await this.scannerRepo.findWorkstationBindingsByHotelIds(hotelIds, now);
+    const bindingByHotel = new Map<string, (typeof bindings)[number]>();
+    for (const row of bindings) {
+      if (!bindingByHotel.has(row.hotelId)) {
+        bindingByHotel.set(row.hotelId, row);
+      }
+    }
+    const onlineCutoff = now.getTime() - WORKSTATION_ONLINE_FRESHNESS_MS;
+
+    return me.accessibleHotels.map((hotel) => {
+      const binding = bindingByHotel.get(hotel.id);
+      const roleMatch = binding?.linkedByUser?.userRoles.find(
+        (ur) => ur.role.id === binding.authSession?.roleId,
+      );
+      const fallbackRole = binding?.linkedByUser?.userRoles[0];
+      return {
+        id: hotel.id,
+        code: hotel.code,
+        name: hotel.name,
+        enabledFeatures: hotel.enabledFeatures,
+        canUseScanner: hotel.enabledFeatures.includes(FRONTDESK_HN2N_CCCD_SCANNER),
+        canUseCamera: hotel.enabledFeatures.includes(FRONTDESK_CAMERA_INTEGRATION),
+        bound: Boolean(binding),
+        online: Boolean(binding && binding.lastSeenAt.getTime() >= onlineCutoff),
+        boundByCurrentSession: Boolean(binding && binding.authSessionId === currentSessionId),
+        boundByEmail: binding?.linkedByUser?.email ?? null,
+        boundByRoleName: roleMatch?.role.name ?? fallbackRole?.role.name ?? null,
+      };
+    });
+  }
+
+  /**
+   * Direct in-app login for shared reception workstations (decoupled from Chrome session).
+   * Available equally to TENANT_OWNER, HOTEL_MANAGER, and HOTEL_FRONTDESK.
+   */
+  async loginWithPassword(input: ScannerLoginBodyInput): Promise<ScannerLoginResponse> {
+    const validated = await this.authService.validateUser(input.email, input.password);
+    const me = await this.authService.getMe(validated.userId, validated.roleId);
+    this.assertStationRole(me);
+
+    const now = new Date();
+    const desktopSessionId = randomUUID();
+    const refreshFamilyId = randomUUID();
+    const refreshToken = this.createOpaqueRefreshToken();
+    const accessTtlMs = this.parseTtlToMs(this.config.auth.jwtAccessTtl);
+    const absoluteExpiresAt = new Date(
+      now.getTime() + this.parseTtlToMs(this.config.auth.scannerSessionAbsoluteTtl),
+    );
+    const idleExpiresAt = new Date(
+      Math.min(
+        now.getTime() + this.parseTtlToMs(this.config.auth.scannerSessionIdleTtl),
+        absoluteExpiresAt.getTime(),
+      ),
+    );
+
+    await this.scannerRepo.createScannerAuthSession({
+      id: desktopSessionId,
+      userId: validated.userId,
+      roleId: validated.roleId,
+      currentRefreshHash: this.hashToken(refreshToken),
+      refreshFamilyId,
+      idleExpiresAt,
+      absoluteExpiresAt,
+      scannerClient: true,
+      scannerTrustedAt: null,
+      sourceScannerSessionId: null,
+    });
+
+    const accessTokenExpiresAt = now.getTime() + accessTtlMs;
+    const accessToken = await this.jwtService.signAsync(
+      {
+        jti: randomUUID(),
+        sid: desktopSessionId,
+        sub: validated.userId,
+        email: me.email,
+        roleId: validated.roleId,
+        type: ACCESS_TOKEN_TYPE,
+      },
+      {
+        secret: this.config.auth.jwtAccessSecret,
+        expiresIn: this.config.auth.jwtAccessTtl,
+        issuer: this.config.auth.jwtIssuer,
+        audience: this.config.auth.jwtAudience,
+      },
+    );
+
+    const hotels = await this.resolveStationHotels(me, now, desktopSessionId);
+
+    this.logger.info("Scanner direct app login succeeded", {
+      module: "scanner-auth",
+      userId: validated.userId,
+      roleCode: me.activeRole.code,
+      hotelCount: hotels.length,
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      accessTokenExpiresAt,
+      email: me.email,
+      userId: validated.userId,
+      sessionId: desktopSessionId,
+      fullName: me.fullName,
+      roleCode: me.activeRole.code,
+      roleName: me.activeRole.name,
+      trustedWebHandoff: false,
+      hotels,
+    };
+  }
+
+  /**
+   * Returns current scanner account role, hotels, and live Super Admin feature entitlements.
+   */
+  async getContext(user: AuthenticatedUser): Promise<ScannerAccountContextResponse> {
+    if (!user.sessionId) {
+      throw new UnauthorizedException({
+        code: "AUTH_SESSION_INVALID",
+        message: "Phiên làm việc desktop scanner không hợp lệ",
+      });
+    }
+    const [me, session] = await Promise.all([
+      this.authService.getMe(user.userId, user.roleId),
+      this.scannerRepo.findAuthSessionById(user.sessionId),
+    ]);
+    this.assertStationRole(me);
+
+    if (!session || session.status !== AuthSessionStatus.ACTIVE || !session.scannerClient) {
+      throw new UnauthorizedException({
+        code: "AUTH_SESSION_INVALID",
+        message: "Phiên làm việc desktop scanner không hợp lệ hoặc đã bị hủy",
+      });
+    }
+
+    const now = new Date();
+    const hotels = await this.resolveStationHotels(me, now, user.sessionId);
+
+    return {
+      userId: me.id,
+      sessionId: user.sessionId,
+      email: me.email,
+      fullName: me.fullName,
+      roleCode: me.activeRole.code,
+      roleName: me.activeRole.name,
+      trustedWebHandoff: Boolean(session.scannerTrustedAt),
+      hotels,
     };
   }
 

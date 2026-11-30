@@ -142,6 +142,13 @@ describe("Hotel operation permissions and command boundary enforcement", () => {
           BiometricWorkstationsController.prototype.disconnect,
         ),
       ).toEqual(["hotel.stays.manage", "hotel.stays.check-in"]);
+
+      expect(
+        Reflect.getMetadata(
+          REQUIRED_PERMISSION_KEY,
+          BiometricWorkstationsController.prototype.bindForAccount,
+        ),
+      ).toEqual(["hotel.stays.manage", "hotel.stays.check-in"]);
     });
   });
 

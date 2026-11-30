@@ -39,6 +39,11 @@ export function ScannerAccountForm({
         });
 
         const data = await response.json();
+        if (response.status === 401) {
+          const callbackUrl = `/scanner/account?port=${port}&state=${encodeURIComponent(state)}&challenge=${encodeURIComponent(challenge)}`;
+          window.location.assign(`/dangnhap?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+          return;
+        }
         if (!response.ok) {
           throw new Error(data.message || "Không thể cấp quyền cho Scanner");
         }

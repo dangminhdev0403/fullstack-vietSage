@@ -137,21 +137,111 @@ function toAuthServiceError(error: unknown): AuthServiceError {
   return new AuthServiceError("UNKNOWN", "Unexpected auth service error");
 }
 
-export function scannerAuthError(error: unknown): { status: number; code: string } {
+export type ScannerContextHotel = {
+  id: string;
+  code: string;
+  name: string;
+  enabledFeatures: string[];
+  canUseScanner: boolean;
+  canUseCamera: boolean;
+  bound: boolean;
+  online: boolean;
+  boundByCurrentSession: boolean;
+  boundByEmail: string | null;
+  boundByRoleName: string | null;
+};
+
+export type ScannerAccountContextData = {
+  userId: string;
+  sessionId: string;
+  email: string;
+  fullName: string;
+  roleCode: string;
+  roleName: string;
+  trustedWebHandoff: boolean;
+  hotels: ScannerContextHotel[];
+};
+
+export type ScannerLoginData = ScannerTokenData & ScannerAccountContextData;
+
+export type ScannerBindWorkstationData = {
+  token: string;
+  hotelId: string;
+  hotelName: string;
+  workstationId: string;
+  enabledFeatures: string[];
+};
+
+export function scannerAuthError(error: unknown): {
+  status: number;
+  code: string;
+  detailMessage?: string;
+  extra?: Record<string, unknown>;
+} {
   if (!(error instanceof HttpError) || error.status === 0 || error.status === 408 || error.status >= 500) {
-    return { status: 503, code: "SCANNER_AUTH_UNAVAILABLE" };
+    return {
+      status: 503,
+      code: "SCANNER_AUTH_UNAVAILABLE",
+      detailMessage: "Máy chủ VietSage tạm thời bận hoặc chưa phản hồi. Vui lòng thử lại sau ít giây.",
+    };
   }
-  const response = error.data;
+  if (error.status === 429) {
+    return {
+      status: 429,
+      code: "RATE_LIMITED",
+      detailMessage: "Bạn thử quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.",
+    };
+  }
+  const response = error.data as Record<string, unknown> | null | undefined;
+  const inner =
+    response && typeof response === "object" && "data" in response && response.data && typeof response.data === "object"
+      ? (response.data as Record<string, unknown>)
+      : response;
+  const extractMessage = (obj: Record<string, unknown> | null | undefined): string | undefined => {
+    if (!obj || typeof obj !== "object") return undefined;
+    const raw = obj.message;
+    const joined =
+      typeof raw === "string"
+        ? raw.trim()
+        : Array.isArray(raw)
+          ? raw
+              .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+              .map((item) => item.trim())
+              .join("; ")
+          : undefined;
+    if (!joined) return undefined;
+    if (/^[A-Z0-9_]+$/.test(joined)) return undefined;
+    const lower = joined.toLowerCase();
+    if (
+      lower === "unauthorized" ||
+      lower === "forbidden" ||
+      lower === "bad request" ||
+      lower === "not found" ||
+      lower === "internal server error" ||
+      lower.includes("prisma") ||
+      lower.includes("postgres") ||
+      lower.includes("does not exist")
+    ) {
+      return undefined;
+    }
+    return joined;
+  };
   const code =
-    response && typeof response === "object" && "data" in response &&
-    response.data && typeof response.data === "object" && "code" in response.data &&
-    typeof response.data.code === "string"
-      ? response.data.code
-      : response && typeof response === "object" && "message" in response &&
-          typeof response.message === "string" && /^[A-Z0-9_]+$/.test(response.message)
+    inner && typeof inner.code === "string"
+      ? inner.code
+      : response && typeof response.message === "string" && /^[A-Z0-9_]+$/.test(response.message)
         ? response.message
-      : "SCANNER_AUTH_FAILED";
-  return { status: error.status, code };
+        : "SCANNER_AUTH_FAILED";
+  const rawMessage = extractMessage(inner) ?? extractMessage(response);
+  const extra: Record<string, unknown> = {};
+  if (inner && typeof inner.boundByEmail === "string") extra.boundByEmail = inner.boundByEmail;
+  if (inner && typeof inner.boundByRoleName === "string") extra.boundByRoleName = inner.boundByRoleName;
+  return {
+    status: error.status,
+    code,
+    ...(rawMessage ? { detailMessage: rawMessage } : {}),
+    ...(Object.keys(extra).length ? { extra } : {}),
+  };
 }
 
 export class AuthService {
@@ -333,6 +423,38 @@ export class AuthService {
       accessToken,
     });
     return unwrapApiEnvelope<{ code: string; redirectUrl: string; consentProof?: string }>(res).data;
+  }
+
+  async loginScannerAccount(req: { email: string; password: string }): Promise<ScannerLoginData> {
+    const payload = await this.httpClient.request<{ data: ScannerLoginData }, typeof req>({
+      method: "POST",
+      path: "/auth/scanner/account/login",
+      body: req,
+      isPublic: true,
+    });
+    return unwrapApiEnvelope<ScannerLoginData>(payload).data;
+  }
+
+  async getScannerAccountContext(accessToken: string): Promise<ScannerAccountContextData> {
+    const payload = await this.httpClient.request<{ data: ScannerAccountContextData }>({
+      method: "GET",
+      path: "/auth/scanner/account/context",
+      accessToken,
+    });
+    return unwrapApiEnvelope<ScannerAccountContextData>(payload).data;
+  }
+
+  async bindScannerWorkstation(
+    accessToken: string,
+    req: { hotelId: string; replaceExisting?: boolean },
+  ): Promise<ScannerBindWorkstationData> {
+    const payload = await this.httpClient.request<{ data: ScannerBindWorkstationData }, typeof req>({
+      method: "POST",
+      path: "/auth/scanner/account/workstation/bind",
+      body: req,
+      accessToken,
+    });
+    return unwrapApiEnvelope<ScannerBindWorkstationData>(payload).data;
   }
 }
 

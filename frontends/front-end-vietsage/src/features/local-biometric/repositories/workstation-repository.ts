@@ -1,6 +1,10 @@
 import type { IntakePayloadV2 } from "../intake/intake-contract";
 
-export type WorkstationPairingStatus = { online: boolean; bound: boolean };
+export type WorkstationPairingStatus = {
+  online: boolean;
+  bound: boolean;
+  linkedBy?: { email: string; roleName: string };
+};
 export type ScanRequest = { scanRequestId: string; expiresAt: number };
 export type ScanResult = {
   status: "waiting" | "claimed" | "received";
@@ -25,13 +29,6 @@ export const workstationRepository = {
     return apiFetch<WorkstationPairingStatus>(
       `/api/biometric-workstations/hotels/${encodeURIComponent(hotelId)}/pairing`,
       { cache: "no-store" },
-    );
-  },
-
-  async createPairing(hotelId: string): Promise<{ code: string }> {
-    return apiFetch<{ code: string }>(
-      `/api/biometric-workstations/hotels/${encodeURIComponent(hotelId)}/pairing`,
-      { method: "POST" },
     );
   },
 

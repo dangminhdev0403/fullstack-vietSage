@@ -37,3 +37,16 @@ export const scannerRestoreBodySchema = z.object({
 });
 
 export type ScannerRestoreBodyInput = z.infer<typeof scannerRestoreBodySchema>;
+
+export const scannerLoginBodySchema = z.object({
+  email: z.string().trim().email("Email không hợp lệ").max(320),
+  password: z.string().min(1, "Vui lòng nhập mật khẩu").max(256),
+});
+
+export type ScannerLoginBodyInput = z.infer<typeof scannerLoginBodySchema>;
+
+export const scannerBindWorkstationBodySchema = z.object({
+  hotelId: z.string().trim().min(1, "Thiếu mã khách sạn").max(128),
+});
+
+export type ScannerBindWorkstationBodyInput = z.infer<typeof scannerBindWorkstationBodySchema>;

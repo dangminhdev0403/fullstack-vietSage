@@ -1,12 +1,22 @@
 import { Injectable } from "@nestjs/common";
-import { HotelFeatureStatus, Prisma } from "@prisma/client";
-import { FRONTDESK_HN2N_CCCD_SCANNER } from "../../../common/config/hotel-features.registry";
+import { AuthSessionStatus, HotelFeatureStatus, Prisma, UserRoleStatus, UserStatus } from "@prisma/client";
+import {
+  CANONICAL_HOTEL_FEATURE_KEYS,
+  FRONTDESK_CAMERA_INTEGRATION,
+  FRONTDESK_HN2N_CCCD_SCANNER,
+  type HotelFeatureKey,
+} from "../../../common/config/hotel-features.registry";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { verifyVerifierChallenge } from "../domain/pkce.util";
 
-const enabledScannerFeature = {
+const STATION_FEATURE_KEYS: HotelFeatureKey[] = [
+  FRONTDESK_HN2N_CCCD_SCANNER,
+  FRONTDESK_CAMERA_INTEGRATION,
+];
+
+const enabledStationFeature = {
   some: {
-    featureKey: FRONTDESK_HN2N_CCCD_SCANNER,
+    featureKey: { in: STATION_FEATURE_KEYS },
     status: HotelFeatureStatus.ENABLED,
   },
 } as const;
@@ -28,7 +38,7 @@ export class BiometricWorkstationsRepository {
     hotelId: string;
     operatorId: string;
     expiresAt: Date;
-    verifierChallenge?: string | null;
+    verifierChallenge: string;
   }) {
     await this.prisma.biometricWorkstationPairing.create({
       data: {
@@ -36,7 +46,7 @@ export class BiometricWorkstationsRepository {
         hotelId: input.hotelId,
         operatorId: input.operatorId,
         expiresAt: input.expiresAt,
-        verifierChallenge: input.verifierChallenge ?? null,
+        verifierChallenge: input.verifierChallenge,
       },
     });
   }
@@ -46,69 +56,6 @@ export class BiometricWorkstationsRepository {
       where: activeWorkstationWhere(hotelId, at),
       select: { id: true },
     }));
-  }
-
-  async consumePairing(input: {
-    codeHash: string;
-    consumedAt: Date;
-    workstationTokenHash: string;
-    workstationExpiresAt: Date;
-  }) {
-    const { codeHash, consumedAt, workstationTokenHash, workstationExpiresAt } = input;
-
-    try {
-      return await this.prisma.$transaction(
-        async (prisma) => {
-          const pairing = await prisma.biometricWorkstationPairing.findFirst({
-            where: {
-              codeHash,
-              consumedAt: null,
-              expiresAt: { gt: consumedAt },
-              hotel: { featureEntitlements: enabledScannerFeature },
-            },
-            select: { id: true, hotelId: true, verifierChallenge: true },
-          });
-          if (!pairing) return null;
-
-          // Rule: Challenge-bound codes cannot use legacy pair
-          if (pairing.verifierChallenge !== null && pairing.verifierChallenge !== undefined) {
-            return null;
-          }
-
-          const durable = await prisma.biometricWorkstation.findFirst({
-            where: { hotelId: pairing.hotelId, revokedAt: null, expiresAt: null },
-            select: { id: true },
-          });
-          if (durable) return { conflict: true } as const;
-
-          const consumed = await prisma.biometricWorkstationPairing.updateMany({
-            where: {
-              id: pairing.id,
-              consumedAt: null,
-              hotel: { featureEntitlements: enabledScannerFeature },
-            },
-            data: { consumedAt },
-          });
-          if (consumed.count !== 1) return null;
-
-          await prisma.biometricWorkstation.create({
-            data: {
-              tokenHash: workstationTokenHash,
-              hotelId: pairing.hotelId,
-              lastSeenAt: consumedAt,
-              expiresAt: workstationExpiresAt,
-            },
-          });
-          return { hotelId: pairing.hotelId };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
-        return null;
-      }
-      throw error;
-    }
   }
 
   async consumeEnrollment(input: {
@@ -127,7 +74,7 @@ export class BiometricWorkstationsRepository {
               codeHash,
               consumedAt: null,
               expiresAt: { gt: consumedAt },
-              hotel: { featureEntitlements: enabledScannerFeature },
+              hotel: { featureEntitlements: enabledStationFeature },
             },
             select: { id: true, hotelId: true, verifierChallenge: true },
           });
@@ -153,7 +100,7 @@ export class BiometricWorkstationsRepository {
             where: {
               id: pairing.id,
               consumedAt: null,
-              hotel: { featureEntitlements: enabledScannerFeature },
+              hotel: { featureEntitlements: enabledStationFeature },
             },
             data: { consumedAt },
           });
@@ -181,6 +128,93 @@ export class BiometricWorkstationsRepository {
     }
   }
 
+  async bindForAccount(input: {
+    hotelId: string;
+    userId: string;
+    sessionId: string | null;
+    workstationTokenHash: string;
+    consumedAt: Date;
+    replaceExisting?: boolean;
+  }) {
+    const { hotelId, userId, sessionId, workstationTokenHash, consumedAt, replaceExisting } = input;
+    try {
+      return await this.prisma.$transaction(
+        async (prisma) => {
+          const hotel = await prisma.hotel.findFirst({
+            where: { id: hotelId, featureEntitlements: enabledStationFeature },
+            select: {
+              id: true,
+              name: true,
+              featureEntitlements: {
+                where: { status: HotelFeatureStatus.ENABLED },
+                select: { featureKey: true },
+              },
+            },
+          });
+          if (!hotel) return null;
+
+          const existing = await prisma.biometricWorkstation.findFirst({
+            where: activeWorkstationWhere(hotelId, consumedAt),
+            select: {
+              id: true,
+              linkedByUser: {
+                select: {
+                  email: true,
+                  userRoles: {
+                    where: { status: UserRoleStatus.ACTIVE },
+                    select: { role: { select: { name: true } } },
+                    take: 1,
+                  },
+                },
+              },
+            },
+          });
+          if (existing) {
+            if (!replaceExisting) {
+              return {
+                conflict: true as const,
+                boundByEmail: existing.linkedByUser?.email ?? null,
+                boundByRoleName: existing.linkedByUser?.userRoles[0]?.role.name ?? null,
+              };
+            }
+            await prisma.biometricWorkstation.updateMany({
+              where: activeWorkstationWhere(hotelId, consumedAt),
+              data: { revokedAt: consumedAt },
+            });
+          }
+
+          const workstation = await prisma.biometricWorkstation.create({
+            data: {
+              tokenHash: workstationTokenHash,
+              hotelId,
+              authSessionId: sessionId,
+              linkedByUserId: userId,
+              lastSeenAt: consumedAt,
+              expiresAt: null,
+            },
+            select: { id: true, hotelId: true },
+          });
+
+          const enabledSet = new Set(hotel.featureEntitlements.map((f) => f.featureKey));
+          const enabledFeatures = CANONICAL_HOTEL_FEATURE_KEYS.filter((k) => enabledSet.has(k));
+
+          return {
+            hotelId: hotel.id,
+            hotelName: hotel.name,
+            workstationId: workstation.id,
+            enabledFeatures,
+          };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        return null;
+      }
+      throw error;
+    }
+  }
+
   async authenticate(tokenHash: string, seenAt: Date, renewUntil: Date) {
     return this.prisma.$transaction(async (prisma) => {
       const workstation = await prisma.biometricWorkstation.findFirst({
@@ -188,11 +222,49 @@ export class BiometricWorkstationsRepository {
           tokenHash,
           revokedAt: null,
           OR: [{ expiresAt: null }, { expiresAt: { gt: seenAt } }],
-          hotel: { featureEntitlements: enabledScannerFeature },
+          hotel: { featureEntitlements: enabledStationFeature },
         },
-        select: { id: true, hotelId: true, expiresAt: true },
+        select: {
+          id: true,
+          hotelId: true,
+          expiresAt: true,
+          authSessionId: true,
+          authSession: {
+            select: {
+              status: true,
+              idleExpiresAt: true,
+              absoluteExpiresAt: true,
+              user: { select: { status: true } },
+            },
+          },
+          hotel: {
+            select: {
+              featureEntitlements: {
+                where: { status: HotelFeatureStatus.ENABLED },
+                select: { featureKey: true },
+              },
+            },
+          },
+        },
       });
       if (!workstation) return null;
+
+      if (workstation.authSessionId) {
+        const sess = workstation.authSession;
+        const sessionValid =
+          sess &&
+          sess.status === AuthSessionStatus.ACTIVE &&
+          sess.idleExpiresAt > seenAt &&
+          sess.absoluteExpiresAt > seenAt &&
+          sess.user.status === UserStatus.ACTIVE;
+        if (!sessionValid) {
+          await prisma.biometricWorkstation.updateMany({
+            where: { id: workstation.id, revokedAt: null },
+            data: { revokedAt: seenAt },
+          });
+          return null;
+        }
+      }
 
       // Durable credentials keep expiresAt null across offline periods; legacy credentials renew
       const updateData: { lastSeenAt: Date; expiresAt?: Date } = { lastSeenAt: seenAt };
@@ -207,7 +279,12 @@ export class BiometricWorkstationsRepository {
         },
         data: updateData,
       });
-      return authenticated.count === 1 ? { id: workstation.id, hotelId: workstation.hotelId } : null;
+      if (authenticated.count !== 1) return null;
+
+      const enabledSet = new Set(workstation.hotel.featureEntitlements.map((f) => f.featureKey));
+      const enabledFeatures = CANONICAL_HOTEL_FEATURE_KEYS.filter((k) => enabledSet.has(k));
+
+      return { id: workstation.id, hotelId: workstation.hotelId, enabledFeatures };
     });
   }
 
@@ -215,9 +292,36 @@ export class BiometricWorkstationsRepository {
     const latest = await this.prisma.biometricWorkstation.findFirst({
       where: activeWorkstationWhere(hotelId, at),
       orderBy: { lastSeenAt: "desc" },
-      select: { lastSeenAt: true },
+      select: {
+        lastSeenAt: true,
+        authSession: { select: { roleId: true } },
+        linkedByUser: {
+          select: {
+            email: true,
+            userRoles: {
+              where: { status: UserRoleStatus.ACTIVE },
+              select: { role: { select: { id: true, name: true } } },
+              take: 1,
+            },
+          },
+        },
+      },
     });
-    return { bound: Boolean(latest), online: Boolean(latest && latest.lastSeenAt >= cutoff) };
+    const roleMatch = latest?.linkedByUser?.userRoles.find(
+      (ur) => ur.role.id === latest.authSession?.roleId,
+    );
+    const fallbackRole = latest?.linkedByUser?.userRoles[0];
+    const linkedBy = latest?.linkedByUser
+      ? {
+          email: latest.linkedByUser.email,
+          roleName: roleMatch?.role.name ?? fallbackRole?.role.name ?? "",
+        }
+      : null;
+    return {
+      bound: Boolean(latest),
+      online: Boolean(latest && latest.lastSeenAt >= cutoff),
+      ...(linkedBy ? { linkedBy } : {}),
+    };
   }
 
   async revokeWorkstation(tokenHash: string, revokedAt: Date) {

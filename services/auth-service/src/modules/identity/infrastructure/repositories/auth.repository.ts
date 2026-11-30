@@ -135,6 +135,7 @@ export class AuthRepository {
   }
 
   async changePasswordAndRevokeSessions(userId: string, passwordHash: string) {
+    const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
@@ -145,22 +146,37 @@ export class AuthRepository {
         data: {
           status: AuthSessionStatus.REVOKED,
           revokeReason: AuthSessionRevokeReason.SECURITY_EVENT,
-          revokedAt: new Date(),
+          revokedAt: now,
         },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [{ linkedByUserId: userId }, { authSession: { userId } }],
+        },
+        data: { revokedAt: now },
       });
       await tx.refreshToken.deleteMany({ where: { userId } });
     });
   }
 
   async revokeUserSessionsAndRefreshTokens(userId: string, reason: AuthSessionRevokeReason) {
+    const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       await tx.authSession.updateMany({
         where: { userId, status: AuthSessionStatus.ACTIVE },
         data: {
           status: AuthSessionStatus.REVOKED,
           revokeReason: reason,
-          revokedAt: new Date(),
+          revokedAt: now,
         },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [{ linkedByUserId: userId }, { authSession: { userId } }],
+        },
+        data: { revokedAt: now },
       });
       await tx.refreshToken.deleteMany({ where: { userId } });
     });
@@ -384,11 +400,12 @@ export class AuthRepository {
         });
         const linkedIds = relatedScannerSessions.map((session) => session.id);
 
+        const now = new Date();
         await tx.authSession.updateMany({
           where: { id: { in: linkedIds } },
           data: { scannerTrustedAt: null },
         });
-        return tx.authSession.updateMany({
+        const revokedSessions = await tx.authSession.updateMany({
           where: {
             userId: target.userId,
             status: AuthSessionStatus.ACTIVE,
@@ -398,53 +415,107 @@ export class AuthRepository {
               { scannerClient: false, sourceScannerSessionId: { in: linkedIds } },
             ],
           },
-          data: { status, revokeReason: reason, revokedAt: new Date() },
+          data: { status, revokeReason: reason, revokedAt: now },
         });
+        // Only desktop app logout revokes bound BiometricWorkstation; web logout keeps station running for frontdesk.
+        if (target.scannerClient) {
+          await tx.biometricWorkstation.updateMany({
+            where: {
+              revokedAt: null,
+              authSessionId: { in: Array.from(new Set([target.id, ...linkedIds])) },
+            },
+            data: { revokedAt: now },
+          });
+        }
+        return revokedSessions;
       });
     }
-    return this.prisma.authSession.updateMany({
-      where: { id: sessionId, status: AuthSessionStatus.ACTIVE },
-      data: { status, revokeReason: reason, revokedAt: new Date() },
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { id: sessionId, status: AuthSessionStatus.ACTIVE },
+        data: { status, revokeReason: reason, revokedAt: now },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: { authSessionId: sessionId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return revoked;
     });
   }
 
   async revokeAuthSessionFamily(refreshFamilyId: string, reason: AuthSessionRevokeReason) {
-    return this.prisma.authSession.updateMany({
-      where: { refreshFamilyId, status: AuthSessionStatus.ACTIVE },
-      data: {
-        status: AuthSessionStatus.COMPROMISED,
-        revokeReason: reason,
-        revokedAt: new Date(),
-      },
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { refreshFamilyId, status: AuthSessionStatus.ACTIVE },
+        data: {
+          status: AuthSessionStatus.COMPROMISED,
+          revokeReason: reason,
+          revokedAt: now,
+        },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: { revokedAt: null, authSession: { refreshFamilyId } },
+        data: { revokedAt: now },
+      });
+      return revoked;
     });
   }
 
   async revokeAuthSessionsByUserId(userId: string, reason: AuthSessionRevokeReason) {
-    return this.prisma.authSession.updateMany({
-      where: { userId, status: AuthSessionStatus.ACTIVE },
-      data: { status: AuthSessionStatus.REVOKED, revokeReason: reason, revokedAt: new Date() },
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { userId, status: AuthSessionStatus.ACTIVE },
+        data: { status: AuthSessionStatus.REVOKED, revokeReason: reason, revokedAt: now },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: {
+          revokedAt: null,
+          OR: [{ linkedByUserId: userId }, { authSession: { userId } }],
+        },
+        data: { revokedAt: now },
+      });
+      return revoked;
     });
   }
 
   async revokeAuthSessionsByUserRole(userId: string, roleId: string) {
-    return this.prisma.authSession.updateMany({
-      where: { userId, roleId, status: AuthSessionStatus.ACTIVE },
-      data: {
-        status: AuthSessionStatus.REVOKED,
-        revokeReason: AuthSessionRevokeReason.ROLE_CHANGED,
-        revokedAt: new Date(),
-      },
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { userId, roleId, status: AuthSessionStatus.ACTIVE },
+        data: {
+          status: AuthSessionStatus.REVOKED,
+          revokeReason: AuthSessionRevokeReason.ROLE_CHANGED,
+          revokedAt: now,
+        },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: { revokedAt: null, authSession: { userId, roleId } },
+        data: { revokedAt: now },
+      });
+      return revoked;
     });
   }
 
   async revokeAuthSessionsByRoleId(roleId: string) {
-    return this.prisma.authSession.updateMany({
-      where: { roleId, status: AuthSessionStatus.ACTIVE },
-      data: {
-        status: AuthSessionStatus.REVOKED,
-        revokeReason: AuthSessionRevokeReason.ROLE_CHANGED,
-        revokedAt: new Date(),
-      },
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.authSession.updateMany({
+        where: { roleId, status: AuthSessionStatus.ACTIVE },
+        data: {
+          status: AuthSessionStatus.REVOKED,
+          revokeReason: AuthSessionRevokeReason.ROLE_CHANGED,
+          revokedAt: now,
+        },
+      });
+      await tx.biometricWorkstation.updateMany({
+        where: { revokedAt: null, authSession: { roleId } },
+        data: { revokedAt: now },
+      });
+      return revoked;
     });
   }
 

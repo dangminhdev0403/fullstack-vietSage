@@ -383,6 +383,10 @@ describe("HotelsService", () => {
               status: HotelFeatureStatus.DISABLED,
             },
             {
+              featureKey: "frontdesk.camera_integration",
+              status: HotelFeatureStatus.DISABLED,
+            },
+            {
               featureKey: "hotel.channel_manager",
               status: HotelFeatureStatus.DISABLED,
             },

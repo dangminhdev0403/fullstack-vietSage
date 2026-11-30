@@ -33,6 +33,8 @@ const ConfigSchema = z.object({
   JWT_AUDIENCE: z.string().optional(),
   AUTH_SESSION_IDLE_TTL: z.string().optional(),
   AUTH_SESSION_ABSOLUTE_TTL: z.string().optional(),
+  SCANNER_SESSION_IDLE_TTL: z.string().optional(),
+  SCANNER_SESSION_ABSOLUTE_TTL: z.string().optional(),
   AUTH_REFRESH_IDEMPOTENCY_TTL_SECONDS: z.string().optional(),
   AUTH_IDEMPOTENCY_ENCRYPTION_KEY: z.string().optional(),
   AUTH_LEGACY_REFRESH_ACCEPT_UNTIL: z.string().optional(),
@@ -98,6 +100,8 @@ export interface AuthConfig {
   jwtAudience: string;
   sessionIdleTtl: StringValue;
   sessionAbsoluteTtl: StringValue;
+  scannerSessionIdleTtl: StringValue;
+  scannerSessionAbsoluteTtl: StringValue;
   refreshIdempotencyTtlSeconds: number;
   idempotencyEncryptionKey: string;
   legacyRefreshAcceptUntil: Date | null;
@@ -487,6 +491,10 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         "30d") as StringValue,
       sessionAbsoluteTtl: (normalizeOptionalEnvText(validated.AUTH_SESSION_ABSOLUTE_TTL) ??
         "90d") as StringValue,
+      scannerSessionIdleTtl: (normalizeOptionalEnvText(validated.SCANNER_SESSION_IDLE_TTL) ??
+        "30d") as StringValue,
+      scannerSessionAbsoluteTtl: (normalizeOptionalEnvText(validated.SCANNER_SESSION_ABSOLUTE_TTL) ??
+        "365d") as StringValue,
       refreshIdempotencyTtlSeconds: parsePositiveIntegerEnv(
         validated.AUTH_REFRESH_IDEMPOTENCY_TTL_SECONDS,
         300,

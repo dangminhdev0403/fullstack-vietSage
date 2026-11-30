@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  Get,
   Headers,
   HttpCode,
   HttpStatus,
@@ -19,6 +20,7 @@ import {
 } from "@nestjs/swagger";
 import type { Request } from "express";
 import { successEnvelopeSchema } from "../../../common/openapi/contract-schemas";
+import { AuthRateLimit } from "../../../common/security/auth-rate-limit.decorator";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
 import { SkipAuthorization } from "../../../shared/decorators/skip-authorization.decorator";
@@ -26,6 +28,8 @@ import { SuccessMessage } from "../../../shared/decorators/success-message.decor
 import type { AuthenticatedUser } from "../domain/authenticated-user";
 import {
   ScannerAuthService,
+  type ScannerAccountContextResponse,
+  type ScannerLoginResponse,
   type ScannerRestoreResponse,
   type ScannerTokenResponse,
   type ScannerWebTicketResponse,
@@ -33,6 +37,7 @@ import {
 import {
   scannerAuthorizeActionSchema,
   scannerExchangeBodySchema,
+  scannerLoginBodySchema,
   scannerRefreshBodySchema,
   scannerRestoreBodySchema,
 } from "../domain/schemas/scanner-auth.schema";
@@ -130,6 +135,33 @@ const scannerRestoreBodyOpenApiSchema = {
 @Controller("auth/scanner/account")
 export class ScannerAuthController {
   constructor(private readonly scannerAuthService: ScannerAuthService) {}
+
+  @SkipAuthorization()
+  @AuthRateLimit("login")
+  @HttpCode(HttpStatus.OK)
+  @SuccessMessage("Đăng nhập tài khoản trạm thành công")
+  @ApiDescript("Đăng nhập trực tiếp tài khoản vào ứng dụng Trạm lễ tân (tách biệt phiên trình duyệt)")
+  @Post("login")
+  async login(@Body() body: unknown): Promise<ScannerLoginResponse> {
+    const dto = parseWithZod(scannerLoginBodySchema, body);
+    return this.scannerAuthService.loginWithPassword(dto);
+  }
+
+  @ApiBearerAuth()
+  @SkipAuthorization()
+  @HttpCode(HttpStatus.OK)
+  @SuccessMessage("Lấy ngữ cảnh tài khoản trạm thành công")
+  @ApiDescript("Lấy vai trò, danh sách khách sạn và quyền tính năng mới nhất cho ứng dụng Trạm lễ tân")
+  @Get("context")
+  async context(@Req() request: RequestWithUser): Promise<ScannerAccountContextResponse> {
+    if (!request.user?.userId || !request.user?.sessionId) {
+      throw new UnauthorizedException({
+        code: "UNAUTHORIZED",
+        message: "Yêu cầu Bearer token của phiên làm việc scanner",
+      });
+    }
+    return this.scannerAuthService.getContext(request.user);
+  }
 
   @ApiBearerAuth()
   @SkipAuthorization()

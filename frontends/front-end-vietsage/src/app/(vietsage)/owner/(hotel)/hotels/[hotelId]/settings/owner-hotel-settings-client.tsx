@@ -16,6 +16,7 @@ import { OwnerServiceCatalogClient } from "../services/owner-service-catalog-cli
 import { OwnerNearbyProvidersClient } from "@/features/local-partners/components/staff-local-partners-client";
 import { KbttConnectionPage } from "@/features/kbtt/components/kbtt-connection-page";
 import { ChannexHubTab } from "@/features/channel-manager/components/channex-hub-tab";
+import { CameraIntegrationTab } from "@/features/camera/components/camera-integration-tab";
 import { HotelConfirmationTemplateForm } from "@/features/hotel-ops/components/booking-confirmation-modal";
 
 import type { OwnerSettingsTab } from "@/features/owner/utils/owner-settings";
@@ -28,6 +29,8 @@ type Props = {
   canManageServices: boolean;
   canViewKbtt: boolean;
   canViewChannels: boolean;
+  canViewCamera: boolean;
+  canManageCamera: boolean;
   hotelId: string;
   hotel: Readonly<Hotel>;
   tenantId: string | null;
@@ -96,10 +99,14 @@ export function OwnerHotelSettingsClient({
   canManagePartners,
   canManageKbtt,
   canManageChannels,
+  canViewCamera,
+  canManageCamera,
 }: Props) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [integrationsSubTab, setIntegrationsSubTab] = useState<"kbtt" | "channels">(canViewKbtt ? "kbtt" : "channels");
+  const [integrationsSubTab, setIntegrationsSubTab] = useState<"kbtt" | "channels" | "camera">(
+    canViewKbtt ? "kbtt" : canViewChannels ? "channels" : "camera",
+  );
 
   const handleTabChange = (tab: OwnerSettingsTab) => {
     const query = new URLSearchParams(searchParams.toString());
@@ -228,6 +235,18 @@ export function OwnerHotelSettingsClient({
                 <VsIcon name="hub" className="text-base" />
                 <span>Kênh bán phòng OTA</span>
               </button>
+              {canViewCamera ? <button
+                type="button"
+                onClick={() => setIntegrationsSubTab("camera")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                  integrationsSubTab === "camera"
+                    ? "bg-[#123d2a] text-white shadow-xs"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                <VsIcon name="videocam" className="text-base" />
+                <span>Camera giám sát</span>
+              </button> : null}
             </div>
 
             {integrationsSubTab === "kbtt" ? (
@@ -236,13 +255,19 @@ export function OwnerHotelSettingsClient({
                 canManage={canManageKbtt}
                 canManageAutoSubmit={canManageKbtt}
               />
-            ) : (
+            ) : integrationsSubTab === "channels" ? (
               <ChannexHubTab
                 hotelId={hotelId}
                 roleScope="owner"
                 canManage={canManageChannels}
               />
-            )}
+            ) : canViewCamera ? (
+              <CameraIntegrationTab
+                hotelId={hotelId}
+                canManage={canManageCamera}
+                timezone={hotel.timezone}
+              />
+            ) : null}
           </section>
         )}
 

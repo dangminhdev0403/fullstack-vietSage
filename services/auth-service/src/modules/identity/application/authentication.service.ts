@@ -429,7 +429,8 @@ export class AuthService {
     await this.assertSessionCanRefresh(session);
     const now = new Date();
     const nextRefreshToken = this.createOpaqueRefreshToken();
-    const nextRefreshExpiresAt = this.nextIdleExpiry(now, session.absoluteExpiresAt);
+    const isScanner = Boolean(session.scannerClient);
+    const nextRefreshExpiresAt = this.nextIdleExpiry(now, session.absoluteExpiresAt, isScanner);
     const response = await this.buildTokenResponse(
       session.userId,
       session.user.email,
@@ -437,6 +438,7 @@ export class AuthService {
       session.id,
       nextRefreshToken,
       nextRefreshExpiresAt,
+      isScanner,
     );
     const rotated = await this.authRepository.rotateAuthSession({
       sessionId: session.id,
@@ -614,6 +616,7 @@ export class AuthService {
     sessionId: string,
     refreshToken: string,
     refreshExpiresAt: Date,
+    scannerClient = false,
   ): Promise<AuthTokensResponse> {
     const issuedAt = Date.now();
     const accessExpiresAt = new Date(issuedAt + this.parseTtlToMs(this.config.auth.jwtAccessTtl));
@@ -638,7 +641,7 @@ export class AuthService {
       refreshToken,
       tokenType: "Bearer",
       accessTtl: this.config.auth.jwtAccessTtl,
-      refreshTtl: this.config.auth.sessionIdleTtl,
+      refreshTtl: scannerClient ? this.config.auth.scannerSessionIdleTtl : this.config.auth.sessionIdleTtl,
       accessExpiresAt: accessExpiresAt.toISOString(),
       refreshExpiresAt: refreshExpiresAt.toISOString(),
       sessionId,
@@ -684,10 +687,11 @@ export class AuthService {
     return { valid: true, upgradedHash: await argon2.hash(plainPassword) };
   }
 
-  private nextIdleExpiry(now: Date, absoluteExpiresAt: Date): Date {
+  private nextIdleExpiry(now: Date, absoluteExpiresAt: Date, scannerClient = false): Date {
+    const idleTtl = scannerClient ? this.config.auth.scannerSessionIdleTtl : this.config.auth.sessionIdleTtl;
     return new Date(
       Math.min(
-        now.getTime() + this.parseTtlToMs(this.config.auth.sessionIdleTtl),
+        now.getTime() + this.parseTtlToMs(idleTtl),
         absoluteExpiresAt.getTime(),
       ),
     );

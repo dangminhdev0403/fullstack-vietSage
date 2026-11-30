@@ -30,9 +30,9 @@ import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { HotelAccessService } from "../../property/property-public";
 import { BiometricWorkstationsService } from "../application/biometric-workstations.service";
 import {
+  bindBiometricWorkstationSchema,
   enrollBiometricWorkstationSchema,
   issueBiometricPairingSchema,
-  pairBiometricWorkstationSchema,
 } from "../domain/schemas/biometric-workstations.schema";
 
 type RequestWithUser = Request & { user: AuthenticatedUser };
@@ -53,31 +53,6 @@ export class BiometricWorkstationsController {
     private readonly service: BiometricWorkstationsService,
     private readonly hotelAccessService: HotelAccessService,
   ) {}
-
-  @ApiOperation({ summary: "Ghép nối trạm sinh trắc học bằng mã dùng một lần (legacy)" })
-  @ApiDescript("Ghép nối trạm sinh trắc học bằng mã dùng một lần (legacy)")
-  @ApiBody({
-    schema: {
-      type: "object",
-      properties: { code: { type: "string", description: "Mã ghép nối một lần" } },
-      required: ["code"],
-    },
-  })
-  @ApiCreatedResponse({
-    description: "Ghép nối thành công",
-    schema: {
-      type: "object",
-      properties: { token: { type: "string" }, hotelId: { type: "string" } },
-    },
-  })
-  @ApiBadRequestResponse({ description: "Mã ghép nối không hợp lệ" })
-  @ApiNotFoundResponse({ description: "Mã kết nối không hợp lệ hoặc đã hết hạn" })
-  @ApiConflictResponse({ description: "Khách sạn đã có trạm máy quét" })
-  @Post("biometric-workstations/pair")
-  pair(@Body() body: unknown) {
-    const input = parseWithZod(pairBiometricWorkstationSchema, body);
-    return this.service.pair(input.code);
-  }
 
   @ApiOperation({ summary: "Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier" })
   @ApiDescript("Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier")
@@ -127,7 +102,30 @@ export class BiometricWorkstationsController {
   @ApiUnauthorizedResponse({ description: "Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn" })
   @Post("biometric-workstations/authenticate")
   authenticate(@Headers("authorization") authorization?: string) {
-    return this.service.authenticate(bearer(authorization));
+    const token = bearer(authorization);
+    return typeof this.service.authenticateWithContext === "function"
+      ? this.service.authenticateWithContext(token)
+      : this.service.authenticate(token);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission(["hotel.stays.manage", "hotel.stays.check-in"])
+  @ApiOperation({ summary: "Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop" })
+  @ApiDescript("Cấp token trạm lễ tân trực tiếp cho phiên tài khoản đã đăng nhập (không cần mở lại trình duyệt)")
+  @Post("auth/scanner/account/workstation/bind")
+  async bindForAccount(@Req() request: RequestWithUser, @Body() body: unknown) {
+    const input = parseWithZod(bindBiometricWorkstationSchema, body);
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      input.hotelId,
+    );
+    return this.service.bindForAccount({
+      hotelId: input.hotelId,
+      userId: request.user.userId,
+      sessionId: request.user.sessionId ?? null,
+      replaceExisting: input.replaceExisting,
+    });
   }
 
   @ApiBearerAuth()
@@ -155,7 +153,7 @@ export class BiometricWorkstationsController {
   @ApiOperation({ summary: "Cấp mã ghép nối trạm sinh trắc học" })
   @ApiDescript("Cấp mã ghép nối trạm sinh trắc học")
   @ApiBody({
-    required: false,
+    required: true,
     schema: {
       type: "object",
       properties: {
@@ -164,6 +162,7 @@ export class BiometricWorkstationsController {
           description: "Mã thử thách PKCE S256 challenge (43 ký tự base64url)",
         },
       },
+      required: ["challenge"],
     },
   })
   @ApiCreatedResponse({
@@ -185,7 +184,7 @@ export class BiometricWorkstationsController {
     @Body() body?: unknown,
   ) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
-    const input = parseWithZod(issueBiometricPairingSchema, body === undefined ? {} : body);
+    const input = parseWithZod(issueBiometricPairingSchema, body);
 
     await this.hotelAccessService.assertHotelAccess(
       request.user.userId,
@@ -193,7 +192,7 @@ export class BiometricWorkstationsController {
       hotelId,
     );
     return this.service.issuePairing(hotelId, request.user.userId, {
-      challenge: input?.challenge,
+      challenge: input.challenge,
     });
   }
 

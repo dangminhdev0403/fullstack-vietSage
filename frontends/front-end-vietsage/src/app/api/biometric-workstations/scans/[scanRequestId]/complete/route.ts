@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { FRONTDESK_HN2N_CCCD_SCANNER } from "@/features/hotel-features/hotel-features";
 import { parseIntakePayload } from "@/features/local-biometric/intake/intake-contract";
 import { authenticatePersistentWorkstation } from "@/features/local-biometric/workstation/persistent-workstation-client";
 import { bearerToken, workstationAuthenticationStatus } from "@/features/local-biometric/workstation/workstation-auth";
@@ -12,7 +13,7 @@ type Context = { params: Promise<{ scanRequestId: string }> };
 export async function POST(request: Request, context: Context) {
   const token = bearerToken(request);
   if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
-  let workstation: { id: string; hotelId: string };
+  let workstation: { id: string; hotelId: string; enabledFeatures?: string[] };
   try {
     workstation = await authenticatePersistentWorkstation(token);
   } catch (error) {
@@ -20,6 +21,15 @@ export async function POST(request: Request, context: Context) {
     return NextResponse.json(
       { error: status === 503 ? "Chưa kết nối được VietSage" : "Trạm máy quét không có quyền kết nối" },
       { status, headers },
+    );
+  }
+  if (
+    workstation.enabledFeatures &&
+    !workstation.enabledFeatures.includes(FRONTDESK_HN2N_CCCD_SCANNER)
+  ) {
+    return NextResponse.json(
+      { error: "Tính năng máy quét CCCD HN2N chưa được kích hoạt cho khách sạn này" },
+      { status: 403, headers },
     );
   }
   const length = Number(request.headers.get("content-length") ?? "0");

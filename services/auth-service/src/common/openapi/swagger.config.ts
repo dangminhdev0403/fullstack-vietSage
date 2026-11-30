@@ -17,6 +17,10 @@ export function createOpenApiDocument(app: INestApplication) {
       },
       "bearer",
     )
+    .addBearerAuth(
+      { type: "http", scheme: "bearer", description: "Opaque credential issued to the paired VietSage station" },
+      "workstation",
+    )
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
