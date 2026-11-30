@@ -39,6 +39,7 @@ import {
   registerHotelCameraSchema,
   submitCameraLiveAnswerSchema,
   syncCameraInventorySchema,
+  redeemCameraPhotoTicketSchema,
 } from "../domain/schemas/camera.schema";
 
 type RequestWithUser = Request & { user: AuthenticatedUser };
@@ -46,6 +47,7 @@ type RequestWithUser = Request & { user: AuthenticatedUser };
 const hotelIdParamSchema = z.string().trim().min(1);
 const cameraIdParamSchema = z.string().trim().min(1);
 const sessionIdParamSchema = z.string().trim().min(1);
+const eventIdParamSchema = z.string().trim().min(1);
 
 function extractBearerToken(authorization?: string): string {
   const [scheme, token] = authorization?.trim().split(/\s+/, 2) ?? [];
@@ -125,7 +127,33 @@ export class CameraController {
       },
     },
   })
-  @ApiOkResponse({ schema: { type: "object", required: ["success"], properties: { success: { type: "boolean" } } } })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["success"],
+      properties: {
+        success: { type: "boolean" },
+        photoContexts: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["cameraId", "room"],
+            properties: {
+              cameraId: { type: "string" },
+              room: {
+                type: "object",
+                required: ["id", "name"],
+                properties: {
+                  id: { type: "string" },
+                  name: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
   @ApiUnauthorizedResponse({ description: "Thông tin kết nối trạm camera không hợp lệ" })
   @HttpCode(200)
   @Post("camera-inventory/sync")
@@ -402,5 +430,59 @@ export class CameraController {
     const sessionId = parseWithZod(sessionIdParamSchema, sessionIdParam);
     const input = parseWithZod(submitCameraLiveAnswerSchema, body);
     return this.cameraService.submitStationAnswer(token, sessionId, input);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission(["hotel.stays.view", "hotel.stays.manage"])
+  @ApiOperation({ summary: "Tạo vé xác thực một lần để xem ảnh sự kiện camera trên trạm lễ tân" })
+  @ApiCreatedResponse({ schema: { type: "object", required: ["ticket"], properties: { ticket: { type: "string" } } } })
+  @Post("hotels/:hotelId/camera/events/:eventId/photo-ticket")
+  async createPhotoTicket(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("eventId") eventIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    const eventId = parseWithZod(eventIdParamSchema, eventIdParam);
+
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+    );
+
+    return this.cameraService.createPhotoTicket(hotelId, eventId);
+  }
+
+  @ApiOperation({ summary: "Trạm lễ tân xác thực và tiêu thụ vé xem ảnh sự kiện camera" })
+  @ApiBearerAuth("workstation")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["ticket"],
+      properties: {
+        ticket: { type: "string" },
+      },
+    },
+  })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["hotelId", "eventId"],
+      properties: {
+        hotelId: { type: "string" },
+        eventId: { type: "string" },
+      },
+    },
+  })
+  @HttpCode(200)
+  @Post("camera-events/photo-tickets/redeem")
+  redeemPhotoTicket(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const token = extractBearerToken(authorization);
+    const input = parseWithZod(redeemCameraPhotoTicketSchema, body);
+    return this.cameraService.redeemPhotoTicket(token, input.ticket);
   }
 }

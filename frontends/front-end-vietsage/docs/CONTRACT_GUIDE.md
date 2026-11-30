@@ -32,6 +32,7 @@ Backend API
 - Use core HTTP utilities for shared transport concerns.
 - Use route handlers for BFF/proxy behavior and session-sensitive calls.
 - Identity-document OCR uses the hotel-scoped authenticated BFF and the internal production OpenMRZ service; browsers never call an OCR host directly.
+- Camera event photo viewing uses short-lived one-use tickets generated via POST /api/owner/hotels/:hotelId/camera/events/:eventId/photo-ticket; the browser exchanges the ticket directly with the local workstation loopback (127.0.0.1:8765) on-demand to keep image bytes off server proxies and caches.
 - Feature services should not contain UI display decisions.
 
 ## Auth and Session Rules

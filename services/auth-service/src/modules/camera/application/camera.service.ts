@@ -11,6 +11,7 @@ import { FRONTDESK_CAMERA_INTEGRATION } from "../../../common/config/hotel-featu
 import { HotelFeatureEntitlementsService } from "../../property/property-public";
 import { CameraRepository } from "../infrastructure/camera.repository";
 import { CameraLiveSessionStore } from "./camera-live-session.store";
+import { CameraPhotoTicketStore } from "./camera-photo-ticket.store";
 import type {
   AssignCameraRoomsInput,
   CameraQueryInput,
@@ -27,6 +28,7 @@ export class CameraService {
     private readonly repository: CameraRepository,
     private readonly hotelFeatureEntitlementsService: HotelFeatureEntitlementsService,
     private readonly liveSessionStore: CameraLiveSessionStore,
+    private readonly photoTicketStore: CameraPhotoTicketStore,
   ) {}
 
   private async assertFeatureEnabled(hotelId: string): Promise<void> {
@@ -53,10 +55,14 @@ export class CameraService {
       throw new UnauthorizedException("Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn");
     }
     await this.assertFeatureEnabled(workstation.hotelId);
-    if (!await this.repository.syncInventory(workstation, input, receivedAt)) {
+    const syncResult = await this.repository.syncInventory(workstation, input, receivedAt);
+    if (!syncResult) {
       throw new UnauthorizedException("Trạm camera đã ngắt kết nối");
     }
-    return { success: true };
+    return {
+      success: true,
+      ...(syncResult.photoContexts ? { photoContexts: syncResult.photoContexts } : {}),
+    };
   }
 
   async assignRooms(hotelId: string, input: AssignCameraRoomsInput) {
@@ -312,5 +318,73 @@ export class CameraService {
       input,
       now,
     );
+  }
+
+  async createPhotoTicket(hotelId: string, eventId: string) {
+    await this.assertFeatureEnabled(hotelId);
+    const now = new Date();
+
+    const event = await this.repository.findEventForPhotoTicket(hotelId, eventId);
+    if (!event) {
+      throw new NotFoundException("Sự kiện camera không tồn tại");
+    }
+
+    let camera = event.hotelCamera;
+    if (!camera) {
+      const foundCamera = await this.repository.findHotelCameraByCode(
+        hotelId,
+        event.cameraId,
+        event.occurredAt,
+      );
+      if (foundCamera) {
+        camera = {
+          id: foundCamera.id,
+          code: foundCamera.code,
+          name: foundCamera.code,
+          cameraWorkstationId: null,
+          streamStatus: null,
+        };
+      }
+    }
+
+    if (!camera) {
+      throw new NotFoundException("Camera không tồn tại trong khách sạn");
+    }
+
+    if (!camera.cameraWorkstationId) {
+      throw new BadRequestException("Camera chưa được liên kết với Trạm lễ tân");
+    }
+
+    const workstation = await this.repository.findActiveWorkstationById(
+      hotelId,
+      camera.cameraWorkstationId,
+      now,
+    );
+    if (!workstation) {
+      throw new BadRequestException("Trạm lễ tân ngoại tuyến hoặc đã hết hạn kết nối");
+    }
+
+    const record = this.photoTicketStore.createTicket(
+      {
+        hotelId,
+        eventId: event.eventId,
+        workstationId: workstation.id,
+        cameraId: camera.id,
+      },
+      now,
+    );
+
+    return { ticket: record.ticket };
+  }
+
+  async redeemPhotoTicket(token: string, ticket: string) {
+    const now = new Date();
+    const workstation = await this.repository.authenticateWorkstation(token, now);
+    if (!workstation) {
+      throw new UnauthorizedException("Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn");
+    }
+    await this.assertFeatureEnabled(workstation.hotelId);
+
+    return this.photoTicketStore.redeemTicket(ticket, workstation.hotelId, workstation.id, now);
   }
 }

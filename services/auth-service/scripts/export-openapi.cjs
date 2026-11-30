@@ -4,6 +4,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const YAML = require("yaml");
 
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+
+process.env.TS_NODE_COMPILER_OPTIONS = process.env.TS_NODE_COMPILER_OPTIONS || JSON.stringify({
+  module: "commonjs",
+  moduleResolution: "node",
+  target: "ES2021",
+  experimentalDecorators: true,
+  emitDecoratorMetadata: true,
+});
+
 require("ts-node/register/transpile-only");
 
 const { NestFactory } = require("@nestjs/core");

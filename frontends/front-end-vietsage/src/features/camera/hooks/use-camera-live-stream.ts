@@ -248,7 +248,8 @@ export function useCameraLiveStream({
         PLAYBACK_TIMEOUT_MS,
       );
       setState("connecting");
-      await peer.setRemoteDescription({ type: "answer", sdp: session.answerSdp });
+      const normalizedAnswerSdp = `${session.answerSdp.trim().replace(/\r?\n/g, "\r\n")}\r\n`;
+      await peer.setRemoteDescription({ type: "answer", sdp: normalizedAnswerSdp });
       while (!signal.aborted) {
         await waitForNextRequest(LEASE_RENEW_INTERVAL_MS, signal);
         if (signal.aborted) return;

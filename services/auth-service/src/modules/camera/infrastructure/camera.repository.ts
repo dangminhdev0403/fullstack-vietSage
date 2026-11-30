@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { AuthSessionStatus, CameraDirection, CameraOccupancyStatus, GuestStayStatus, Prisma, UserStatus } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { hashOpaqueToken } from "../../../common/security/token-hash.util";
+import { getDayBounds, resolveTimeZone, toYmd } from "../../../common/time/vietnam-temporal";
 import type {
   AssignCameraRoomsInput,
   RegisterHotelCameraInput,
@@ -10,7 +11,24 @@ import type {
 
 const CAMERA_HEARTBEAT_MAX_AGE_MS = 75_000;
 const WORKSTATION_HEARTBEAT_MAX_AGE_MS = 60_000;
+export const PHOTO_CONTEXT_TTL_MS = 300_000;
 const roomSummary = { id: true, roomNumber: true, code: true } as const;
+
+export function getDailyCameraScopeKey(
+  roomId: string | null | undefined,
+  cameraId: string,
+): string {
+  return roomId ? `room:${roomId}` : `camera:${cameraId}`;
+}
+
+export function getDailyCameraDedupKey(
+  roomId: string | null | undefined,
+  cameraId: string,
+  occurredAt: Date,
+  timeZone: string,
+): string {
+  return `${getDailyCameraScopeKey(roomId, cameraId)}|${toYmd(occurredAt, timeZone)}`;
+}
 
 function activeWorkstation(hotelId: string, now: Date): Prisma.BiometricWorkstationWhereInput {
   return {
@@ -169,6 +187,17 @@ export class CameraRepository {
     return Boolean(room);
   }
 
+  private async getHotelTimeZone(
+    client: Partial<Pick<Prisma.TransactionClient, "hotel">> | PrismaService,
+    hotelId: string,
+  ): Promise<string> {
+    const hotel = await client.hotel?.findUnique({
+      where: { id: hotelId },
+      select: { timezone: true },
+    });
+    return resolveTimeZone(hotel?.timezone);
+  }
+
   async ingestEvents(
     hotelId: string,
     events: Array<{
@@ -183,9 +212,95 @@ export class CameraRepository {
       guestStayId?: string | null;
     }>,
   ) {
+    if (events.length === 0) {
+      return { ingested: 0, total: 0 };
+    }
+
     return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === "function") {
+        await this.lockHotel(tx, hotelId);
+      }
+      const timeZone = await this.getHotelTimeZone(tx, hotelId);
+
+      // Keep only the earliest event per (room or area camera, hotel local calendar day)
+      const chronological = [...events].sort(
+        (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime(),
+      );
+      const batchSeenKeys = new Set<string>();
+      const batchUnique: typeof events = [];
+      const localDates = new Set<string>();
+      const roomIds = new Set<string>();
+      const areaCameraIds = new Set<string>();
+
+      for (const event of chronological) {
+        const localDate = toYmd(event.occurredAt, timeZone);
+        const key = `${getDailyCameraScopeKey(event.roomId, event.cameraId)}|${localDate}`;
+        if (batchSeenKeys.has(key)) continue;
+        batchSeenKeys.add(key);
+        batchUnique.push(event);
+        localDates.add(localDate);
+        if (event.roomId) {
+          roomIds.add(event.roomId);
+        } else {
+          areaCameraIds.add(event.cameraId);
+        }
+      }
+
+      const existingKeys = new Set<string>();
+      if (typeof tx.cameraEvent?.findMany === "function" && localDates.size > 0) {
+        let minStart: Date | null = null;
+        let maxEnd: Date | null = null;
+        for (const ymd of localDates) {
+          const { start, end } = getDayBounds(ymd, timeZone);
+          if (!minStart || start < minStart) minStart = start;
+          if (!maxEnd || end > maxEnd) maxEnd = end;
+        }
+        const scopeFilters: Prisma.CameraEventWhereInput[] = [
+          ...(roomIds.size > 0 ? [{ roomId: { in: [...roomIds] } }] : []),
+          ...(areaCameraIds.size > 0
+            ? [{ roomId: null, cameraId: { in: [...areaCameraIds] } }]
+            : []),
+        ];
+        if (minStart && maxEnd && scopeFilters.length > 0) {
+          const existingEvents = await tx.cameraEvent.findMany({
+            where: {
+              hotelId,
+              occurredAt: { gte: minStart, lt: maxEnd },
+              OR: scopeFilters,
+            },
+            select: { roomId: true, cameraId: true, occurredAt: true },
+          });
+          for (const existing of existingEvents) {
+            existingKeys.add(
+              getDailyCameraDedupKey(
+                existing.roomId,
+                existing.cameraId,
+                existing.occurredAt,
+                timeZone,
+              ),
+            );
+          }
+        }
+      }
+
+      const toInsert = batchUnique.filter(
+        (event) =>
+          !existingKeys.has(
+            getDailyCameraDedupKey(
+              event.roomId,
+              event.cameraId,
+              event.occurredAt,
+              timeZone,
+            ),
+          ),
+      );
+
+      if (toInsert.length === 0) {
+        return { ingested: 0, total: events.length };
+      }
+
       const created = await tx.cameraEvent.createManyAndReturn({
-        data: events.map((event) => ({ ...event, hotelId })),
+        data: toInsert.map((event) => ({ ...event, hotelId })),
         select: { hotelCameraId: true, occurredAt: true },
         skipDuplicates: true,
       });
@@ -224,7 +339,8 @@ export class CameraRepository {
         data: { cameraInventoryAt: receivedAt },
       });
       if (accepted.count === 0) {
-        return await tx.biometricWorkstation.count({ where }) > 0;
+        const stillActive = await tx.biometricWorkstation.count({ where }) > 0;
+        if (!stillActive) return false;
       }
 
       const codes = input.cameras.map(({ cameraId }) => cameraId);
@@ -270,7 +386,111 @@ export class CameraRepository {
           });
         }
       }
-      return true;
+
+      const syncedCameras = await tx.hotelCamera.findMany({
+        where: {
+          hotelId: workstation.hotelId,
+          cameraWorkstationId: workstation.id,
+          code: { in: codes },
+          streamStatus: { not: null },
+        },
+        select: {
+          code: true,
+          name: true,
+          room: { select: { id: true, roomNumber: true } },
+        },
+      });
+
+      const timeZone = await this.getHotelTimeZone(tx, workstation.hotelId);
+      const localDate = toYmd(receivedAt, timeZone);
+      const { start: dayStart, end: dayEnd } = getDayBounds(localDate, timeZone);
+      const syncedRoomIds = [
+        ...new Set(syncedCameras.flatMap((cam) => (cam.room?.id ? [cam.room.id] : []))),
+      ];
+      const syncedAreaCodes = syncedCameras
+        .filter((cam) => !cam.room)
+        .map((cam) => cam.code);
+      const todayScopeFilters: Prisma.CameraEventWhereInput[] = [
+        ...(syncedRoomIds.length > 0 ? [{ roomId: { in: syncedRoomIds } }] : []),
+        ...(syncedAreaCodes.length > 0
+          ? [{ roomId: null, cameraId: { in: syncedAreaCodes } }]
+          : []),
+      ];
+      const existingToday =
+        typeof tx.cameraEvent?.findMany === "function" && todayScopeFilters.length > 0
+          ? await tx.cameraEvent.findMany({
+              where: {
+                hotelId: workstation.hotelId,
+                occurredAt: { gte: dayStart, lt: dayEnd },
+                OR: todayScopeFilters,
+              },
+              select: { roomId: true, cameraId: true },
+            })
+          : [];
+      const recordedScopesToday = new Set(
+        existingToday.map((item) => getDailyCameraScopeKey(item.roomId, item.cameraId)),
+      );
+
+      const expiresAt = new Date(receivedAt.getTime() + PHOTO_CONTEXT_TTL_MS).toISOString();
+      const photoContexts = syncedCameras.map((cam) => {
+        let roomDisplayName: string | null = null;
+        if (cam.room) {
+          const raw = cam.room.roomNumber.trim();
+          roomDisplayName = /^phòng\s+/i.test(raw) ? raw : `Phòng ${raw}`;
+        }
+        return {
+          cameraCode: cam.code,
+          cameraName: cam.name,
+          room: cam.room && roomDisplayName ? { id: cam.room.id, name: roomDisplayName } : null,
+          expiresAt,
+          localDate,
+          recordedToday: recordedScopesToday.has(
+            getDailyCameraScopeKey(cam.room?.id ?? null, cam.code),
+          ),
+        };
+      });
+
+      return { success: true, photoContexts };
+    });
+  }
+
+  async findEventForPhotoTicket(hotelId: string, eventId: string) {
+    return this.prisma.cameraEvent.findFirst({
+      where: {
+        hotelId,
+        OR: [{ eventId }, { id: eventId }],
+      },
+      select: {
+        id: true,
+        eventId: true,
+        hotelId: true,
+        cameraId: true,
+        hotelCameraId: true,
+        occurredAt: true,
+        hotelCamera: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            cameraWorkstationId: true,
+            streamStatus: true,
+          },
+        },
+      },
+    });
+  }
+
+  async findActiveWorkstationById(hotelId: string, workstationId: string, now = new Date()) {
+    return this.prisma.biometricWorkstation.findFirst({
+      where: {
+        ...activeWorkstation(hotelId, now),
+        id: workstationId,
+      },
+      select: {
+        id: true,
+        hotelId: true,
+        lastSeenAt: true,
+      },
     });
   }
 
@@ -454,52 +674,60 @@ export class CameraRepository {
       ...(query.occupancyAtEvent ? { occupancyAtEvent: query.occupancyAtEvent } : {}),
     };
 
-    const [events, inCount, outCount, appearanceCount, checkedInCount, notCheckedInCount, areaCount] =
-      await Promise.all([
-        this.prisma.cameraEvent.findMany({
-          where,
-          include: {
-            room: { select: { id: true, roomNumber: true, code: true } },
-            hotelCamera: { select: { id: true, name: true, code: true, zone: true } },
-            guestStay: { select: { id: true, guestDisplayName: true, reservationCode: true } },
-          },
-          orderBy: { occurredAt: "desc" },
-          take: query.limit ?? 50,
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { ...where, direction: CameraDirection.IN },
-          _sum: { delta: true },
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { ...where, direction: CameraDirection.OUT },
-          _sum: { delta: true },
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { ...where, direction: CameraDirection.APPEARANCE },
-          _sum: { delta: true },
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { AND: [where, { occupancyAtEvent: CameraOccupancyStatus.CHECKED_IN }] },
-          _sum: { delta: true },
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { AND: [where, { occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN }] },
-          _sum: { delta: true },
-        }),
-        this.prisma.cameraEvent.aggregate({
-          where: { AND: [where, { occupancyAtEvent: CameraOccupancyStatus.AREA }] },
-          _sum: { delta: true },
-        }),
-      ]);
-
+    const limit = query.limit ?? 50;
     const now = new Date();
-    const [cameras, latestWorkstation] = await Promise.all([
+    const [timeZone, rawEvents, cameras, latestWorkstation] = await Promise.all([
+      this.getHotelTimeZone(this.prisma, hotelId),
+      this.prisma.cameraEvent.findMany({
+        where,
+        include: {
+          room: { select: { id: true, roomNumber: true, code: true } },
+          hotelCamera: { select: { id: true, name: true, code: true, zone: true } },
+          guestStay: { select: { id: true, guestDisplayName: true, reservationCode: true } },
+        },
+        orderBy: { occurredAt: "asc" },
+        take: Math.max(limit * 20, 2000),
+      }),
       this.prisma.hotelCamera.findMany({
         where: { hotelId, streamStatus: { not: null } },
         select: { cameraWorkstationId: true, streamStatus: true, lastSeenAt: true },
       }),
       this.findLatestWorkstation(hotelId, now),
     ]);
+
+    // Collapse any legacy duplicate rows to 1 record per (room or area camera, hotel local day)
+    const seenDailyKeys = new Set<string>();
+    const dedupedAsc: typeof rawEvents = [];
+    for (const event of rawEvents) {
+      const key = getDailyCameraDedupKey(
+        event.roomId,
+        event.cameraId,
+        event.occurredAt,
+        timeZone,
+      );
+      if (seenDailyKeys.has(key)) continue;
+      seenDailyKeys.add(key);
+      dedupedAsc.push(event);
+    }
+
+    let inTotal = 0;
+    let outTotal = 0;
+    let appearanceTotal = 0;
+    let checkedInCount = 0;
+    let notCheckedInCount = 0;
+    let areaCount = 0;
+    for (const event of dedupedAsc) {
+      const delta = event.delta ?? 1;
+      if (event.direction === CameraDirection.IN) inTotal += delta;
+      else if (event.direction === CameraDirection.OUT) outTotal += delta;
+      else if (event.direction === CameraDirection.APPEARANCE) appearanceTotal += delta;
+
+      if (event.occupancyAtEvent === CameraOccupancyStatus.CHECKED_IN) checkedInCount += delta;
+      else if (event.occupancyAtEvent === CameraOccupancyStatus.NOT_CHECKED_IN) notCheckedInCount += delta;
+      else if (event.occupancyAtEvent === CameraOccupancyStatus.AREA) areaCount += delta;
+    }
+
+    const events = dedupedAsc.reverse().slice(0, limit);
 
     const onlineCameras = cameras.filter((camera) => (
       camera.streamStatus === "RUNNING" && hasFreshInventory(camera, latestWorkstation, now)
@@ -516,13 +744,13 @@ export class CameraRepository {
 
     return {
       stats: {
-        inTotal: inCount._sum.delta ?? 0,
-        outTotal: outCount._sum.delta ?? 0,
-        appearanceTotal: appearanceCount._sum.delta ?? 0,
-        checkedInCount: checkedInCount._sum.delta ?? 0,
-        notCheckedInCount: notCheckedInCount._sum.delta ?? 0,
-        areaCount: areaCount._sum.delta ?? 0,
-        totalEvents: (inCount._sum.delta ?? 0) + (outCount._sum.delta ?? 0) + (appearanceCount._sum.delta ?? 0),
+        inTotal,
+        outTotal,
+        appearanceTotal,
+        checkedInCount,
+        notCheckedInCount,
+        areaCount,
+        totalEvents: checkedInCount + notCheckedInCount + areaCount,
         camerasCount: cameras.length,
         onlineCamerasCount: onlineCameras,
         workstationBound: Boolean(latestWorkstation),

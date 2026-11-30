@@ -17,6 +17,8 @@ describe("public route configuration", () => {
   it("uses workstation authentication for camera inventory and keeps room assignment private", () => {
     expect(publicMatcher.isPublic("/camera-inventory/sync")).toBe(true);
     expect(publicMatcher.isPublic("/camera-inventory/sync/extra")).toBe(false);
+    expect(publicMatcher.isPublic("/camera-events/photo-tickets/redeem")).toBe(true);
+    expect(publicMatcher.isPublic("/camera-events/photo-tickets/redeem/extra")).toBe(false);
     expect(publicMatcher.isPublic("/hotels/hotel-a/cameras")).toBe(false);
     expect(publicMatcher.isPublic("/camera-live/station/sessions")).toBe(true);
     expect(publicMatcher.isPublic("/camera-live/station/sessions/sess-123/answer")).toBe(true);

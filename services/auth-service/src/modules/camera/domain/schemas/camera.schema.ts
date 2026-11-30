@@ -88,13 +88,17 @@ export const cameraLiveAnswerErrorCodes = [
 
 export type CameraLiveAnswerErrorCode = (typeof cameraLiveAnswerErrorCodes)[number];
 
+function normalizeSdp(raw: string): string {
+  return `${raw.trim().replace(/\r?\n/g, "\r\n")}\r\n`;
+}
+
 export const createCameraLiveSessionSchema = z
   .object({
     offerSdp: z
       .string()
-      .trim()
-      .min(10, "SDP offer không hợp lệ")
-      .max(65536, "SDP offer vượt quá giới hạn 64KB"),
+      .refine((v) => v.trim().length >= 10, "SDP offer không hợp lệ")
+      .refine((v) => v.length <= 65536, "SDP offer vượt quá giới hạn 64KB")
+      .transform(normalizeSdp),
   })
   .strict();
 
@@ -104,9 +108,9 @@ export const submitCameraLiveAnswerSchema = z
   .object({
     answerSdp: z
       .string()
-      .trim()
-      .min(10, "SDP answer không hợp lệ")
-      .max(65536, "SDP answer vượt quá giới hạn 64KB")
+      .refine((v) => v.trim().length >= 10, "SDP answer không hợp lệ")
+      .refine((v) => v.length <= 65536, "SDP answer vượt quá giới hạn 64KB")
+      .transform(normalizeSdp)
       .optional(),
     errorCode: z.enum(cameraLiveAnswerErrorCodes).optional(),
   })
@@ -119,4 +123,31 @@ export const submitCameraLiveAnswerSchema = z
     },
   );
 
-export type SubmitCameraLiveAnswerInput = z.infer<typeof submitCameraLiveAnswerSchema>;$1
+export type SubmitCameraLiveAnswerInput = z.infer<typeof submitCameraLiveAnswerSchema>;
+
+export const redeemCameraPhotoTicketSchema = z
+  .object({
+    ticket: z.string().trim().min(1, "Mã vé xem ảnh không được để trống").max(256),
+  })
+  .strict();
+
+export type RedeemCameraPhotoTicketInput = z.infer<typeof redeemCameraPhotoTicketSchema>;
+
+export const cameraPhotoContextSchema = z
+  .object({
+    cameraCode: z.string().trim().min(1).max(80),
+    cameraName: z.string().trim().min(1).max(120),
+    room: z
+      .object({
+        id: z.string().trim().min(1),
+        name: z.string().trim().min(1),
+      })
+      .nullable(),
+    expiresAt: z.string().datetime(),
+    localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    recordedToday: z.boolean().optional(),
+  })
+  .strict();
+
+export type CameraPhotoContext = z.infer<typeof cameraPhotoContextSchema>;
+

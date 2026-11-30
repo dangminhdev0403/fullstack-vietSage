@@ -12,6 +12,7 @@ import {
 import { getCameraPeriodWindow, normalizeCameraTimeZone, type CameraPeriod } from "../camera-period";
 import { useCameraIntegration } from "../hooks/use-camera-integration";
 import { CameraLivePlayerModal } from "./camera-live-player-modal";
+import { CameraEventDetailModal } from "./camera-event-detail-modal";
 import type {
   CameraConnectionStatus,
   CameraEventRow,
@@ -129,6 +130,7 @@ export function CameraIntegrationTab({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [selectedLiveCamera, setSelectedLiveCamera] = useState<ConfiguredCamera | null>(null);
+  const [selectedDetailEvent, setSelectedDetailEvent] = useState<CameraEventRow | null>(null);
   const configTitleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -390,17 +392,9 @@ export function CameraIntegrationTab({
               {stats.totalEvents}
             </span>
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 whitespace-nowrap">
-                Vào: {stats.inTotal}
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 whitespace-nowrap">
+                1 lần/ngày
               </span>
-              <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 whitespace-nowrap">
-                Ra: {stats.outTotal}
-              </span>
-              {stats.appearanceTotal > 0 && (
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 whitespace-nowrap">
-                  Xuất hiện: {stats.appearanceTotal}
-                </span>
-              )}
             </div>
           </div>
         </div>
@@ -474,7 +468,7 @@ export function CameraIntegrationTab({
             </span>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-3 flex flex-wrap gap-2.5">
             {activeCameras.map((cam) => {
               const dest = getCameraDestination(cam);
               const destLabel = dest.startsWith("ROOM:")
@@ -487,9 +481,9 @@ export function CameraIntegrationTab({
               return (
                 <div
                   key={cam.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 hover:border-slate-300 transition"
+                  className="inline-flex w-full sm:w-auto max-w-full items-center justify-between gap-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 hover:border-slate-300 transition"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 max-w-[200px]">
                     <div className="flex items-center gap-2">
                       <span className="truncate text-sm font-bold text-slate-900">
                         {cam.name}
@@ -503,9 +497,7 @@ export function CameraIntegrationTab({
                         />
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                      <span className="font-mono text-slate-600">{cam.code}</span>
-                      <span>•</span>
+                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                       <span className="truncate text-slate-700 font-medium">{destLabel}</span>
                     </div>
                   </div>
@@ -515,10 +507,9 @@ export function CameraIntegrationTab({
                       type="button"
                       disabled={!isOnline}
                       onClick={() => setSelectedLiveCamera(cam)}
-                      className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#003B2A] px-3.5 text-base font-bold text-white shadow-2xs hover:bg-[#002b1f] transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-xl bg-[#003B2A] px-3.5 py-1.5 text-sm font-semibold text-white shadow-2xs hover:bg-[#002b1f] transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <VsIcon name="videocam" className="h-4 w-4" />
-                      <span>Xem trực tiếp</span>
+                      Xem Trực Tiếp
                     </button>
                   )}
                 </div>
@@ -547,7 +538,7 @@ export function CameraIntegrationTab({
                   : "bg-slate-100 text-slate-700 hover:bg-slate-200"
               }`}
             >
-              Tất cả ({events.length})
+              Tất cả ({stats.totalEvents})
             </button>
             <button
               type="button"
@@ -634,12 +625,13 @@ export function CameraIntegrationTab({
                 <th className="py-3 px-5">Vị trí / Phòng</th>
                 <th className="py-3 px-5">Đối soát lưu trú</th>
                 <th className="py-3 px-5">Khách lưu trú</th>
+                <th className="py-3 px-5 text-right">Ảnh / Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredEvents.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                  <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
                     {normalizedNeedle || filterOccupancy !== "ALL"
                       ? "Không tìm thấy lượt vào/ra nào khớp bộ lọc."
                       : stats.workstationOnline
@@ -656,7 +648,11 @@ export function CameraIntegrationTab({
                   );
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition">
+                    <tr
+                      key={item.id}
+                      onClick={() => setSelectedDetailEvent(item)}
+                      className="hover:bg-slate-50/70 transition cursor-pointer"
+                    >
                       <td className="py-3 px-5 font-mono text-sm font-medium tabular-nums text-slate-900 whitespace-nowrap">
                         {timeFormatted}
                       </td>
@@ -720,6 +716,19 @@ export function CameraIntegrationTab({
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
+                      </td>
+                      <td className="py-3 px-5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedDetailEvent(item);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#003B2A] shadow-2xs hover:bg-slate-50 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <VsIcon name="image" className="h-3.5 w-3.5" />
+                          <span>Xem ảnh</span>
+                        </button>
                       </td>
                     </tr>
                   );
@@ -852,9 +861,8 @@ export function CameraIntegrationTab({
                                       closeMapping();
                                       setSelectedLiveCamera(camera);
                                     }}
-                                    className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-emerald-700/20 bg-emerald-50 px-2 text-base font-bold text-[#003B2A] hover:bg-emerald-100 transition whitespace-nowrap cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="inline-flex min-h-9 items-center justify-center rounded-lg border border-emerald-700/20 bg-emerald-50 px-3 text-sm font-bold text-[#003B2A] hover:bg-emerald-100 transition whitespace-nowrap cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                                   >
-                                    <VsIcon name="videocam" className="h-3.5 w-3.5" />
                                     <span>Xem</span>
                                   </button>
                                 </div>
@@ -904,6 +912,17 @@ export function CameraIntegrationTab({
           camera={selectedLiveCamera}
           isOpen={Boolean(selectedLiveCamera)}
           onClose={() => setSelectedLiveCamera(null)}
+        />
+      )}
+
+      {selectedDetailEvent && (
+        <CameraEventDetailModal
+          key={`${hotelId}:${selectedDetailEvent.eventId}`}
+          hotelId={hotelId}
+          event={selectedDetailEvent}
+          isOpen={Boolean(selectedDetailEvent)}
+          onClose={() => setSelectedDetailEvent(null)}
+          timeZone={timeZone}
         />
       )}
     </div>

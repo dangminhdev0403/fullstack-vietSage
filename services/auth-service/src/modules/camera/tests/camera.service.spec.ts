@@ -12,12 +12,14 @@ import {
 } from "../../../common/config/hotel-features.registry";
 import { CameraService } from "../application/camera.service";
 import { CameraLiveSessionStore } from "../application/camera-live-session.store";
+import { CameraPhotoTicketStore } from "../application/camera-photo-ticket.store";
 import type { CameraRepository } from "../infrastructure/camera.repository";
 import type { HotelFeatureEntitlementsService } from "../../property/property-public";
 
 describe("CameraService", () => {
   let service: CameraService;
   let liveSessionStore: CameraLiveSessionStore;
+  let photoTicketStore: CameraPhotoTicketStore;
   let mockRepository: Partial<jest.Mocked<CameraRepository>>;
   let mockEntitlementsService: Partial<jest.Mocked<HotelFeatureEntitlementsService>>;
 
@@ -38,6 +40,8 @@ describe("CameraService", () => {
       deleteCamera: jest.fn(),
       getEventsSummary: jest.fn(),
       findCameraForLive: jest.fn(),
+      findEventForPhotoTicket: jest.fn(),
+      findActiveWorkstationById: jest.fn(),
     };
 
     mockEntitlementsService = {
@@ -45,11 +49,13 @@ describe("CameraService", () => {
     };
 
     liveSessionStore = new CameraLiveSessionStore();
+    photoTicketStore = new CameraPhotoTicketStore();
 
     service = new CameraService(
       mockRepository as unknown as CameraRepository,
       mockEntitlementsService as unknown as HotelFeatureEntitlementsService,
       liveSessionStore,
+      photoTicketStore,
     );
   });
 
@@ -59,9 +65,9 @@ describe("CameraService", () => {
       const inventory = { cameras: [{ cameraId: "cam-1", name: "Camera 203", status: "RUNNING" as const }] };
       mockRepository.authenticateWorkstation!.mockResolvedValue(workstation);
       mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
-      mockRepository.syncInventory!.mockResolvedValue(true);
+      mockRepository.syncInventory!.mockResolvedValue({ success: true, photoContexts: [] });
 
-      await expect(service.syncInventory(WORKSTATION_TOKEN, inventory)).resolves.toEqual({ success: true });
+      await expect(service.syncInventory(WORKSTATION_TOKEN, inventory)).resolves.toEqual({ success: true, photoContexts: [] });
       expect(mockRepository.syncInventory).toHaveBeenCalledWith(workstation, inventory, expect.any(Date));
     });
 
@@ -711,6 +717,147 @@ describe("CameraService", () => {
       });
       const pollingResp = await service.getStationLiveSessions(WORKSTATION_TOKEN);
       expect(pollingResp.liveCameraSessions).toHaveLength(0);
+    });
+  });
+
+  describe("createPhotoTicket and redeemPhotoTicket", () => {
+    const EVENT_ID = "evt-uuid-555";
+    const CAMERA_CODE = "cam-front";
+    const WORKSTATION_ID = "station-777";
+
+    it("creates a photo ticket when event, camera, and station are authorized", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockRepository.findEventForPhotoTicket!.mockResolvedValue({
+        id: "cuid-event",
+        eventId: EVENT_ID,
+        hotelId: HOTEL_ID,
+        cameraId: CAMERA_CODE,
+        hotelCameraId: "cam-id-1",
+        occurredAt: new Date(OCCURRED_AT),
+        hotelCamera: {
+          id: "cam-id-1",
+          code: CAMERA_CODE,
+          name: "Front Camera",
+          cameraWorkstationId: WORKSTATION_ID,
+          streamStatus: "RUNNING",
+        },
+      });
+      mockRepository.findActiveWorkstationById!.mockResolvedValue({
+        id: WORKSTATION_ID,
+        hotelId: HOTEL_ID,
+        lastSeenAt: new Date(),
+      });
+
+      const result = await service.createPhotoTicket(HOTEL_ID, EVENT_ID);
+      expect(result).toHaveProperty("ticket");
+      expect(typeof result.ticket).toBe("string");
+      expect(result.ticket.length).toBeGreaterThanOrEqual(32);
+
+      // Station redeems ticket
+      mockRepository.authenticateWorkstation!.mockResolvedValue({
+        id: WORKSTATION_ID,
+        hotelId: HOTEL_ID,
+      });
+
+      const redeemed = await service.redeemPhotoTicket(WORKSTATION_TOKEN, result.ticket);
+      expect(redeemed).toEqual({
+        hotelId: HOTEL_ID,
+        eventId: EVENT_ID,
+      });
+    });
+
+    it("rejects ticket creation if feature entitlement is not enabled", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([]);
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it("rejects ticket creation if event does not exist", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockRepository.findEventForPhotoTicket!.mockResolvedValue(null);
+
+      await expect(service.createPhotoTicket(HOTEL_ID, "non-existent")).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("rejects ticket creation if camera has no bound workstation", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockRepository.findEventForPhotoTicket!.mockResolvedValue({
+        id: "cuid-event",
+        eventId: EVENT_ID,
+        hotelId: HOTEL_ID,
+        cameraId: CAMERA_CODE,
+        hotelCameraId: "cam-id-1",
+        occurredAt: new Date(OCCURRED_AT),
+        hotelCamera: {
+          id: "cam-id-1",
+          code: CAMERA_CODE,
+          name: "Front Camera",
+          cameraWorkstationId: null,
+          streamStatus: "RUNNING",
+        },
+      });
+
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("rejects ticket creation if station is offline or expired", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockRepository.findEventForPhotoTicket!.mockResolvedValue({
+        id: "cuid-event",
+        eventId: EVENT_ID,
+        hotelId: HOTEL_ID,
+        cameraId: CAMERA_CODE,
+        hotelCameraId: "cam-id-1",
+        occurredAt: new Date(OCCURRED_AT),
+        hotelCamera: {
+          id: "cam-id-1",
+          code: CAMERA_CODE,
+          name: "Front Camera",
+          cameraWorkstationId: WORKSTATION_ID,
+          streamStatus: "RUNNING",
+        },
+      });
+      mockRepository.findActiveWorkstationById!.mockResolvedValue(null);
+
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("rejects redemption if station token is invalid", async () => {
+      mockRepository.authenticateWorkstation!.mockResolvedValue(null);
+      await expect(service.redeemPhotoTicket("bad-token", "some-ticket")).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it("rejects redemption if wrong workstation attempts to redeem", async () => {
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockRepository.findEventForPhotoTicket!.mockResolvedValue({
+        id: "cuid-event",
+        eventId: EVENT_ID,
+        hotelId: HOTEL_ID,
+        cameraId: CAMERA_CODE,
+        hotelCameraId: "cam-id-1",
+        occurredAt: new Date(OCCURRED_AT),
+        hotelCamera: {
+          id: "cam-id-1",
+          code: CAMERA_CODE,
+          name: "Front Camera",
+          cameraWorkstationId: WORKSTATION_ID,
+          streamStatus: "RUNNING",
+        },
+      });
+      mockRepository.findActiveWorkstationById!.mockResolvedValue({
+        id: WORKSTATION_ID,
+        hotelId: HOTEL_ID,
+        lastSeenAt: new Date(),
+      });
+
+      const { ticket } = await service.createPhotoTicket(HOTEL_ID, EVENT_ID);
+
+      // Station-2 attempts redemption
+      mockRepository.authenticateWorkstation!.mockResolvedValue({
+        id: "station-different",
+        hotelId: HOTEL_ID,
+      });
+
+      await expect(service.redeemPhotoTicket(WORKSTATION_TOKEN, ticket)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
 });

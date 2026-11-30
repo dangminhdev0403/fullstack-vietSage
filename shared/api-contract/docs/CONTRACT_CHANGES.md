@@ -1,3 +1,9 @@
+## 2026-11-30 — Xem ảnh lượt đếm trên Trạm lễ tân
+
+- `POST /camera-inventory/sync` trả thêm `photoContexts` để xác nhận quyền sở hữu camera của trạm và cung cấp tên phòng hiện tại. Trạm cũ vẫn đọc được phản hồi `success`.
+- `POST /hotels/{hotelId}/camera/events/{eventId}/photo-ticket` cấp vé xem ảnh một lần cho sự kiện thuộc khách sạn mà người dùng có quyền xem.
+- `POST /camera-events/photo-tickets/redeem` xác thực vé và thông tin kết nối trạm, rồi trả `hotelId` và `eventId`. Trình duyệt đọc JPEG từ trạm cục bộ.
+
 ## 2026-11-30 — Đồng bộ camera Trạm lễ tân và gán phòng
 
 - `POST /camera-inventory/sync` dùng bearer token của trạm đã ghép nối. Gửi danh sách đầy đủ gồm `cameraId`, `name`, `status`. Danh sách rỗng xác nhận trạm không còn camera. Đường dẫn nguồn hình và thông tin đăng nhập ở lại app.

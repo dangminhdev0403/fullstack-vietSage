@@ -61,7 +61,7 @@ export function CameraLivePlayerModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-[#003B2A]">
-              <VsIcon name="videocam" className="h-5 w-5" />
+              <VsIcon name="visibility" className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -88,12 +88,11 @@ export function CameraLivePlayerModal({
                 ) : null}
               </div>
               <p className="text-xs text-slate-500 text-pretty">
-                Mã camera: <span className="font-mono font-medium">{camera.code}</span>
                 {camera.room?.roomNumber
-                  ? ` • Phòng ${camera.room.roomNumber}`
+                  ? `Phòng ${camera.room.roomNumber}`
                   : camera.zone
-                    ? ` • ${camera.zone}`
-                    : ""}
+                    ? camera.zone
+                    : "Chưa gán vị trí"}
               </p>
             </div>
           </div>

@@ -433,6 +433,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/scanner/account/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ScannerAuthController_context"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_authorize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ScannerAuthController_logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/web-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_createWebTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenant-owners": {
         parameters: {
             query?: never;
@@ -2225,6 +2353,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/biometric-workstations/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier */
+        post: operations["BiometricWorkstationsController_enroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/biometric-workstations/authenticate": {
         parameters: {
             query?: never;
@@ -2237,6 +2382,40 @@ export interface paths {
         /** Xác thực credential trạm sinh trắc học */
         post: operations["BiometricWorkstationsController_authenticate"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/workstation/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop */
+        post: operations["BiometricWorkstationsController_bindForAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/biometric-workstations/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Thu hồi kết nối trạm sinh trắc học hiện tại */
+        delete: operations["BiometricWorkstationsController_revokeCurrent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2288,6 +2467,213 @@ export interface paths {
         post?: never;
         /** Thu hồi kết nối trạm sinh trắc học theo khách sạn */
         delete: operations["BiometricWorkstationsController_disconnect"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera-events/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống) */
+        post: operations["CameraController_ingestBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera-inventory/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối */
+        post: operations["CameraController_syncInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/camera/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Thống kê lượt camera và danh sách sự kiện */
+        get: operations["CameraController_getSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/cameras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách cấu hình camera */
+        get: operations["CameraController_listCameras"];
+        put?: never;
+        /** Thêm hoặc cập nhật camera */
+        post: operations["CameraController_registerCamera"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Lưu gán phòng hoặc khu vực chung cho các camera */
+        patch: operations["CameraController_assignRooms"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/cameras/{cameraId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Xóa cấu hình camera */
+        delete: operations["CameraController_deleteCamera"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tạo phiên xem trực tiếp camera qua WebRTC */
+        post: operations["CameraController_createLiveSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lấy trạng thái và answer SDP của phiên xem trực tiếp */
+        get: operations["CameraController_getLiveSession"];
+        put?: never;
+        post?: never;
+        /** Đóng phiên xem trực tiếp camera */
+        delete: operations["CameraController_closeLiveSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gia hạn thời gian sống của phiên xem trực tiếp */
+        post: operations["CameraController_renewLiveSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera-live/station/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trạm lấy danh sách phiên xem camera trực tiếp mong muốn */
+        get: operations["CameraController_getStationLiveSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera-live/station/sessions/{sessionId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera */
+        post: operations["CameraController_submitStationAnswer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/camera/events/{eventId}/photo-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Tạo vé xác thực một lần để xem ảnh sự kiện camera trên trạm lễ tân */
+        post: operations["CameraController_createPhotoTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/camera-events/photo-tickets/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trạm lễ tân xác thực và tiêu thụ vé xem ảnh sự kiện camera */
+        post: operations["CameraController_redeemPhotoTicket"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5201,358 +5587,6 @@ export interface paths {
         patch: operations["HousekeepingController_markNotificationRead"];
         trace?: never;
     };
-    "/auth/scanner/account/authorize": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_authorize"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/exchange": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_exchange"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_refresh"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["ScannerAuthController_logout"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/web-ticket": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_createWebTicket"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_restore"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/biometric-workstations/enroll": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier */
-        post: operations["BiometricWorkstationsController_enroll"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/biometric-workstations/current": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Thu hồi kết nối trạm sinh trắc học hiện tại */
-        delete: operations["BiometricWorkstationsController_revokeCurrent"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ScannerAuthController_login"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/context": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ScannerAuthController_context"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/scanner/account/workstation/bind": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop */
-        post: operations["BiometricWorkstationsController_bindForAccount"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camera-events/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống) */
-        post: operations["CameraController_ingestBatch"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camera-inventory/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối */
-        post: operations["CameraController_syncInventory"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/camera/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Thống kê lượt camera và danh sách sự kiện */
-        get: operations["CameraController_getSummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/cameras": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Danh sách cấu hình camera */
-        get: operations["CameraController_listCameras"];
-        put?: never;
-        /** Thêm hoặc cập nhật camera */
-        post: operations["CameraController_registerCamera"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Lưu gán phòng hoặc khu vực chung cho các camera */
-        patch: operations["CameraController_assignRooms"];
-        trace?: never;
-    };
-    "/hotels/{hotelId}/cameras/{cameraId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Xóa cấu hình camera */
-        delete: operations["CameraController_deleteCamera"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Tạo phiên xem trực tiếp camera qua WebRTC */
-        post: operations["CameraController_createLiveSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Lấy trạng thái và answer SDP của phiên xem trực tiếp */
-        get: operations["CameraController_getLiveSession"];
-        put?: never;
-        post?: never;
-        /** Đóng phiên xem trực tiếp camera */
-        delete: operations["CameraController_closeLiveSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Gia hạn thời gian sống của phiên xem trực tiếp */
-        post: operations["CameraController_renewLiveSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camera-live/station/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Trạm lấy danh sách phiên xem camera trực tiếp mong muốn */
-        get: operations["CameraController_getStationLiveSessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/camera-live/station/sessions/{sessionId}/answer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera */
-        post: operations["CameraController_submitStationAnswer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7016,6 +7050,304 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ScannerAuthController_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ScannerAuthController_context: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ScannerAuthController_authorize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Cổng loopback cục bộ của Windows Scanner
+                     * @example 45678
+                     */
+                    port: number;
+                    /** @description Chuỗi trạng thái chống CSRF */
+                    state: string;
+                    /** @description PKCE S256 code challenge */
+                    challenge: string;
+                    /**
+                     * @description Cấp quyền tin cậy máy tính quét này
+                     * @default false
+                     */
+                    trustedConsent?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi cấp mã xác thực scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Cấp mã xác thực scanner thành công */
+                        message: string;
+                        data: {
+                            /** @example auth_code_xyz */
+                            code: string;
+                            /** @example http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=... */
+                            redirectUrl: string;
+                            /** @description Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền. */
+                            consentProof: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example auth_code_xyz */
+                    code: string;
+                    verifier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi đổi mã scanner lấy token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đổi mã scanner lấy token thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_refresh: {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": string;
+                /** @description Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự) */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example vsr_refresh_token_xyz */
+                    refreshToken: string;
+                    /** @example idemp_123 */
+                    idempotencyKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi làm mới token scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Làm mới token scanner thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bao phản hồi đăng xuất scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đăng xuất tài khoản scanner thành công */
+                        message: string;
+                        data: {
+                            /** @example true */
+                            success: boolean;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_createWebTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bao phản hồi tạo vé khôi phục phiên web */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Tạo vé khôi phục phiên web thành công */
+                        message: string;
+                        data: {
+                            /** @description URL VietSage với vé khôi phục dùng một lần trong fragment. */
+                            url: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ScannerAuthController_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example ticket_xyz */
+                    ticket: string;
+                    consentProof: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Bao phản hồi khôi phục phiên web từ scanner */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Khôi phục phiên web từ scanner thành công */
+                        message: string;
+                        data: {
+                            accessToken: string;
+                            refreshToken: string;
+                            /** @description Thời điểm hết hạn, mili giây Unix. */
+                            accessTokenExpiresAt: number;
+                            /** Format: email */
+                            email: string;
+                            userId: string;
+                            roleId: string;
+                        };
+                    };
+                };
             };
         };
     };
@@ -12089,6 +12421,63 @@ export interface operations {
             };
         };
     };
+    BiometricWorkstationsController_enroll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Mã kết nối trạm quét */
+                    code: string;
+                    /** @description Mã xác thực PKCE S256 verifier (43-128 ký tự) */
+                    verifier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Đăng ký trạm quét thành công, trả về chứng thực bền vững */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Mã token trạm quét bền vững */
+                        token?: string;
+                        /** @description ID khách sạn được ủy quyền */
+                        hotelId?: string;
+                        /** @description ID trạm quét */
+                        workstationId?: string;
+                    };
+                };
+            };
+            /** @description Dữ liệu đăng ký không hợp lệ */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Khách sạn đã có trạm máy quét */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     BiometricWorkstationsController_authenticate: {
         parameters: {
             query?: never;
@@ -12113,6 +12502,56 @@ export interface operations {
                 };
             };
             /** @description Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BiometricWorkstationsController_bindForAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BiometricWorkstationsController_revokeCurrent: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thu hồi thành công */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        revoked?: boolean;
+                        workstationId?: string;
+                        hotelId?: string;
+                    };
+                };
+            };
+            /** @description Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12214,6 +12653,398 @@ export interface operations {
                     "application/json": {
                         disconnected?: boolean;
                         revoked?: number;
+                    };
+                };
+            };
+        };
+    };
+    CameraController_ingestBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    events: {
+                        eventId: string;
+                        cameraId: string;
+                        occurredAt: string;
+                        /** @enum {string} */
+                        direction?: "IN" | "OUT" | "APPEARANCE" | "UNKNOWN";
+                        type?: string;
+                        delta?: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Ghi nhận đợt sự kiện thành công */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Thông tin kết nối trạm camera không hợp lệ */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_syncInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cameras: {
+                        cameraId: string;
+                        name: string;
+                        /** @enum {string} */
+                        status: "RUNNING" | "CONNECTING" | "STOPPED" | "ERROR";
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success: boolean;
+                        photoContexts?: {
+                            cameraId: string;
+                            room: {
+                                id: string;
+                                name: string;
+                            };
+                        }[];
+                    };
+                };
+            };
+            /** @description Thông tin kết nối trạm camera không hợp lệ */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_getSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_listCameras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        hotelId?: string;
+                        code: string;
+                        name: string;
+                        status?: string;
+                        zone?: string | null;
+                        roomId: string | null;
+                        /** @enum {string} */
+                        assignment: "UNASSIGNED" | "AREA" | "ROOM";
+                        /** @enum {string|null} */
+                        connectionStatus: "RUNNING" | "CONNECTING" | "STOPPED" | "ERROR" | "OFFLINE" | null;
+                        /** Format: date-time */
+                        lastSeenAt?: string | null;
+                        /** Format: date-time */
+                        createdAt?: string;
+                        /** Format: date-time */
+                        updatedAt?: string;
+                        room?: {
+                            id?: string;
+                            roomNumber?: string;
+                            code?: string | null;
+                        } | null;
+                    }[];
+                };
+            };
+        };
+    };
+    CameraController_registerCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_assignRooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    assignments: {
+                        cameraId: string;
+                        /** @enum {string} */
+                        assignment: "UNASSIGNED" | "AREA" | "ROOM";
+                        roomId: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: number;
+                    };
+                };
+            };
+        };
+    };
+    CameraController_deleteCamera: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                cameraId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_createLiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                cameraId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_getLiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                cameraId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_closeLiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                cameraId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_renewLiveSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                cameraId: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_getStationLiveSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_submitStationAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_createPhotoTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ticket: string;
+                    };
+                };
+            };
+        };
+    };
+    CameraController_redeemPhotoTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticket: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hotelId: string;
+                        eventId: string;
                     };
                 };
             };
@@ -17578,744 +18409,6 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Đã đánh dấu thông báo đã đọc */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ScannerAuthController_authorize: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /**
-                     * @description Cổng loopback cục bộ của Windows Scanner
-                     * @example 45678
-                     */
-                    port: number;
-                    /** @description Chuỗi trạng thái chống CSRF */
-                    state: string;
-                    /** @description PKCE S256 code challenge */
-                    challenge: string;
-                    /**
-                     * @description Cấp quyền tin cậy máy tính quét này
-                     * @default false
-                     */
-                    trustedConsent?: boolean;
-                };
-            };
-        };
-        responses: {
-            /** @description Bao phản hồi cấp mã xác thực scanner */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Cấp mã xác thực scanner thành công */
-                        message: string;
-                        data: {
-                            /** @example auth_code_xyz */
-                            code: string;
-                            /** @example http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=... */
-                            redirectUrl: string;
-                            /** @description Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền. */
-                            consentProof: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ScannerAuthController_exchange: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @example auth_code_xyz */
-                    code: string;
-                    verifier: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Bao phản hồi đổi mã scanner lấy token */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đổi mã scanner lấy token thành công */
-                        message: string;
-                        data: {
-                            accessToken: string;
-                            refreshToken: string;
-                            /** @description Thời điểm hết hạn, mili giây Unix. */
-                            accessTokenExpiresAt: number;
-                            /** Format: email */
-                            email: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ScannerAuthController_refresh: {
-        parameters: {
-            query?: never;
-            header: {
-                "idempotency-key": string;
-                /** @description Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự) */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @example vsr_refresh_token_xyz */
-                    refreshToken: string;
-                    /** @example idemp_123 */
-                    idempotencyKey?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Bao phản hồi làm mới token scanner */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Làm mới token scanner thành công */
-                        message: string;
-                        data: {
-                            accessToken: string;
-                            refreshToken: string;
-                            /** @description Thời điểm hết hạn, mili giây Unix. */
-                            accessTokenExpiresAt: number;
-                            /** Format: email */
-                            email: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ScannerAuthController_logout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bao phản hồi đăng xuất scanner */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đăng xuất tài khoản scanner thành công */
-                        message: string;
-                        data: {
-                            /** @example true */
-                            success: boolean;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ScannerAuthController_createWebTicket: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bao phản hồi tạo vé khôi phục phiên web */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Tạo vé khôi phục phiên web thành công */
-                        message: string;
-                        data: {
-                            /** @description URL VietSage với vé khôi phục dùng một lần trong fragment. */
-                            url: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ScannerAuthController_restore: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @example ticket_xyz */
-                    ticket: string;
-                    consentProof: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Bao phản hồi khôi phục phiên web từ scanner */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Khôi phục phiên web từ scanner thành công */
-                        message: string;
-                        data: {
-                            accessToken: string;
-                            refreshToken: string;
-                            /** @description Thời điểm hết hạn, mili giây Unix. */
-                            accessTokenExpiresAt: number;
-                            /** Format: email */
-                            email: string;
-                            userId: string;
-                            roleId: string;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    BiometricWorkstationsController_enroll: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description Mã kết nối trạm quét */
-                    code: string;
-                    /** @description Mã xác thực PKCE S256 verifier (43-128 ký tự) */
-                    verifier: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Đăng ký trạm quét thành công, trả về chứng thực bền vững */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description Mã token trạm quét bền vững */
-                        token?: string;
-                        /** @description ID khách sạn được ủy quyền */
-                        hotelId?: string;
-                        /** @description ID trạm quét */
-                        workstationId?: string;
-                    };
-                };
-            };
-            /** @description Dữ liệu đăng ký không hợp lệ */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Khách sạn đã có trạm máy quét */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    BiometricWorkstationsController_revokeCurrent: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Thu hồi thành công */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        revoked?: boolean;
-                        workstationId?: string;
-                        hotelId?: string;
-                    };
-                };
-            };
-            /** @description Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ScannerAuthController_login: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ScannerAuthController_context: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    BiometricWorkstationsController_bindForAccount: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_ingestBatch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    events: {
-                        eventId: string;
-                        cameraId: string;
-                        occurredAt: string;
-                        /** @enum {string} */
-                        direction?: "IN" | "OUT" | "APPEARANCE" | "UNKNOWN";
-                        type?: string;
-                        delta?: number;
-                    }[];
-                };
-            };
-        };
-        responses: {
-            /** @description Ghi nhận đợt sự kiện thành công */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Thông tin kết nối trạm camera không hợp lệ */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_syncInventory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    cameras: {
-                        cameraId: string;
-                        name: string;
-                        /** @enum {string} */
-                        status: "RUNNING" | "CONNECTING" | "STOPPED" | "ERROR";
-                    }[];
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        success: boolean;
-                    };
-                };
-            };
-            /** @description Thông tin kết nối trạm camera không hợp lệ */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_getSummary: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_listCameras: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                        hotelId?: string;
-                        code: string;
-                        name: string;
-                        status?: string;
-                        zone?: string | null;
-                        roomId: string | null;
-                        /** @enum {string} */
-                        assignment: "UNASSIGNED" | "AREA" | "ROOM";
-                        /** @enum {string|null} */
-                        connectionStatus: "RUNNING" | "CONNECTING" | "STOPPED" | "ERROR" | "OFFLINE" | null;
-                        /** Format: date-time */
-                        lastSeenAt?: string | null;
-                        /** Format: date-time */
-                        createdAt?: string;
-                        /** Format: date-time */
-                        updatedAt?: string;
-                        room?: {
-                            id?: string;
-                            roomNumber?: string;
-                            code?: string | null;
-                        } | null;
-                    }[];
-                };
-            };
-        };
-    };
-    CameraController_registerCamera: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_assignRooms: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    assignments: {
-                        cameraId: string;
-                        /** @enum {string} */
-                        assignment: "UNASSIGNED" | "AREA" | "ROOM";
-                        roomId: string | null;
-                    }[];
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        updated: number;
-                    };
-                };
-            };
-        };
-    };
-    CameraController_deleteCamera: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                cameraId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_createLiveSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                cameraId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_getLiveSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                cameraId: string;
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_closeLiveSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                cameraId: string;
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_renewLiveSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                cameraId: string;
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_getStationLiveSessions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CameraController_submitStationAnswer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
             200: {
                 headers: {
                     [name: string]: unknown;

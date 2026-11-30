@@ -100,4 +100,16 @@ export type CameraLiveSessionResponse = {
   answerSdp?: string | null;
   errorCode?: "SOURCE_UNAVAILABLE" | "NEGOTIATION_FAILED" | null;
   expiresAt: string;
-};$1
+};
+
+export type CameraPhotoTicketResponse = {
+  ticket: string;
+};
+
+export type CameraPhotoFetchResult =
+  | { status: "SUCCESS"; objectUrl: string }
+  | { status: "NOT_FOUND"; message: string }
+  | { status: "STATION_UNREACHABLE"; message: string }
+  | { status: "DENIED"; message: string }
+  | { status: "ERROR"; message: string };
+

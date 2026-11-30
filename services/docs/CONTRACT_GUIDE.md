@@ -142,7 +142,7 @@ A service that owns tables owns:
 
 ### Camera Integration Contract (Lễ tân & Hành lang)
 
-- `POST /camera-inventory/sync`: Workstation-authenticated snapshot of up to 500 configured cameras with `cameraId`, `name`, and `status` (`RUNNING`, `CONNECTING`, `STOPPED`, `ERROR`). An empty snapshot retires cameras from the list. The workstation credential determines the hotel. Snapshots update names and connection status independently of assignments and event volume.
+- `POST /camera-inventory/sync`: Workstation-authenticated snapshot of up to 500 configured cameras with `cameraId`, `name`, and `status` (`RUNNING`, `CONNECTING`, `STOPPED`, `ERROR`). An empty snapshot retires cameras from the list. The workstation credential determines the hotel. Snapshots update names and connection status independently of assignments and event volume. Response returns `success: true` and `photoContexts: Array<{ cameraCode: string, cameraName: string, room: null | { id: string, name: string }, expiresAt: string }>` confirming active station ownership and room display identity with bounded 5-minute validity refreshed via heartbeat.
 - `POST /camera-events/batch`: Public transport endpoint protected by Bearer workstation token (`Authorization: Bearer <workstationToken>`).
   - Resolves `hotelId` via active `BiometricWorkstation` credential.
   - Requires `frontdesk.camera_integration` feature entitlement (returns `403` when disabled by Super Admin).
@@ -160,6 +160,10 @@ A service that owns tables owns:
 - Legacy `POST /hotels/:hotelId/cameras` and `DELETE /hotels/:hotelId/cameras/:cameraId` apply to manually registered cameras. Once a profile has synced, the app manages its identity and source.
 - Live viewing uses short leases scoped to an entitled hotel, camera, and its running workstation. The viewer creates, reads, renews, and closes leases under `/hotels/:hotelId/cameras/:cameraId/live-sessions`. Signaling exchanges SDP only. Views do not send frames through the API. Creation and renewal are disabled in production pending desktop media teardown verification.
 - Station command polling includes a live-session snapshot and the independent CCCD command. An empty list clears the station's desired sessions. A null list means the camera service could not supply a snapshot.
+- Photo viewing authorization:
+  - `POST /hotels/:hotelId/camera/events/:eventId/photo-ticket`: Authenticated journal action (`hotel.stays.view` / `hotel.stays.manage`). Validates hotel, event, camera scope, and active station binding. Returns `{ ticket: string }` short-lived opaque one-use token (TTL 60s) bound to matching hotel, event, and workstation.
+  - `POST /camera-events/photo-tickets/redeem`: Workstation-authenticated endpoint (`Authorization: Bearer <workstationToken>`). Body: `{ ticket: string }`. Validates ticket bounds, enforces race-safe one-time consumption, checks station/hotel ownership, and returns `{ hotelId: string, eventId: string }`.
+  - Browser loopback retrieval: The authenticated browser directly posts `{ ticket }` to `http://127.0.0.1:8765/api/camera/event-photo` on the local station loopback origin. Station returns the event JPEG blob or explicit 404/403/error without photo bytes entering VietSage web-origin servers. Blob URLs are created on-demand and immediately revoked on modal close.
 
 ## Anti-patterns
 

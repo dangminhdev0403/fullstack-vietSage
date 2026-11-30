@@ -2438,6 +2438,385 @@ paths:
         "200":
           description: ""
       tags: *a5
+  /auth/scanner/account/login:
+    post:
+      operationId: ScannerAuthController_login
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: &a6
+        - scanner-auth
+  /auth/scanner/account/context:
+    get:
+      operationId: ScannerAuthController_context
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      security:
+        - bearer: []
+      tags: *a6
+  /auth/scanner/account/authorize:
+    post:
+      operationId: ScannerAuthController_authorize
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                port:
+                  type: integer
+                  minimum: 1024
+                  maximum: 65535
+                  example: 45678
+                  description: Cổng loopback cục bộ của Windows Scanner
+                state:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{8,255}$
+                  description: Chuỗi trạng thái chống CSRF
+                challenge:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: PKCE S256 code challenge
+                trustedConsent:
+                  type: boolean
+                  default: false
+                  description: Cấp quyền tin cậy máy tính quét này
+              required:
+                - port
+                - state
+                - challenge
+      responses:
+        "200":
+          description: Bao phản hồi cấp mã xác thực scanner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Cấp mã xác thực scanner thành công
+                  data:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                        example: auth_code_xyz
+                      redirectUrl:
+                        type: string
+                        example: http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=...
+                      consentProof:
+                        type: string
+                        description: Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền.
+                    required:
+                      - code
+                      - redirectUrl
+                      - consentProof
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      security:
+        - bearer: []
+      tags: *a6
+  /auth/scanner/account/exchange:
+    post:
+      operationId: ScannerAuthController_exchange
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  example: auth_code_xyz
+                verifier:
+                  type: string
+                  pattern: ^[A-Za-z0-9._~-]{43,128}$
+              required:
+                - code
+                - verifier
+      responses:
+        "200":
+          description: Bao phản hồi đổi mã scanner lấy token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Đổi mã scanner lấy token thành công
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      accessTokenExpiresAt:
+                        type: integer
+                        description: Thời điểm hết hạn, mili giây Unix.
+                      email:
+                        type: string
+                        format: email
+                    required:
+                      - accessToken
+                      - refreshToken
+                      - accessTokenExpiresAt
+                      - email
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      tags: *a6
+  /auth/scanner/account/refresh:
+    post:
+      operationId: ScannerAuthController_refresh
+      parameters:
+        - name: idempotency-key
+          required: true
+          in: header
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          description: Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự)
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+                  example: vsr_refresh_token_xyz
+                idempotencyKey:
+                  type: string
+                  example: idemp_123
+              required:
+                - refreshToken
+      responses:
+        "200":
+          description: Bao phản hồi làm mới token scanner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Làm mới token scanner thành công
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      accessTokenExpiresAt:
+                        type: integer
+                        description: Thời điểm hết hạn, mili giây Unix.
+                      email:
+                        type: string
+                        format: email
+                    required:
+                      - accessToken
+                      - refreshToken
+                      - accessTokenExpiresAt
+                      - email
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      tags: *a6
+  /auth/scanner/account:
+    delete:
+      operationId: ScannerAuthController_logout
+      parameters: []
+      responses:
+        "200":
+          description: Bao phản hồi đăng xuất scanner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Đăng xuất tài khoản scanner thành công
+                  data:
+                    type: object
+                    properties:
+                      success:
+                        type: boolean
+                        example: true
+                    required:
+                      - success
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      security:
+        - bearer: []
+      tags: *a6
+  /auth/scanner/account/web-ticket:
+    post:
+      operationId: ScannerAuthController_createWebTicket
+      parameters: []
+      responses:
+        "200":
+          description: Bao phản hồi tạo vé khôi phục phiên web
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Tạo vé khôi phục phiên web thành công
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        description: URL VietSage với vé khôi phục dùng một lần trong fragment.
+                    required:
+                      - url
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      security:
+        - bearer: []
+      tags: *a6
+  /auth/scanner/account/restore:
+    post:
+      operationId: ScannerAuthController_restore
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ticket:
+                  type: string
+                  example: ticket_xyz
+                consentProof:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+              required:
+                - ticket
+                - consentProof
+      responses:
+        "200":
+          description: Bao phản hồi khôi phục phiên web từ scanner
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: number
+                    example: 200
+                  error:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                    example: null
+                  message:
+                    type: string
+                    example: Khôi phục phiên web từ scanner thành công
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      refreshToken:
+                        type: string
+                      accessTokenExpiresAt:
+                        type: integer
+                        description: Thời điểm hết hạn, mili giây Unix.
+                      email:
+                        type: string
+                        format: email
+                      userId:
+                        type: string
+                      roleId:
+                        type: string
+                    required:
+                      - accessToken
+                      - refreshToken
+                      - accessTokenExpiresAt
+                      - email
+                      - userId
+                      - roleId
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+      tags: *a6
   /tenant-owners:
     get:
       operationId: TenantOwnersController_listTenantOwners
@@ -2626,7 +3005,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: &a6
+      tags: &a7
         - tenant-owners
     post:
       operationId: TenantOwnersController_createTenantOwner
@@ -2799,7 +3178,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a6
+      tags: *a7
   /tenant-owners/tenant-options:
     get:
       operationId: TenantOwnersController_listTenantOptions
@@ -2807,7 +3186,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a6
+      tags: *a7
   /tenant-owners/{id}:
     get:
       operationId: TenantOwnersController_getTenantOwner
@@ -2947,7 +3326,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a6
+      tags: *a7
     patch:
       operationId: TenantOwnersController_updateTenantOwner
       parameters:
@@ -3119,7 +3498,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a6
+      tags: *a7
   /tenant-owners/{id}/reset-password:
     post:
       operationId: TenantOwnersController_resetPassword
@@ -3132,7 +3511,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a6
+      tags: *a7
   /hotels:
     post:
       operationId: HotelsController_createHotel
@@ -3250,7 +3629,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: &a7
+      tags: &a8
         - hotels
     get:
       operationId: HotelsController_listHotels
@@ -3384,7 +3763,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a7
+      tags: *a8
   /hotels/{hotelId}:
     get:
       operationId: HotelsController_getHotel
@@ -3480,7 +3859,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a7
+      tags: *a8
     patch:
       operationId: HotelsController_updateHotel
       parameters:
@@ -3604,7 +3983,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a7
+      tags: *a8
   /hotels/{hotelId}/operational-reset:
     post:
       operationId: HotelsController_resetOperationalData
@@ -3617,7 +3996,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a7
+      tags: *a8
   /hotels/{hotelId}/features:
     get:
       operationId: HotelsController_getHotelFeatures
@@ -3680,7 +4059,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a7
+      tags: *a8
   /hotels/{hotelId}/features/{featureKey}:
     put:
       operationId: HotelsController_setHotelFeatureStatus
@@ -3760,7 +4139,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a7
+      tags: *a8
   /hotels/{hotelId}/room-types:
     get:
       operationId: HotelRoomsController_listRoomTypes
@@ -3773,7 +4152,7 @@ paths:
       responses:
         "200":
           description: Danh mục loại phòng
-      tags: &a8
+      tags: &a9
         - hotel-rooms
     post:
       operationId: HotelRoomsController_createRoomType
@@ -3811,7 +4190,7 @@ paths:
           description: Loại phòng đã tồn tại; giá gốc không thay đổi
         "201":
           description: Loại phòng đã tạo hoặc đã tồn tại
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/room-types/{roomTypeId}/price:
     patch:
       operationId: HotelRoomsController_updateRoomTypePrice
@@ -3845,7 +4224,7 @@ paths:
       responses:
         "200":
           description: Giá gốc hoặc sức chứa được lưu nội bộ; chưa đẩy Channex
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms:
     post:
       operationId: HotelRoomsController_createRoom
@@ -3864,7 +4243,7 @@ paths:
       responses:
         "201":
           description: Đã tạo phòng
-      tags: *a8
+      tags: *a9
     get:
       operationId: HotelRoomsController_listRooms
       parameters:
@@ -3906,7 +4285,7 @@ paths:
       responses:
         "200":
           description: Đã lấy danh sách phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/bulk:
     post:
       operationId: HotelRoomsController_createRooms
@@ -3925,7 +4304,7 @@ paths:
       responses:
         "201":
           description: Đã tạo danh sách phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/priority-alerts:
     get:
       operationId: HotelRoomsController_listPriorityAlerts
@@ -3938,7 +4317,7 @@ paths:
       responses:
         "200":
           description: Danh sách ưu tiên điều hành lễ tân
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}:
     patch:
       operationId: HotelRoomsController_updateRoom
@@ -3962,7 +4341,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}/status:
     patch:
       operationId: HotelRoomsController_updateRoomStatus
@@ -3986,7 +4365,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật trạng thái phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}/ready:
     patch:
       operationId: HotelRoomsController_confirmRoomReady
@@ -4012,7 +4391,7 @@ paths:
       responses:
         "200":
           description: Đã xác nhận phòng sẵn sàng đón khách
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/stays:
     post:
       operationId: HotelRoomsController_createStay
@@ -4031,7 +4410,7 @@ paths:
       responses:
         "201":
           description: Đã tạo lượt lưu trú
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/stays/check-in:
     post:
       operationId: HotelRoomsController_createAndCheckInStay
@@ -4091,7 +4470,7 @@ paths:
       responses:
         "201":
           description: Đã tạo và check-in lượt lưu trú
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/stays/{stayId}/check-in:
     post:
       operationId: HotelRoomsController_checkInStay
@@ -4109,7 +4488,7 @@ paths:
       responses:
         "200":
           description: Đã check-in lượt lưu trú
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/stays/{stayId}/check-out:
     post:
       operationId: HotelRoomsController_checkOutStay
@@ -4133,7 +4512,7 @@ paths:
       responses:
         "200":
           description: Đã check-out lượt lưu trú
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/stays/{stayId}:
     patch:
       operationId: HotelRoomsController_updateStay
@@ -4157,7 +4536,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật lượt lưu trú
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}/qr/rotate:
     post:
       operationId: HotelRoomsController_rotateQr
@@ -4181,7 +4560,7 @@ paths:
       responses:
         "200":
           description: Đã xoay mã QR phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}/qr/activate:
     post:
       operationId: HotelRoomsController_activateQr
@@ -4199,7 +4578,7 @@ paths:
       responses:
         "200":
           description: Đã kích hoạt mã QR phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/rooms/{roomId}/qr/deactivate:
     post:
       operationId: HotelRoomsController_deactivateQr
@@ -4223,7 +4602,7 @@ paths:
       responses:
         "200":
           description: Đã hủy kích hoạt mã QR phòng
-      tags: *a8
+      tags: *a9
   /hotels/{hotelId}/service-catalog/sync:
     post:
       operationId: HotelServicesController_syncServiceCatalogFromGoogleSheets
@@ -4236,7 +4615,7 @@ paths:
       responses:
         "200":
           description: Đã đồng bộ Google Sheets
-      tags: &a9
+      tags: &a10
         - hotel-services
   /hotels/{hotelId}/service-catalog/import/preview:
     post:
@@ -4250,7 +4629,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-catalog/import/commit:
     post:
       operationId: HotelServicesController_commitServiceCatalogImport
@@ -4263,7 +4642,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-catalog/import/template:
     get:
       operationId: HotelServicesController_serviceCatalogImportTemplate
@@ -4271,7 +4650,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-categories:
     get:
       operationId: HotelServicesController_listServiceCategories
@@ -4284,7 +4663,7 @@ paths:
       responses:
         "200":
           description: Đã lấy danh mục dịch vụ
-      tags: *a9
+      tags: *a10
     post:
       operationId: HotelServicesController_createServiceCategory
       parameters:
@@ -4302,7 +4681,7 @@ paths:
       responses:
         "201":
           description: Đã tạo danh mục dịch vụ
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-categories/{categoryId}:
     patch:
       operationId: HotelServicesController_updateServiceCategory
@@ -4326,7 +4705,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật danh mục dịch vụ
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-items:
     get:
       operationId: HotelServicesController_listServiceItems
@@ -4470,7 +4849,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a9
+      tags: *a10
     post:
       operationId: HotelServicesController_createServiceItem
       parameters:
@@ -4646,7 +5025,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/service-items/{itemId}:
     patch:
       operationId: HotelServicesController_updateServiceItem
@@ -4829,7 +5208,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a9
+      tags: *a10
   /hotels/{hotelId}/dashboard:
     get:
       operationId: HotelDashboardController_getDashboard
@@ -4871,7 +5250,7 @@ paths:
       responses:
         "200":
           description: Báo cáo và thống kê chi tiết khách sạn
-      tags: &a10
+      tags: &a11
         - hotel-reports
   /hotels/{hotelId}/reports/targets:
     put:
@@ -4947,7 +5326,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a10
+      tags: *a11
   /hotels/{hotelId}/reports/revenue-book:
     get:
       operationId: HotelRevenueBookController_getBook
@@ -5116,25 +5495,25 @@ paths:
                           - bankTransferTotal
                           - otherCollectedTotal
                         properties:
-                          roomRevenue: &a11
+                          roomRevenue: &a12
                             type: number
-                          channelRevenue: &a12
+                          channelRevenue: &a13
                             type: number
-                          minibarRevenue: &a13
+                          minibarRevenue: &a14
                             type: number
-                          laundryRevenue: &a14
+                          laundryRevenue: &a15
                             type: number
-                          otherRevenue: &a15
+                          otherRevenue: &a16
                             type: number
-                          otherServiceRevenue: &a16
+                          otherServiceRevenue: &a17
                             type: number
-                          revenueTotal: &a17
+                          revenueTotal: &a18
                             type: number
-                          closingBalance: &a18
+                          closingBalance: &a19
                             type: number
-                          balanceAdjustment: &a19
+                          balanceAdjustment: &a20
                             type: number
-                          serviceCategoryRevenues: &a20
+                          serviceCategoryRevenues: &a21
                             type: object
                             additionalProperties:
                               type: number
@@ -5177,15 +5556,15 @@ paths:
                             - revenueLines
                             - collections
                           properties:
-                            roomRevenue: *a11
-                            channelRevenue: *a12
-                            minibarRevenue: *a13
-                            laundryRevenue: *a14
-                            otherRevenue: *a15
-                            otherServiceRevenue: *a16
-                            revenueTotal: *a17
-                            closingBalance: *a18
-                            balanceAdjustment: *a19
+                            roomRevenue: *a12
+                            channelRevenue: *a13
+                            minibarRevenue: *a14
+                            laundryRevenue: *a15
+                            otherRevenue: *a16
+                            otherServiceRevenue: *a17
+                            revenueTotal: *a18
+                            closingBalance: *a19
+                            balanceAdjustment: *a20
                             date:
                               type: string
                               format: date
@@ -5214,7 +5593,7 @@ paths:
                               type: string
                               nullable: true
                               maxLength: 1000
-                            serviceCategoryRevenues: *a20
+                            serviceCategoryRevenues: *a21
                             id:
                               type: string
                             source:
@@ -5255,14 +5634,14 @@ paths:
                                   date:
                                     type: string
                                     format: date
-                                  serviceCategoryRevenues: *a20
-                                  roomRevenue: *a11
-                                  channelRevenue: *a12
-                                  minibarRevenue: *a13
-                                  laundryRevenue: *a14
-                                  otherRevenue: *a15
-                                  otherServiceRevenue: *a16
-                                  revenueTotal: *a17
+                                  serviceCategoryRevenues: *a21
+                                  roomRevenue: *a12
+                                  channelRevenue: *a13
+                                  minibarRevenue: *a14
+                                  laundryRevenue: *a15
+                                  otherRevenue: *a16
+                                  otherServiceRevenue: *a17
+                                  revenueTotal: *a18
                             collections:
                               type: array
                               items:
@@ -5299,7 +5678,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: &a21
+      tags: &a22
         - hotel-reports
   /hotels/{hotelId}/reports/revenue-book/entries:
     post:
@@ -5438,7 +5817,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a21
+      tags: *a22
   /hotels/{hotelId}/reports/revenue-book/entries/{entryId}:
     patch:
       operationId: HotelRevenueBookController_update
@@ -5531,7 +5910,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a21
+      tags: *a22
   /hotels/{hotelId}/reports/revenue-book/entries/{entryId}/collections:
     post:
       operationId: HotelRevenueBookController_collect
@@ -5642,7 +6021,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a21
+      tags: *a22
   /hotels/{hotelId}/reports/revenue-book/entries/{entryId}/void:
     post:
       operationId: HotelRevenueBookController_void
@@ -5707,7 +6086,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a21
+      tags: *a22
   /hotels/{hotelId}/reports/revenue-book/notes:
     patch:
       operationId: HotelRevenueBookController_updateNote
@@ -5774,7 +6153,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a21
+      tags: *a22
   /hotels/{hotelId}/expenses:
     get:
       operationId: HotelExpenseController_listExpenses
@@ -5914,7 +6293,7 @@ paths:
                             - count
                             - sharePercent
                           properties:
-                            category: &a22
+                            category: &a23
                               type: string
                               enum:
                                 - PAYROLL
@@ -5970,7 +6349,7 @@ paths:
                             expenseDate:
                               type: string
                               format: date
-                            category: *a22
+                            category: *a23
                             title:
                               type: string
                               minLength: 1
@@ -6058,7 +6437,7 @@ paths:
                   - data
         "503":
           description: Sổ chi phí tạm thời không khả dụng
-      tags: &a23
+      tags: &a24
         - hotel-billing
     post:
       operationId: HotelExpenseController_createExpense
@@ -6192,7 +6571,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a23
+      tags: *a24
   /hotels/{hotelId}/expenses/{expenseId}:
     patch:
       operationId: HotelExpenseController_updateExpense
@@ -6330,7 +6709,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a23
+      tags: *a24
   /hotels/{hotelId}/expenses/{expenseId}/pay:
     post:
       operationId: HotelExpenseController_payExpense
@@ -6436,7 +6815,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a23
+      tags: *a24
   /hotels/{hotelId}/expenses/{expenseId}/void:
     post:
       operationId: HotelExpenseController_voidExpense
@@ -6504,7 +6883,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a23
+      tags: *a24
   /hotels/{hotelId}/reservations:
     post:
       operationId: ReservationsController_createReservation
@@ -6555,7 +6934,7 @@ paths:
                 notes:
                   type: string
                   maxLength: 500
-                rate: &a24
+                rate: &a25
                   oneOf:
                     - type: number
                       minimum: 0
@@ -6563,7 +6942,7 @@ paths:
                       nullable: true
                     - type: string
                       minLength: 1
-                nightlyRateSnapshot: *a24
+                nightlyRateSnapshot: *a25
                 chargeLines:
                   type: array
                   items:
@@ -6701,7 +7080,7 @@ paths:
                   plannedCheckOutAt:
                     type: string
                     format: date-time
-      tags: &a25
+      tags: &a26
         - hotel-reservations
   /hotels/{hotelId}/arrivals:
     get:
@@ -6840,7 +7219,7 @@ paths:
                         plannedCheckOutAt:
                           type: string
                           format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/room:
     put:
       operationId: ReservationsController_assignRoom
@@ -6948,7 +7327,7 @@ paths:
                   plannedCheckOutAt:
                     type: string
                     format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/check-in:
     post:
       operationId: ReservationsController_checkIn
@@ -7075,7 +7454,7 @@ paths:
                         type: string
                         enum:
                           - ACTIVE
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/cancel:
     post:
       operationId: ReservationsController_cancelReservation
@@ -7170,7 +7549,7 @@ paths:
                   plannedCheckOutAt:
                     type: string
                     format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/no-show:
     post:
       operationId: ReservationsController_markNoShow
@@ -7265,7 +7644,7 @@ paths:
                   plannedCheckOutAt:
                     type: string
                     format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/bulk:
     post:
       operationId: ReservationsController_createBulkReservations
@@ -7283,11 +7662,11 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                leadGuestName: &a27
+                leadGuestName: &a28
                   type: string
                   minLength: 2
                   maxLength: 120
-                guestDisplayName: &a28
+                guestDisplayName: &a29
                   type: string
                   minLength: 2
                   maxLength: 120
@@ -7297,19 +7676,19 @@ paths:
                 guestPhone:
                   type: string
                   maxLength: 40
-                checkInDate: &a29
+                checkInDate: &a30
                   type: string
                   description: Ngày nhận phòng theo ISO hoặc thời điểm ISO 8601.
-                checkOutDate: &a31
+                checkOutDate: &a32
                   type: string
                   description: Ngày trả phòng theo ISO hoặc thời điểm ISO 8601.
-                plannedCheckInAt: &a30
+                plannedCheckInAt: &a31
                   type: string
                   description: Ngày nhận phòng theo ISO hoặc thời điểm ISO 8601.
-                plannedCheckOutAt: &a32
+                plannedCheckOutAt: &a33
                   type: string
                   description: Ngày trả phòng theo ISO hoặc thời điểm ISO 8601.
-                roomIds: &a33
+                roomIds: &a34
                   type: array
                   items:
                     type: string
@@ -7317,7 +7696,7 @@ paths:
                   minItems: 1
                   maxItems: 50
                   uniqueItems: true
-                allocations: &a34
+                allocations: &a35
                   type: array
                   items:
                     type: object
@@ -7333,7 +7712,7 @@ paths:
                         type: integer
                         minimum: 1
                         maximum: 50
-                      rate: &a26
+                      rate: &a27
                         oneOf:
                           - type: number
                             minimum: 0
@@ -7341,7 +7720,7 @@ paths:
                             nullable: true
                           - type: string
                             minLength: 1
-                      nightlyRateSnapshot: *a26
+                      nightlyRateSnapshot: *a27
                   minItems: 1
                   maxItems: 20
                 autoAssign:
@@ -7357,11 +7736,11 @@ paths:
                 idempotencyKey:
                   type: string
                   maxLength: 120
-                rate: *a26
-                nightlyRateSnapshot: *a26
+                rate: *a27
+                nightlyRateSnapshot: *a27
                 roomRates:
                   type: object
-                  additionalProperties: *a26
+                  additionalProperties: *a27
                 chargeLines:
                   type: array
                   items:
@@ -7433,38 +7812,38 @@ paths:
                     - required:
                         - leadGuestName
                       properties:
-                        leadGuestName: *a27
+                        leadGuestName: *a28
                     - required:
                         - guestDisplayName
                       properties:
-                        guestDisplayName: *a28
+                        guestDisplayName: *a29
                 - anyOf:
                     - required:
                         - checkInDate
                       properties:
-                        checkInDate: *a29
+                        checkInDate: *a30
                     - required:
                         - plannedCheckInAt
                       properties:
-                        plannedCheckInAt: *a30
+                        plannedCheckInAt: *a31
                 - anyOf:
                     - required:
                         - checkOutDate
                       properties:
-                        checkOutDate: *a31
+                        checkOutDate: *a32
                     - required:
                         - plannedCheckOutAt
                       properties:
-                        plannedCheckOutAt: *a32
+                        plannedCheckOutAt: *a33
                 - anyOf:
                     - required:
                         - roomIds
                       properties:
-                        roomIds: *a33
+                        roomIds: *a34
                     - required:
                         - allocations
                       properties:
-                        allocations: *a34
+                        allocations: *a35
       responses:
         "201":
           description: Đã tạo nhóm đặt phòng với groupCode và danh sách reservation
@@ -7546,7 +7925,7 @@ paths:
                         plannedCheckOutAt:
                           type: string
                           format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/room-plan:
     get:
       operationId: ReservationsController_getRoomPlan
@@ -7569,7 +7948,7 @@ paths:
       responses:
         "200":
           description: Đã lấy kế hoạch phòng
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/placement:
     put:
       operationId: ReservationsController_updateReservationPlacement
@@ -7605,7 +7984,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật vị trí đặt phòng
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}/dates:
     patch:
       operationId: ReservationsController_updateReservationDates
@@ -7646,7 +8025,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{reservationId}:
     patch:
       operationId: ReservationsController_updateReservation
@@ -7664,7 +8043,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
     get:
       operationId: ReservationsController_getReservation
       parameters:
@@ -7681,7 +8060,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/group:
     post:
       operationId: ReservationsController_createGroupReservations
@@ -7699,11 +8078,11 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                leadGuestName: &a36
+                leadGuestName: &a37
                   type: string
                   minLength: 2
                   maxLength: 120
-                guestDisplayName: &a37
+                guestDisplayName: &a38
                   type: string
                   minLength: 2
                   maxLength: 120
@@ -7713,19 +8092,19 @@ paths:
                 guestPhone:
                   type: string
                   maxLength: 40
-                checkInDate: &a38
+                checkInDate: &a39
                   type: string
                   description: Ngày nhận phòng theo ISO hoặc thời điểm ISO 8601.
-                checkOutDate: &a40
+                checkOutDate: &a41
                   type: string
                   description: Ngày trả phòng theo ISO hoặc thời điểm ISO 8601.
-                plannedCheckInAt: &a39
+                plannedCheckInAt: &a40
                   type: string
                   description: Ngày nhận phòng theo ISO hoặc thời điểm ISO 8601.
-                plannedCheckOutAt: &a41
+                plannedCheckOutAt: &a42
                   type: string
                   description: Ngày trả phòng theo ISO hoặc thời điểm ISO 8601.
-                roomIds: &a42
+                roomIds: &a43
                   type: array
                   items:
                     type: string
@@ -7733,7 +8112,7 @@ paths:
                   minItems: 1
                   maxItems: 50
                   uniqueItems: true
-                allocations: &a43
+                allocations: &a44
                   type: array
                   items:
                     type: object
@@ -7749,7 +8128,7 @@ paths:
                         type: integer
                         minimum: 1
                         maximum: 50
-                      rate: &a35
+                      rate: &a36
                         oneOf:
                           - type: number
                             minimum: 0
@@ -7757,7 +8136,7 @@ paths:
                             nullable: true
                           - type: string
                             minLength: 1
-                      nightlyRateSnapshot: *a35
+                      nightlyRateSnapshot: *a36
                   minItems: 1
                   maxItems: 20
                 autoAssign:
@@ -7773,11 +8152,11 @@ paths:
                 idempotencyKey:
                   type: string
                   maxLength: 120
-                rate: *a35
-                nightlyRateSnapshot: *a35
+                rate: *a36
+                nightlyRateSnapshot: *a36
                 roomRates:
                   type: object
-                  additionalProperties: *a35
+                  additionalProperties: *a36
                 chargeLines:
                   type: array
                   items:
@@ -7849,38 +8228,38 @@ paths:
                     - required:
                         - leadGuestName
                       properties:
-                        leadGuestName: *a36
+                        leadGuestName: *a37
                     - required:
                         - guestDisplayName
                       properties:
-                        guestDisplayName: *a37
+                        guestDisplayName: *a38
                 - anyOf:
                     - required:
                         - checkInDate
                       properties:
-                        checkInDate: *a38
+                        checkInDate: *a39
                     - required:
                         - plannedCheckInAt
                       properties:
-                        plannedCheckInAt: *a39
+                        plannedCheckInAt: *a40
                 - anyOf:
                     - required:
                         - checkOutDate
                       properties:
-                        checkOutDate: *a40
+                        checkOutDate: *a41
                     - required:
                         - plannedCheckOutAt
                       properties:
-                        plannedCheckOutAt: *a41
+                        plannedCheckOutAt: *a42
                 - anyOf:
                     - required:
                         - roomIds
                       properties:
-                        roomIds: *a42
+                        roomIds: *a43
                     - required:
                         - allocations
                       properties:
-                        allocations: *a43
+                        allocations: *a44
       responses:
         "201":
           description: Đã tạo nhóm đặt phòng với groupCode và danh sách reservation
@@ -7962,7 +8341,7 @@ paths:
                         plannedCheckOutAt:
                           type: string
                           format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/groups/{groupCode}/confirmation:
     get:
       operationId: ReservationsController_getGroupConfirmation
@@ -7980,7 +8359,7 @@ paths:
       responses:
         "200":
           description: Đã lấy phiếu xác nhận đặt phòng theo đoàn
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/groups/{groupCode}:
     get:
       operationId: ReservationsController_getGroupReservation
@@ -8121,7 +8500,7 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-      tags: *a25
+      tags: *a26
     patch:
       operationId: ReservationsController_updateGroupReservation
       parameters:
@@ -8279,7 +8658,7 @@ paths:
                   updatedAt:
                     type: string
                     format: date-time
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/confirmation-template:
     get:
       operationId: ReservationsController_getConfirmationTemplate
@@ -8292,7 +8671,7 @@ paths:
       responses:
         "200":
           description: Đã lấy cấu hình mẫu xác nhận đặt phòng
-      tags: *a25
+      tags: *a26
     put:
       operationId: ReservationsController_upsertConfirmationTemplate
       parameters:
@@ -8304,7 +8683,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật cấu hình mẫu xác nhận đặt phòng
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/reservations/{id}/confirmation:
     get:
       operationId: ReservationsController_getReservationConfirmation
@@ -8322,7 +8701,7 @@ paths:
       responses:
         "200":
           description: Đã lấy phiếu xác nhận đặt phòng
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/booking-partners:
     get:
       operationId: ReservationsController_listBookingPartners
@@ -8335,7 +8714,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
     post:
       operationId: ReservationsController_createBookingPartner
       parameters:
@@ -8347,7 +8726,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/booking-partners/{partnerId}:
     patch:
       operationId: ReservationsController_updateBookingPartner
@@ -8365,7 +8744,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
     delete:
       operationId: ReservationsController_deleteBookingPartner
       parameters:
@@ -8382,7 +8761,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a25
+      tags: *a26
   /hotels/{hotelId}/staff-assignments/{userId}/housekeeping-scope:
     put:
       operationId: HotelStaffAssignmentsController_updateHousekeepingScope
@@ -8426,7 +8805,7 @@ paths:
       responses:
         "200":
           description: Phân công buồng phòng đã lưu
-      tags: &a44
+      tags: &a45
         - hotel-staff
   /hotels/{hotelId}/staff-assignments:
     get:
@@ -8606,7 +8985,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a44
+      tags: *a45
   /hotels/{hotelId}/staff-assignments/{userId}:
     put:
       operationId: HotelStaffAssignmentsController_assign
@@ -8756,7 +9135,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a44
+      tags: *a45
     delete:
       operationId: HotelStaffAssignmentsController_revoke
       parameters:
@@ -8809,7 +9188,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a44
+      tags: *a45
   /hotels/{hotelId}/staff-assignments/{userId}/room:
     put:
       operationId: HotelStaffAssignmentsController_assignRoom
@@ -8871,7 +9250,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a44
+      tags: *a45
     delete:
       operationId: HotelStaffAssignmentsController_unassignRoom
       parameters:
@@ -8927,7 +9306,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a44
+      tags: *a45
   /hotels/{hotelId}/folios:
     get:
       operationId: FolioController_listFolios
@@ -8950,7 +9329,7 @@ paths:
       responses:
         "200":
           description: Danh sách hóa đơn lưu trú
-      tags: &a45
+      tags: &a46
         - billing-folios
   /hotels/{hotelId}/stays/{stayId}/active-folio:
     get:
@@ -8969,7 +9348,7 @@ paths:
       responses:
         "200":
           description: Hóa đơn lưu trú đang mở
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/folios/{folioId}/summary:
     get:
       operationId: FolioController_getFolioSummary
@@ -8987,7 +9366,7 @@ paths:
       responses:
         "200":
           description: Tổng quan hóa đơn lưu trú
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/folios/{folioId}/checkout/issue-invoice:
     post:
       operationId: FolioController_issueInvoice
@@ -9065,7 +9444,7 @@ paths:
       responses:
         "200":
           description: Invoice đã phát hành
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/folios/{folioId}/items:
     get:
       operationId: FolioController_listFolioItems
@@ -9083,7 +9462,7 @@ paths:
       responses:
         "200":
           description: Danh sách mục hóa đơn lưu trú
-      tags: *a45
+      tags: *a46
     post:
       operationId: FolioController_addFolioItem
       parameters:
@@ -9100,7 +9479,7 @@ paths:
       responses:
         "200":
           description: Mục hóa đơn lưu trú đã tạo
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/folios/{folioId}:
     get:
       operationId: FolioController_getFolioDetail
@@ -9118,7 +9497,7 @@ paths:
       responses:
         "200":
           description: Chi tiết hóa đơn lưu trú
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/folios/{folioId}/items/{itemId}/void:
     post:
       operationId: FolioController_voidFolioItem
@@ -9141,7 +9520,7 @@ paths:
       responses:
         "200":
           description: Kết quả hủy mục
-      tags: *a45
+      tags: *a46
   /hotels/{hotelId}/invoices/{invoiceId}:
     get:
       operationId: InvoiceController_getInvoiceDetail
@@ -9184,7 +9563,7 @@ paths:
       responses:
         "200":
           description: Payment pending/session
-      tags: &a46
+      tags: &a47
         - billing-payments
   /hotels/{hotelId}/invoices/{invoiceId}/payments/manual-confirm:
     post:
@@ -9210,7 +9589,7 @@ paths:
         "200":
           description: Thanh toán, hóa đơn tài chính, hóa đơn lưu trú và lượt lưu trú đã
             hoàn tất
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/payments/{paymentId}/status:
     get:
       operationId: PaymentController_getPaymentStatus
@@ -9228,7 +9607,7 @@ paths:
       responses:
         "200":
           description: Payment status
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/booking-payments:
     post:
       operationId: PaymentController_recordBookingPayment
@@ -9247,7 +9626,7 @@ paths:
       responses:
         "200":
           description: Bản ghi thanh toán cọc BookingPayment
-      tags: *a46
+      tags: *a47
     get:
       operationId: PaymentController_listBookingPayments
       parameters:
@@ -9259,7 +9638,7 @@ paths:
       responses:
         "200":
           description: Danh sách BookingPayment
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/receivables:
     get:
       operationId: PaymentController_listReceivables
@@ -9272,7 +9651,7 @@ paths:
       responses:
         "200":
           description: Danh sách HotelReceivable
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/receivables/{receivableId}:
     get:
       operationId: PaymentController_getReceivableDetail
@@ -9290,7 +9669,7 @@ paths:
       responses:
         "200":
           description: Chi tiết công nợ
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/cash-movements:
     get:
       operationId: PaymentController_getCashMovements
@@ -9347,7 +9726,7 @@ paths:
       responses:
         "200":
           description: Danh sách và tổng hợp CashMovements
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/stays/{stayId}/transfer-to-receivable:
     post:
       operationId: PaymentController_transferToReceivable
@@ -9371,7 +9750,7 @@ paths:
       responses:
         "200":
           description: Bản ghi công nợ HotelReceivable
-      tags: *a46
+      tags: *a47
   /hotels/{hotelId}/billing/receivables/{receivableId}/collect:
     post:
       operationId: PaymentController_collectReceivable
@@ -9395,7 +9774,7 @@ paths:
       responses:
         "200":
           description: Cập nhật công nợ và bản ghi ReceivableCollection
-      tags: *a46
+      tags: *a47
   /payments/webhook/{provider}:
     post:
       operationId: PaymentController_processWebhook
@@ -9426,7 +9805,7 @@ paths:
       responses:
         "200":
           description: Webhook đã xử lý
-      tags: *a46
+      tags: *a47
   /guest/qr/scan:
     post:
       operationId: GuestOsController_scanQr
@@ -9472,7 +9851,7 @@ paths:
       responses:
         "201":
           description: Đã chấp nhận quét QR của khách
-      tags: &a47
+      tags: &a48
         - guest-os
   /guest/session/me:
     get:
@@ -9481,7 +9860,7 @@ paths:
       responses:
         "200":
           description: Đã lấy phiên khách
-      tags: *a47
+      tags: *a48
   /guest/services:
     get:
       operationId: GuestOsController_listServices
@@ -9634,7 +10013,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a47
+      tags: *a48
   /guest/service-categories/{categoryId}/services:
     get:
       operationId: GuestOsController_listCategoryServices
@@ -9737,7 +10116,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a47
+      tags: *a48
   /guest/requests:
     post:
       operationId: GuestOsController_createRequest
@@ -9849,7 +10228,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a47
+      tags: *a48
     get:
       operationId: GuestOsController_listRequests
       parameters: []
@@ -9965,7 +10344,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a47
+      tags: *a48
   /guest/requests/{requestId}/cancel:
     patch:
       operationId: GuestOsController_cancelRequest
@@ -10050,7 +10429,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a47
+      tags: *a48
   /guest/messages/unread-summary:
     get:
       operationId: GuestOsController_getUnreadSummary
@@ -10058,7 +10437,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a47
+      tags: *a48
   /guest/messages:
     get:
       operationId: GuestOsController_listMessages
@@ -10066,14 +10445,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a47
+      tags: *a48
     post:
       operationId: GuestOsController_sendMessage
       parameters: []
       responses:
         "201":
           description: ""
-      tags: *a47
+      tags: *a48
   /guest/messages/read:
     post:
       operationId: GuestOsController_markMessagesRead
@@ -10081,7 +10460,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a47
+      tags: *a48
   /guest/session/close:
     post:
       operationId: GuestOsController_closeSession
@@ -10089,7 +10468,7 @@ paths:
       responses:
         "200":
           description: Đã đóng phiên khách
-      tags: *a47
+      tags: *a48
   /hotels/{hotelId}/messages/unread-summary:
     get:
       operationId: HotelRequestsController_getUnreadSummary
@@ -10102,7 +10481,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a48
+      tags: &a49
         - hotel-requests
   /hotels/{hotelId}/messages:
     get:
@@ -10116,7 +10495,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/messages/{threadId}:
     get:
       operationId: HotelRequestsController_getMessageThread
@@ -10134,7 +10513,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/messages/{threadId}/reply:
     post:
       operationId: HotelRequestsController_replyMessage
@@ -10152,7 +10531,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/messages/{threadId}/read:
     post:
       operationId: HotelRequestsController_markMessageThreadRead
@@ -10170,7 +10549,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests:
     get:
       operationId: HotelRequestsController_listRequests
@@ -10191,7 +10570,7 @@ paths:
       responses:
         "200":
           description: Đã lấy danh sách yêu cầu của khách
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests/summary:
     get:
       operationId: HotelRequestsController_getRequestsSummary
@@ -10204,7 +10583,7 @@ paths:
       responses:
         "200":
           description: Guest request summary
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests/{requestId}:
     get:
       operationId: HotelRequestsController_getRequestDetail
@@ -10222,7 +10601,7 @@ paths:
       responses:
         "200":
           description: Đã lấy yêu cầu của khách
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests/{requestId}/status:
     patch:
       operationId: HotelRequestsController_updateRequestStatus
@@ -10246,7 +10625,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật yêu cầu của khách
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests/{requestId}/assignment:
     patch:
       operationId: HotelRequestsController_updateRequestAssignment
@@ -10270,7 +10649,7 @@ paths:
       responses:
         "200":
           description: Đã cập nhật phân công yêu cầu của khách
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/requests/{requestId}/events:
     post:
       operationId: HotelRequestsController_createRequestEvent
@@ -10294,7 +10673,7 @@ paths:
       responses:
         "201":
           description: Đã tạo sự kiện yêu cầu của khách
-      tags: *a48
+      tags: *a49
   /hotels/{hotelId}/notification-routes:
     get:
       operationId: HotelNotificationRoutesController_list
@@ -10307,7 +10686,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a49
+      tags: &a50
         - hotel-notification-routes
     post:
       operationId: HotelNotificationRoutesController_create
@@ -10320,7 +10699,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a49
+      tags: *a50
   /hotels/{hotelId}/notification-routes/{routeId}:
     patch:
       operationId: HotelNotificationRoutesController_update
@@ -10338,7 +10717,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a49
+      tags: *a50
   /emergency/guest/calls:
     post:
       operationId: EmergencyController_createGuestEmergencyCall
@@ -10396,7 +10775,7 @@ paths:
                       expiresAt:
                         type: string
                         format: date-time
-      tags: &a50
+      tags: &a51
         - request-realtime
   /hotels/service-portal/request-realtime-ticket:
     post:
@@ -10405,7 +10784,53 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a50
+      tags: *a51
+  /biometric-workstations/enroll:
+    post:
+      operationId: BiometricWorkstationsController_enroll
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  description: Mã kết nối trạm quét
+                verifier:
+                  type: string
+                  description: Mã xác thực PKCE S256 verifier (43-128 ký tự)
+              required:
+                - code
+                - verifier
+      responses:
+        "201":
+          description: Đăng ký trạm quét thành công, trả về chứng thực bền vững
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                    description: Mã token trạm quét bền vững
+                  hotelId:
+                    type: string
+                    description: ID khách sạn được ủy quyền
+                  workstationId:
+                    type: string
+                    description: ID trạm quét
+        "400":
+          description: Dữ liệu đăng ký không hợp lệ
+        "404":
+          description: Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng
+        "409":
+          description: Khách sạn đã có trạm máy quét
+      summary: Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier
+      tags: &a52
+        - biometric-workstations
   /biometric-workstations/authenticate:
     post:
       operationId: BiometricWorkstationsController_authenticate
@@ -10432,8 +10857,47 @@ paths:
       security:
         - bearer: []
       summary: Xác thực credential trạm sinh trắc học
-      tags: &a51
-        - biometric-workstations
+      tags: *a52
+  /auth/scanner/account/workstation/bind:
+    post:
+      operationId: BiometricWorkstationsController_bindForAccount
+      parameters: []
+      responses:
+        "201":
+          description: ""
+      security:
+        - bearer: []
+      summary: Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop
+      tags: *a52
+  /biometric-workstations/current:
+    delete:
+      operationId: BiometricWorkstationsController_revokeCurrent
+      parameters:
+        - name: authorization
+          required: true
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Thu hồi thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revoked:
+                    type: boolean
+                  workstationId:
+                    type: string
+                  hotelId:
+                    type: string
+        "401":
+          description: Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi
+      security:
+        - bearer: []
+      summary: Thu hồi kết nối trạm sinh trắc học hiện tại
+      tags: *a52
   /hotels/{hotelId}/biometric-workstations/pairing:
     post:
       operationId: BiometricWorkstationsController_issuePairing
@@ -10476,7 +10940,7 @@ paths:
       security:
         - bearer: []
       summary: Cấp mã ghép nối trạm sinh trắc học
-      tags: *a51
+      tags: *a52
   /hotels/{hotelId}/biometric-workstations/status:
     get:
       operationId: BiometricWorkstationsController_status
@@ -10504,7 +10968,7 @@ paths:
       security:
         - bearer: []
       summary: Kiểm tra trạng thái trạm sinh trắc học
-      tags: *a51
+      tags: *a52
   /hotels/{hotelId}/biometric-workstations:
     delete:
       operationId: BiometricWorkstationsController_disconnect
@@ -10529,7 +10993,516 @@ paths:
       security:
         - bearer: []
       summary: Thu hồi kết nối trạm sinh trắc học theo khách sạn
-      tags: *a51
+      tags: *a52
+  /camera-events/batch:
+    post:
+      operationId: CameraController_ingestBatch
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      eventId:
+                        type: string
+                      cameraId:
+                        type: string
+                      occurredAt:
+                        type: string
+                      direction:
+                        type: string
+                        enum:
+                          - IN
+                          - OUT
+                          - APPEARANCE
+                          - UNKNOWN
+                      type:
+                        type: string
+                      delta:
+                        type: number
+                    required:
+                      - eventId
+                      - cameraId
+                      - occurredAt
+              required:
+                - events
+      responses:
+        "201":
+          description: Ghi nhận đợt sự kiện thành công
+        "401":
+          description: Thông tin kết nối trạm camera không hợp lệ
+      summary: Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống)
+      tags: &a53
+        - camera
+  /camera-inventory/sync:
+    post:
+      operationId: CameraController_syncInventory
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - cameras
+              properties:
+                cameras:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - cameraId
+                      - name
+                      - status
+                    properties:
+                      cameraId:
+                        type: string
+                        minLength: 1
+                        maxLength: 80
+                      name:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      status:
+                        type: string
+                        enum:
+                          - RUNNING
+                          - CONNECTING
+                          - STOPPED
+                          - ERROR
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                properties:
+                  success:
+                    type: boolean
+                  photoContexts:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - cameraId
+                        - room
+                      properties:
+                        cameraId:
+                          type: string
+                        room:
+                          type: object
+                          required:
+                            - id
+                            - name
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+        "401":
+          description: Thông tin kết nối trạm camera không hợp lệ
+      security:
+        - workstation: []
+      summary: Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối
+      tags: *a53
+  /hotels/{hotelId}/camera/events:
+    get:
+      operationId: CameraController_getSummary
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      security:
+        - bearer: []
+      summary: Thống kê lượt camera và danh sách sự kiện
+      tags: *a53
+  /hotels/{hotelId}/cameras:
+    get:
+      operationId: CameraController_listCameras
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - id
+                    - code
+                    - name
+                    - assignment
+                    - roomId
+                    - connectionStatus
+                  properties:
+                    id:
+                      type: string
+                    hotelId:
+                      type: string
+                    code:
+                      type: string
+                    name:
+                      type: string
+                    status:
+                      type: string
+                    zone:
+                      type: string
+                      nullable: true
+                    roomId:
+                      type: string
+                      nullable: true
+                    assignment:
+                      type: string
+                      enum:
+                        - UNASSIGNED
+                        - AREA
+                        - ROOM
+                    connectionStatus:
+                      type: string
+                      nullable: true
+                      enum:
+                        - RUNNING
+                        - CONNECTING
+                        - STOPPED
+                        - ERROR
+                        - OFFLINE
+                    lastSeenAt:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    createdAt:
+                      type: string
+                      format: date-time
+                    updatedAt:
+                      type: string
+                      format: date-time
+                    room:
+                      type: object
+                      nullable: true
+                      properties:
+                        id:
+                          type: string
+                        roomNumber:
+                          type: string
+                        code:
+                          type: string
+                          nullable: true
+      security:
+        - bearer: []
+      summary: Danh sách cấu hình camera
+      tags: *a53
+    patch:
+      operationId: CameraController_assignRooms
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - assignments
+              properties:
+                assignments:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - cameraId
+                      - assignment
+                      - roomId
+                    properties:
+                      cameraId:
+                        type: string
+                        minLength: 1
+                        maxLength: 80
+                      assignment:
+                        type: string
+                        enum:
+                          - UNASSIGNED
+                          - AREA
+                          - ROOM
+                      roomId:
+                        type: string
+                        nullable: true
+                        minLength: 1
+                        maxLength: 80
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - updated
+                properties:
+                  updated:
+                    type: integer
+      security:
+        - bearer: []
+      summary: Lưu gán phòng hoặc khu vực chung cho các camera
+      tags: *a53
+    post:
+      operationId: CameraController_registerCamera
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      security:
+        - bearer: []
+      summary: Thêm hoặc cập nhật camera
+      tags: *a53
+  /hotels/{hotelId}/cameras/{cameraId}:
+    delete:
+      operationId: CameraController_deleteCamera
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: cameraId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      security:
+        - bearer: []
+      summary: Xóa cấu hình camera
+      tags: *a53
+  /hotels/{hotelId}/cameras/{cameraId}/live-sessions:
+    post:
+      operationId: CameraController_createLiveSession
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: cameraId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      security:
+        - bearer: []
+      summary: Tạo phiên xem trực tiếp camera qua WebRTC
+      tags: *a53
+  /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}:
+    get:
+      operationId: CameraController_getLiveSession
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: cameraId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      security:
+        - bearer: []
+      summary: Lấy trạng thái và answer SDP của phiên xem trực tiếp
+      tags: *a53
+    delete:
+      operationId: CameraController_closeLiveSession
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: cameraId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      security:
+        - bearer: []
+      summary: Đóng phiên xem trực tiếp camera
+      tags: *a53
+  /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew:
+    post:
+      operationId: CameraController_renewLiveSession
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: cameraId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      security:
+        - bearer: []
+      summary: Gia hạn thời gian sống của phiên xem trực tiếp
+      tags: *a53
+  /camera-live/station/sessions:
+    get:
+      operationId: CameraController_getStationLiveSessions
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      security:
+        - workstation: []
+      summary: Trạm lấy danh sách phiên xem camera trực tiếp mong muốn
+      tags: *a53
+  /camera-live/station/sessions/{sessionId}/answer:
+    post:
+      operationId: CameraController_submitStationAnswer
+      parameters:
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      security:
+        - workstation: []
+      summary: Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera
+      tags: *a53
+  /hotels/{hotelId}/camera/events/{eventId}/photo-ticket:
+    post:
+      operationId: CameraController_createPhotoTicket
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: eventId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - ticket
+                properties:
+                  ticket:
+                    type: string
+      security:
+        - bearer: []
+      summary: Tạo vé xác thực một lần để xem ảnh sự kiện camera trên trạm lễ tân
+      tags: *a53
+  /camera-events/photo-tickets/redeem:
+    post:
+      operationId: CameraController_redeemPhotoTicket
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - ticket
+              properties:
+                ticket:
+                  type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - hotelId
+                  - eventId
+                properties:
+                  hotelId:
+                    type: string
+                  eventId:
+                    type: string
+      security:
+        - workstation: []
+      summary: Trạm lễ tân xác thực và tiêu thụ vé xem ảnh sự kiện camera
+      tags: *a53
   /platform-billing/dashboard/summary:
     get:
       operationId: PlatformBillingController_getDashboardSummary
@@ -10537,10 +11510,10 @@ paths:
       responses:
         "200":
           description: ""
-      security: &a52
+      security: &a54
         - bearer: []
       summary: Get platform billing dashboard summary
-      tags: &a53
+      tags: &a55
         - platform-billing
   /platform-billing/contracts:
     get:
@@ -10549,18 +11522,18 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: List platform billing contracts for admin
-      tags: *a53
+      tags: *a55
     post:
       operationId: PlatformBillingController_createContract
       parameters: []
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Onboard new platform billing contract for hotel
-      tags: *a53
+      tags: *a55
   /platform-billing/contracts/{contractId}/periods:
     get:
       operationId: PlatformBillingController_listPeriods
@@ -10573,9 +11546,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: List billing periods for contract
-      tags: *a53
+      tags: *a55
   /platform-billing/periods:
     get:
       operationId: PlatformBillingController_listAllPeriods
@@ -10583,9 +11556,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: List all platform billing periods across contracts
-      tags: *a53
+      tags: *a55
   /platform-billing/batch-finalize:
     post:
       operationId: PlatformBillingController_batchFinalize
@@ -10593,9 +11566,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Batch finalize periods for active contracts
-      tags: *a53
+      tags: *a55
   /platform-billing/periods/{periodId}:
     get:
       operationId: PlatformBillingController_getPeriod
@@ -10608,9 +11581,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: Get period detail with adjustments and settlements
-      tags: *a53
+      tags: *a55
   /platform-billing/contracts/{contractId}/revisions:
     post:
       operationId: PlatformBillingController_addContractRevision
@@ -10623,9 +11596,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Add contract price revision
-      tags: *a53
+      tags: *a55
   /platform-billing/contracts/{contractId}/status:
     patch:
       operationId: PlatformBillingController_updateContractStatus
@@ -10638,9 +11611,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: Update contract status
-      tags: *a53
+      tags: *a55
   /platform-billing/contracts/{contractId}/finalize:
     post:
       operationId: PlatformBillingController_finalizePeriod
@@ -10653,9 +11626,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Finalize period snapshot idempotently
-      tags: *a53
+      tags: *a55
   /platform-billing/periods/{periodId}/settlement:
     post:
       operationId: PlatformBillingController_recordSettlement
@@ -10668,9 +11641,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Record settlement for finalized period
-      tags: *a53
+      tags: *a55
   /platform-billing/contracts/{contractId}/adjustments:
     post:
       operationId: PlatformBillingController_createAdjustment
@@ -10683,9 +11656,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Create append-only adjustment record
-      tags: *a53
+      tags: *a55
   /platform-billing/owner/analytics/{hotelId}:
     get:
       operationId: PlatformBillingController_getOwnerAnalytics
@@ -10698,9 +11671,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: Get revenue protection analytics for hotel owner
-      tags: *a53
+      tags: *a55
   /platform-billing/periods/{periodId}/debt-notice:
     post:
       operationId: PlatformBillingController_issueDebtNotice
@@ -10713,9 +11686,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a52
+      security: *a54
       summary: Record a manual debt reminder for a finalized period
-      tags: *a53
+      tags: *a55
   /platform-billing/periods/{periodId}/statement:
     get:
       operationId: PlatformBillingController_getDebtStatement
@@ -10728,9 +11701,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: Get debt statement for a finalized period (Platform Finance)
-      tags: *a53
+      tags: *a55
   /platform-billing/owner/periods/{periodId}/statement:
     get:
       operationId: PlatformBillingController_getOwnerDebtStatement
@@ -10743,9 +11716,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a52
+      security: *a54
       summary: Get debt statement for a finalized period (Hotel Owner)
-      tags: *a53
+      tags: *a55
   /hotels/{hotelId}/local-partners/categories:
     get:
       operationId: LocalPartnersController_categories
@@ -10758,7 +11731,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a54
+      tags: &a56
         - local-partners
   /hotels/{hotelId}/local-partners:
     get:
@@ -10772,7 +11745,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a54
+      tags: *a56
     post:
       operationId: LocalPartnersController_create
       parameters:
@@ -10784,7 +11757,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a54
+      tags: *a56
   /hotels/{hotelId}/local-partners/{partnerId}:
     patch:
       operationId: LocalPartnersController_update
@@ -10802,7 +11775,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a54
+      tags: *a56
   /hotels/{hotelId}/local-partners/{partnerId}/status:
     patch:
       operationId: LocalPartnersController_status
@@ -10820,7 +11793,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a54
+      tags: *a56
   /guest/local-partners/categories:
     get:
       operationId: GuestLocalPartnersController_getCategories
@@ -10828,7 +11801,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a55
+      tags: &a57
         - guest-local-partners
   /guest/local-partners:
     get:
@@ -10837,7 +11810,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a55
+      tags: *a57
   /guest/local-partners/{partnerId}:
     get:
       operationId: GuestLocalPartnersController_getPartner
@@ -10850,7 +11823,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a55
+      tags: *a57
   /admin/marketplace/categories:
     get:
       operationId: MarketplaceAdminController_categories
@@ -10858,7 +11831,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a56
+      tags: &a58
         - MarketplaceAdmin
     post:
       operationId: MarketplaceAdminController_createCategory
@@ -10866,7 +11839,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/pricing-config:
     get:
       operationId: MarketplaceAdminController_pricingConfig
@@ -10874,14 +11847,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
     patch:
       operationId: MarketplaceAdminController_updatePricingConfig
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/categories/import/template:
     get:
       operationId: MarketplaceAdminController_categoryImportTemplate
@@ -10889,7 +11862,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/categories/import/preview:
     post:
       operationId: MarketplaceAdminController_previewCategoryImport
@@ -10897,7 +11870,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/categories/import/commit:
     post:
       operationId: MarketplaceAdminController_commitCategoryImport
@@ -10905,7 +11878,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/categories/{categoryId}:
     patch:
       operationId: MarketplaceAdminController_updateCategory
@@ -10918,7 +11891,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
     delete:
       operationId: MarketplaceAdminController_deleteCategory
       parameters:
@@ -10930,7 +11903,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/service-tenants:
     get:
       operationId: MarketplaceAdminController_serviceTenants
@@ -10938,14 +11911,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
     post:
       operationId: MarketplaceAdminController_createServiceTenant
       parameters: []
       responses:
         "201":
           description: ""
-      tags: *a56
+      tags: *a58
   /admin/marketplace/service-tenants/{tenantId}:
     patch:
       operationId: MarketplaceAdminController_updateServiceTenant
@@ -10958,7 +11931,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a56
+      tags: *a58
   /service-portal/profile:
     get:
       operationId: ServicePortalController_profile
@@ -10966,7 +11939,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a57
+      tags: &a59
         - ServicePortal
     patch:
       operationId: ServicePortalController_updateProfile
@@ -10974,7 +11947,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services:
     get:
       operationId: ServicePortalController_services
@@ -10982,14 +11955,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
     post:
       operationId: ServicePortalController_create
       parameters: []
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services/{serviceId}:
     patch:
       operationId: ServicePortalController_update
@@ -11002,7 +11975,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services/{serviceId}/availability:
     patch:
       operationId: ServicePortalController_availability
@@ -11015,7 +11988,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services/import/template:
     get:
       operationId: ServicePortalController_template
@@ -11023,7 +11996,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services/import/preview:
     post:
       operationId: ServicePortalController_previewImport
@@ -11031,7 +12004,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/services/import/commit:
     post:
       operationId: ServicePortalController_commitImport
@@ -11039,7 +12012,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/orders:
     get:
       operationId: ServicePortalController_orderList
@@ -11047,7 +12020,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/orders/{orderId}:
     get:
       operationId: ServicePortalController_order
@@ -11060,7 +12033,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/orders/{orderId}/transitions:
     post:
       operationId: ServicePortalController_transition
@@ -11073,7 +12046,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/vouchers/verify:
     post:
       operationId: ServicePortalController_verifyVoucher
@@ -11081,7 +12054,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/vouchers/redeem:
     post:
       operationId: ServicePortalController_redeemVoucher
@@ -11089,7 +12062,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/financial-summary:
     get:
       operationId: ServicePortalController_financialSummary
@@ -11097,7 +12070,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/settlements:
     get:
       operationId: ServicePortalController_settlements
@@ -11105,7 +12078,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a59
   /service-portal/request-realtime-ticket:
     post:
       operationId: ServicePortalController_issueTicket
@@ -11113,7 +12086,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a59
   /guest/marketplace/categories:
     get:
       operationId: GuestMarketplaceController_categories
@@ -11121,7 +12094,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a58
+      tags: &a60
         - GuestMarketplace
   /guest/marketplace/services:
     get:
@@ -11130,7 +12103,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/services/{serviceId}:
     get:
       operationId: GuestMarketplaceController_detail
@@ -11143,7 +12116,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/cart:
     get:
       operationId: GuestMarketplaceController_getCart
@@ -11151,21 +12124,21 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
     delete:
       operationId: GuestMarketplaceController_clearCart
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
     put:
       operationId: GuestMarketplaceController_syncCart
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/cart/items:
     post:
       operationId: GuestMarketplaceController_addCartItem
@@ -11173,7 +12146,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/cart/items/{itemId}:
     patch:
       operationId: GuestMarketplaceController_updateCartItem
@@ -11186,7 +12159,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
     delete:
       operationId: GuestMarketplaceController_removeCartItem
       parameters:
@@ -11198,7 +12171,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/cart/checkout:
     post:
       operationId: GuestMarketplaceController_checkoutCart
@@ -11206,7 +12179,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/checkout:
     post:
       operationId: GuestMarketplaceController_checkoutDirect
@@ -11214,7 +12187,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/orders:
     post:
       operationId: GuestMarketplaceController_createOrder
@@ -11222,14 +12195,14 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a58
+      tags: *a60
     get:
       operationId: GuestMarketplaceController_ordersList
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/orders/{orderId}:
     get:
       operationId: GuestMarketplaceController_order
@@ -11242,7 +12215,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/orders/{orderId}/payment-session:
     post:
       operationId: GuestMarketplaceController_paymentSession
@@ -11255,7 +12228,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a58
+      tags: *a60
   /guest/marketplace/orders/{orderId}/cancel:
     patch:
       operationId: GuestMarketplaceController_cancelOrder
@@ -11268,7 +12241,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a60
   /hotels/{hotelId}/marketplace/providers:
     get:
       operationId: HotelMarketplaceController_providers
@@ -11281,7 +12254,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a59
+      tags: &a61
         - HotelMarketplace
   /hotels/{hotelId}/marketplace/providers/{serviceTenantId}:
     put:
@@ -11300,7 +12273,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
     delete:
       operationId: HotelMarketplaceController_unlinkProvider
       parameters:
@@ -11317,7 +12290,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/orders:
     get:
       operationId: HotelMarketplaceController_list
@@ -11330,7 +12303,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/orders/{orderId}:
     get:
       operationId: HotelMarketplaceController_order
@@ -11348,7 +12321,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/orders/{orderId}/acknowledge:
     post:
       operationId: HotelMarketplaceController_acknowledge
@@ -11366,7 +12339,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/orders/{orderId}/issue-voucher:
     post:
       operationId: HotelMarketplaceController_issueVoucher
@@ -11384,7 +12357,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/orders/{orderId}/cancel:
     post:
       operationId: HotelMarketplaceController_cancel
@@ -11402,7 +12375,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/revenue:
     get:
       operationId: HotelMarketplaceController_revenue
@@ -11415,7 +12388,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/settlements:
     get:
       operationId: HotelMarketplaceController_settlements
@@ -11428,7 +12401,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/settlements/{settlementId}/settle:
     post:
       operationId: HotelMarketplaceController_settle
@@ -11446,7 +12419,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a61
   /hotels/{hotelId}/marketplace/settlements/settle-batch:
     post:
       operationId: HotelMarketplaceController_settleBatch
@@ -11459,7 +12432,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a61
   /guest/marketplace/orders/{orderId}/conversation:
     get:
       operationId: GuestMarketplaceConversationController_getConversation
@@ -11472,7 +12445,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a60
+      tags: &a62
         - GuestMarketplaceConversation
   /guest/marketplace/orders/{orderId}/conversation/messages:
     post:
@@ -11486,7 +12459,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a62
   /public/localmate/sessions:
     post:
       operationId: PublicLocalMateController_createSession
@@ -11494,7 +12467,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a61
+      tags: &a63
         - PublicLocalMate
   /public/localmate/session/active:
     get:
@@ -11503,7 +12476,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/proposals:
     post:
       operationId: PublicLocalMateController_listProposals
@@ -11511,7 +12484,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/proposals/{proposalKey}/select:
     post:
       operationId: PublicLocalMateController_selectProposal
@@ -11524,7 +12497,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/orders:
     post:
       operationId: PublicLocalMateController_createOrder
@@ -11532,7 +12505,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/candidates/{candidateKey}:
     get:
       operationId: PublicLocalMateController_getCandidate
@@ -11550,7 +12523,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/orders/{orderId}:
     get:
       operationId: PublicLocalMateController_getOrder
@@ -11563,7 +12536,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/orders/{orderId}/payment-session:
     post:
       operationId: PublicLocalMateController_createPaymentSession
@@ -11576,7 +12549,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/orders/{orderId}/conversation:
     get:
       operationId: PublicLocalMateController_getConversation
@@ -11589,7 +12562,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a63
   /public/localmate/orders/{orderId}/conversation/messages:
     post:
       operationId: PublicLocalMateController_sendMessage
@@ -11602,7 +12575,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a63
   /webhooks/stripe:
     post:
       operationId: StripeWebhookController_handleWebhook[0]
@@ -11610,7 +12583,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a62
+      tags: &a64
         - stripe-webhook
   /payments/webhook/stripe:
     post:
@@ -11619,7 +12592,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a64
   /localmate-admin/guides:
     post:
       operationId: LocalMateAdminController_createGuide
@@ -11702,7 +12675,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a63
+      tags: &a65
         - localmate-admin
     get:
       operationId: LocalMateAdminController_listGuides
@@ -11710,7 +12683,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/guides/{id}:
     get:
       operationId: LocalMateAdminController_getGuide
@@ -11723,7 +12696,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
     patch:
       operationId: LocalMateAdminController_updateGuide
       parameters:
@@ -11804,7 +12777,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/guides/{id}/orders:
     get:
       operationId: LocalMateAdminController_listGuideOrders
@@ -11817,7 +12790,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/guides/{id}/qualification:
     patch:
       operationId: LocalMateAdminController_updateQualification
@@ -11830,7 +12803,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/guides/{id}/telegram-pair:
     post:
       operationId: LocalMateAdminController_createTelegramPairingLink
@@ -11843,7 +12816,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/guides/{id}/telegram-disconnect:
     post:
       operationId: LocalMateAdminController_disconnectTelegram
@@ -11856,7 +12829,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/knowledge/tours:
     post:
       operationId: LocalMateAdminController_createTour
@@ -11920,14 +12893,14 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a63
+      tags: *a65
     get:
       operationId: LocalMateAdminController_listTours
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/knowledge/tours/{id}:
     patch:
       operationId: LocalMateAdminController_updateTour
@@ -11992,7 +12965,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
     delete:
       operationId: LocalMateAdminController_deleteTour
       parameters:
@@ -12004,7 +12977,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate-admin/pricing-config:
     get:
       operationId: LocalMateAdminController_getPricingConfig
@@ -12012,7 +12985,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
     patch:
       operationId: LocalMateAdminController_updatePricingConfig
       parameters: []
@@ -12033,7 +13006,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a63
+      tags: *a65
   /localmate/knowledge:
     get:
       operationId: LocalMateAiController_getKnowledge
@@ -12094,7 +13067,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: &a64
+      tags: &a66
         - localmate
     post:
       operationId: LocalMateAiController_queryKnowledge
@@ -12147,7 +13120,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: *a64
+      tags: *a66
   /localmate/ai/match:
     post:
       operationId: LocalMateAiController_matchLocalMates
@@ -12165,7 +13138,7 @@ paths:
           description: Invalid or missing knowledge API key
         "429":
           description: Knowledge request rate limit exceeded
-      tags: *a64
+      tags: *a66
   /localmate/guides/{guideCode}:
     get:
       operationId: LocalMateAiController_getGuideByCode
@@ -12178,7 +13151,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a64
+      tags: *a66
   /localmate/tours:
     get:
       operationId: LocalMateAiController_listTours
@@ -12203,7 +13176,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: *a64
+      tags: *a66
   /localmate/booking-candidate/{candidateKey}:
     get:
       operationId: LocalMateAiController_resolveBookingCandidate
@@ -12231,7 +13204,7 @@ paths:
           description: Validation failed or region mismatch
         "404":
           description: Guide or service not found
-      tags: *a64
+      tags: *a66
   /localmate/telegram/pair:
     post:
       operationId: LocalMateTelegramController_createPairingLink
@@ -12239,7 +13212,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a65
+      tags: &a67
         - localmate-telegram
   /localmate/telegram/disconnect:
     post:
@@ -12248,7 +13221,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a65
+      tags: *a67
   /localmate/telegram/status:
     get:
       operationId: LocalMateTelegramController_getStatus
@@ -12256,7 +13229,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a65
+      tags: *a67
   /hotels/{hotelId}/kbtt/connection:
     get:
       operationId: KbttController_get
@@ -12397,18 +13370,18 @@ paths:
                   - error
                   - message
                   - data
-        "401": &a66
+        "401": &a68
           description: Authentication required
-        "403": &a67
+        "403": &a69
           description: Hotel scope or business permission denied
-        "422": &a68
+        "422": &a70
           description: KBTT_AUTH_FAILED; sanitized provider authentication failure
-        "503": &a69
+        "503": &a71
           description: KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable
-      security: &a70
+      security: &a72
         - bearer: []
       summary: View saved hotel KBTT connection; never contacts provider
-      tags: &a71
+      tags: &a73
         - hotel-kbtt
     put:
       operationId: KbttController_connect
@@ -12570,13 +13543,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Authenticate and save encrypted hotel credentials only after success
-      tags: *a71
+      tags: *a73
     delete:
       operationId: KbttController_disconnect
       parameters:
@@ -12716,14 +13689,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Clear local tokens and saved credentials immediately; revoke BCA token
         in background with at most two retries 10 seconds apart
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/connection/check:
     post:
       operationId: KbttController_check
@@ -12864,14 +13837,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Manually authenticate saved credentials; refresh near expiry, otherwise
         re-login
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/reconciliation/session:
     post:
       operationId: KbttController_ensureReconciliationSession
@@ -12915,14 +13888,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: "Prepare BCA read session: reuse valid token or refresh near expiry;
         never logs in using saved passwords or submits guests"
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/reconciliation:
     get:
       operationId: KbttController_getReconciliation
@@ -13007,22 +13980,22 @@ paths:
                             - canRetry
                             - draftPayload
                           properties:
-                            occupantId: &a72
+                            occupantId: &a74
                               type: string
                               nullable: true
-                            stayId: *a72
-                            roomId: *a72
-                            roomNumber: *a72
-                            groupCode: *a72
-                            identityNumber: *a72
-                            nationality: *a72
-                            checkedInAt: *a72
-                            plannedCheckOutAt: *a72
-                            checkedOutAt: *a72
-                            reason: *a72
-                            bcaRecordId: *a72
-                            declarationStatus: *a72
-                            providerMessage: *a72
+                            stayId: *a74
+                            roomId: *a74
+                            roomNumber: *a74
+                            groupCode: *a74
+                            identityNumber: *a74
+                            nationality: *a74
+                            checkedInAt: *a74
+                            plannedCheckOutAt: *a74
+                            checkedOutAt: *a74
+                            reason: *a74
+                            bcaRecordId: *a74
+                            declarationStatus: *a74
+                            providerMessage: *a74
                             id:
                               type: string
                             source:
@@ -13054,7 +14027,7 @@ paths:
                               type: object
                               additionalProperties: true
                               nullable: true
-                      checkedAt: *a72
+                      checkedAt: *a74
                       range:
                         type: object
                         additionalProperties: false
@@ -13075,7 +14048,7 @@ paths:
                           - VIETNAMESE
                           - FOREIGN
                         properties:
-                          VIETNAMESE: &a73
+                          VIETNAMESE: &a75
                             type: object
                             additionalProperties: false
                             required:
@@ -13092,7 +14065,7 @@ paths:
                                   - NOT_CONNECTED
                                   - NEEDS_LOGIN
                                   - INCOMPLETE
-                              checkedAt: *a72
+                              checkedAt: *a74
                               error:
                                 type: object
                                 nullable: true
@@ -13105,21 +14078,21 @@ paths:
                                     type: string
                                   message:
                                     type: string
-                          FOREIGN: *a73
+                          FOREIGN: *a75
                 required:
                   - status
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Reconcile in-house guests against BOTH BCA sources; provider failures
         suspend the session, retry reads twice 10 seconds apart, then clear and
         revoke it; never logs in or imports guests
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/daily-movements:
     get:
       operationId: KbttController_getDailyMovements
@@ -13132,13 +14105,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Get daily arrivals or departures movement projection
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations:
     get:
       operationId: KbttController_listDeclarations
@@ -13203,13 +14176,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: List active occupants and local background delivery status
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations/{occupantId}:
     get:
       operationId: KbttController_getDeclaration
@@ -13227,13 +14200,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Get occupant profile and latest KBTT declaration
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/draft:
     put:
       operationId: KbttController_saveDraft
@@ -13251,13 +14224,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Create or update KBTT declaration draft
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/submit:
     post:
       operationId: KbttController_submit
@@ -13275,13 +14248,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Start immediate background BCA delivery for a validated declaration
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/clear:
     post:
       operationId: KbttController_clearDeclaration
@@ -13299,14 +14272,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Clear or resolve a failed declaration (mark submitted, dismiss, or
         delete)
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/catalogs:
     get:
       operationId: KbttController_listCatalogByQuery
@@ -13324,13 +14297,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: List cached KBTT reference catalog items by query
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/catalogs/{kind}:
     get:
       operationId: KbttController_listCatalog
@@ -13355,13 +14328,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: List cached KBTT reference catalog items
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/catalogs/sync:
     post:
       operationId: KbttController_syncCatalogByBody
@@ -13374,14 +14347,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Manually synchronize a reference catalog from provider into local cache
         by payload
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/catalogs/{kind}/sync:
     post:
       operationId: KbttController_syncCatalog
@@ -13406,13 +14379,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Manually synchronize a reference catalog from provider into local cache
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit/enabled:
     get:
       operationId: KbttController_getAutoSubmitEnabled
@@ -13454,13 +14427,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Read the hotel automatic BCA delivery switch without contacting BCA
-      tags: *a71
+      tags: *a73
     put:
       operationId: KbttController_updateAutoSubmitEnabled
       parameters:
@@ -13513,14 +14486,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Enable or pause hotel automatic BCA delivery without changing its
         schedule
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit:
     get:
       operationId: KbttController_getAutoSubmitConfig
@@ -13533,14 +14506,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Get KBTT auto-submit fixed 12:00/21:00 (Asia/Ho_Chi_Minh) schedule
         configuration and recent runs
-      tags: *a71
+      tags: *a73
     put:
       operationId: KbttController_updateAutoSubmitConfig
       parameters:
@@ -13570,14 +14543,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Update KBTT auto-submit enabled switch; custom autoSubmitTime is
         retired (fixed 12:00 and 21:00 Asia/Ho_Chi_Minh)
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit/test:
     post:
       operationId: KbttController_testAutoSubmit
@@ -13590,13 +14563,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Trigger a test execution of KBTT auto-submit (defaults to dryRun=true)
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit/telegram-test:
     post:
       operationId: KbttController_testTelegram
@@ -13609,13 +14582,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit/summary:
     post:
       operationId: KbttController_sendAutoSubmitSummary
@@ -13628,13 +14601,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/declarations/batch-summary:
     post:
       operationId: KbttController_sendDeclarationsBatchSummary
@@ -13647,13 +14620,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/auto-submit/schedule:
     post:
       operationId: KbttController_scheduleAutoSubmit
@@ -13666,13 +14639,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Schedule one KBTT auto-submit in 5 seconds
-      tags: *a71
+      tags: *a73
     delete:
       operationId: KbttController_cancelScheduledAutoSubmit
       parameters:
@@ -13684,13 +14657,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: Cancel the pending one-shot KBTT auto-submit
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/dev/reset-declarations:
     post:
       operationId: KbttController_devResetDeclarations
@@ -13703,14 +14676,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: "[DEV] Reset all hotel declarations to DRAFT and optionally generate
         new identity numbers"
-      tags: *a71
+      tags: *a73
   /hotels/{hotelId}/kbtt/dev/update-occupants:
     post:
       operationId: KbttController_devUpdateOccupants
@@ -13723,14 +14696,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a66
-        "403": *a67
-        "422": *a68
-        "503": *a69
-      security: *a70
+        "401": *a68
+        "403": *a69
+        "422": *a70
+        "503": *a71
+      security: *a72
       summary: "[DEV] Intervene in DB to update occupant document numbers / details
         and optionally reset to DRAFT"
-      tags: *a71
+      tags: *a73
   /api/v1/channel-manager/admin/overview:
     get:
       operationId: ChannelManagerController_getAdminOverview
@@ -13738,7 +14711,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a74
+      tags: &a76
         - channel-manager
   /api/v1/channel-manager/hotels/{hotelId}/connections:
     get:
@@ -13752,7 +14725,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
     post:
       operationId: ChannelManagerController_createConnection
       parameters:
@@ -13764,7 +14737,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/connections/{id}:
     delete:
       operationId: ChannelManagerController_deleteConnection
@@ -13782,7 +14755,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/inventory:
     get:
       operationId: ChannelManagerController_getInventory
@@ -13916,7 +14889,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions:
     post:
       operationId: ChannelManagerController_updateRestrictions
@@ -13979,7 +14952,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/inventory/availability:
     post:
       operationId: ChannelManagerController_updateAvailability
@@ -14042,7 +15015,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update:
     post:
       operationId: ChannelManagerController_bulkUpdate
@@ -14105,7 +15078,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/ical/{token}.ics:
     get:
       operationId: ChannelManagerController_getIcalFeed[0]
@@ -14118,7 +15091,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/ical/{token}:
     get:
       operationId: ChannelManagerController_getIcalFeed[1]
@@ -14131,7 +15104,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now:
     post:
       operationId: ChannelManagerController_syncNow
@@ -14149,7 +15122,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/sync-content:
     post:
       operationId: ChannelManagerController_syncChannexContent
@@ -14162,7 +15135,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/push-ari:
     post:
       operationId: ChannelManagerController_pushChannexAri
@@ -14225,7 +15198,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed:
     post:
       operationId: ChannelManagerController_pollChannexFeed
@@ -14238,7 +15211,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/channex/webhook:
     post:
       operationId: ChannelManagerController_channexWebhook
@@ -14252,7 +15225,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/recover:
     post:
       operationId: ChannelManagerController_recoverChannexBookings
@@ -14265,7 +15238,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications:
     get:
       operationId: ChannelManagerController_getPendingChannexModifications
@@ -14278,7 +15251,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve:
     post:
       operationId: ChannelManagerController_resolveChannexModification
@@ -14296,7 +15269,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/doctor:
     get:
       operationId: ChannelManagerController_runChannexDoctor
@@ -14309,7 +15282,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/mappings:
     get:
       operationId: ChannelManagerController_getChannexMappings
@@ -14322,7 +15295,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels:
     get:
       operationId: ChannelManagerController_getChannexChannels
@@ -14335,7 +15308,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
     post:
       operationId: ChannelManagerController_createChannexChannel
       parameters:
@@ -14347,7 +15320,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare:
     post:
       operationId: ChannelManagerController_prepareChannexChannel
@@ -14360,7 +15333,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate:
     post:
       operationId: ChannelManagerController_activateChannexChannel
@@ -14378,7 +15351,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate:
     post:
       operationId: ChannelManagerController_deactivateChannexChannel
@@ -14396,7 +15369,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}:
     get:
       operationId: ChannelManagerController_getChannexChannel
@@ -14414,7 +15387,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
     put:
       operationId: ChannelManagerController_updateChannexChannel
       parameters:
@@ -14431,7 +15404,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
     delete:
       operationId: ChannelManagerController_deleteChannexChannel
       parameters:
@@ -14448,7 +15421,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync:
     post:
       operationId: ChannelManagerController_syncChannexChannel
@@ -14466,7 +15439,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/channel-session:
     post:
       operationId: ChannelManagerController_createChannexChannelSession
@@ -14479,7 +15452,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking:
     post:
       operationId: ChannelManagerController_simulateBooking
@@ -14492,7 +15465,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel:
     post:
       operationId: ChannelManagerController_cancelSimulatedBooking
@@ -14505,7 +15478,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings:
     get:
       operationId: ChannelManagerController_getSimulatedBookings
@@ -14518,7 +15491,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
   /api/v1/channel-manager/hotels/{hotelId}/channex/config:
     get:
       operationId: ChannelManagerController_getChannexConfig
@@ -14531,7 +15504,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a74
+      tags: *a76
     post:
       operationId: ChannelManagerController_configureChannexProperty
       parameters:
@@ -14543,7 +15516,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a74
+      tags: *a76
   /channel-manager/direct-booking/holds:
     post:
       operationId: DirectBookingController_createHold[0]
@@ -14551,7 +15524,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a75
+      tags: &a77
         - channel-manager-direct-booking
   /api/v1/channel-manager/direct-booking/holds:
     post:
@@ -14560,7 +15533,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/holds/{id}/confirm:
     post:
       operationId: DirectBookingController_confirmHold[0]
@@ -14568,7 +15541,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/holds/confirm:
     post:
       operationId: DirectBookingController_confirmHold[1]
@@ -14576,7 +15549,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/holds/{id}/confirm:
     post:
       operationId: DirectBookingController_confirmHold[2]
@@ -14584,7 +15557,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/holds/confirm:
     post:
       operationId: DirectBookingController_confirmHold[3]
@@ -14592,7 +15565,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/holds/{id}/release:
     post:
       operationId: DirectBookingController_releaseHold[0]
@@ -14600,7 +15573,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/holds/release:
     post:
       operationId: DirectBookingController_releaseHold[1]
@@ -14608,7 +15581,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/holds/{id}/release:
     post:
       operationId: DirectBookingController_releaseHold[2]
@@ -14616,7 +15589,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/holds/release:
     post:
       operationId: DirectBookingController_releaseHold[3]
@@ -14624,7 +15597,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/status:
     get:
       operationId: DirectBookingController_getStatus[0]
@@ -14632,7 +15605,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/status:
     get:
       operationId: DirectBookingController_getStatus[1]
@@ -14640,7 +15613,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a75
+      tags: *a77
   /channel-manager/direct-booking/catalog-export:
     post:
       operationId: DirectBookingController_exportCatalog[0]
@@ -14648,7 +15621,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /api/v1/channel-manager/direct-booking/catalog-export:
     post:
       operationId: DirectBookingController_exportCatalog[1]
@@ -14656,7 +15629,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a75
+      tags: *a77
   /hotels/{hotelId}/housekeeping/scope:
     get:
       operationId: HousekeepingController_getScope
@@ -14669,7 +15642,7 @@ paths:
       responses:
         "200":
           description: Phạm vi buồng phòng hiệu lực
-      tags: &a76
+      tags: &a78
         - housekeeping
   /hotels/housekeeping/rooms/by-qr/{qrCode}:
     get:
@@ -14683,7 +15656,7 @@ paths:
       responses:
         "200":
           description: Trạng thái phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/rooms/{roomId}:
     get:
       operationId: HousekeepingController_getRoom
@@ -14701,7 +15674,7 @@ paths:
       responses:
         "200":
           description: Trạng thái phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks:
     get:
       operationId: HousekeepingController_listTasks
@@ -14754,7 +15727,7 @@ paths:
       responses:
         "200":
           description: Danh sách công việc buồng phòng
-      tags: *a76
+      tags: *a78
     post:
       operationId: HousekeepingController_createTask
       parameters:
@@ -14774,7 +15747,7 @@ paths:
       responses:
         "201":
           description: Đã tạo công việc buồng phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/summary:
     get:
       operationId: HousekeepingController_getTasksSummary
@@ -14787,7 +15760,7 @@ paths:
       responses:
         "200":
           description: Tổng quan công việc buồng phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}:
     get:
       operationId: HousekeepingController_getTaskDetail
@@ -14805,7 +15778,7 @@ paths:
       responses:
         "200":
           description: Chi tiết công việc buồng phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/claim:
     post:
       operationId: HousekeepingController_claimTask
@@ -14832,7 +15805,7 @@ paths:
       responses:
         "200":
           description: Đã nhận công việc dọn phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/start:
     post:
       operationId: HousekeepingController_startTask
@@ -14859,7 +15832,7 @@ paths:
       responses:
         "200":
           description: Đã bắt đầu công việc dọn phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/block:
     post:
       operationId: HousekeepingController_blockTask
@@ -14892,7 +15865,7 @@ paths:
       responses:
         "200":
           description: Đã tạm dừng công việc dọn phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/complete:
     post:
       operationId: HousekeepingController_completeTask
@@ -14921,7 +15894,7 @@ paths:
       responses:
         "200":
           description: Đã hoàn thành công việc và cập nhật phòng AVAILABLE
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/reopen:
     post:
       operationId: HousekeepingController_reopenTask
@@ -14950,7 +15923,7 @@ paths:
       responses:
         "200":
           description: Đã mở lại công việc dọn phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/notifications:
     get:
       operationId: HousekeepingController_listNotifications
@@ -14977,7 +15950,7 @@ paths:
       responses:
         "200":
           description: Danh sách thông báo buồng phòng
-      tags: *a76
+      tags: *a78
   /hotels/{hotelId}/housekeeping/notifications/{notificationId}/read:
     patch:
       operationId: HousekeepingController_markNotificationRead
@@ -14995,911 +15968,7 @@ paths:
       responses:
         "200":
           description: Đã đánh dấu thông báo đã đọc
-      tags: *a76
-  /auth/scanner/account/authorize:
-    post:
-      operationId: ScannerAuthController_authorize
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                port:
-                  type: integer
-                  minimum: 1024
-                  maximum: 65535
-                  example: 45678
-                  description: Cổng loopback cục bộ của Windows Scanner
-                state:
-                  type: string
-                  pattern: ^[A-Za-z0-9_-]{8,255}$
-                  description: Chuỗi trạng thái chống CSRF
-                challenge:
-                  type: string
-                  pattern: ^[A-Za-z0-9_-]{43}$
-                  description: PKCE S256 code challenge
-                trustedConsent:
-                  type: boolean
-                  default: false
-                  description: Cấp quyền tin cậy máy tính quét này
-              required:
-                - port
-                - state
-                - challenge
-      responses:
-        "200":
-          description: Bao phản hồi cấp mã xác thực scanner
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Cấp mã xác thực scanner thành công
-                  data:
-                    type: object
-                    properties:
-                      code:
-                        type: string
-                        example: auth_code_xyz
-                      redirectUrl:
-                        type: string
-                        example: http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=...
-                      consentProof:
-                        type: string
-                        description: Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền.
-                    required:
-                      - code
-                      - redirectUrl
-                      - consentProof
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      security:
-        - bearer: []
-      tags: &a77
-        - scanner-auth
-  /auth/scanner/account/exchange:
-    post:
-      operationId: ScannerAuthController_exchange
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                code:
-                  type: string
-                  example: auth_code_xyz
-                verifier:
-                  type: string
-                  pattern: ^[A-Za-z0-9._~-]{43,128}$
-              required:
-                - code
-                - verifier
-      responses:
-        "200":
-          description: Bao phản hồi đổi mã scanner lấy token
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Đổi mã scanner lấy token thành công
-                  data:
-                    type: object
-                    properties:
-                      accessToken:
-                        type: string
-                      refreshToken:
-                        type: string
-                      accessTokenExpiresAt:
-                        type: integer
-                        description: Thời điểm hết hạn, mili giây Unix.
-                      email:
-                        type: string
-                        format: email
-                    required:
-                      - accessToken
-                      - refreshToken
-                      - accessTokenExpiresAt
-                      - email
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      tags: *a77
-  /auth/scanner/account/refresh:
-    post:
-      operationId: ScannerAuthController_refresh
-      parameters:
-        - name: idempotency-key
-          required: true
-          in: header
-          schema:
-            type: string
-        - name: Idempotency-Key
-          in: header
-          description: Khóa tránh trùng lặp khi retry refresh token (tối đa 64 ký tự)
-          required: false
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                refreshToken:
-                  type: string
-                  example: vsr_refresh_token_xyz
-                idempotencyKey:
-                  type: string
-                  example: idemp_123
-              required:
-                - refreshToken
-      responses:
-        "200":
-          description: Bao phản hồi làm mới token scanner
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Làm mới token scanner thành công
-                  data:
-                    type: object
-                    properties:
-                      accessToken:
-                        type: string
-                      refreshToken:
-                        type: string
-                      accessTokenExpiresAt:
-                        type: integer
-                        description: Thời điểm hết hạn, mili giây Unix.
-                      email:
-                        type: string
-                        format: email
-                    required:
-                      - accessToken
-                      - refreshToken
-                      - accessTokenExpiresAt
-                      - email
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      tags: *a77
-  /auth/scanner/account:
-    delete:
-      operationId: ScannerAuthController_logout
-      parameters: []
-      responses:
-        "200":
-          description: Bao phản hồi đăng xuất scanner
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Đăng xuất tài khoản scanner thành công
-                  data:
-                    type: object
-                    properties:
-                      success:
-                        type: boolean
-                        example: true
-                    required:
-                      - success
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      security:
-        - bearer: []
-      tags: *a77
-  /auth/scanner/account/web-ticket:
-    post:
-      operationId: ScannerAuthController_createWebTicket
-      parameters: []
-      responses:
-        "200":
-          description: Bao phản hồi tạo vé khôi phục phiên web
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Tạo vé khôi phục phiên web thành công
-                  data:
-                    type: object
-                    properties:
-                      url:
-                        type: string
-                        description: URL VietSage với vé khôi phục dùng một lần trong fragment.
-                    required:
-                      - url
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      security:
-        - bearer: []
-      tags: *a77
-  /auth/scanner/account/restore:
-    post:
-      operationId: ScannerAuthController_restore
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                ticket:
-                  type: string
-                  example: ticket_xyz
-                consentProof:
-                  type: string
-                  minLength: 1
-                  maxLength: 512
-              required:
-                - ticket
-                - consentProof
-      responses:
-        "200":
-          description: Bao phản hồi khôi phục phiên web từ scanner
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  status:
-                    type: number
-                    example: 200
-                  error:
-                    type: object
-                    nullable: true
-                    additionalProperties: true
-                    example: null
-                  message:
-                    type: string
-                    example: Khôi phục phiên web từ scanner thành công
-                  data:
-                    type: object
-                    properties:
-                      accessToken:
-                        type: string
-                      refreshToken:
-                        type: string
-                      accessTokenExpiresAt:
-                        type: integer
-                        description: Thời điểm hết hạn, mili giây Unix.
-                      email:
-                        type: string
-                        format: email
-                      userId:
-                        type: string
-                      roleId:
-                        type: string
-                    required:
-                      - accessToken
-                      - refreshToken
-                      - accessTokenExpiresAt
-                      - email
-                      - userId
-                      - roleId
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-      tags: *a77
-  /biometric-workstations/enroll:
-    post:
-      operationId: BiometricWorkstationsController_enroll
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                code:
-                  type: string
-                  description: Mã kết nối trạm quét
-                verifier:
-                  type: string
-                  description: Mã xác thực PKCE S256 verifier (43-128 ký tự)
-              required:
-                - code
-                - verifier
-      responses:
-        "201":
-          description: Đăng ký trạm quét thành công, trả về chứng thực bền vững
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  token:
-                    type: string
-                    description: Mã token trạm quét bền vững
-                  hotelId:
-                    type: string
-                    description: ID khách sạn được ủy quyền
-                  workstationId:
-                    type: string
-                    description: ID trạm quét
-        "400":
-          description: Dữ liệu đăng ký không hợp lệ
-        "404":
-          description: Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng
-        "409":
-          description: Khách sạn đã có trạm máy quét
-      summary: Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier
-      tags: *a51
-  /biometric-workstations/current:
-    delete:
-      operationId: BiometricWorkstationsController_revokeCurrent
-      parameters:
-        - name: authorization
-          required: true
-          in: header
-          schema:
-            type: string
-      responses:
-        "200":
-          description: Thu hồi thành công
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  revoked:
-                    type: boolean
-                  workstationId:
-                    type: string
-                  hotelId:
-                    type: string
-        "401":
-          description: Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi
-      security:
-        - bearer: []
-      summary: Thu hồi kết nối trạm sinh trắc học hiện tại
-      tags: *a51
-  /auth/scanner/account/login:
-    post:
-      operationId: ScannerAuthController_login
-      parameters: []
-      responses:
-        "200":
-          description: ""
-      tags:
-        - scanner-auth
-  /auth/scanner/account/context:
-    get:
-      operationId: ScannerAuthController_context
-      parameters: []
-      responses:
-        "200":
-          description: ""
-      security:
-        - bearer: []
-      tags:
-        - scanner-auth
-  /auth/scanner/account/workstation/bind:
-    post:
-      operationId: BiometricWorkstationsController_bindForAccount
-      parameters: []
-      responses:
-        "201":
-          description: ""
-      security:
-        - bearer: []
-      summary: Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop
-      tags:
-        - biometric-workstations
-  /camera-events/batch:
-    post:
-      operationId: CameraController_ingestBatch
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                events:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      eventId:
-                        type: string
-                      cameraId:
-                        type: string
-                      occurredAt:
-                        type: string
-                      direction:
-                        type: string
-                        enum:
-                          - IN
-                          - OUT
-                          - APPEARANCE
-                          - UNKNOWN
-                      type:
-                        type: string
-                      delta:
-                        type: number
-                    required:
-                      - eventId
-                      - cameraId
-                      - occurredAt
-              required:
-                - events
-      responses:
-        "201":
-          description: Ghi nhận đợt sự kiện thành công
-        "401":
-          description: Thông tin kết nối trạm camera không hợp lệ
-      summary: Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống)
-      tags:
-        - camera
-  /camera-inventory/sync:
-    post:
-      operationId: CameraController_syncInventory
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required:
-                - cameras
-              properties:
-                cameras:
-                  type: array
-                  maxItems: 500
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required:
-                      - cameraId
-                      - name
-                      - status
-                    properties:
-                      cameraId:
-                        type: string
-                        minLength: 1
-                        maxLength: 80
-                      name:
-                        type: string
-                        minLength: 1
-                        maxLength: 120
-                      status:
-                        type: string
-                        enum:
-                          - RUNNING
-                          - CONNECTING
-                          - STOPPED
-                          - ERROR
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - success
-                properties:
-                  success:
-                    type: boolean
-        "401":
-          description: Thông tin kết nối trạm camera không hợp lệ
-      security:
-        - workstation: []
-      summary: Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối
-      tags:
-        - camera
-  /hotels/{hotelId}/camera/events:
-    get:
-      operationId: CameraController_getSummary
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      security:
-        - bearer: []
-      summary: Thống kê lượt camera và danh sách sự kiện
-      tags:
-        - camera
-  /hotels/{hotelId}/cameras:
-    get:
-      operationId: CameraController_listCameras
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  type: object
-                  required:
-                    - id
-                    - code
-                    - name
-                    - assignment
-                    - roomId
-                    - connectionStatus
-                  properties:
-                    id:
-                      type: string
-                    hotelId:
-                      type: string
-                    code:
-                      type: string
-                    name:
-                      type: string
-                    status:
-                      type: string
-                    zone:
-                      type: string
-                      nullable: true
-                    roomId:
-                      type: string
-                      nullable: true
-                    assignment:
-                      type: string
-                      enum:
-                        - UNASSIGNED
-                        - AREA
-                        - ROOM
-                    connectionStatus:
-                      type: string
-                      nullable: true
-                      enum:
-                        - RUNNING
-                        - CONNECTING
-                        - STOPPED
-                        - ERROR
-                        - OFFLINE
-                    lastSeenAt:
-                      type: string
-                      format: date-time
-                      nullable: true
-                    createdAt:
-                      type: string
-                      format: date-time
-                    updatedAt:
-                      type: string
-                      format: date-time
-                    room:
-                      type: object
-                      nullable: true
-                      properties:
-                        id:
-                          type: string
-                        roomNumber:
-                          type: string
-                        code:
-                          type: string
-                          nullable: true
-      security:
-        - bearer: []
-      summary: Danh sách cấu hình camera
-      tags:
-        - camera
-    patch:
-      operationId: CameraController_assignRooms
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required:
-                - assignments
-              properties:
-                assignments:
-                  type: array
-                  minItems: 1
-                  maxItems: 500
-                  items:
-                    type: object
-                    additionalProperties: false
-                    required:
-                      - cameraId
-                      - assignment
-                      - roomId
-                    properties:
-                      cameraId:
-                        type: string
-                        minLength: 1
-                        maxLength: 80
-                      assignment:
-                        type: string
-                        enum:
-                          - UNASSIGNED
-                          - AREA
-                          - ROOM
-                      roomId:
-                        type: string
-                        nullable: true
-                        minLength: 1
-                        maxLength: 80
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - updated
-                properties:
-                  updated:
-                    type: integer
-      security:
-        - bearer: []
-      summary: Lưu gán phòng hoặc khu vực chung cho các camera
-      tags:
-        - camera
-    post:
-      operationId: CameraController_registerCamera
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "201":
-          description: ""
-      security:
-        - bearer: []
-      summary: Thêm hoặc cập nhật camera
-      tags:
-        - camera
-  /hotels/{hotelId}/cameras/{cameraId}:
-    delete:
-      operationId: CameraController_deleteCamera
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: cameraId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      security:
-        - bearer: []
-      summary: Xóa cấu hình camera
-      tags:
-        - camera
-  /hotels/{hotelId}/cameras/{cameraId}/live-sessions:
-    post:
-      operationId: CameraController_createLiveSession
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: cameraId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "201":
-          description: ""
-      security:
-        - bearer: []
-      summary: Tạo phiên xem trực tiếp camera qua WebRTC
-      tags:
-        - camera
-  /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}:
-    get:
-      operationId: CameraController_getLiveSession
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: cameraId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      security:
-        - bearer: []
-      summary: Lấy trạng thái và answer SDP của phiên xem trực tiếp
-      tags:
-        - camera
-    delete:
-      operationId: CameraController_closeLiveSession
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: cameraId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      security:
-        - bearer: []
-      summary: Đóng phiên xem trực tiếp camera
-      tags:
-        - camera
-  /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew:
-    post:
-      operationId: CameraController_renewLiveSession
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: cameraId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "201":
-          description: ""
-      security:
-        - bearer: []
-      summary: Gia hạn thời gian sống của phiên xem trực tiếp
-      tags:
-        - camera
-  /camera-live/station/sessions:
-    get:
-      operationId: CameraController_getStationLiveSessions
-      parameters: []
-      responses:
-        "200":
-          description: ""
-      security:
-        - workstation: []
-      summary: Trạm lấy danh sách phiên xem camera trực tiếp mong muốn
-      tags:
-        - camera
-  /camera-live/station/sessions/{sessionId}/answer:
-    post:
-      operationId: CameraController_submitStationAnswer
-      parameters:
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      security:
-        - workstation: []
-      summary: Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera
-      tags:
-        - camera
+      tags: *a78
 info:
   title: VietSage Auth Service API
   description: HTTP API contract for auth, rbac, and hotel-users modules

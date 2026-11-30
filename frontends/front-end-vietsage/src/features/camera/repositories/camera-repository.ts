@@ -5,6 +5,7 @@ import type {
   AssignCameraRoomsResponse,
   CameraEventsQuery,
   CameraLiveSessionResponse,
+  CameraPhotoTicketResponse,
   CameraSummaryResponse,
   ConfiguredCamera,
 } from "../types/camera-contract";
@@ -125,6 +126,18 @@ export const cameraRepository = {
     const response = await requestInternalApiEnvelope<{ success: boolean }>(
       `/api/owner/hotels/${encodeURIComponent(hotelId)}/cameras/${encodeURIComponent(cameraId)}/live-session?sessionId=${encodeURIComponent(sessionId)}`,
       { method: "DELETE", signal },
+    );
+    return response.data;
+  },
+
+  async createPhotoTicket(
+    hotelId: string,
+    eventId: string,
+    signal?: AbortSignal,
+  ): Promise<CameraPhotoTicketResponse> {
+    const response = await requestInternalApiEnvelope<CameraPhotoTicketResponse>(
+      `/api/owner/hotels/${encodeURIComponent(hotelId)}/camera/events/${encodeURIComponent(eventId)}/photo-ticket`,
+      { method: "POST", signal },
     );
     return response.data;
   },

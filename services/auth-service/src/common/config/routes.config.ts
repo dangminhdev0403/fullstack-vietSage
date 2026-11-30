@@ -17,6 +17,7 @@ export const PUBLIC_PATTERNS = [
   // CameraController validates the enrolled workstation bearer credential.
   "/camera-inventory/sync",
   "/camera-live/station/sessions",
+  "/camera-events/photo-tickets/redeem",
   // Bypass global JWT because they are protected by LocalmateKnowledgeKeyGuard
   "/localmate/knowledge",
   "/localmate/tours",

@@ -49,5 +49,12 @@ export const cameraResource = createResource<Scope>()({
       }: ResourceMutationContext<Scope, AssignCameraRoomsPayload>) =>
         cameraRepository.assignRooms(scope.hotelId, variables),
     }),
+    createPhotoTicket: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, { eventId: string }>) =>
+        cameraRepository.createPhotoTicket(scope.hotelId, variables.eventId),
+    }),
   },
 });
