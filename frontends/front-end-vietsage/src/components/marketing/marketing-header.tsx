@@ -161,8 +161,10 @@ function isActivePath(pathname: string | null | undefined, href: string) {
   return normalizedPath === normalizedHref || normalizedPath.startsWith(`${normalizedHref}/`);
 }
 
+const DEFAULT_ACCOUNT_ACTION = { label: "Đăng nhập", href: "/dangnhap" };
+
 export function MarketingHeader({
-  accountAction = { label: "Đăng nhập", href: "/dangnhap" },
+  accountAction = DEFAULT_ACCOUNT_ACTION,
   locale = "vi",
   onLocaleChange,
 }: {
@@ -206,7 +208,7 @@ export function MarketingHeader({
                   session.activeRoleCode ? [session.activeRoleCode] : [],
                 );
           setCurrentAccountAction({
-            label: session.activeRoleCode === "guest" ? t.guestExp : t.dashboard,
+            label: session.activeRoleCode === "guest" ? "guest" : "dashboard",
             href: defaultPath,
           });
         }
@@ -216,7 +218,7 @@ export function MarketingHeader({
     return () => {
       isMounted = false;
     };
-  }, [accountAction, t.guestExp, t.dashboard]);
+  }, [accountAction.href]);
 
   const accountLabel =
     currentAccountAction.href === "/dangnhap"
@@ -274,7 +276,7 @@ export function MarketingHeader({
       >
         <Link
           href="/"
-          className="vs-mkt-brand flex shrink-0 flex-col items-start justify-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ba8c2f]"
+          className="vs-mkt-brand flex shrink-0 flex-col items-start justify-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7A45B]"
         >
           <VietSageBrand
             priority
@@ -282,7 +284,7 @@ export function MarketingHeader({
             markClassName="h-6 w-6 sm:h-7 sm:w-7"
             wordmarkClassName="h-4 w-auto sm:h-5"
           />
-          <span className="mt-1 px-1 block text-xs font-medium tracking-tight text-[#627064] transition-colors group-hover:text-[#825916]">
+          <span className="mt-1 px-1 block text-xs font-medium tracking-tight text-[#65736A] transition-colors group-hover:text-[#2E7D5B]">
             {t.brandSubtitle}
           </span>
         </Link>
@@ -303,7 +305,7 @@ export function MarketingHeader({
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {isAuthenticated ? (
             <Link
-              className="vs-mkt-primary-btn hidden shrink-0 whitespace-nowrap rounded-full bg-gradient-to-r from-[#825916] via-[#9e7120] to-[#ba8c2f] px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white shadow-md shadow-[#825916]/20 transition-all hover:brightness-105 hover:shadow-lg hover:shadow-[#825916]/30 sm:inline-flex items-center gap-1.5"
+              className="vs-mkt-primary-btn hidden shrink-0 whitespace-nowrap rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white shadow-md shadow-[#B88945]/25 ring-1 ring-[#E8D5A7]/60 transition-all hover:bg-[#9C7135] hover:shadow-lg hover:shadow-[#9C7135]/30 sm:inline-flex items-center gap-1.5"
               href={currentAccountAction.href}
             >
               <span>{accountLabel}</span>
@@ -317,7 +319,7 @@ export function MarketingHeader({
                 {accountLabel}
               </Link>
               <a
-                className="vs-mkt-primary-btn hidden shrink-0 whitespace-nowrap rounded-full bg-gradient-to-r from-[#825916] via-[#9e7120] to-[#ba8c2f] px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white shadow-md shadow-[#825916]/20 transition-all hover:brightness-105 hover:shadow-lg hover:shadow-[#825916]/30 md:inline-flex"
+                className="vs-mkt-primary-btn hidden shrink-0 whitespace-nowrap rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-3.5 py-1.5 sm:px-4 sm:py-2 text-xs sm:text-sm font-bold text-white shadow-md shadow-[#B88945]/25 ring-1 ring-[#E8D5A7]/60 transition-all hover:bg-[#9C7135] hover:shadow-lg hover:shadow-[#9C7135]/30 md:inline-flex"
                 href={REQUEST_DEMO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -331,20 +333,20 @@ export function MarketingHeader({
           <div className="relative shrink-0" ref={langMenuRef}>
             <button
               type="button"
-              className="inline-flex h-9 sm:h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-[#123d2a]/20 bg-white/95 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#123d2a] shadow-sm backdrop-blur-md transition-all hover:border-[#b8872f] hover:bg-white hover:shadow-md hover:ring-2 hover:ring-[#b8872f]/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b8872f] cursor-pointer"
+              className="inline-flex h-9 sm:h-10 shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-[#C7A45B]/55 bg-[#F8F5EC]/95 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#193B30] shadow-xs backdrop-blur-md transition-all hover:border-[#9C7135] hover:bg-white hover:shadow-sm hover:ring-2 hover:ring-[#E8D5A7]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7A45B] cursor-pointer"
               onClick={() => setLangMenuOpen((prev) => !prev)}
               aria-expanded={langMenuOpen}
               aria-haspopup="listbox"
               aria-label={t.selectLanguage}
             >
-              <svg className="h-4 w-4 text-[#b8872f] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+              <svg className="h-4 w-4 text-[#B88945] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                 <circle cx="12" cy="12" r="10" />
                 <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
               </svg>
               <span className="font-bold tracking-tight text-xs sm:text-sm">
                 {currentOption.code === 'vi' ? 'VN' : currentOption.code === 'en' ? 'EN' : currentOption.badge}
               </span>
-              <span className="text-xs text-[#627064] transition-transform duration-150" aria-hidden="true">
+              <span className="text-xs text-[#65736A] transition-transform duration-150" aria-hidden="true">
                 {langMenuOpen ? '▴' : '▾'}
               </span>
             </button>
@@ -352,7 +354,7 @@ export function MarketingHeader({
               <ul
                 role="listbox"
                 aria-label={t.selectLanguage}
-                className="absolute right-0 top-full mt-2 z-50 w-48 overflow-hidden rounded-2xl border border-[#123d2a]/15 bg-white/98 p-1.5 shadow-2xl shadow-[#123d2a]/15 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100"
+                className="absolute right-0 top-full mt-2 z-50 w-48 overflow-hidden rounded-2xl border border-[#C7A45B]/35 bg-[#FCFBF7]/98 p-1.5 shadow-2xl shadow-[#0D4835]/15 backdrop-blur-xl animate-in fade-in zoom-in-95 duration-100"
               >
                 {LOCALE_OPTIONS.map((opt) => (
                   <li key={opt.code} role="option" aria-selected={opt.code === activeLocale}>
@@ -364,8 +366,8 @@ export function MarketingHeader({
                       }}
                       className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
                         opt.code === activeLocale
-                          ? 'bg-[#123d2a] text-white font-semibold shadow-sm'
-                          : 'text-[#123d2a] hover:bg-[#f4ead0]/60'
+                          ? 'bg-[#145C43] text-white font-semibold shadow-sm'
+                          : 'text-[#193B30] hover:bg-[#E8D5A7]/45'
                       }`}
                     >
                       <span className="flex items-center gap-2.5">
@@ -403,10 +405,10 @@ export function MarketingHeader({
         aria-hidden={!mobileOpen}
       >
         <div className="mx-auto max-w-7xl px-3 pb-3 sm:px-5">
-          <div className="rounded-[1.6rem] border border-[#123d2a]/10 bg-[#fffdf7]/98 p-3 shadow-2xl shadow-[#123d2a]/16 backdrop-blur-xl">
+          <div className="rounded-[1.6rem] border border-[#C7A45B]/35 bg-[#F8F5EC]/98 p-3 shadow-2xl shadow-[#0D4835]/16 backdrop-blur-xl">
             {/* Mobile language options */}
-            <div className="mb-2.5 border-b border-[#123d2a]/10 pb-3">
-              <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-[#627064]">
+            <div className="mb-2.5 border-b border-[#C7A45B]/25 pb-3">
+              <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-[#65736A]">
                 {t.selectLanguage}
               </p>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 px-1">
@@ -420,8 +422,8 @@ export function MarketingHeader({
                     }}
                     className={`flex items-center justify-center gap-2 rounded-xl py-2 px-2 text-xs font-semibold transition-all ${
                       opt.code === activeLocale
-                        ? "bg-[#123d2a] text-white font-semibold shadow-sm ring-1 ring-[#b8872f]"
-                        : "bg-[#f4ead0]/50 text-[#123d2a] hover:bg-[#f4ead0]"
+                        ? "bg-[#145C43] text-white font-semibold shadow-sm ring-1 ring-[#C7A45B]"
+                        : "bg-[#E8D5A7]/40 text-[#193B30] hover:bg-[#E8D5A7]/70"
                     }`}
                   >
                     <span className="text-base leading-none">{opt.flag}</span>
@@ -502,10 +504,10 @@ export function MarketingHeader({
               {t.contact}
             </Link>
 
-            <div className="mt-2 border-t border-[#123d2a]/10 pt-3 sm:hidden">
+            <div className="mt-2 border-t border-[#C7A45B]/25 pt-3 sm:hidden">
               {isAuthenticated ? (
                 <Link
-                  className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#825916] via-[#9e7120] to-[#ba8c2f] px-4 py-3 text-center text-sm font-bold text-white shadow-md shadow-[#825916]/20"
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-4 py-3 text-center text-sm font-bold text-white shadow-md shadow-[#B88945]/25"
                   href={currentAccountAction.href}
                   tabIndex={mobileOpen ? 0 : -1}
                   onClick={() => setMobileOpen(false)}
@@ -521,7 +523,7 @@ export function MarketingHeader({
                     {accountLabel}
                   </Link>
                   <a
-                    className="rounded-full bg-gradient-to-r from-[#825916] via-[#9e7120] to-[#ba8c2f] px-4 py-3 text-center text-sm font-bold text-white shadow-md shadow-[#825916]/20"
+                    className="rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-4 py-3 text-center text-sm font-bold text-white shadow-md shadow-[#B88945]/25"
                     href={REQUEST_DEMO_URL}
                     target="_blank"
                     rel="noopener noreferrer"

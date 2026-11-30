@@ -706,6 +706,7 @@ export function MarketingHome({
         eyebrow={content.hero.eyebrow}
         title={content.hero.title}
         text={content.hero.text}
+        image="/brand/vietsage-botanical-bg.jpg"
       >
         <div className="mt-6 sm:mt-7 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {content.stats.map(([v, l], index) => (
@@ -713,10 +714,10 @@ export function MarketingHome({
               key={l}
               data-reveal="scale"
               data-reveal-order={index}
-              className="vs-stat-card rounded-2xl border border-[#9e7120]/15 bg-white/90 p-3 sm:p-3.5 shadow-sm shadow-[#9e7120]/5"
+              className="vs-stat-card rounded-2xl border border-[#C7A45B]/35 bg-[#F8F5EC]/92 p-3 sm:p-3.5 shadow-sm shadow-[#145C43]/6 backdrop-blur-xs"
             >
-              <strong className="text-xl sm:text-2xl font-bold text-[#825916]">{v}</strong>
-              <span className="block text-xs leading-4 uppercase tracking-[.08em] text-[#615545]">
+              <strong className="text-xl sm:text-2xl font-bold text-[#145C43]">{v}</strong>
+              <span className="block text-xs leading-4 uppercase tracking-[.08em] text-[#65736A]">
                 {l}
               </span>
             </div>
@@ -726,7 +727,7 @@ export function MarketingHome({
 
       <section className="vs-trust-strip px-5 py-12 lg:px-8">
         <div className="mx-auto max-w-7xl">
-          <p data-reveal="fade" className="text-center text-xs font-black uppercase tracking-[.28em] text-[#b8872f]">
+          <p data-reveal="fade" className="text-center text-xs font-bold uppercase tracking-[.24em] text-[#2E7D5B] text-balance">
             {content.trustStrip.heading}
           </p>
           <div className="mt-8 grid gap-3 sm:grid-cols-4">
@@ -762,12 +763,12 @@ export function MarketingHome({
       <section id="operations" data-scene="operations" className="vs-cinematic-scene vs-operations-scene relative overflow-hidden px-5 py-14 sm:py-16 lg:py-20 lg:px-8">
         <div className="vs-scene-watermark" aria-hidden="true">{content.operations.watermark}</div>
         <div className="relative mx-auto grid max-w-7xl gap-6 sm:gap-8 lg:grid-cols-[0.92fr_1.08fr] items-center">
-          <div data-reveal="from-left" className="vs-story-panel rounded-[2rem] p-6 sm:p-7 text-white">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#f3c66b]">{content.operations.eyebrow}</p>
-            <h2 className="vs-display mt-3.5 text-2xl sm:text-3xl lg:text-4xl xl:text-[2.5rem] font-bold leading-[1.16] tracking-[-0.025em] text-white [text-wrap:balance]">
+          <div data-reveal="from-left" className="vs-story-panel rounded-[2rem] border border-[#C7A45B]/30 p-6 sm:p-7 text-white">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#E8D5A7]">{content.operations.eyebrow}</p>
+            <h2 className="vs-display mt-3.5 text-2xl sm:text-3xl lg:text-4xl xl:text-[2.5rem] font-bold leading-[1.16] tracking-[-0.025em] text-white text-balance">
               {content.operations.title}
             </h2>
-            <p className="mt-3.5 text-sm sm:text-base text-white/75 leading-relaxed">
+            <p className="mt-3.5 text-sm sm:text-base text-[#F8F5EC]/80 leading-relaxed text-pretty">
               {content.operations.text}
             </p>
           </div>
@@ -780,7 +781,7 @@ export function MarketingHome({
                 className="vs-moment-card rounded-[1.6rem] px-5 py-4 sm:px-6 sm:py-4.5"
               >
                 <span className="vs-moment-number">0{index + 1}</span>
-                <p className="mt-2 sm:mt-2.5 text-sm sm:text-base lg:text-[1.05rem] font-semibold leading-relaxed text-white">
+                <p className="mt-2 sm:mt-2.5 text-sm sm:text-base lg:text-[1.05rem] font-semibold leading-relaxed text-[#F8F5EC] text-pretty">
                   {moment}
                 </p>
               </article>
@@ -813,11 +814,11 @@ export function MarketingHome({
           />
           <div className="mt-10 space-y-3">
             {content.faqs.items.map(([q, a]) => (
-              <details key={q} data-reveal="fade" className="vs-faq-item rounded-3xl border border-[#b8872f]/10 bg-white/85 p-6 shadow-sm shadow-[#b8872f]/5">
-                <summary className="cursor-pointer font-black text-[#123d2a] hover:text-[#825916] transition-colors">
+              <details key={q} data-reveal="fade" className="vs-faq-item rounded-3xl border border-[#C7A45B]/30 bg-white/90 p-6 shadow-sm shadow-[#145C43]/6">
+                <summary className="cursor-pointer font-bold text-[#193B30] hover:text-[#2E7D5B] transition-colors">
                   {q}
                 </summary>
-                <p className="mt-3 leading-7 text-[#5c5549]">{a}</p>
+                <p className="mt-3 leading-7 text-[#65736A] text-pretty">{a}</p>
               </details>
             ))}
           </div>

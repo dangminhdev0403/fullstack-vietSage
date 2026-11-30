@@ -31,7 +31,7 @@ test("trangchu renders complete Vietnamese marketing copy without changing share
   assert.match(shell, /Trải nghiệm nghỉ dưỡng trọn vẹn/);
   assert.match(shell, /Phản hồi trong/);
   assert.match(shell, /3 phút/);
-  assert.match(shell, /vs-device-card[^\"]*bg-white/);
+  assert.match(shell, /vs-device-card[^\"]*bg-(?:white|\[#FCFBF7\])/);
   assert.doesNotMatch(styles, /\.vs-concierge-stack|\.vs-service-tile:nth-child/);
   assert.match(styles, /@media \(max-width: 1599px\)[\s\S]*?\.vs-scene-rail[\s\S]*?display: none/);
   assert.doesNotMatch(styles, /scroll-snap-type: y proximity/);

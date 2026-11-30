@@ -541,6 +541,7 @@ export function MarketingShell({
   showSceneRail?: boolean;
   showSceneBackdrop?: boolean;
 }) {
+  const pathname = usePathname();
   const activeLocale = normalizeLocale(locale);
   const t = SHELL_COPY[activeLocale] ?? SHELL_COPY.vi;
 
@@ -575,7 +576,7 @@ export function MarketingShell({
         </>
       )}
       <MarketingHeader accountAction={accountAction} locale={activeLocale} onLocaleChange={onLocaleChange} />
-      {usePathname() === "/" && showSceneRail && (
+      {pathname === "/" && showSceneRail && (
         <nav className="vs-scene-rail" aria-label={activeLocale === "vi" ? "Danh mục điều hướng trang chủ" : t.navAria}>
           <a href="#arrival" data-scene-link="arrival"><span>01</span><em>{t.railArrival}</em></a>
           <a href="#concierge" data-scene-link="concierge"><span>02</span><em>{t.railConcierge}</em></a>
@@ -605,9 +606,12 @@ export function SectionHeader({
 }) {
   return (
     <div className={`vs-section-header mx-auto max-w-4xl text-center px-4 ${className}`} data-reveal={reveal}>
-      <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#b8872f] whitespace-nowrap">{eyebrow}</p>
-      <h2 className="vs-display mt-3 text-2xl font-bold leading-tight tracking-[-0.025em] text-[#123d2a] sm:text-3xl md:text-4xl lg:text-5xl [text-wrap:balance]">{title}</h2>
-      <p className="mt-4 text-sm sm:text-base md:text-lg leading-relaxed text-[#5c5549] [text-wrap:pretty] max-w-2xl mx-auto">{text}</p>
+      <p className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#C7A45B]/40 bg-[#E8D5A7]/50 px-3.5 py-1 text-xs font-bold uppercase tracking-[0.18em] text-[#193B30] sm:whitespace-nowrap">
+        <span className="size-1.5 shrink-0 rounded-full bg-[#2E7D5B]" aria-hidden="true" />
+        <span>{eyebrow}</span>
+      </p>
+      <h2 className="vs-display mt-3.5 text-2xl font-bold leading-tight tracking-[-0.025em] text-[#193B30] sm:text-3xl md:text-4xl lg:text-5xl text-balance">{title}</h2>
+      <p className="mt-4 text-sm sm:text-base md:text-lg leading-relaxed text-[#65736A] text-pretty max-w-2xl mx-auto">{text}</p>
     </div>
   );
 }
@@ -635,21 +639,31 @@ export function Hero({
     <section id="arrival" data-scene="arrival" className="vs-cinematic-scene vs-hero-scene relative overflow-hidden">
       <div className="vs-scene-watermark" aria-hidden="true">SAGE</div>
       {image && (
-        <div className="pointer-events-none absolute inset-0 -z-10 opacity-15 mix-blend-multiply">
-          <Image src={image} alt="" fill sizes="100vw" className="object-cover" priority />
+        <div className="pointer-events-none absolute inset-0 -z-10">
+          <Image src={image} alt="" fill sizes="100vw" className="object-cover object-center opacity-55" priority />
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(135deg, rgba(248, 245, 236, 0.86) 0%, rgba(248, 245, 236, 0.72) 52%, rgba(248, 245, 236, 0.82) 100%)",
+            }}
+          />
         </div>
       )}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 lg:py-10">
         <div className="grid gap-6 sm:gap-8 lg:grid-cols-[1.08fr_0.92fr] lg:items-center">
           <div data-reveal="from-left">
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#b8872f]">{eyebrow}</p>
-            <h1 className="vs-display mt-3 text-2xl sm:text-3xl lg:text-4xl xl:text-[2.65rem] font-bold leading-[1.14] tracking-[-0.025em] text-[#123d2a] [text-wrap:balance]">
+            <p className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#C7A45B]/45 bg-[#E8D5A7]/60 px-3.5 py-1.5 text-xs font-semibold text-[#193B30] sm:whitespace-nowrap">
+              <span className="size-2 shrink-0 rounded-full bg-[#2E7D5B]" aria-hidden="true" />
+              <span>{eyebrow}</span>
+            </p>
+            <h1 className="vs-display mt-4 text-2xl sm:text-3xl lg:text-4xl xl:text-[2.65rem] font-bold leading-[1.14] tracking-[-0.025em] text-[#193B30] text-balance">
               {title}
             </h1>
-            <p className="mt-3 sm:mt-3.5 max-w-xl text-sm sm:text-base leading-relaxed text-[#5c5549]">{text}</p>
+            <p className="mt-3 sm:mt-3.5 max-w-xl text-sm sm:text-base leading-relaxed text-[#65736A] text-pretty">{text}</p>
             <div className="mt-5 sm:mt-6 flex flex-col sm:flex-row gap-3">
               <a
-                className="vs-mkt-primary-btn w-full sm:w-auto rounded-full bg-gradient-to-r from-[#825916] via-[#9e7120] to-[#ba8c2f] px-6 sm:px-7 py-3 sm:py-3.5 text-center text-sm font-bold uppercase tracking-[0.14em] text-white shadow-md shadow-[#825916]/20 transition-all hover:brightness-105 hover:shadow-lg hover:shadow-[#825916]/30"
+                className="vs-mkt-primary-btn inline-flex min-h-12 w-full sm:w-auto items-center justify-center whitespace-nowrap rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-6 sm:px-7 py-3 sm:py-3.5 text-center text-sm font-bold uppercase tracking-[0.12em] text-white shadow-md shadow-[#B88945]/30 ring-1 ring-[#E8D5A7]/60 transition-all hover:bg-[#9C7135] hover:shadow-lg hover:shadow-[#9C7135]/35"
                 href={REQUEST_DEMO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -657,7 +671,7 @@ export function Hero({
                 {t.demoBtn}
               </a>
               <Link
-                className="vs-mkt-secondary-btn w-full sm:w-auto whitespace-nowrap rounded-full border border-[#9e7120]/30 bg-white/95 px-6 sm:px-7 py-3 sm:py-3.5 text-center text-sm font-bold uppercase tracking-[0.14em] text-[#7a5416] shadow-sm backdrop-blur-sm transition-all hover:border-[#9e7120] hover:bg-[#fffdf8] hover:text-[#5f400f]"
+                className="vs-mkt-secondary-btn inline-flex min-h-12 w-full sm:w-auto items-center justify-center whitespace-nowrap rounded-full border-[1.5px] border-[#C7A45B] bg-[#F8F5EC]/92 px-6 sm:px-7 py-3 sm:py-3.5 text-center text-sm font-bold uppercase tracking-[0.12em] text-[#193B30] shadow-xs backdrop-blur-sm transition-all hover:border-[#9C7135] hover:bg-[#E8D5A7]/35 hover:text-[#0D4835]"
                 href="/g/home"
               >
                 {t.guestBtn}
@@ -667,34 +681,34 @@ export function Hero({
           </div>
           <div className="vs-hero-device relative min-w-0" data-parallax>
             <div className="vs-device-float">
-              <div className="vs-device-card overflow-hidden rounded-[1.75rem] border border-[#9e7120]/20 bg-white shadow-[0_20px_60px_rgba(158,113,32,0.08)]">
-                {/* Header: Lighter Warm Champagne Luxury Gold Gradient */}
-                <div className="relative overflow-hidden bg-gradient-to-r from-[#7a5416] via-[#94691d] to-[#af802b] px-4 py-3 sm:px-5 sm:py-3.5">
-                  <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-white/10 blur-xl" aria-hidden="true" />
+              <div className="vs-device-card overflow-hidden rounded-[1.75rem] border border-[#C7A45B]/50 bg-[#FCFBF7] shadow-[0_24px_64px_rgba(13,72,53,0.14),0_0_20px_rgba(232,213,167,0.3)]">
+                {/* Header: Emerald Green to Dark Green Luxury Gradient */}
+                <div className="relative overflow-hidden bg-gradient-to-r from-[#0D4835] via-[#145C43] to-[#2E7D5B] px-4 py-3 sm:px-5 sm:py-3.5">
+                  <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full bg-[#E8D5A7]/15 blur-xl" aria-hidden="true" />
                   <div className="relative flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-sm ring-1 ring-white/20">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-sm ring-1 ring-[#E8D5A7]/50">
                         <VietSageBrand variant="mark" className="h-6 w-6" markClassName="h-6 w-6" />
                       </div>
                       <div className="min-w-0">
-                        <h2 className="text-sm sm:text-base font-bold leading-tight text-white">{t.assistantTitle}</h2>
-                        <p className="mt-0.5 text-xs text-white/85">{t.assistantSubtitle}</p>
+                        <h2 className="text-sm sm:text-base font-bold leading-tight text-white text-balance">{t.assistantTitle}</h2>
+                        <p className="mt-0.5 text-xs text-[#F8F5EC]/85 text-pretty">{t.assistantSubtitle}</p>
                       </div>
                     </div>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-black/25 px-2.5 py-1 text-xs font-semibold text-[#fef9c3] backdrop-blur-sm">
-                      <span className="h-2 w-2 rounded-full bg-[#34d399]" aria-hidden="true" />
+                    <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E8D5A7]/40 bg-[#0D4835]/55 px-2.5 py-1 text-xs font-semibold text-[#E8D5A7] backdrop-blur-sm">
+                      <span className="h-2 w-2 rounded-full bg-[#A8B9A5]" aria-hidden="true" />
                       {t.assistantStatus}
                     </span>
                   </div>
                 </div>
 
-                {/* White body panel */}
-                <div className="bg-white p-3.5 sm:p-4.5">
+                {/* Cream Ivory body panel */}
+                <div className="bg-[#FCFBF7] p-3.5 sm:p-4.5">
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold tracking-tight text-[#123d2a]">
+                    <h3 className="text-base sm:text-lg font-bold tracking-tight text-[#193B30] text-balance">
                       {t.deviceHeading}
                     </h3>
-                    <p className="mt-0.5 text-xs text-[#6b6255]">
+                    <p className="mt-0.5 text-xs text-[#65736A]">
                       {t.deviceSub ?? null}
                     </p>
                   </div>
@@ -702,13 +716,13 @@ export function Hero({
                   {/* Prompt bar */}
                   <Link
                     href="/g/home"
-                    className="group mt-2.5 flex min-h-10 items-center gap-2 rounded-xl border border-[#9e7120]/20 bg-[#fdfbf7] px-3 py-2 text-xs text-[#5c5040] transition-all hover:border-[#9e7120]/45 hover:bg-[#faf4e8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9e7120] sm:text-sm"
+                    className="group mt-2.5 flex min-h-11 items-center gap-2 rounded-xl border border-[#C7A45B]/35 bg-[#F8F5EC] px-3 py-2 text-xs text-[#65736A] transition-all hover:border-[#C7A45B] hover:bg-[#E8D5A7]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7A45B] sm:text-sm"
                   >
                     <Image src="/images/concierge/icon-ai.png" alt="" width={18} height={18} className="h-4.5 w-4.5 shrink-0 rounded object-contain" />
-                    <span className="min-w-0 flex-1 truncate text-[#6b6255]">
+                    <span className="min-w-0 flex-1 truncate text-[#65736A]">
                       {t.promptPlaceholder}
                     </span>
-                    <VsIcon name="chevron_right" className="shrink-0 text-sm text-[#9e7120]/70 transition-transform group-hover:translate-x-0.5" />
+                    <VsIcon name="chevron_right" className="shrink-0 text-sm text-[#B88945] transition-transform group-hover:translate-x-0.5" />
                   </Link>
 
                   {/* 2x2 Services Grid */}
@@ -717,26 +731,26 @@ export function Hero({
                       <Link
                         key={service.title}
                         href={service.href}
-                        className="group flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[#9e7120]/15 bg-[#fffefc] p-2 sm:p-2.5 transition-all hover:border-[#9e7120]/40 hover:bg-[#fefaf2] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9e7120]"
+                        className="group flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[#C7A45B]/25 bg-white p-2 sm:p-2.5 transition-all hover:border-[#C7A45B]/75 hover:bg-[#F8F5EC] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7A45B]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <Image src={service.icon} alt="" width={38} height={38} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
                           <div className="min-w-0">
-                            <h4 className="whitespace-nowrap text-xs sm:text-sm font-bold text-[#123d2a] transition-colors group-hover:text-[#7a5416]">{service.title}</h4>
-                            <p className="mt-0.5 truncate text-xs text-[#6b6255]">{service.text}</p>
+                            <h4 className="whitespace-nowrap text-xs sm:text-sm font-bold text-[#193B30] transition-colors group-hover:text-[#2E7D5B]">{service.title}</h4>
+                            <p className="mt-0.5 truncate text-xs text-[#65736A]">{service.text}</p>
                           </div>
                         </div>
-                        <VsIcon name="arrow_forward" className="shrink-0 text-sm text-[#9e7120]/40 transition-all group-hover:translate-x-0.5 group-hover:text-[#7a5416]" />
+                        <VsIcon name="arrow_forward" className="shrink-0 text-sm text-[#C7A45B]/70 transition-all group-hover:translate-x-0.5 group-hover:text-[#B88945]" />
                       </Link>
                     ))}
                   </div>
 
                   {/* Bottom Experience Card: Lighter Warm Luxury Gold Gradient */}
-                  <div className="relative mt-2.5 overflow-hidden rounded-xl bg-gradient-to-r from-[#6b4812] via-[#855c19] to-[#a17222] p-3 text-white shadow-md shadow-[#855c19]/15">
+                  <div className="relative mt-2.5 overflow-hidden rounded-xl border border-[#C7A45B]/35 bg-gradient-to-r from-[#0D4835] via-[#145C43] to-[#193B30] p-3 text-white shadow-md shadow-[#0D4835]/20">
                     <div className="pointer-events-none absolute -right-6 -bottom-6 h-20 w-20 rounded-full bg-white/10 blur-xl" aria-hidden="true" />
                     <div className="relative flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/15 text-white ring-1 ring-white/15">
+                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white p-1 ring-1 ring-[#E8D5A7]/50">
                           <VietSageBrand variant="mark" className="h-5 w-5" markClassName="h-5 w-5" />
                         </span>
                         <div className="min-w-0">
@@ -748,12 +762,12 @@ export function Hero({
                           </p>
                         </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-2.5 py-1.5 backdrop-blur-md">
-                        <span className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-white">
+                      <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[#E8D5A7]/30 bg-white/10 px-2.5 py-1.5 backdrop-blur-md">
+                        <span className="grid h-6 w-6 place-items-center rounded-full bg-[#B88945] text-white">
                           <VsIcon name="concierge" className="text-xs" />
                         </span>
                         <div className="text-left">
-                          <p className="text-xs font-semibold uppercase tracking-wider text-white/75 leading-none">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-[#E8D5A7] leading-none whitespace-nowrap">
                             {t.responseLabel}
                           </p>
                           <p className="mt-0.5 text-xs sm:text-sm font-bold text-white leading-none">
@@ -769,7 +783,7 @@ export function Hero({
           </div>
         </div>
       </div>
-      <a className="vs-scroll-cue" href="#concierge" aria-label="Cuộn đến phần E-Concierge">
+      <a className="vs-scroll-cue" href="#concierge" aria-label={t.scrollCue}>
         <span>{t.scrollCue}</span><i aria-hidden="true" />
       </a>
     </section>
@@ -780,10 +794,10 @@ export function CardGrid({ items, reveal = "scale" }: { items: CardItem[]; revea
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
       {items.map((item, index) => (
-        <article key={item.title} data-reveal={reveal} data-reveal-order={index % 3} className="vs-mkt-card rounded-[1.7rem] border border-[#123d2a]/10 bg-white/78 p-6 shadow-xl shadow-[#123d2a]/6">
-          <div className="mb-5 h-2 w-16 rounded-full bg-[#d7a84d]" />
-          <h3 className="text-xl sm:text-2xl font-bold text-[#123d2a]">{item.title}</h3>
-          <p className="mt-3 text-sm sm:text-base leading-6 sm:leading-7 text-[#627064]">{item.text}</p>
+        <article key={item.title} data-reveal={reveal} data-reveal-order={index % 3} className="vs-mkt-card rounded-[1.7rem] border border-[#C7A45B]/30 bg-white/88 p-6 shadow-xl shadow-[#145C43]/6">
+          <div className="mb-5 h-1.5 w-16 rounded-full bg-gradient-to-r from-[#C7A45B] to-[#E8D5A7]" />
+          <h3 className="text-xl sm:text-2xl font-bold text-[#193B30] text-balance">{item.title}</h3>
+          <p className="mt-3 text-sm sm:text-base leading-6 sm:leading-7 text-[#65736A] text-pretty">{item.text}</p>
         </article>
       ))}
     </div>
@@ -796,14 +810,14 @@ export function CTA({ locale = "vi" }: { locale?: MarketingLocale } = {}) {
 
   return (
     <section className="px-5 py-16 lg:px-8">
-      <div data-reveal="cta" className="vs-cta-panel relative mx-auto max-w-7xl overflow-hidden rounded-[2.5rem] bg-[#123d2a] p-8 text-white shadow-2xl shadow-[#123d2a]/20 md:p-12">
+      <div data-reveal="cta" className="vs-cta-panel relative mx-auto max-w-7xl overflow-hidden rounded-[2.5rem] border border-[#C7A45B]/40 bg-gradient-to-br from-[#145C43] via-[#0D4835] to-[#193B30] p-8 text-white shadow-2xl shadow-[#0D4835]/25 md:p-12">
         <div className="grid gap-8 md:grid-cols-[1fr_auto] md:items-center">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-[#f3c66b]">{t.ctaEyebrow}</p>
-            <h2 className="vs-display mt-3 text-2xl font-semibold leading-tight sm:text-3xl md:text-4xl lg:text-[2.2rem] xl:text-[2.5rem] tracking-tight xl:whitespace-nowrap">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#E8D5A7]">{t.ctaEyebrow}</p>
+            <h2 className="vs-display mt-3 text-2xl font-semibold leading-tight sm:text-3xl md:text-4xl lg:text-[2.2rem] xl:text-[2.5rem] tracking-tight text-balance xl:whitespace-nowrap">
               {t.ctaTitle}
             </h2>
-            <p className="mt-4 max-w-2xl text-sm sm:text-base text-white/75">
+            <p className="mt-4 max-w-2xl text-sm sm:text-base text-[#F8F5EC]/80 text-pretty">
               {t.ctaText}
             </p>
           </div>
@@ -811,7 +825,7 @@ export function CTA({ locale = "vi" }: { locale?: MarketingLocale } = {}) {
             href={REQUEST_DEMO_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-full bg-[#f3c66b] px-7 py-4 text-center text-sm font-bold uppercase tracking-[0.14em] text-[#123d2a] transition-all hover:bg-[#ffe088]"
+            className="inline-flex min-h-12 items-center justify-center whitespace-nowrap rounded-full bg-gradient-to-b from-[#C7A45B] via-[#B88945] to-[#9C7135] px-7 py-3.5 text-center text-sm font-bold uppercase tracking-[0.14em] text-white shadow-lg shadow-[#0D4835]/30 ring-1 ring-[#E8D5A7]/60 transition-all hover:bg-[#9C7135] hover:from-[#B88945] hover:to-[#8C632D]"
           >
             {t.ctaBtn}
           </a>
@@ -827,7 +841,7 @@ function Footer({ locale = "vi" }: { locale?: MarketingLocale }) {
   const cols = t.footerCols;
 
   return (
-    <footer className="border-t border-[#123d2a]/10 bg-[#10251a] px-5 py-12 text-white lg:px-8">
+    <footer className="border-t border-[#C7A45B]/25 bg-[#0D4835] px-5 py-12 text-white lg:px-8">
       <div className="mx-auto grid max-w-7xl gap-8 md:grid-cols-[1.2fr_2fr]">
         <div>
           <VietSageBrand
@@ -835,20 +849,20 @@ function Footer({ locale = "vi" }: { locale?: MarketingLocale }) {
             className="rounded-xl px-3 py-2"
             wordmarkClassName="h-7 w-auto"
           />
-          <p className="mt-4 max-w-sm text-sm text-white/65">
+          <p className="mt-4 max-w-sm text-sm text-[#F8F5EC]/75 text-pretty">
             {t.footerTagline}
           </p>
-          <p className="mt-6 text-xs text-white/45">
+          <p className="mt-6 text-xs text-[#A8B9A5]">
             {t.footerCopyright}
           </p>
         </div>
         <div className="grid gap-6 sm:grid-cols-3">
           {cols.map((col) => (
             <div key={col.heading}>
-              <h3 className="text-sm font-bold text-[#f3c66b]">{col.heading}</h3>
+              <h3 className="text-sm font-bold text-[#E8D5A7]">{col.heading}</h3>
               <div className="mt-4 space-y-2.5">
                 {col.links.map((link) => (
-                  <Link key={link.label} href={link.href} className="block text-sm text-white/65 hover:text-white transition-colors">
+                  <Link key={link.label} href={link.href} className="block text-sm text-[#F8F5EC]/75 hover:text-[#E8D5A7] transition-colors">
                     {link.label}
                   </Link>
                 ))}
