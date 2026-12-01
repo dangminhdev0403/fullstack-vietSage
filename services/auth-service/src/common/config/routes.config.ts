@@ -10,10 +10,13 @@ export const PUBLIC_PATTERNS = [
   "/auth/scanner/account/exchange",
   "/auth/scanner/account/refresh",
   "/auth/scanner/account/restore",
+  "/auth/scanner/account/restore/preview",
+  "/auth/scanner/account/restore/consent",
   "/biometric-workstations/authenticate",
   "/biometric-workstations/enroll",
   "/biometric-workstations/current",
   "/camera-events/batch",
+  "/camera-events/photo",
   // CameraController validates the enrolled workstation bearer credential.
   "/camera-inventory/sync",
   "/camera-live/station/sessions",

@@ -480,5 +480,131 @@ describe("ScannerAuthService", () => {
       ).rejects.toThrow(ForbiddenException);
       expect(repository.createScannerAuthSession).not.toHaveBeenCalled();
     });
+
+    it("supports trusted direct app login -> web-ticket -> direct restore consent -> web restore", async () => {
+      authService.validateUser.mockResolvedValue({
+        userId: "fd-1",
+        email: "letan@vietsage.vn",
+        roleId: "role-fd",
+      });
+      authService.getMe.mockResolvedValue({
+        id: "fd-1",
+        email: "letan@vietsage.vn",
+        fullName: "Lễ tân Ca Sáng",
+        activeRole: { id: "role-fd", code: "HOTEL_FRONTDESK", name: "Lễ tân khách sạn" },
+        permissions: ["hotel.stays.manage"],
+        accessibleHotels: [],
+      });
+      repository.findWorkstationBindingsByHotelIds.mockResolvedValue([]);
+
+      const loginRes = await service.loginWithPassword({
+        email: "letan@vietsage.vn",
+        password: "Password123!",
+        trustedConsent: true,
+      });
+
+      expect(loginRes.trustedWebHandoff).toBe(true);
+      expect(repository.createScannerAuthSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: loginRes.sessionId,
+          scannerClient: true,
+          sourceScannerSessionId: null,
+          scannerTrustedAt: expect.any(Date),
+        }),
+      );
+
+      // Step 2: Desktop requests web ticket
+      repository.findAuthSessionById.mockResolvedValue({
+        id: loginRes.sessionId,
+        userId: "fd-1",
+        roleId: "role-fd",
+        status: AuthSessionStatus.ACTIVE,
+        scannerClient: true,
+        scannerTrustedAt: new Date(),
+        sourceScannerSessionId: null,
+      });
+
+      const ticketRes = await service.createWebTicket(loginRes.sessionId);
+      const rawTicket = ticketRes.url.split("#ticket=")[1];
+      expect(rawTicket).toMatch(/^[0-9a-f]{64}$/);
+
+      // Step 3: Browser previews ticket without prior consent cookie
+      repository.findScannerAuthTicketByHash.mockResolvedValue({
+        id: "web-ticket-direct",
+        ticketHash: createHash("sha256").update(rawTicket).digest("hex"),
+        purpose: "WEB_RESTORE",
+        challenge: null,
+        sourceSessionId: loginRes.sessionId,
+        userId: "fd-1",
+        roleId: "role-fd",
+        expiresAt: new Date(Date.now() + 60_000),
+        consumedAt: null,
+        createdAt: new Date(),
+        user: { id: "fd-1", email: "letan@vietsage.vn", status: "ACTIVE" },
+      });
+
+      const previewBefore = await service.previewWebRestore(rawTicket, null, null);
+      expect(previewBefore).toEqual({
+        email: "letan@vietsage.vn",
+        hasValidConsentProof: false,
+        sameAccount: false,
+        differentAccount: false,
+        directAppLogin: true,
+      });
+
+      // Step 4: Browser grants consent -> receives proof bound to desktop session
+      const consent = await service.grantDirectRestoreConsent(rawTicket, null);
+      expect(consent.email).toBe("letan@vietsage.vn");
+      expect(consent.consentProof).toBeTruthy();
+
+      // Different logged-in account on browser is rejected
+      await expect(service.grantDirectRestoreConsent(rawTicket, "other-user")).rejects.toThrow(
+        ConflictException,
+      );
+
+      // Step 5: Preview with valid proof recognizes same browser on subsequent opens
+      const previewWithCookie = await service.previewWebRestore(
+        rawTicket,
+        null,
+        consent.consentProof,
+      );
+      expect(previewWithCookie.hasValidConsentProof).toBe(true);
+
+      // Step 6: Restore consumes ticket and issues web tokens
+      repository.redeemScannerAuthTicket.mockResolvedValue(true);
+      const restored = await service.restoreWebSession(rawTicket, null, consent.consentProof);
+      expect(restored.userId).toBe("fd-1");
+      expect(restored.accessToken).toBe("test-access-token");
+    });
+
+    it("denies grantDirectRestoreConsent for PKCE sessions that already have sourceScannerSessionId", async () => {
+      const rawTicket = "pkce_originated_web_restore_ticket_123456";
+      repository.findScannerAuthTicketByHash.mockResolvedValue({
+        id: "web-ticket-pkce",
+        ticketHash: createHash("sha256").update(rawTicket).digest("hex"),
+        purpose: "WEB_RESTORE",
+        challenge: null,
+        sourceSessionId: "desktop-pkce-1",
+        userId: "user-1",
+        roleId: "role-1",
+        expiresAt: new Date(Date.now() + 60_000),
+        consumedAt: null,
+        createdAt: new Date(),
+        user: { id: "user-1", email: "staff@vietsage.vn", status: "ACTIVE" },
+      });
+      repository.findAuthSessionById.mockResolvedValue({
+        id: "desktop-pkce-1",
+        userId: "user-1",
+        roleId: "role-1",
+        status: AuthSessionStatus.ACTIVE,
+        scannerClient: true,
+        scannerTrustedAt: new Date(),
+        sourceScannerSessionId: "orig-web-session-1",
+      });
+
+      await expect(service.grantDirectRestoreConsent(rawTicket, null)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
   });
 });

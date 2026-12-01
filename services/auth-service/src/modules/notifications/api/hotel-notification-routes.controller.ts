@@ -14,18 +14,65 @@ interface RequestWithUser extends Request {
   user: AuthenticatedUser;
 }
 
-const routeBodySchema = z
+const routeFieldsSchema = z
   .object({
+    purpose: z.enum(["SERVICE_REQUEST", "KBTT_AUTO_SUBMIT", "CAMERA_EVENT"]).optional(),
     serviceCategoryId: z.string().trim().min(1).nullable().optional(),
-    telegramChatId: z.string().trim().min(1),
+    telegramChatId: z.string().trim().min(1).max(128),
     isActive: z.boolean().optional(),
   })
   .strict();
 
-const updateRouteBodySchema = routeBodySchema
+const routeBodySchema = routeFieldsSchema.superRefine((value, ctx) => {
+  if (
+    (value.purpose === "CAMERA_EVENT" || value.purpose === "KBTT_AUTO_SUBMIT") &&
+    value.serviceCategoryId
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["serviceCategoryId"],
+      message: "Kênh thông báo này không gắn theo danh mục dịch vụ",
+    });
+  }
+  if (
+    value.purpose === "CAMERA_EVENT" &&
+    !/^(-?\d+|@[A-Za-z0-9_]{4,})$/.test(value.telegramChatId)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["telegramChatId"],
+      message: "Chat ID Telegram không hợp lệ",
+    });
+  }
+});
+
+const updateRouteBodySchema = routeFieldsSchema
   .partial()
   .refine((value) => Object.keys(value).length > 0, {
     message: "At least one field is required",
+  })
+  .superRefine((value, ctx) => {
+    if (
+      (value.purpose === "CAMERA_EVENT" || value.purpose === "KBTT_AUTO_SUBMIT") &&
+      value.serviceCategoryId
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["serviceCategoryId"],
+        message: "Kênh thông báo này không gắn theo danh mục dịch vụ",
+      });
+    }
+    if (
+      value.purpose === "CAMERA_EVENT" &&
+      value.telegramChatId &&
+      !/^(-?\d+|@[A-Za-z0-9_]{4,})$/.test(value.telegramChatId)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["telegramChatId"],
+        message: "Chat ID Telegram không hợp lệ",
+      });
+    }
   });
 
 @ApiTags("hotel-notification-routes")

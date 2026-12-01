@@ -89,6 +89,19 @@ export interface ScannerRestoreResponse {
   roleId: string;
 }
 
+export interface ScannerRestorePreviewResponse {
+  email: string;
+  hasValidConsentProof: boolean;
+  sameAccount: boolean;
+  differentAccount: boolean;
+  directAppLogin: boolean;
+}
+
+export interface ScannerRestoreConsentResponse {
+  consentProof: string;
+  email: string;
+}
+
 @Injectable()
 export class ScannerAuthService {
   private readonly config = loadAppConfig();
@@ -427,6 +440,8 @@ export class ScannerAuthService {
       ),
     );
 
+    const trustedConsent = input.trustedConsent === true;
+
     await this.scannerRepo.createScannerAuthSession({
       id: desktopSessionId,
       userId: validated.userId,
@@ -436,7 +451,7 @@ export class ScannerAuthService {
       idleExpiresAt,
       absoluteExpiresAt,
       scannerClient: true,
-      scannerTrustedAt: null,
+      scannerTrustedAt: trustedConsent ? now : null,
       sourceScannerSessionId: null,
     });
 
@@ -465,6 +480,7 @@ export class ScannerAuthService {
       userId: validated.userId,
       roleCode: me.activeRole.code,
       hotelCount: hotels.length,
+      trustedConsent,
     });
 
     return {
@@ -477,7 +493,7 @@ export class ScannerAuthService {
       fullName: me.fullName,
       roleCode: me.activeRole.code,
       roleName: me.activeRole.name,
-      trustedWebHandoff: false,
+      trustedWebHandoff: trustedConsent,
       hotels,
     };
   }
@@ -563,10 +579,16 @@ export class ScannerAuthService {
    */
   async createWebTicket(desktopSessionId: string): Promise<ScannerWebTicketResponse> {
     const session = await this.scannerRepo.findAuthSessionById(desktopSessionId);
-    if (!session || session.status !== AuthSessionStatus.ACTIVE) {
+    const now = new Date();
+    if (
+      !session ||
+      session.status !== AuthSessionStatus.ACTIVE ||
+      (session.idleExpiresAt && session.idleExpiresAt.getTime() <= now.getTime()) ||
+      (session.absoluteExpiresAt && session.absoluteExpiresAt.getTime() <= now.getTime())
+    ) {
       throw new UnauthorizedException({
         code: "AUTH_SESSION_INVALID",
-        message: "Phiên làm việc desktop scanner không hợp lệ hoặc đã bị hủy",
+        message: "Phiên làm việc desktop scanner không hợp lệ hoặc đã hết hạn",
       });
     }
 
@@ -623,16 +645,45 @@ export class ScannerAuthService {
     return { url: restoreUrl };
   }
 
-  /**
-   * Browser consumes web restore ticket: POST /api/auth/scanner/account/restore
-   * Single-use ticket consumption, account preservation (never silently replace different account).
-   * Validates browser consent proof to protect against Login CSRF.
-   */
-  async restoreWebSession(
-    ticket: string,
-    currentBrowserUserId?: string | null,
-    consentProof?: string | null,
-  ): Promise<ScannerRestoreResponse> {
+  async resolveBearerUserId(
+    authHeader?: string,
+    options?: { allowExpired?: boolean },
+  ): Promise<string | null> {
+    const token = /^Bearer\s+([^\s]+)$/i.exec(authHeader ?? "")?.[1];
+    if (!token) return null;
+    try {
+      const payload = await this.jwtService.verifyAsync<{
+        sub?: string;
+        sid?: string;
+        type?: string;
+      }>(token, {
+        secret: this.config.auth.jwtAccessSecret,
+        issuer: this.config.auth.jwtIssuer,
+        audience: this.config.auth.jwtAudience,
+        ...(options?.allowExpired ? { ignoreExpiration: true } : {}),
+      });
+      if (payload.type !== ACCESS_TOKEN_TYPE || typeof payload.sub !== "string") {
+        return null;
+      }
+      if (typeof payload.sid === "string" && payload.sid.length > 0) {
+        const session = await this.scannerRepo.findAuthSessionById(payload.sid);
+        const nowMs = Date.now();
+        if (
+          !session ||
+          session.status !== AuthSessionStatus.ACTIVE ||
+          (session.idleExpiresAt && session.idleExpiresAt.getTime() <= nowMs) ||
+          (session.absoluteExpiresAt && session.absoluteExpiresAt.getTime() <= nowMs)
+        ) {
+          return null;
+        }
+      }
+      return payload.sub;
+    } catch {
+      return null;
+    }
+  }
+
+  private async validateWebRestoreTicket(ticket: string) {
     const ticketHash = this.hashToken(ticket);
     const record = await this.scannerRepo.findScannerAuthTicketByHash(ticketHash, "WEB_RESTORE");
 
@@ -658,7 +709,6 @@ export class ScannerAuthService {
       });
     }
 
-    // Recheck desktop session validity and trust
     if (!record.sourceSessionId) {
       throw new UnauthorizedException({
         code: "SOURCE_SESSION_MISSING",
@@ -667,10 +717,15 @@ export class ScannerAuthService {
     }
 
     const desktopSession = await this.scannerRepo.findAuthSessionById(record.sourceSessionId);
-    if (!desktopSession || desktopSession.status !== AuthSessionStatus.ACTIVE) {
+    if (
+      !desktopSession ||
+      desktopSession.status !== AuthSessionStatus.ACTIVE ||
+      (desktopSession.idleExpiresAt && desktopSession.idleExpiresAt.getTime() <= now.getTime()) ||
+      (desktopSession.absoluteExpiresAt && desktopSession.absoluteExpiresAt.getTime() <= now.getTime())
+    ) {
       throw new UnauthorizedException({
         code: "DESKTOP_SESSION_REVOKED",
-        message: "Phiên làm việc desktop scanner đã đăng xuất hoặc bị hủy",
+        message: "Phiên làm việc desktop scanner đã đăng xuất hoặc hết hạn",
       });
     }
 
@@ -681,7 +736,6 @@ export class ScannerAuthService {
       });
     }
 
-    // If originating web session was explicitly logged out, deny handoff!
     if (desktopSession.sourceScannerSessionId) {
       const origWeb = await this.scannerRepo.findAuthSessionById(desktopSession.sourceScannerSessionId);
       if (
@@ -696,7 +750,6 @@ export class ScannerAuthService {
       }
     }
 
-    // Recheck user account status
     const user = record.user;
     if (!user || user.status !== UserStatus.ACTIVE) {
       throw new UnauthorizedException({
@@ -705,8 +758,79 @@ export class ScannerAuthService {
       });
     }
 
+    return { record, desktopSession, user, now };
+  }
+
+  /**
+   * Non-consuming inspection of a web restore ticket for the browser restore UI.
+   * Never returns secrets or session identifiers.
+   */
+  async previewWebRestore(
+    ticket: string,
+    currentBrowserUserId?: string | null,
+    consentProof?: string | null,
+  ): Promise<ScannerRestorePreviewResponse> {
+    const { record, desktopSession, user } = await this.validateWebRestoreTicket(ticket);
+    const expectedConsentSessionId = desktopSession.sourceScannerSessionId ?? desktopSession.id;
+    const hasValidConsentProof = Boolean(
+      consentProof && this.verifyConsentProof(consentProof, expectedConsentSessionId, record.userId),
+    );
+
+    return {
+      email: user.email,
+      hasValidConsentProof,
+      sameAccount: Boolean(currentBrowserUserId && currentBrowserUserId === record.userId),
+      differentAccount: Boolean(currentBrowserUserId && currentBrowserUserId !== record.userId),
+      directAppLogin: desktopSession.sourceScannerSessionId === null,
+    };
+  }
+
+  /**
+   * Issues browser-binding consent proof after explicit same-origin user approval
+   * for a direct in-app login session (where no prior browser PKCE session existed).
+   */
+  async grantDirectRestoreConsent(
+    ticket: string,
+    currentBrowserUserId?: string | null,
+  ): Promise<ScannerRestoreConsentResponse> {
+    const { record, desktopSession, user } = await this.validateWebRestoreTicket(ticket);
+
+    if (desktopSession.sourceScannerSessionId !== null) {
+      throw new ForbiddenException({
+        code: "DIRECT_CONSENT_NOT_ALLOWED",
+        message: "Phiên này yêu cầu bằng chứng ủy quyền từ trình duyệt phê duyệt ban đầu",
+      });
+    }
+
+    if (currentBrowserUserId && currentBrowserUserId !== record.userId) {
+      throw new ConflictException({
+        code: "DIFFERENT_ACCOUNT_ALREADY_LOGGED_IN",
+        message:
+          "Trình duyệt đang đăng nhập tài khoản khác. Vui lòng đăng xuất tài khoản hiện tại trước khi khôi phục.",
+      });
+    }
+
+    const consentProof = this.createConsentProof(desktopSession.id, record.userId);
+    return {
+      consentProof,
+      email: user.email,
+    };
+  }
+
+  /**
+   * Browser consumes web restore ticket: POST /api/auth/scanner/account/restore
+   * Single-use ticket consumption, account preservation (never silently replace different account).
+   * Validates browser consent proof to protect against Login CSRF.
+   */
+  async restoreWebSession(
+    ticket: string,
+    currentBrowserUserId?: string | null,
+    consentProof?: string | null,
+  ): Promise<ScannerRestoreResponse> {
+    const { record, desktopSession, user, now } = await this.validateWebRestoreTicket(ticket);
+
     // Browser binding check (anti-Login-CSRF):
-    // Require valid proof and source association in the core
+    // Require valid proof bound to either the originating PKCE web session or the direct-login desktop session.
     if (!consentProof) {
       throw new ForbiddenException({
         code: "CONSENT_PROOF_REQUIRED",
@@ -714,14 +838,8 @@ export class ScannerAuthService {
       });
     }
 
-    if (!desktopSession.sourceScannerSessionId) {
-      throw new ForbiddenException({
-        code: "SOURCE_ASSOCIATION_MISSING",
-        message: "Phiên làm việc desktop không liên kết với trình duyệt phê duyệt hợp lệ",
-      });
-    }
-
-    const isBound = this.verifyConsentProof(consentProof, desktopSession.sourceScannerSessionId, record.userId);
+    const expectedConsentSessionId = desktopSession.sourceScannerSessionId ?? desktopSession.id;
+    const isBound = this.verifyConsentProof(consentProof, expectedConsentSessionId, record.userId);
     if (!isBound) {
       throw new ForbiddenException({
         code: "CONSENT_BROWSER_MISMATCH",

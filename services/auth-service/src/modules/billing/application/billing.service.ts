@@ -991,6 +991,76 @@ export class BillingService {
 
     const invoice = (result.folio as any).invoices?.[0] ?? null;
 
+    let estimatedDepositAmount = 0;
+    if (!invoice) {
+      const stayReservationId = (result.folio as any)?.stay?.reservationId ?? null;
+      const stayGroupId = (result.folio as any)?.stay?.reservation?.groupId ?? null;
+      let unappliedDeposit = new Prisma.Decimal(0);
+      try {
+        if (typeof this.prisma.bookingPaymentAllocation?.findMany === "function") {
+          const unconsumedAllocs = await this.prisma.bookingPaymentAllocation.findMany({
+            where: {
+              hotelId,
+              invoiceId: null,
+              bookingPayment: {
+                hotelId,
+                status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
+              },
+              OR: [
+                { folioId },
+                ...(stayReservationId ? [{ reservationId: stayReservationId, folioId: null }] : []),
+                ...(stayGroupId ? [{ groupId: stayGroupId, folioId: null, reservationId: null }] : []),
+              ],
+            },
+            select: { allocatedAmount: true },
+          });
+          for (const alloc of unconsumedAllocs) {
+            const amt = new Prisma.Decimal(alloc.allocatedAmount ?? 0);
+            if (amt.gt(0)) unappliedDeposit = unappliedDeposit.add(amt);
+          }
+        }
+        if (
+          (stayReservationId || stayGroupId) &&
+          typeof this.prisma.bookingPayment?.findMany === "function"
+        ) {
+          const payments = await this.prisma.bookingPayment.findMany({
+            where: {
+              hotelId,
+              OR: [
+                ...(stayReservationId ? [{ reservationId: stayReservationId }] : []),
+                ...(stayGroupId ? [{ groupId: stayGroupId, reservationId: null }] : []),
+              ],
+              status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
+            },
+            select: {
+              receivedAmount: true,
+              allocations: { select: { allocatedAmount: true } },
+            },
+          });
+          for (const p of payments) {
+            const alreadyAllocated = (p.allocations || []).reduce(
+              (sum: Prisma.Decimal, a) => sum.add(new Prisma.Decimal(a.allocatedAmount ?? 0)),
+              new Prisma.Decimal(0),
+            );
+            const unallocated = new Prisma.Decimal(p.receivedAmount ?? 0).sub(alreadyAllocated);
+            if (unallocated.gt(0)) unappliedDeposit = unappliedDeposit.add(unallocated);
+          }
+        }
+      } catch (error) {
+        this.logger?.warn?.("Unable to estimate unapplied deposit in buildFolioSummary", {
+          module: "billing",
+          service: BillingService.name,
+          operation: "buildFolioSummary",
+          hotelId,
+          folioId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      estimatedDepositAmount = unappliedDeposit.toNumber();
+    } else {
+      estimatedDepositAmount = Number(invoice.paidAmount ?? 0);
+    }
+
     let rateComparison = estimatedRoomCharge?.rateComparison ?? null;
     if (!rateComparison && Boolean((result.folio as any).room)) {
       try {
@@ -1013,6 +1083,7 @@ export class BillingService {
       tax: result.folio.taxAmount,
       discount: result.folio.discountAmount,
       total,
+      estimatedDepositAmount,
       estimatedRoomCharge,
       roomRateComparison: rateComparison,
       ...counts,
@@ -1719,8 +1790,7 @@ export class BillingService {
       note?: string;
       amount?: number;
       cashReceived?: number;
-      splits?: Array<{ method: PaymentMethod; amount: number; destinationAccount?: string }>;
-      destinationAccount?: string;
+      splits?: Array<{ method: PaymentMethod; amount: number }>;
       clientRequestId?: string;
     },
   ) {
@@ -1962,7 +2032,7 @@ export class BillingService {
           }
 
           let appliedAmount: Prisma.Decimal;
-          const legDecimals: Array<{ method: PaymentMethod; amount: Prisma.Decimal; destinationAccount?: string }> = [];
+          const legDecimals: Array<{ method: PaymentMethod; amount: Prisma.Decimal }> = [];
 
           if (isMultiSplit && normalizedSplits) {
             const rawSum = normalizedSplits.reduce(
@@ -1985,20 +2055,14 @@ export class BillingService {
                   idx === normalizedSplits.length - 1
                     ? new Prisma.Decimal(leg.amount).plus(adjustment)
                     : new Prisma.Decimal(leg.amount);
-                const legDest =
-                  leg.destinationAccount?.trim() ||
-                  (normalizedSplits.length === 1 ? input.destinationAccount?.trim() : undefined);
-                legDecimals.push({ method: leg.method, amount: dec, destinationAccount: legDest });
+                legDecimals.push({ method: leg.method, amount: dec });
               });
             } else if (rawSum.gt(invoice.balanceAmount)) {
               throw new BadRequestException("PAYMENT_AMOUNT_EXCEEDS_BALANCE");
             } else {
               appliedAmount = rawSum;
               for (const leg of normalizedSplits) {
-                const legDest =
-                  leg.destinationAccount?.trim() ||
-                  (normalizedSplits.length === 1 ? input.destinationAccount?.trim() : undefined);
-                legDecimals.push({ method: leg.method, amount: new Prisma.Decimal(leg.amount), destinationAccount: legDest });
+                legDecimals.push({ method: leg.method, amount: new Prisma.Decimal(leg.amount) });
               }
             }
           } else if (effectiveAmount !== undefined) {
@@ -2067,7 +2131,6 @@ export class BillingService {
                     splitIndex: idx,
                     splitCount: legDecimals.length,
                     splitTotal: appliedAmount.toString(),
-                    ...(leg.destinationAccount ? { destinationAccount: leg.destinationAccount } : {}),
                     ...(clientRequestId ? { clientRequestId } : {}),
                     ...(input.note ? { note: input.note } : {}),
                   },
@@ -2094,7 +2157,6 @@ export class BillingService {
                     rawPayloadJson: {
                       method: leg.method,
                       amount: leg.amount.toString(),
-                      ...(leg.destinationAccount ? { destinationAccount: leg.destinationAccount } : {}),
                       splitGroupId,
                       splitIndex: idx,
                       splitCount: legDecimals.length,
@@ -2129,7 +2191,6 @@ export class BillingService {
                 createdByUserId: actorUserId,
                 metadataJson: {
                   source: "front_desk",
-                  ...(input.destinationAccount ? { destinationAccount: input.destinationAccount.trim() } : {}),
                   ...(clientRequestId ? { clientRequestId } : {}),
                   ...(input.cashReceived !== undefined ? { cashReceived: input.cashReceived } : {}),
                   ...(changeAmount > 0 ? { changeAmount } : {}),
@@ -2158,7 +2219,6 @@ export class BillingService {
                   rawPayloadJson: {
                     method: effectiveMethod,
                     amount: appliedAmount.toString(),
-                    ...(input.destinationAccount?.trim() ? { destinationAccount: input.destinationAccount.trim() } : {}),
                     cashReceived: input.cashReceived,
                     changeAmount,
                     clientRequestId,
@@ -3683,20 +3743,13 @@ export class BillingService {
                 const row = existingSplitRows.find(
                   (item) => item.idempotencyKey === `split:${safeBase}:${idx}`,
                 );
-                const legDest =
-                  leg.destinationAccount?.trim() ||
-                  (normalizedSplits.length === 1 ? input.destinationAccount?.trim() : undefined);
-                const destMatches =
-                  legDest === undefined ||
-                  (row?.destinationAccount ?? undefined) === (legDest || undefined);
                 return (
                   Boolean(row) &&
                   row!.paymentMethod === leg.method &&
                   row!.receivedAmount.equals(new Prisma.Decimal(leg.amount)) &&
                   (!input.intent || row!.intent === input.intent) &&
                   (row!.reservationId ?? undefined) === (input.reservationId ?? undefined) &&
-                  (row!.groupId ?? undefined) === (input.groupId ?? undefined) &&
-                  destMatches
+                  (row!.groupId ?? undefined) === (input.groupId ?? undefined)
                 );
               });
             if (!allMatch) {
@@ -3726,17 +3779,13 @@ export class BillingService {
             const resMatches =
               (existing.reservationId ?? undefined) === (input.reservationId ?? undefined);
             const groupMatches = (existing.groupId ?? undefined) === (input.groupId ?? undefined);
-            const destMatches =
-              input.destinationAccount === undefined ||
-              (existing.destinationAccount ?? undefined) === (input.destinationAccount?.trim() || undefined);
 
             if (
               !amountMatches ||
               !methodMatches ||
               !intentMatches ||
               !resMatches ||
-              !groupMatches ||
-              !destMatches
+              !groupMatches
             ) {
               throw new ConflictException("IDEMPOTENCY_KEY_PAYLOAD_MISMATCH");
             }
@@ -3894,10 +3943,6 @@ export class BillingService {
             for (let idx = 0; idx < normalizedSplits.length; idx++) {
               const leg = normalizedSplits[idx];
               const legDecimal = new Prisma.Decimal(leg.amount);
-              const legDestination =
-                leg.destinationAccount?.trim() ||
-                (normalizedSplits.length === 1 ? input.destinationAccount?.trim() : null) ||
-                null;
               const createdLeg = await tx.bookingPayment.create({
                 data: {
                   hotelId,
@@ -3910,7 +3955,6 @@ export class BillingService {
                   receivedAmount: legDecimal,
                   paymentMethod: leg.method,
                   status: BookingPaymentStatus.COMPLETED,
-                  destinationAccount: legDestination,
                   notes: input.notes ?? null,
                   idempotencyKey: `split:${splitGroupId}:${idx}`,
                   createdByUserId: actorUserId,
@@ -3990,7 +4034,6 @@ export class BillingService {
         }
 
         try {
-          const singleDestination = input.destinationAccount?.trim() || null;
           const createdPayment = await tx.bookingPayment.create({
             data: {
               hotelId,
@@ -4004,7 +4047,6 @@ export class BillingService {
               receivedAmount: receivedDecimal,
               paymentMethod: effectivePaymentMethod ?? PaymentMethod.MANUAL,
               status: BookingPaymentStatus.COMPLETED,
-              destinationAccount: singleDestination,
               notes: input.notes ?? null,
               idempotencyKey: idempotencyKey || null,
               createdByUserId: actorUserId,

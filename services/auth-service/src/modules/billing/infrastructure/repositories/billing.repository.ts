@@ -222,7 +222,11 @@ export class BillingRepository {
 
   async findActiveFoliosByStay(hotelId: string, stayId: string) {
     return this.prisma.folio.findMany({
-      where: { hotelId, stayId, status: FolioStatus.OPEN },
+      where: {
+        hotelId,
+        stayId,
+        status: { in: [FolioStatus.OPEN, FolioStatus.CHECKOUT_PENDING] },
+      },
       select: folioListSelect,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
@@ -305,6 +309,7 @@ export class BillingRepository {
             reservation: {
               select: {
                 id: true,
+                groupId: true,
                 nightlyRateSnapshot: true,
                 baseNightlyRateSnapshot: true,
                 chargeLines: {

@@ -5,6 +5,7 @@ const MAX_LOG_DEPTH = 4;
 const SCANNER_PROOF_RESPONSE_PATHS = new Set([
   "/auth/scanner/account/authorize",
   "/auth/scanner/account/web-ticket",
+  "/auth/scanner/account/restore/consent",
 ]);
 const LOG_REDACTED_KEYS = new Set([
   "apikey",
@@ -12,6 +13,7 @@ const LOG_REDACTED_KEYS = new Set([
   "authorization",
   "basicauth",
   "communicationkey",
+  "consentproof",
   "cookie",
   "pairingcode",
   "proxyauthorization",
@@ -19,7 +21,8 @@ const LOG_REDACTED_KEYS = new Set([
 ]);
 
 export function toLogSafeResponsePayload(pathname: string, payload: unknown): unknown {
-  if (SCANNER_PROOF_RESPONSE_PATHS.has(pathname)) return "[redacted]";
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  if (SCANNER_PROOF_RESPONSE_PATHS.has(normalizedPath)) return "[redacted]";
   return toLogSafePayload(payload);
 }
 

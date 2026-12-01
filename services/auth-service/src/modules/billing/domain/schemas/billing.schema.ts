@@ -113,14 +113,12 @@ export const paymentSplitItemSchema = z
       (val) => (typeof val === "string" && val.trim() !== "" ? Number(val) : val),
       z.number().finite().positive(),
     ),
-    destinationAccount: z.string().trim().max(120).optional(),
   })
   .strict();
 
 export type PaymentSplitItemInput = {
   method: PaymentMethod;
   amount: number;
-  destinationAccount?: string;
 };
 
 function hasUniqueSplitMethods(splits: Array<{ method: PaymentMethod }>): boolean {
@@ -142,7 +140,6 @@ export const confirmManualPaymentBodySchema = z
       )
       .optional(),
     splits: z.array(paymentSplitItemSchema).min(1).max(4).optional(),
-    destinationAccount: z.string().trim().max(120).optional(),
     clientRequestId: z.string().trim().min(1).optional(),
   })
   .strict()
@@ -200,7 +197,6 @@ export const createBookingPaymentBodySchema = z
     amount: z.coerce.number().positive().optional(),
     receivedAmount: z.coerce.number().positive().optional(),
     paymentMethod: counterPaymentMethodEnum.default(PaymentMethod.MANUAL),
-    destinationAccount: z.string().trim().max(120).optional(),
     splits: z.array(paymentSplitItemSchema).min(1).max(4).optional(),
     notes: z.string().trim().max(1000).optional(),
     idempotencyKey: z.string().trim().min(1).max(120).optional(),
@@ -322,7 +318,6 @@ export type CreateBookingPaymentInput = {
   amount?: number;
   receivedAmount?: number;
   paymentMethod?: PaymentMethod;
-  destinationAccount?: string;
   splits?: PaymentSplitItemInput[];
   notes?: string;
   idempotencyKey?: string;

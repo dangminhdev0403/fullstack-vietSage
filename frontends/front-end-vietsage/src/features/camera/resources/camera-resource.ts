@@ -40,6 +40,11 @@ export const cameraResource = createResource<Scope>()({
       queryFn: ({ scope, signal }: ResourceQueryContext<Scope, void>) =>
         cameraRepository.listRoomsForMapping(scope.hotelId, signal),
     }),
+    telegramRoute: defineQuery({
+      inputKey: () => ["telegram-route"],
+      queryFn: ({ scope, signal }: ResourceQueryContext<Scope, void>) =>
+        cameraRepository.getTelegramRoute(scope.hotelId, signal),
+    }),
   },
   mutations: {
     assignRooms: defineMutation({
@@ -55,6 +60,17 @@ export const cameraResource = createResource<Scope>()({
         variables,
       }: ResourceMutationContext<Scope, { eventId: string }>) =>
         cameraRepository.createPhotoTicket(scope.hotelId, variables.eventId),
+    }),
+    saveTelegramRoute: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, { telegramChatId: string; isActive: boolean }>) =>
+        cameraRepository.saveTelegramRoute(scope.hotelId, variables),
+    }),
+    testTelegramRoute: defineMutation({
+      mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
+        cameraRepository.testTelegramRoute(scope.hotelId),
     }),
   },
 });

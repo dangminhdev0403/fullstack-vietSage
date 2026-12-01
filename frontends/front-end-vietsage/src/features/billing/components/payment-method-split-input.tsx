@@ -146,13 +146,13 @@ export function PaymentMethodSplitInput({
   }
 
   return (
-    <div className={compact ? "space-y-2" : "space-y-2.5"}>
+    <div className={compact ? "space-y-2.5" : "space-y-3"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
           className={
             isDark
-              ? "block text-xs font-extrabold text-amber-100"
-              : "block text-xs font-bold text-slate-700"
+              ? `block ${compact ? "text-sm" : "text-sm sm:text-base"} font-extrabold text-amber-100`
+              : `block ${compact ? "text-sm" : "text-sm sm:text-base"} font-bold text-slate-800`
           }
         >
           {label}
@@ -168,8 +168,8 @@ export function PaymentMethodSplitInput({
             onClick={handleSplitHalf}
             className={
               isDark
-                ? "rounded-lg border border-[#d4af37]/50 bg-[#d4af37]/20 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/35 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
-                : "rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
+                ? "rounded-lg border border-[#d4af37]/50 bg-[#d4af37]/20 px-3 py-1 text-xs sm:text-sm font-bold text-[#fef08a] hover:bg-[#d4af37]/35 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
+                : "rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-xs sm:text-sm font-bold text-blue-700 hover:bg-blue-100 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
             }
           >
             Chia đôi 50/50
@@ -181,7 +181,7 @@ export function PaymentMethodSplitInput({
       <div
         role="radiogroup"
         aria-label={label}
-        className={`grid ${gridColsClass} gap-1.5`}
+        className={`grid ${gridColsClass} gap-2`}
       >
         {options.map((opt) => {
           const isActive = value.mode === opt.value;
@@ -202,11 +202,11 @@ export function PaymentMethodSplitInput({
               aria-checked={isActive}
               disabled={disabled}
               onClick={() => handleSelectMode(opt.value)}
-              className={`inline-flex ${compact ? "min-h-[34px] px-2 py-1" : "min-h-[38px] px-2.5 py-1.5"} items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`inline-flex ${compact ? "min-h-[38px] px-2.5 py-1.5 text-sm" : "min-h-[46px] px-3.5 py-2 text-sm sm:text-base"} items-center justify-center gap-2 rounded-xl border font-bold transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 ${
                 isActive ? activeClasses : inactiveClasses
               }`}
             >
-              <VsIcon name={opt.icon} className="text-sm shrink-0" />
+              <VsIcon name={opt.icon} className="text-base sm:text-lg shrink-0" />
               <span>{opt.label}</span>
             </button>
           );
@@ -218,18 +218,18 @@ export function PaymentMethodSplitInput({
         <div
           className={
             isDark
-              ? "rounded-xl border border-[#d4af37]/50 bg-[#1c1204]/95 p-3 space-y-2.5"
-              : "rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2.5"
+              ? "rounded-xl border border-[#d4af37]/50 bg-[#1c1204]/95 p-3.5 space-y-3"
+              : "rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
           }
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
               <label
                 htmlFor={`${prefix}-cash`}
                 className={
                   isDark
-                    ? "block text-xs font-bold text-amber-100"
-                    : "block text-xs font-bold text-slate-700"
+                    ? "block text-sm font-bold text-amber-100"
+                    : "block text-sm font-bold text-slate-700"
                 }
               >
                 Tiền mặt ({currency === "VND" ? "₫" : currency})
@@ -245,42 +245,29 @@ export function PaymentMethodSplitInput({
                   placeholder="0"
                   className={
                     isDark
-                      ? "h-9 w-full rounded-xl border border-[#d4af37]/60 bg-[#140c03] pl-3 pr-7 text-right text-xs sm:text-sm font-black tabular-nums text-[#fef08a] placeholder-[#fef08a]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50"
-                      : "h-9 w-full rounded-xl border border-slate-300 bg-white pl-3 pr-7 text-right text-xs sm:text-sm font-bold tabular-nums text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100"
+                      ? `${compact ? "h-10 text-sm sm:text-base" : "h-11 text-base sm:text-lg"} w-full rounded-xl border border-[#d4af37]/60 bg-[#140c03] pl-3.5 pr-8 text-right font-black tabular-nums text-[#fef08a] placeholder-[#fef08a]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50`
+                      : `${compact ? "h-10 text-sm sm:text-base" : "h-11 text-base sm:text-lg"} w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-8 text-right font-bold tabular-nums text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:bg-slate-100`
                   }
                 />
                 <span
                   className={
                     isDark
-                      ? "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-200/70"
-                      : "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400"
+                      ? "pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-amber-200/70"
+                      : "pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400"
                   }
                 >
                   ₫
                 </span>
               </div>
-              <input
-                id={`${prefix}-cash-dest`}
-                type="text"
-                disabled={disabled}
-                value={value.cashDestinationAccount ?? ""}
-                onChange={(e) => onChange({ ...value, cashDestinationAccount: e.target.value })}
-                placeholder="Két/TK tiền mặt (tùy chọn)"
-                className={
-                  isDark
-                    ? "mt-1.5 h-8 w-full rounded-lg border border-[#d4af37]/50 bg-[#140c03] px-2.5 text-xs text-[#fef08a] placeholder-[#fef08a]/40 outline-none focus:border-[#fbbf24]"
-                    : "mt-1.5 h-8 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600"
-                }
-              />
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor={`${prefix}-bank`}
                 className={
                   isDark
-                    ? "block text-xs font-bold text-amber-100"
-                    : "block text-xs font-bold text-slate-700"
+                    ? "block text-sm font-bold text-amber-100"
+                    : "block text-sm font-bold text-slate-700"
                 }
               >
                 Chuyển khoản ({currency === "VND" ? "₫" : currency})
@@ -296,47 +283,34 @@ export function PaymentMethodSplitInput({
                   placeholder="0"
                   className={
                     isDark
-                      ? "h-9 w-full rounded-xl border border-[#d4af37]/60 bg-[#140c03] pl-3 pr-7 text-right text-xs sm:text-sm font-black tabular-nums text-[#fef08a] placeholder-[#fef08a]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50"
-                      : "h-9 w-full rounded-xl border border-slate-300 bg-white pl-3 pr-7 text-right text-xs sm:text-sm font-bold tabular-nums text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100"
+                      ? `${compact ? "h-10 text-sm sm:text-base" : "h-11 text-base sm:text-lg"} w-full rounded-xl border border-[#d4af37]/60 bg-[#140c03] pl-3.5 pr-8 text-right font-black tabular-nums text-[#fef08a] placeholder-[#fef08a]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50`
+                      : `${compact ? "h-10 text-sm sm:text-base" : "h-11 text-base sm:text-lg"} w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-8 text-right font-bold tabular-nums text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100`
                   }
                 />
                 <span
                   className={
                     isDark
-                      ? "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-200/70"
-                      : "pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400"
+                      ? "pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-amber-200/70"
+                      : "pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400"
                   }
                 >
                   ₫
                 </span>
               </div>
-              <input
-                id={`${prefix}-bank-dest`}
-                type="text"
-                disabled={disabled}
-                value={value.bankTransferDestinationAccount ?? ""}
-                onChange={(e) => onChange({ ...value, bankTransferDestinationAccount: e.target.value })}
-                placeholder="TK nhận chuyển khoản (tùy chọn)"
-                className={
-                  isDark
-                    ? "mt-1.5 h-8 w-full rounded-lg border border-[#d4af37]/50 bg-[#140c03] px-2.5 text-xs text-[#fef08a] placeholder-[#fef08a]/40 outline-none focus:border-[#fbbf24]"
-                    : "mt-1.5 h-8 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600"
-                }
-              />
             </div>
           </div>
 
           {/* Live reconciliation status */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-sm">
             {resolution?.ok ? (
               <span
                 className={
                   isDark
-                    ? "inline-flex items-center gap-1 font-bold text-emerald-300"
-                    : "inline-flex items-center gap-1 font-bold text-emerald-700"
+                    ? "inline-flex items-center gap-1.5 font-bold text-emerald-300"
+                    : "inline-flex items-center gap-1.5 font-bold text-emerald-700"
                 }
               >
-                <VsIcon name="check_circle" className="text-sm shrink-0" />
+                <VsIcon name="check_circle" className="text-base shrink-0" />
                 <span>
                   Đã chia khớp: {formatVndCompact(enteredSum, currency)}
                 </span>
@@ -345,11 +319,11 @@ export function PaymentMethodSplitInput({
               <span
                 className={
                   isDark
-                    ? "inline-flex items-center gap-1 font-semibold text-amber-200 text-pretty"
-                    : "inline-flex items-center gap-1 font-semibold text-amber-800 text-pretty"
+                    ? "inline-flex items-center gap-1.5 font-semibold text-amber-200 text-pretty"
+                    : "inline-flex items-center gap-1.5 font-semibold text-amber-800 text-pretty"
                 }
               >
-                <VsIcon name="info" className="text-sm shrink-0" />
+                <VsIcon name="info" className="text-base shrink-0" />
                 <span>
                   {cashNum <= 0 || bankNum <= 0
                     ? normalizedTotal > 0
@@ -371,8 +345,8 @@ export function PaymentMethodSplitInput({
                 onClick={handleRebalance}
                 className={
                   isDark
-                    ? "rounded-lg border border-[#d4af37]/60 bg-[#d4af37]/25 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/40 transition cursor-pointer whitespace-nowrap"
-                    : "rounded-lg border border-amber-300 bg-white px-2 py-0.5 text-xs font-bold text-amber-800 hover:bg-amber-50 transition cursor-pointer whitespace-nowrap"
+                    ? "rounded-lg border border-[#d4af37]/60 bg-[#d4af37]/25 px-2.5 py-1 text-xs sm:text-sm font-bold text-[#fef08a] hover:bg-[#d4af37]/40 transition cursor-pointer whitespace-nowrap"
+                    : "rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs sm:text-sm font-bold text-amber-800 hover:bg-amber-50 transition cursor-pointer whitespace-nowrap"
                 }
               >
                 Cân bằng lại
@@ -380,33 +354,7 @@ export function PaymentMethodSplitInput({
             ) : null}
           </div>
         </div>
-      ) : (
-        <div className="space-y-1 pt-0.5">
-          <label
-            htmlFor={`${prefix}-dest`}
-            className={
-              isDark
-                ? "block text-xs font-bold text-amber-100"
-                : "block text-xs font-bold text-slate-700"
-            }
-          >
-            Tài khoản nhận tiền (tùy chọn)
-          </label>
-          <input
-            id={`${prefix}-dest`}
-            type="text"
-            disabled={disabled}
-            value={value.destinationAccount ?? ""}
-            onChange={(e) => onChange({ ...value, destinationAccount: e.target.value })}
-            placeholder="VD: Két tiền mặt lễ tân, Vietcombank, Techcombank..."
-            className={
-              isDark
-                ? "h-9 w-full rounded-xl border border-[#d4af37]/60 bg-[#140c03] px-3 text-xs font-semibold text-[#fef08a] placeholder-[#fef08a]/40 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50"
-                : "h-9 w-full rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100"
-            }
-          />
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }

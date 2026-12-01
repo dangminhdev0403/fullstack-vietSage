@@ -37,7 +37,7 @@ const standardCredentialsSchema = z.object({
 });
 
 const scannerRestoreCredentialsSchema = z.object({
-  scannerRestoreTicket: z.string().min(16),
+  scannerRestoreTicket: z.string().trim().min(16).max(255),
 });
 
 const credentialsSchema = z.union([
@@ -140,7 +140,10 @@ export const authOptions = {
           let result;
           if ("scannerRestoreTicket" in parsed.data) {
             const { cookies } = await import("next/headers");
-            const consentCookie = (await cookies()).get("vs_scanner_consent_proof")?.value;
+            const cookieStore = await cookies();
+            const persistentConsent = cookieStore.get("vs_scanner_consent_proof")?.value;
+            const onceConsent = cookieStore.get("vs_scanner_consent_once")?.value;
+            const consentCookie = onceConsent || persistentConsent;
             const secret = resolveAuthSecret();
             if (!consentCookie || !secret) return null;
 
@@ -149,7 +152,17 @@ export const authOptions = {
               secret,
               ...resolveSessionCookiePolicy(request.headers),
             });
-            if (browserSession?.userId || browserSession?.sub) return null;
+            if (!browserSession?.authError && (browserSession?.userId || browserSession?.sub)) {
+              return null;
+            }
+
+            if (onceConsent) {
+              try {
+                cookieStore.delete("vs_scanner_consent_once");
+              } catch {
+                // Cookie will expire automatically after 60s if deletion is unavailable here.
+              }
+            }
 
             result = await authService.restoreScannerSession(
               parsed.data.scannerRestoreTicket,
@@ -248,7 +261,9 @@ export const authOptions = {
   events: {
     async signOut(message) {
       const { cookies } = await import("next/headers");
-      (await cookies()).delete("vs_scanner_consent_proof");
+      const cookieStore = await cookies();
+      cookieStore.delete("vs_scanner_consent_proof");
+      cookieStore.delete("vs_scanner_consent_once");
 
       const token = "token" in message ? message.token : null;
       const accessToken =

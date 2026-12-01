@@ -30,6 +30,8 @@ import {
   ScannerAuthService,
   type ScannerAccountContextResponse,
   type ScannerLoginResponse,
+  type ScannerRestoreConsentResponse,
+  type ScannerRestorePreviewResponse,
   type ScannerRestoreResponse,
   type ScannerTokenResponse,
   type ScannerWebTicketResponse,
@@ -40,6 +42,8 @@ import {
   scannerLoginBodySchema,
   scannerRefreshBodySchema,
   scannerRestoreBodySchema,
+  scannerRestoreConsentBodySchema,
+  scannerRestorePreviewBodySchema,
 } from "../domain/schemas/scanner-auth.schema";
 
 interface RequestWithUser extends Request {
@@ -288,6 +292,44 @@ export class ScannerAuthController {
   }
 
   @SkipAuthorization()
+  @AuthRateLimit("login")
+  @HttpCode(HttpStatus.OK)
+  @SuccessMessage("Kiểm tra vé khôi phục phiên web thành công")
+  @ApiDescript("Kiểm tra thông tin tài khoản của vé khôi phục mà không tiêu thụ vé")
+  @Post("restore/preview")
+  async previewRestore(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() body: unknown,
+  ): Promise<ScannerRestorePreviewResponse> {
+    const dto = parseWithZod(scannerRestorePreviewBodySchema, body);
+    const currentBrowserUserId = await this.scannerAuthService.resolveBearerUserId(authorization, {
+      allowExpired: true,
+    });
+    return this.scannerAuthService.previewWebRestore(
+      dto.ticket,
+      currentBrowserUserId,
+      dto.consentProof,
+    );
+  }
+
+  @SkipAuthorization()
+  @AuthRateLimit("login")
+  @HttpCode(HttpStatus.OK)
+  @SuccessMessage("Cấp bằng chứng ủy quyền trình duyệt thành công")
+  @ApiDescript("Cấp bằng chứng ủy quyền trình duyệt cho phiên đăng nhập trực tiếp từ ứng dụng")
+  @Post("restore/consent")
+  async grantRestoreConsent(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() body: unknown,
+  ): Promise<ScannerRestoreConsentResponse> {
+    const dto = parseWithZod(scannerRestoreConsentBodySchema, body);
+    const currentBrowserUserId = await this.scannerAuthService.resolveBearerUserId(authorization, {
+      allowExpired: true,
+    });
+    return this.scannerAuthService.grantDirectRestoreConsent(dto.ticket, currentBrowserUserId);
+  }
+
+  @SkipAuthorization()
   @HttpCode(HttpStatus.OK)
   @SuccessMessage("Khôi phục phiên web từ scanner thành công")
   @ApiDescript("Khôi phục phiên web từ scanner kèm bằng chứng ủy quyền trình duyệt")
@@ -303,12 +345,15 @@ export class ScannerAuthController {
   @Post("restore")
   async restore(
     @Req() request: RequestWithUser,
+    @Headers("authorization") authorization: string | undefined,
     @Body() body: unknown,
   ): Promise<ScannerRestoreResponse> {
     const dto = parseWithZod(scannerRestoreBodySchema, body);
+    const currentBrowserUserId =
+      request.user?.userId ?? (await this.scannerAuthService.resolveBearerUserId(authorization));
     return this.scannerAuthService.restoreWebSession(
       dto.ticket,
-      request.user?.userId,
+      currentBrowserUserId,
       dto.consentProof,
     );
   }

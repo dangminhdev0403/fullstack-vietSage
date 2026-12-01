@@ -3,11 +3,13 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { CameraDirection, CameraOccupancyStatus } from "@prisma/client";
 import { FRONTDESK_CAMERA_INTEGRATION } from "../../../common/config/hotel-features.registry";
+import { TelegramNotificationService } from "../../notifications/notifications-public";
 import { HotelFeatureEntitlementsService } from "../../property/property-public";
 import { CameraRepository } from "../infrastructure/camera.repository";
 import { CameraLiveSessionStore } from "./camera-live-session.store";
@@ -20,15 +22,26 @@ import type {
   RegisterHotelCameraInput,
   SubmitCameraLiveAnswerInput,
   SyncCameraInventoryInput,
+  UploadCameraEventPhotoInput,
+  UpsertCameraTelegramRouteInput,
 } from "../domain/schemas/camera.schema";
+
+const MAX_TELEGRAM_PHOTO_BYTES = 5 * 1024 * 1024;
+const SENT_PHOTO_CACHE_TTL_MS = 60 * 60 * 1000;
+const SENT_PHOTO_CACHE_MAX = 5000;
 
 @Injectable()
 export class CameraService {
+  private readonly sentPhotoCache = new Map<string, number>();
+  private readonly inFlightPhotoKeys = new Set<string>();
+
   constructor(
     private readonly repository: CameraRepository,
     private readonly hotelFeatureEntitlementsService: HotelFeatureEntitlementsService,
     private readonly liveSessionStore: CameraLiveSessionStore,
     private readonly photoTicketStore: CameraPhotoTicketStore,
+    @Optional()
+    private readonly telegramNotificationService?: TelegramNotificationService,
   ) {}
 
   private async assertFeatureEnabled(hotelId: string): Promise<void> {
@@ -59,9 +72,19 @@ export class CameraService {
     if (!syncResult) {
       throw new UnauthorizedException("Trạm camera đã ngắt kết nối");
     }
+    let telegramPhotoEnabled: boolean | undefined;
+    if (this.telegramNotificationService) {
+      try {
+        const route = await this.telegramNotificationService.getCameraRoute(workstation.hotelId);
+        telegramPhotoEnabled = route.configured;
+      } catch {
+        telegramPhotoEnabled = undefined;
+      }
+    }
     return {
       success: true,
       ...(syncResult.photoContexts ? { photoContexts: syncResult.photoContexts } : {}),
+      ...(telegramPhotoEnabled !== undefined ? { telegramPhotoEnabled } : {}),
     };
   }
 
@@ -386,5 +409,188 @@ export class CameraService {
     await this.assertFeatureEnabled(workstation.hotelId);
 
     return this.photoTicketStore.redeemTicket(ticket, workstation.hotelId, workstation.id, now);
+  }
+
+  async getTelegramRoute(hotelId: string) {
+    await this.assertFeatureEnabled(hotelId);
+    if (!this.telegramNotificationService) {
+      return { configured: false, routeId: null, telegramChatId: null, isActive: false };
+    }
+    return this.telegramNotificationService.getCameraRoute(hotelId);
+  }
+
+  async upsertTelegramRoute(hotelId: string, input: UpsertCameraTelegramRouteInput) {
+    await this.assertFeatureEnabled(hotelId);
+    if (!this.telegramNotificationService) {
+      throw new ServiceUnavailableException("Dịch vụ Telegram chưa được khởi tạo");
+    }
+    const route = await this.telegramNotificationService.upsertCameraRoute(hotelId, {
+      telegramChatId: input.telegramChatId,
+      isActive: input.isActive,
+    });
+    return {
+      configured: Boolean(route.isActive && route.telegramChatId.trim()),
+      routeId: route.id,
+      telegramChatId: route.telegramChatId,
+      isActive: route.isActive,
+    };
+  }
+
+  private toUserFacingTelegramError(error: unknown, fallback: string): string {
+    const raw = error instanceof Error ? error.message : "";
+    const scrubbed = raw.replace(/bot[^/\s]+/gi, "bot[REDACTED]").trim();
+    if (!scrubbed || /TELEGRAM_BOT_TOKEN/i.test(scrubbed)) {
+      return "Hệ thống chưa cấu hình bot Telegram.";
+    }
+    if (/chat not found/i.test(scrubbed)) {
+      return "Không tìm thấy nhóm/kênh Telegram. Hãy kiểm tra Chat ID và đảm bảo đã thêm bot vào nhóm.";
+    }
+    if (/bot was kicked|forbidden|not enough rights|have no rights/i.test(scrubbed)) {
+      return "Bot không có quyền gửi tin vào nhóm Telegram này.";
+    }
+    if (/aborted|timeout/i.test(scrubbed)) {
+      return "Kết nối Telegram quá thời gian chờ. Vui lòng thử lại.";
+    }
+    return fallback;
+  }
+
+  async testTelegramRoute(hotelId: string) {
+    await this.assertFeatureEnabled(hotelId);
+    if (!this.telegramNotificationService) {
+      throw new ServiceUnavailableException("Dịch vụ Telegram chưa được khởi tạo");
+    }
+    let sent = false;
+    try {
+      sent = await this.telegramNotificationService.sendCameraTestMessage(hotelId);
+    } catch (error) {
+      throw new BadRequestException(
+        this.toUserFacingTelegramError(
+          error,
+          "Không thể gửi tin nhắn thử tới Telegram. Vui lòng kiểm tra Chat ID và quyền bot.",
+        ),
+      );
+    }
+    if (!sent) {
+      throw new BadRequestException("Chưa bật hoặc chưa cấu hình Chat ID Telegram cho Camera");
+    }
+    return { success: true };
+  }
+
+  private decodeJpegBase64(raw: string): Buffer {
+    const clean = raw.replace(/^data:image\/jpe?g;base64,/i, "").replace(/\s+/g, "");
+    if (!clean) {
+      throw new BadRequestException("Dữ liệu ảnh JPEG không hợp lệ");
+    }
+    const buf = Buffer.from(clean, "base64");
+    const hasSoi = buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8;
+    const hasEoi = hasSoi && buf.lastIndexOf(Buffer.from([0xff, 0xd9])) >= 2;
+    if (!hasSoi || !hasEoi || buf.length > MAX_TELEGRAM_PHOTO_BYTES) {
+      throw new BadRequestException("Tệp ảnh phải là JPEG hợp lệ (tối đa 5 MB)");
+    }
+    return buf;
+  }
+
+  private isRecentlySentPhoto(key: string, nowMs: number): boolean {
+    const expiresAt = this.sentPhotoCache.get(key);
+    if (!expiresAt) return false;
+    if (expiresAt <= nowMs) {
+      this.sentPhotoCache.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  private markPhotoSent(key: string, nowMs: number) {
+    if (this.sentPhotoCache.size >= SENT_PHOTO_CACHE_MAX) {
+      for (const [entryKey, exp] of this.sentPhotoCache) {
+        if (exp <= nowMs) this.sentPhotoCache.delete(entryKey);
+      }
+      if (this.sentPhotoCache.size >= SENT_PHOTO_CACHE_MAX) {
+        const firstKey = this.sentPhotoCache.keys().next().value;
+        if (firstKey) this.sentPhotoCache.delete(firstKey);
+      }
+    }
+    this.sentPhotoCache.set(key, nowMs + SENT_PHOTO_CACHE_TTL_MS);
+  }
+
+  async uploadEventPhoto(token: string, input: UploadCameraEventPhotoInput) {
+    const now = new Date();
+    const workstation = await this.repository.authenticateWorkstation(token, now);
+    if (!workstation) {
+      throw new UnauthorizedException("Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn");
+    }
+    const hotelId = workstation.hotelId;
+    await this.assertFeatureEnabled(hotelId);
+
+    const jpegBytes = this.decodeJpegBase64(input.photoBase64);
+    if (!this.telegramNotificationService) {
+      return { success: true, delivered: false, reason: "TELEGRAM_UNAVAILABLE" as const };
+    }
+
+    const dedupKey = `${hotelId}:${input.eventId}`;
+    const nowMs = now.getTime();
+    if (this.isRecentlySentPhoto(dedupKey, nowMs) || this.inFlightPhotoKeys.has(dedupKey)) {
+      return { success: true, delivered: true, duplicate: true };
+    }
+
+    this.inFlightPhotoKeys.add(dedupKey);
+    try {
+      const ctx = await this.repository.findPhotoDeliveryContext(hotelId, input.cameraId, input.eventId);
+      const directionLabel =
+        input.direction === "IN"
+          ? "Đi vào"
+          : input.direction === "OUT"
+            ? "Đi ra"
+            : input.direction === "APPEARANCE"
+              ? "Phát hiện người"
+              : "Sự kiện camera";
+      const occupancyLabel =
+        ctx.occupancyAtEvent === CameraOccupancyStatus.CHECKED_IN
+          ? "Phòng đang có khách"
+          : ctx.occupancyAtEvent === CameraOccupancyStatus.NOT_CHECKED_IN
+            ? "Phòng chưa check-in"
+            : ctx.occupancyAtEvent === CameraOccupancyStatus.AREA
+              ? "Khu vực chung"
+              : null;
+      const locationLabel = ctx.roomNumber
+        ? (/^phòng\s+/i.test(ctx.roomNumber.trim()) ? ctx.roomNumber.trim() : `Phòng ${ctx.roomNumber.trim()}`)
+        : "Khu vực chung";
+      const occurredAtText = new Date(input.occurredAt).toLocaleString("vi-VN", {
+        timeZone: ctx.timeZone,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour12: false,
+      });
+
+      const result = await this.telegramNotificationService.sendCameraEventPhoto({
+        hotelId,
+        hotelName: ctx.hotelName,
+        cameraName: ctx.cameraName,
+        locationLabel,
+        directionLabel,
+        occupancyLabel,
+        occurredAtText,
+        eventId: input.eventId,
+        jpegBytes,
+      });
+      if (result.delivered) {
+        this.markPhotoSent(dedupKey, nowMs);
+      }
+      return {
+        success: true,
+        delivered: result.delivered,
+        ...(result.reason ? { reason: result.reason } : {}),
+      };
+    } catch (error) {
+      throw new ServiceUnavailableException(
+        this.toUserFacingTelegramError(error, "Chưa gửi được ảnh lên Telegram."),
+      );
+    } finally {
+      this.inFlightPhotoKeys.delete(dedupKey);
+    }
   }
 }

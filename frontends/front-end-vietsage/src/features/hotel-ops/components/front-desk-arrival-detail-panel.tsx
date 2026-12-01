@@ -646,7 +646,6 @@ export function FrontDeskArrivalDetailPanel({
         amount: splitCheck.isMixed ? splitCheck.total : numericAmount,
         receivedAmount: splitCheck.isMixed ? splitCheck.total : numericAmount,
         paymentMethod: splitCheck.method === "OTHER" ? "MANUAL" : splitCheck.method,
-        ...(splitCheck.destinationAccount ? { destinationAccount: splitCheck.destinationAccount } : {}),
         ...(splitCheck.splits ? { splits: splitCheck.splits } : {}),
         notes: depositNotes.trim() || undefined,
       });
@@ -707,7 +706,6 @@ export function FrontDeskArrivalDetailPanel({
         amount,
         collectedAmount: amount,
         paymentMethod: splitCheck.method === "OTHER" ? "MANUAL" : splitCheck.method,
-        ...(splitCheck.destinationAccount ? { destinationAccount: splitCheck.destinationAccount } : {}),
         ...(splitCheck.splits ? { splits: splitCheck.splits } : {}),
       });
       void refetchReceivables();

@@ -1,5 +1,7 @@
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import { IoAdapter } from "@nestjs/platform-socket.io";
+import { json, urlencoded, type Request } from "express";
 import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
 import { Server } from "http";
 import { AddressInfo } from "net";
@@ -25,7 +27,20 @@ function getLocalIp(): string {
 
 async function bootstrap() {
   // Suppress NestJS built-in logger; Winston handles all output via LoggingModule
-  const app = await NestFactory.create(AppModule, { rawBody: true, logger: false });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+    logger: false,
+  });
+  const captureRawBody = (req: Request & { rawBody?: Buffer }, _res: unknown, buf: Buffer) => {
+    if (Buffer.isBuffer(buf) && buf.length > 0) {
+      req.rawBody = buf;
+    }
+  };
+  // Allow up to 8 MB JSON payload strictly for base64 JPEG camera event photo uploads;
+  // keep default tight 100 KB limit for all other JSON/form endpoints.
+  app.use("/camera-events/photo", json({ limit: "8mb" }));
+  app.use(json({ limit: "100kb", verify: captureRawBody }));
+  app.use(urlencoded({ extended: true, limit: "100kb", verify: captureRawBody }));
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));
 
   const logger = app.get(AppLogger);

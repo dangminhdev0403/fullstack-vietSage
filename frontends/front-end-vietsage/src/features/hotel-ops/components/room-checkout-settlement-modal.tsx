@@ -88,51 +88,106 @@ function CheckoutSettlementForm({
     createPaymentSplitState("CASH"),
   );
   const [paymentNote, setPaymentNote] = useState("");
+  const [serviceDecisions, setServiceDecisions] = useState<
+    Record<string, "provided" | "cancelled">
+  >({});
 
   // Option to auto-mark room as clean/ready after checkout to immediately receive next guest
   const [autoMarkReady, setAutoMarkReady] = useState(true);
 
-  // Auto-fetch folioContext if not passed in as prop (e.g. from Group Check-In Modal or deep links)
+  // Always fetch fresh folio context so stale parent props never hide an open/pending invoice or deposit
   const stayId = stay?.id || "";
-  const { data: fetchedFolioContext, isLoading: isFolioLoading, isError: isFolioError } = useQuery({
+  const {
+    data: fetchedFolioContext,
+    isLoading: isFolioQueryLoading,
+    isFetching: isFolioQueryFetching,
+    isError: isFolioQueryError,
+    refetch: refetchStayFolio,
+  } = useQuery({
     ...staffRoomsResource.bind({ hotelId }).queries.stayFolio.options(stayId),
-    enabled: Boolean(isOpen && Boolean(stayId) && !folioContext),
-    staleTime: 5000,
+    enabled: Boolean(isOpen && Boolean(stayId)),
+    staleTime: 0,
+    refetchOnMount: "always",
   });
-  const effectiveFolioContext = folioContext ?? fetchedFolioContext;
+  const effectiveFolioContext = fetchedFolioContext ?? folioContext;
+  const isFolioLoading = !effectiveFolioContext && isFolioQueryLoading;
+  const isFolioError = !effectiveFolioContext && isFolioQueryError;
 
   // Query prior booking payments / deposits for this reservation or stay
   const reservationId = "reservationId" in stay && typeof stay.reservationId === "string" ? stay.reservationId : undefined;
-  const { data: bookingPaymentsPage } = useQuery({
+  const {
+    data: bookingPaymentsPage,
+    refetch: refetchBookingPayments,
+  } = useQuery({
     ...staffRoomsResource.bind({ hotelId }).queries.bookingPayments.options({
       reservationId,
     }),
     enabled: Boolean(isOpen && reservationId),
-    staleTime: 5000,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const bookingPayments = bookingPaymentsPage?.items ?? [];
 
-  // Calculate deposit summary breakdown
+  const summaryEstimatedDepositRaw = effectiveFolioContext?.summary?.estimatedDepositAmount;
+  const hasAuthoritativeEstimatedDeposit =
+    summaryEstimatedDepositRaw != null && Number.isFinite(Number(summaryEstimatedDepositRaw));
+
+  // Calculate deposit summary breakdown: trust backend authoritative unapplied deposit summary when present;
+  // fall back to completed/allocated booking payments only if summary estimate is absent.
   const paidDepositsTotal = useMemo(() => {
+    if (hasAuthoritativeEstimatedDeposit) {
+      return Math.max(0, Number(summaryEstimatedDepositRaw));
+    }
     return bookingPayments.reduce((total, payment) => {
+      if (payment.status && payment.status !== "COMPLETED" && payment.status !== "ALLOCATED") {
+        return total;
+      }
       return total + Number(payment.receivedAmount ?? payment.amount ?? 0);
     }, 0);
-  }, [bookingPayments]);
+  }, [bookingPayments, hasAuthoritativeEstimatedDeposit, summaryEstimatedDepositRaw]);
 
   const currentInvoice = effectiveFolioContext?.summary?.invoice;
+  const activeServiceRequests = useMemo(
+    () =>
+      !currentInvoice
+        ? (effectiveFolioContext?.summary?.activeServiceRequests ?? [])
+        : [],
+    [currentInvoice, effectiveFolioContext?.summary?.activeServiceRequests],
+  );
+  const unresolvedServiceCount = useMemo(
+    () => activeServiceRequests.filter((req) => !serviceDecisions[req.id]).length,
+    [activeServiceRequests, serviceDecisions],
+  );
+  const reconciledServiceTotal = useMemo(
+    () =>
+      activeServiceRequests.reduce((sum, req) => {
+        if (serviceDecisions[req.id] !== "provided") return sum;
+        return sum + Number(req.unitPrice || 0) * Number(req.quantity || 1);
+      }, 0),
+    [activeServiceRequests, serviceDecisions],
+  );
 
-  // Total charges from folio
-  const folioTotal = useMemo(() => {
+  // Base folio total (without pending service reconciliations) for missing-room-charge check
+  const baseFolioTotal = useMemo(() => {
     if (currentInvoice?.totalAmount != null) return Number(currentInvoice.totalAmount);
     if (effectiveFolioContext?.summary?.total != null) {
       return Number(effectiveFolioContext.summary.total);
     }
     if (effectiveFolioContext?.items && effectiveFolioContext.items.length > 0) {
-      return effectiveFolioContext.items.reduce((sum, item) => sum + Number(item.totalSnapshot || 0), 0);
+      return effectiveFolioContext.items.reduce(
+        (sum, item) => sum + Number(item.totalSnapshot || 0),
+        0,
+      );
     }
     return Number(stay.nightlyRateSnapshot || 0);
   }, [currentInvoice, effectiveFolioContext, stay]);
+
+  // Total charges from folio including provided pending service requests
+  const folioTotal = useMemo(() => {
+    if (currentInvoice?.totalAmount != null) return Number(currentInvoice.totalAmount);
+    return baseFolioTotal + reconciledServiceTotal;
+  }, [baseFolioTotal, currentInvoice, reconciledServiceTotal]);
 
   const folioMissingRoomCharge = useMemo(() => {
     const items = effectiveFolioContext?.items ?? [];
@@ -152,10 +207,15 @@ function CheckoutSettlementForm({
         ? Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86_400_000))
         : 1;
     const expectedRoomCharge = Number.isFinite(roomRate) && roomRate > 0 ? roomRate * nights : 0;
-    return isFolioMissingRoomCharge({ items, folioTotal, expectedRoomCharge });
-  }, [effectiveFolioContext?.items, folioTotal, isFolioError, isFolioLoading, room, stay]);
+    return isFolioMissingRoomCharge({ items, folioTotal: baseFolioTotal, expectedRoomCharge });
+  }, [baseFolioTotal, effectiveFolioContext?.items, isFolioError, isFolioLoading, room, stay]);
 
-  const isCheckoutBlocked = isFolioLoading || isFolioError || folioMissingRoomCharge;
+  const isCheckoutBlocked =
+    isFolioLoading ||
+    isFolioError ||
+    isFolioQueryFetching ||
+    folioMissingRoomCharge ||
+    unresolvedServiceCount > 0;
 
   // Remaining balance
   const remainingDue = checkoutRemainingBalance({
@@ -197,17 +257,26 @@ function CheckoutSettlementForm({
           ? splitCheck.method
           : "MANUAL";
       const resolvedSplits = splitCheck && splitCheck.ok ? splitCheck.splits : undefined;
+      const reconciliations = activeServiceRequests.map((req) => ({
+        requestId: req.id,
+        action: serviceDecisions[req.id] ?? "provided",
+      }));
 
       const result = await settleCheckout({
         folioId: effectiveFolioContext.folio?.id,
         amount: targetAmount,
         expectedBalanceAmount: remainingDue,
         autoMarkReady,
-        issueInvoice: () => staffRoomsRepository.issueCheckoutInvoice(hotelId, effectiveFolioContext.folio!.id, remainingDue),
+        issueInvoice: () =>
+          staffRoomsRepository.issueCheckoutInvoice(
+            hotelId,
+            effectiveFolioContext.folio!.id,
+            remainingDue,
+            reconciliations,
+          ),
         confirmPayment: (invoiceId, amount) => staffRoomsRepository.confirmCheckoutPayment(hotelId, invoiceId, {
           method: amount ? resolvedMethod : "MANUAL",
           amount,
-          ...(amount && splitCheck?.destinationAccount ? { destinationAccount: splitCheck.destinationAccount } : {}),
           ...(amount && resolvedSplits ? { splits: resolvedSplits } : {}),
           note: paymentNote.trim() || "Thanh toán trả phòng tại quầy",
           clientRequestId: paymentAttempt.current!,
@@ -221,6 +290,8 @@ function CheckoutSettlementForm({
           await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
         },
       });
+      submittingRef.current = false;
+      setIsSubmitting(false);
       await showSuccessAlert("Trả phòng thành công", result.roomReady
         ? `Phòng ${room.roomNumber} đã sẵn sàng đón khách mới.`
         : autoMarkReady ? "Đã trả phòng. Chưa thể xác nhận phòng sẵn sàng; vui lòng kiểm tra trạng thái phòng."
@@ -229,10 +300,26 @@ function CheckoutSettlementForm({
       await onCheckoutSuccess?.();
       onClose();
     } catch (error) {
-      await showErrorAlert("Không thể hoàn tất trả phòng", checkoutErrorMessage(error));
-    } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
+      // Preserve paymentAttempt idempotency key on network/5xx/unknown failures so retries replay
+      // safely instead of creating duplicate payments; reset only on pre-payment rejections.
+      const serialized =
+        error instanceof Error
+          ? error.message
+          : typeof error === "object" && error !== null
+            ? JSON.stringify(error)
+            : String(error);
+      if (
+        /CHECKOUT_BALANCE_CHANGED|CHECKOUT_AMOUNT_MISMATCH|FOLIO_STALE_MUST_RECALCULATE_BEFORE_CHECKOUT|COUNTER_PAYMENT_CONFLICT|INVALID_PAYMENT_AMOUNT|PAYMENT_AMOUNT_EXCEEDS_BALANCE|INVOICE_NOT_ISSUED_FOR_PAYMENT_SESSION/.test(
+          serialized,
+        )
+      ) {
+        paymentAttempt.current = null;
+      }
+      void refetchStayFolio();
+      void refetchBookingPayments();
+      await showErrorAlert("Không thể hoàn tất trả phòng", checkoutErrorMessage(error));
     }
   }
 
@@ -257,88 +344,88 @@ function CheckoutSettlementForm({
         <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50 shrink-0">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-2.5 py-1 text-xs font-black text-blue-900 uppercase tracking-wide">
+              <span className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-3 py-1 text-sm font-black text-blue-900 uppercase tracking-wide whitespace-nowrap">
                 Phòng {room.roomNumber}
               </span>
-              <h2 id={titleId} className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 text-balance">
+              <h2 id={titleId} className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 text-balance leading-tight">
                 Quyết toán trả phòng · {stay.guestDisplayName}
               </h2>
             </div>
-            <p id={descId} className="mt-1 text-xs text-slate-500 font-medium text-pretty">
+            <p id={descId} className="mt-1.5 text-sm sm:text-base text-slate-600 font-medium text-pretty">
               Nhận phòng: {formatDateTime(stay.checkedInAt || stay.plannedCheckInAt)} → Trả phòng dự kiến: {formatDateTime(stay.plannedCheckOutAt)}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition cursor-pointer"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition cursor-pointer"
             aria-label="Đóng"
           >
-            <VsIcon name="close" className="text-xl" />
+            <VsIcon name="close" className="text-2xl" />
           </button>
         </header>
 
-        {isFolioError ? <p role="alert" className="px-6 py-3 text-red-700">Không thể tải thông tin thanh toán. Vui lòng đóng và mở lại để thử lại.</p> : null}
+        {isFolioError ? <p role="alert" className="px-6 py-3 text-sm sm:text-base font-semibold text-red-700 bg-red-50 border-b border-red-200">Không thể tải thông tin thanh toán. Vui lòng đóng và mở lại để thử lại.</p> : null}
         {folioMissingRoomCharge ? (
-          <p role="alert" className="px-6 py-3 text-amber-800 bg-amber-50 border-b border-amber-200">
+          <p role="alert" className="px-6 py-3 text-sm sm:text-base font-semibold text-amber-900 bg-amber-50 border-b border-amber-200 text-pretty">
             Bảng kê chưa có đủ tiền phòng. Đã khóa quyết toán để tránh thu sai; vui lòng tải lại hóa đơn lưu trú sau khi cập nhật giá phòng.
           </p>
         ) : null}
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-5">
-          <dl className="grid gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:grid-cols-3">
-            <div className="min-w-0 px-2 py-1.5">
-              <dt className="text-sm font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>
-              <dd className="text-lg font-bold tabular-nums text-slate-900 wrap-anywhere">
+          <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
+            <div className="min-w-0 px-2.5 py-2">
+              <dt className="text-sm sm:text-base font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>
+              <dd className="mt-0.5 text-xl sm:text-2xl font-black tabular-nums text-slate-900 wrap-anywhere">
                 {formatVnd(folioTotal)}
               </dd>
             </div>
-            <div className="min-w-0 px-2 py-1.5">
-              <dt className="text-sm font-semibold text-slate-700">
+            <div className="min-w-0 px-2.5 py-2">
+              <dt className="text-sm sm:text-base font-semibold text-slate-700">
                 {currentInvoice ? "Đã thanh toán" : "Đã đặt cọc / Trả trước"}
               </dt>
-              <dd className="text-lg font-bold tabular-nums text-emerald-700 wrap-anywhere">
+              <dd className="mt-0.5 text-xl sm:text-2xl font-black tabular-nums text-emerald-700 wrap-anywhere">
                 {formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
               </dd>
             </div>
-            <div className={`min-w-0 rounded-lg px-2 py-1.5 ${remainingDue === 0 ? "bg-emerald-50 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>
-              <dt className="text-sm font-semibold">Còn phải thu</dt>
-              <dd className="text-xl font-bold tabular-nums wrap-anywhere">{formatVnd(remainingDue)}</dd>
+            <div className={`min-w-0 rounded-lg px-3 py-2 ${remainingDue === 0 ? "bg-emerald-50 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>
+              <dt className="text-sm sm:text-base font-semibold">Còn phải thu</dt>
+              <dd className="mt-0.5 text-2xl sm:text-[26px] font-black tabular-nums wrap-anywhere">{formatVnd(remainingDue)}</dd>
             </div>
           </dl>
 
           {/* Bảng rà soát chi tiết bảng kê tiền phòng & dịch vụ */}
           <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
               <div className="flex items-center gap-2">
-                <VsIcon name="receipt_long" className="text-base text-slate-600" />
-                <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                <VsIcon name="receipt_long" className="text-lg text-slate-600" />
+                <span className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                   Rà soát bảng kê chi phí
                 </span>
                 {effectiveFolioContext?.folio?.folioNumber && (
-                  <span className="rounded-md bg-slate-200/80 px-2 py-0.5 text-xs font-mono font-bold text-slate-700 whitespace-nowrap">
+                  <span className="rounded-md bg-slate-200/80 px-2.5 py-0.5 text-sm font-mono font-bold text-slate-700 whitespace-nowrap">
                     Hóa đơn: {effectiveFolioContext.folio.folioNumber}
                   </span>
                 )}
               </div>
-              {effectiveFolioContext?.summary?.discount ? (
-                <span className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 text-xs font-bold text-rose-700 whitespace-nowrap">
-                  Giảm trừ: -{formatVnd(effectiveFolioContext.summary.discount)}
+              {Number(effectiveFolioContext?.summary?.discount ?? 0) > 0 ? (
+                <span className="rounded-md bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-sm font-bold text-rose-700 whitespace-nowrap">
+                  Giảm trừ: -{formatVnd(effectiveFolioContext?.summary?.discount)}
                 </span>
               ) : null}
             </div>
 
-            <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+            <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
               {isFolioLoading ? (
-                <div className="py-4 text-center text-xs text-slate-500 font-medium">
+                <div className="py-5 text-center text-sm text-slate-500 font-medium">
                   Đang tải chi tiết bảng kê chi phí...
                 </div>
               ) : effectiveFolioContext?.items && effectiveFolioContext.items.length > 0 ? (
                 effectiveFolioContext.items.map((item, idx) => (
-                  <div key={item.id || idx} className="flex items-center justify-between px-4 py-2 text-xs">
+                  <div key={item.id || idx} className="flex items-center justify-between px-4 py-3 text-base">
                     <div className="min-w-0 pr-3">
-                      <p className="font-semibold text-slate-800 truncate">{item.nameSnapshot || "Dịch vụ"}</p>
-                      <p className="text-slate-400 text-xs">
+                      <p className="font-semibold text-slate-900 truncate">{item.nameSnapshot || "Dịch vụ"}</p>
+                      <p className="text-slate-500 text-sm">
                         Số lượng: {item.quantity} · Đơn giá: {formatVnd(item.unitPriceSnapshot)}
                       </p>
                     </div>
@@ -348,29 +435,95 @@ function CheckoutSettlementForm({
                   </div>
                 ))
               ) : (
-                <div className="flex items-center justify-between px-4 py-2.5 text-xs">
+                <div className="flex items-center justify-between px-4 py-3 text-base">
                   <div>
-                    <p className="font-semibold text-slate-800">Tiền phòng lưu trú</p>
-                    <p className="text-slate-400 text-xs">Giá niêm yết theo lượt đặt phòng</p>
+                    <p className="font-semibold text-slate-900">Tiền phòng lưu trú</p>
+                    <p className="text-slate-500 text-sm">Giá niêm yết theo lượt đặt phòng</p>
                   </div>
                   <div className="font-bold text-slate-900 tabular-nums">
-                    {formatVnd(folioTotal)}
+                    {formatVnd(
+                      effectiveFolioContext?.summary?.total != null
+                        ? effectiveFolioContext.summary.total
+                        : stay.nightlyRateSnapshot || 0,
+                    )}
                   </div>
                 </div>
               )}
             </div>
           </div>
 
+          {activeServiceRequests.length > 0 ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-amber-950">
+                <VsIcon name="room_service" className="text-lg text-amber-700 shrink-0" />
+                <span>Xác nhận yêu cầu dịch vụ đang chờ trước khi trả phòng</span>
+              </div>
+              <div className="space-y-2.5">
+                {activeServiceRequests.map((req) => {
+                  const decision = serviceDecisions[req.id];
+                  const lineTotal = Number(req.unitPrice || 0) * Number(req.quantity || 1);
+                  return (
+                    <div
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-base font-semibold text-slate-900">
+                          {req.name} × {req.quantity}
+                        </p>
+                        <p className="text-sm text-slate-600 tabular-nums">
+                          Thành tiền: {formatVnd(lineTotal)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setPaymentAmount(undefined);
+                            setServiceDecisions((prev) => ({ ...prev, [req.id]: "provided" }));
+                          }}
+                          className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                            decision === "provided"
+                              ? "border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/30"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          Đã cung cấp
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setPaymentAmount(undefined);
+                            setServiceDecisions((prev) => ({ ...prev, [req.id]: "cancelled" }));
+                          }}
+                          className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                            decision === "cancelled"
+                              ? "border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-600/30"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          Hủy bỏ
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
               {remainingDue === 0 ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-emerald-800 flex items-center gap-2">
-                  <VsIcon name="check_circle" className="text-lg text-emerald-600" />
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm sm:text-base font-semibold text-emerald-800 flex items-center gap-2.5 text-pretty">
+                  <VsIcon name="check_circle" className="text-xl text-emerald-600 shrink-0" />
                   <span>Khách đã thanh toán đủ 100% tiền cọc/trả trước. Không còn số dư nợ cần thu thêm.</span>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
                       Số tiền thực thu (VND) <span className="text-rose-600">*</span>
                     </label>
                     <input
@@ -383,7 +536,7 @@ function CheckoutSettlementForm({
                         setPaymentAmount(e.target.value);
                       }}
                       placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden"
+                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-blue-600 focus:outline-hidden"
                     />
                   </div>
 
@@ -402,7 +555,7 @@ function CheckoutSettlementForm({
                   />
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                    <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
                       Ghi chú thanh toán
                     </label>
                     <input
@@ -410,7 +563,7 @@ function CheckoutSettlementForm({
                       value={paymentNote}
                       onChange={(e) => setPaymentNote(e.target.value)}
                       placeholder="VD: Thu tiền tại quầy"
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden"
+                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
                     />
                   </div>
                 </div>
@@ -420,22 +573,22 @@ function CheckoutSettlementForm({
 
         {/* Footer */}
         <footer className="border-t border-slate-200 px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 bg-slate-50 shrink-0 flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
+          <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm sm:text-base font-semibold text-slate-700">
             <input
               type="checkbox"
               checked={autoMarkReady}
               onChange={(e) => setAutoMarkReady(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
             />
             <span>Đánh dấu phòng sạch &amp; sẵn sàng đón khách mới ngay</span>
           </label>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex min-h-[46px] items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm sm:text-base font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <span>Hủy bỏ</span>
             </button>
@@ -444,9 +597,9 @@ function CheckoutSettlementForm({
               type="button"
               disabled={isSubmitting || isCheckoutBlocked || !effectiveFolioContext}
               onClick={() => void handleSettlePaymentAndCheckout()}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-6 py-2 text-xs sm:text-sm font-bold text-white shadow-md transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-6 py-2.5 text-sm sm:text-base font-bold text-white shadow-md transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              <VsIcon name="done_all" className="text-base" />
+              <VsIcon name="done_all" className="text-lg" />
               <span>{isSubmitting ? "Đang xử lý..." : remainingDue === 0 ? "Hoàn tất trả phòng" : "Xác nhận thu nốt & Trả phòng"}</span>
             </button>
           </div>

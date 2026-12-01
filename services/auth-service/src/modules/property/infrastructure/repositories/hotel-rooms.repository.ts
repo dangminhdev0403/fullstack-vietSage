@@ -2607,7 +2607,7 @@ export class HotelRoomsRepository {
           id: input.stayId,
           hotelId: input.hotelId,
           roomId: input.roomId,
-          status: GuestStayStatus.ACTIVE,
+          status: { in: [GuestStayStatus.ACTIVE, GuestStayStatus.CHECKED_IN] },
         },
         data: {
           status: GuestStayStatus.CHECKED_OUT,

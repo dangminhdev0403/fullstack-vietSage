@@ -339,11 +339,21 @@ export class TelegramNotificationService {
     return (
       (serviceCategoryId
         ? await this.prisma.notificationRoute.findFirst({
-            where: { hotelId, serviceCategoryId, isActive: true },
+            where: {
+              hotelId,
+              purpose: "SERVICE_REQUEST",
+              serviceCategoryId,
+              isActive: true,
+            },
           })
         : null) ??
       (await this.prisma.notificationRoute.findFirst({
-        where: { hotelId, serviceCategoryId: null, isActive: true },
+        where: {
+          hotelId,
+          purpose: "SERVICE_REQUEST",
+          serviceCategoryId: null,
+          isActive: true,
+        },
       }))
     );
   }
@@ -377,6 +387,10 @@ export class TelegramNotificationService {
     };
   }
 
+  private scrubBotToken(text: string): string {
+    return text.replace(/bot[^/\s]+/gi, "bot[REDACTED]");
+  }
+
   async callTelegram<T>(method: string, body: unknown): Promise<T> {
     const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
     if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
@@ -389,16 +403,57 @@ export class TelegramNotificationService {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      const payload = (await response.json().catch(() => ({}))) as T & { description?: string };
-      if (!response.ok) throw new Error(payload.description ?? `Telegram ${method} failed`);
+      const payload = (await response.json().catch(() => ({}))) as T & {
+        ok?: boolean;
+        description?: string;
+      };
+      if (!response.ok || payload.ok === false) {
+        throw new Error(this.scrubBotToken(payload.description ?? `Telegram ${method} failed`));
+      }
       return payload;
+    } catch (error) {
+      if (error instanceof Error) {
+        throw new Error(this.scrubBotToken(error.message));
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async callTelegramMultipart<T>(method: string, formData: FormData): Promise<T> {
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 15_000));
+    try {
+      const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+        method: "POST",
+        body: formData,
+        signal: controller.signal,
+      });
+      const payload = (await response.json().catch(() => ({}))) as T & {
+        ok?: boolean;
+        description?: string;
+      };
+      if (!response.ok || payload.ok === false) {
+        throw new Error(this.scrubBotToken(payload.description ?? `Telegram ${method} failed`));
+      }
+      return payload;
+    } catch (error) {
+      if (error instanceof Error) {
+        throw new Error(this.scrubBotToken(error.message));
+      }
+      throw error;
     } finally {
       clearTimeout(timeout);
     }
   }
 
   private errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message.slice(0, 1000) : "Unknown Telegram error";
+    return error instanceof Error
+      ? this.scrubBotToken(error.message).slice(0, 1000)
+      : "Unknown Telegram error";
   }
 
   escapeHtml(text: string): string {
@@ -555,5 +610,157 @@ export class TelegramNotificationService {
       parse_mode: "HTML",
     });
     return true;
+  }
+
+  async getCameraRoute(hotelId: string): Promise<{
+    configured: boolean;
+    routeId: string | null;
+    telegramChatId: string | null;
+    isActive: boolean;
+  }> {
+    const route = await this.prisma.notificationRoute.findFirst({
+      where: { hotelId, purpose: "CAMERA_EVENT" },
+      orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+      select: { id: true, telegramChatId: true, isActive: true },
+    });
+    return {
+      configured: Boolean(route?.isActive && route.telegramChatId.trim()),
+      routeId: route?.id ?? null,
+      telegramChatId: route?.telegramChatId ?? null,
+      isActive: Boolean(route?.isActive),
+    };
+  }
+
+  async upsertCameraRoute(hotelId: string, input: { telegramChatId: string; isActive: boolean }) {
+    const chatId = input.telegramChatId.trim();
+    const existing = await this.prisma.notificationRoute.findFirst({
+      where: { hotelId, purpose: "CAMERA_EVENT" },
+      orderBy: [{ isActive: "desc" }, { updatedAt: "desc" }],
+      select: { id: true },
+    });
+
+    if (existing) {
+      const updated = await this.prisma.notificationRoute.update({
+        where: { id: existing.id },
+        data: {
+          telegramChatId: chatId,
+          isActive: input.isActive,
+          serviceCategoryId: null,
+        },
+        select: { id: true, telegramChatId: true, isActive: true },
+      });
+      if (typeof this.prisma.notificationRoute.updateMany === "function") {
+        await this.prisma.notificationRoute.updateMany({
+          where: {
+            hotelId,
+            purpose: "CAMERA_EVENT",
+            id: { not: existing.id },
+            isActive: true,
+          },
+          data: { isActive: false },
+        });
+      }
+      return updated;
+    }
+
+    return this.prisma.notificationRoute.create({
+      data: {
+        hotelId,
+        purpose: "CAMERA_EVENT",
+        serviceCategoryId: null,
+        telegramChatId: chatId,
+        isActive: input.isActive,
+      },
+      select: { id: true, telegramChatId: true, isActive: true },
+    });
+  }
+
+  async sendCameraTestMessage(hotelId: string): Promise<boolean> {
+    const route = await this.prisma.notificationRoute.findFirst({
+      where: { hotelId, isActive: true, purpose: "CAMERA_EVENT" },
+      orderBy: [{ updatedAt: "desc" }],
+    });
+    if (!route) return false;
+    await this.callTelegram("sendMessage", {
+      chat_id: route.telegramChatId,
+      text: [
+        "<b>📸 KIỂM TRA KẾT NỐI TELEGRAM CAMERA</b>",
+        "Kết nối bot và nhóm nhận ảnh sự kiện camera đang hoạt động.",
+        "<i>Thông báo thử — không phải sự kiện thực tế.</i>",
+      ].join("\n"),
+      parse_mode: "HTML",
+    });
+    return true;
+  }
+
+  private clampCaptionField(value: string, maxLength: number): string {
+    const trimmed = String(value ?? "").trim();
+    if (trimmed.length <= maxLength) return trimmed;
+    return `${trimmed.slice(0, Math.max(1, maxLength - 1))}…`;
+  }
+
+  formatCameraPhotoCaption(input: {
+    hotelName: string;
+    cameraName: string;
+    locationLabel: string;
+    directionLabel: string;
+    occupancyLabel?: string | null;
+    occurredAtText: string;
+    eventId: string;
+  }): string {
+    const statusText = input.occupancyLabel
+      ? `${input.directionLabel} · ${input.occupancyLabel}`
+      : input.directionLabel;
+    return [
+      "📸 <b>SỰ KIỆN CAMERA</b>",
+      `🏨 <b>Khách sạn:</b> ${this.escapeHtml(this.clampCaptionField(input.hotelName, 120))}`,
+      `📷 <b>Camera:</b> ${this.escapeHtml(this.clampCaptionField(input.cameraName, 120))}`,
+      `🚪 <b>Vị trí:</b> ${this.escapeHtml(this.clampCaptionField(input.locationLabel, 80))}`,
+      `🚶 <b>Trạng thái:</b> ${this.escapeHtml(this.clampCaptionField(statusText, 120))}`,
+      `⏰ <b>Thời gian:</b> ${this.escapeHtml(this.clampCaptionField(input.occurredAtText, 64))}`,
+      `🆔 <b>Mã sự kiện:</b> <code>${this.escapeHtml(this.clampCaptionField(input.eventId, 128))}</code>`,
+    ].join("\n");
+  }
+
+  async sendCameraEventPhoto(input: {
+    hotelId: string;
+    hotelName: string;
+    cameraName: string;
+    locationLabel: string;
+    directionLabel: string;
+    occupancyLabel?: string | null;
+    occurredAtText: string;
+    eventId: string;
+    jpegBytes: Buffer;
+  }): Promise<{ delivered: boolean; reason?: "ROUTE_NOT_CONFIGURED" }> {
+    const route = await this.prisma.notificationRoute.findFirst({
+      where: { hotelId: input.hotelId, isActive: true, purpose: "CAMERA_EVENT" },
+      orderBy: [{ updatedAt: "desc" }],
+    });
+    const targetChatId = route?.telegramChatId?.trim();
+    if (!targetChatId) {
+      return { delivered: false, reason: "ROUTE_NOT_CONFIGURED" };
+    }
+
+    const caption = this.formatCameraPhotoCaption(input);
+    const form = new FormData();
+    form.append("chat_id", targetChatId);
+    form.append("caption", caption);
+    form.append("parse_mode", "HTML");
+    form.append(
+      "photo",
+      new Blob([new Uint8Array(input.jpegBytes)], { type: "image/jpeg" }),
+      `${input.eventId}.jpg`,
+    );
+
+    await this.callTelegramMultipart("sendPhoto", form);
+    this.logger.info("Telegram camera photo sent successfully", {
+      module: "telegram",
+      service: TelegramNotificationService.name,
+      event: "CAMERA_TELEGRAM_PHOTO_SENT",
+      hotelId: input.hotelId,
+      eventId: input.eventId,
+    });
+    return { delivered: true };
   }
 }

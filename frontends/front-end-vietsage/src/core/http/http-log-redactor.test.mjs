@@ -7,6 +7,7 @@ test("omits scanner authorization codes and browser restore links from HTTP payl
   for (const pathname of [
     "/auth/scanner/account/authorize",
     "/auth/scanner/account/web-ticket",
+    "/auth/scanner/account/restore/consent",
   ]) {
     assert.equal(toLogSafeResponsePayload(pathname, { data: { code: "fixture" } }), "[redacted]");
   }

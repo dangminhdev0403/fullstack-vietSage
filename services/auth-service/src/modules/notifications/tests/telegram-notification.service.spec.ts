@@ -388,4 +388,66 @@ describe("TelegramNotificationService request acknowledgement", () => {
       );
     });
   });
+
+  describe("Camera Photo Delivery", () => {
+    it("sends JPEG camera photo via sendPhoto multipart when CAMERA_EVENT route is active", async () => {
+      const prisma = {
+        notificationRoute: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "route-cam",
+            telegramChatId: "-100888777666",
+            purpose: "CAMERA_EVENT",
+            isActive: true,
+          }),
+        },
+      };
+      const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+      const service = new TelegramNotificationService(prisma as never, logger as never);
+      const callMultipartSpy = jest
+        .spyOn(service as any, "callTelegramMultipart")
+        .mockResolvedValue({ ok: true, result: { message_id: 99 } });
+
+      const result = await service.sendCameraEventPhoto({
+        hotelId: "hotel-1",
+        hotelName: "Hotel <Alpha>",
+        cameraName: "Cam Sảnh",
+        locationLabel: "Phòng 101",
+        directionLabel: "Đi vào",
+        occupancyLabel: "Phòng đang có khách",
+        occurredAtText: "14:30:00 30/11/2026",
+        eventId: "evt-1",
+        jpegBytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      });
+
+      expect(result).toEqual({ delivered: true });
+      expect(callMultipartSpy).toHaveBeenCalledWith("sendPhoto", expect.any(FormData));
+      const form = callMultipartSpy.mock.calls[0][1] as FormData;
+      expect(form.get("chat_id")).toBe("-100888777666");
+      expect(String(form.get("caption"))).toContain("Hotel &lt;Alpha&gt;");
+      expect(String(form.get("caption"))).toContain("Phòng 101");
+    });
+
+    it("returns delivered=false with ROUTE_NOT_CONFIGURED when no CAMERA_EVENT route is active", async () => {
+      const prisma = {
+        notificationRoute: { findFirst: jest.fn().mockResolvedValue(null) },
+      };
+      const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+      const service = new TelegramNotificationService(prisma as never, logger as never);
+      const callMultipartSpy = jest.spyOn(service as any, "callTelegramMultipart");
+
+      const result = await service.sendCameraEventPhoto({
+        hotelId: "hotel-1",
+        hotelName: "Hotel Alpha",
+        cameraName: "Cam 1",
+        locationLabel: "Khu vực chung",
+        directionLabel: "Phát hiện người",
+        occurredAtText: "14:30:00 30/11/2026",
+        eventId: "evt-2",
+        jpegBytes: Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+      });
+
+      expect(result).toEqual({ delivered: false, reason: "ROUTE_NOT_CONFIGURED" });
+      expect(callMultipartSpy).not.toHaveBeenCalled();
+    });
+  });
 });

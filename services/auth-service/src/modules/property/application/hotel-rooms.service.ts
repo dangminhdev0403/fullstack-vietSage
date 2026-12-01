@@ -1275,7 +1275,7 @@ export class HotelRoomsService {
         stay.roomId,
       )) ?? (await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId));
 
-    if (stay.status !== GuestStayStatus.ACTIVE) {
+    if (stay.status !== GuestStayStatus.ACTIVE && stay.status !== GuestStayStatus.CHECKED_IN) {
       throw new BadRequestException("Không thể check-out lượt lưu trú từ trạng thái hiện tại");
     }
 
@@ -1523,6 +1523,7 @@ export class HotelRoomsService {
     id: string;
     hotelId: string;
     roomId: string;
+    reservationId?: string | null;
     reservationCode: string;
     guestDisplayName: string;
     guestPhone?: string | null;
@@ -1573,6 +1574,7 @@ export class HotelRoomsService {
       id: row.id,
       hotelId: row.hotelId,
       roomId: row.roomId,
+      reservationId: row.reservationId ?? null,
       reservationCode: row.reservationCode,
       guestDisplayName: row.guestDisplayName,
       guestPhone: row.guestPhone ?? row.guestPhoneMasked ?? null,

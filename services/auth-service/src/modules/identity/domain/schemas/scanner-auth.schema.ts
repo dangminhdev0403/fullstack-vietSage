@@ -38,9 +38,23 @@ export const scannerRestoreBodySchema = z.object({
 
 export type ScannerRestoreBodyInput = z.infer<typeof scannerRestoreBodySchema>;
 
+export const scannerRestorePreviewBodySchema = z.object({
+  ticket: z.string().min(16).max(255),
+  consentProof: z.string().min(1).max(512).optional(),
+});
+
+export type ScannerRestorePreviewBodyInput = z.infer<typeof scannerRestorePreviewBodySchema>;
+
+export const scannerRestoreConsentBodySchema = z.object({
+  ticket: z.string().min(16).max(255),
+});
+
+export type ScannerRestoreConsentBodyInput = z.infer<typeof scannerRestoreConsentBodySchema>;
+
 export const scannerLoginBodySchema = z.object({
   email: z.string().trim().email("Email không hợp lệ").max(320),
   password: z.string().min(1, "Vui lòng nhập mật khẩu").max(256),
+  trustedConsent: z.boolean().optional(),
 });
 
 export type ScannerLoginBodyInput = z.infer<typeof scannerLoginBodySchema>;

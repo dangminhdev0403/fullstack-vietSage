@@ -117,6 +117,7 @@ export type BookingPaymentItem = {
   receivedAmount?: number | string;
   currency?: string;
   paymentMethod: string;
+  status?: string;
   referenceCode?: string | null;
   notes?: string | null;
   createdAt?: string;
@@ -150,7 +151,6 @@ export type CreateBookingPaymentInput = {
   amount?: number;
   receivedAmount?: number;
   paymentMethod?: "CASH" | "BANK_TRANSFER" | "QR" | "EWALLET" | "MANUAL" | string;
-  destinationAccount?: string;
   splits?: PaymentSplitPayloadItem[];
   referenceCode?: string;
   notes?: string;
@@ -237,10 +237,25 @@ export type CollectReceivableInput = {
 };
 
 export const staffRoomsRepository = {
-  async issueCheckoutInvoice(hotelId: string, folioId: string, expectedBalanceAmount: number) {
+  async issueCheckoutInvoice(
+    hotelId: string,
+    folioId: string,
+    expectedBalanceAmount: number,
+    reconciliations?: Array<{
+      requestId: string;
+      action: "provided" | "cancelled";
+      cancelReason?: string;
+    }>,
+  ) {
     const response = await requestInternalApiEnvelope<{ id: string; balanceAmount: number | string }>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/folios/${encodeURIComponent(folioId)}/invoice`,
-      { method: "POST", body: { expectedBalanceAmount } },
+      {
+        method: "POST",
+        body: {
+          expectedBalanceAmount,
+          ...(reconciliations && reconciliations.length > 0 ? { reconciliations } : {}),
+        },
+      },
     );
     return response.data;
   },
@@ -248,7 +263,6 @@ export const staffRoomsRepository = {
   async confirmCheckoutPayment(hotelId: string, invoiceId: string, input: {
     method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
     amount?: number;
-    destinationAccount?: string;
     splits?: PaymentSplitPayloadItem[];
     note: string;
     clientRequestId: string;
@@ -855,7 +869,6 @@ export const staffRoomsRepository = {
       amount: splitSum ?? payload.amount,
       receivedAmount: splitSum ?? payload.receivedAmount ?? payload.amount,
       paymentMethod: mappedMethod,
-      ...(payload.destinationAccount?.trim() ? { destinationAccount: payload.destinationAccount.trim() } : {}),
       ...(hasSplits ? { splits: payload.splits } : {}),
       ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {}),
       notes: [payload.referenceCode ? `Tham chiếu: ${payload.referenceCode}` : "", payload.notes].filter(Boolean).join(" - ") || undefined,

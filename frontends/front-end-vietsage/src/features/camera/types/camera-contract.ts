@@ -113,3 +113,10 @@ export type CameraPhotoFetchResult =
   | { status: "DENIED"; message: string }
   | { status: "ERROR"; message: string };
 
+export type CameraTelegramRouteResponse = {
+  configured: boolean;
+  routeId: string | null;
+  telegramChatId: string | null;
+  isActive: boolean;
+};
+

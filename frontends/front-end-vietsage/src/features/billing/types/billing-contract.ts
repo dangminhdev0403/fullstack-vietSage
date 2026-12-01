@@ -38,6 +38,7 @@ export type FolioSummary = {
   tax: MoneyValue;
   discount: MoneyValue;
   total: MoneyValue;
+  estimatedDepositAmount?: MoneyValue;
   itemCount: number;
   serviceCount?: number;
   roomChargeCount?: number;
@@ -270,7 +271,6 @@ export type ConfirmManualPaymentInput = {
   note?: string;
   amount?: number;
   clientRequestId?: string;
-  destinationAccount?: string;
 };
 
 export type ConfirmManualPaymentResult = {

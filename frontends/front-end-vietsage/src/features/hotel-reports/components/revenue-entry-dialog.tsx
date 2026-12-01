@@ -126,9 +126,6 @@ export function RevenueEntryDialog({
               ...(splitCheck.splits
                 ? { splits: splitCheck.splits }
                 : { method: splitCheck.method }),
-              ...(splitCheck.destinationAccount
-                ? { destinationAccount: splitCheck.destinationAccount }
-                : {}),
               reference: reference.trim() || undefined,
               receivedAt: Temporal.PlainDateTime.from(receivedAt)
                 .toZonedDateTime(book.timeZone, { disambiguation: "reject" })

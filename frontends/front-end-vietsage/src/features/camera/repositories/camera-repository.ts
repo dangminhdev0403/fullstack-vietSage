@@ -7,6 +7,7 @@ import type {
   CameraLiveSessionResponse,
   CameraPhotoTicketResponse,
   CameraSummaryResponse,
+  CameraTelegramRouteResponse,
   ConfiguredCamera,
 } from "../types/camera-contract";
 
@@ -137,6 +138,40 @@ export const cameraRepository = {
   ): Promise<CameraPhotoTicketResponse> {
     const response = await requestInternalApiEnvelope<CameraPhotoTicketResponse>(
       `/api/owner/hotels/${encodeURIComponent(hotelId)}/camera/events/${encodeURIComponent(eventId)}/photo-ticket`,
+      { method: "POST", signal },
+    );
+    return response.data;
+  },
+
+  async getTelegramRoute(
+    hotelId: string,
+    signal?: AbortSignal,
+  ): Promise<CameraTelegramRouteResponse> {
+    const response = await requestInternalApiEnvelope<CameraTelegramRouteResponse>(
+      `/api/owner/hotels/${encodeURIComponent(hotelId)}/camera/telegram-route`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async saveTelegramRoute(
+    hotelId: string,
+    payload: { telegramChatId: string; isActive: boolean },
+    signal?: AbortSignal,
+  ): Promise<CameraTelegramRouteResponse> {
+    const response = await requestInternalApiEnvelope<CameraTelegramRouteResponse>(
+      `/api/owner/hotels/${encodeURIComponent(hotelId)}/camera/telegram-route`,
+      { method: "PUT", body: payload, signal },
+    );
+    return response.data;
+  },
+
+  async testTelegramRoute(
+    hotelId: string,
+    signal?: AbortSignal,
+  ): Promise<{ success: boolean }> {
+    const response = await requestInternalApiEnvelope<{ success: boolean }>(
+      `/api/owner/hotels/${encodeURIComponent(hotelId)}/camera/telegram-route/test`,
       { method: "POST", signal },
     );
     return response.data;

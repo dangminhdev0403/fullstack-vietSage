@@ -33,6 +33,7 @@ import { REQUIRED_PERMISSION_KEY } from "../../../shared/decorators/require-perm
 import { FolioController } from "../api/folio.controller";
 import { PaymentController } from "../api/payment.controller";
 import { BillingService } from "../application/billing.service";
+import { BillingRepository } from "../infrastructure/repositories/billing.repository";
 
 const now = new Date("2026-07-18T10:00:00.000Z");
 
@@ -3520,5 +3521,73 @@ describe("Invoice expected amount request validation", () => {
     expect(service.issueInvoice).toHaveBeenCalledWith("user-1", "role", "hotel-1", "folio-1", {
       reconciliations: [], expectedBalanceAmount: 0,
     });
+  });
+});
+
+describe("Checkout active folio lookup & deposit summary parity", () => {
+  it("BillingRepository.findActiveFoliosByStay matches both OPEN and CHECKOUT_PENDING folios", async () => {
+    const findMany = jest.fn().mockResolvedValue([{ id: "folio-pending", status: FolioStatus.CHECKOUT_PENDING }]);
+    const repository = new BillingRepository({ folio: { findMany } } as never);
+
+    const rows = await repository.findActiveFoliosByStay("hotel-1", "stay-1");
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          hotelId: "hotel-1",
+          stayId: "stay-1",
+          status: { in: [FolioStatus.OPEN, FolioStatus.CHECKOUT_PENDING] },
+        },
+      }),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe(FolioStatus.CHECKOUT_PENDING);
+  });
+
+  it("getFolioSummary computes estimatedDepositAmount for OPEN folios without mutating DB", async () => {
+    const prisma = {
+      guestRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      bookingPaymentAllocation: {
+        findMany: jest.fn().mockResolvedValue([{ allocatedAmount: new Prisma.Decimal(1_500_000) }]),
+      },
+      bookingPayment: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            receivedAmount: new Prisma.Decimal(2_000_000),
+            allocations: [{ allocatedAmount: new Prisma.Decimal(1_500_000) }],
+          },
+        ]),
+      },
+    };
+    const repository = {
+      getFolioSummary: jest.fn().mockResolvedValue({
+        latestItemPostedAt: null,
+        grouped: [],
+        folio: {
+          id: "folio-open-dep",
+          hotelId: "hotel-1",
+          stayId: "stay-1",
+          folioNumber: "FOL-DEP",
+          status: FolioStatus.OPEN,
+          currency: "VND",
+          subtotalAmount: new Prisma.Decimal(5_000_000),
+          taxAmount: new Prisma.Decimal(0),
+          discountAmount: new Prisma.Decimal(0),
+          totalAmount: new Prisma.Decimal(5_000_000),
+          updatedAt: new Date("2026-11-26T00:00:00.000Z"),
+          stay: {
+            id: "stay-1",
+            reservationId: "res-1",
+            reservation: { id: "res-1", groupId: "grp-1" },
+          },
+        },
+      }),
+    };
+    const service = createService(prisma, repository);
+
+    const summary = await service.getFolioSummary("user-1", "active-role", "hotel-1", "folio-open-dep");
+
+    expect(summary.estimatedDepositAmount).toBe(2_000_000);
+    expect(summary.total).toEqual(new Prisma.Decimal(5_000_000));
   });
 });

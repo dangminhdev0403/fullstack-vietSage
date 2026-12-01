@@ -480,6 +480,37 @@ export class CameraRepository {
     });
   }
 
+  async findPhotoDeliveryContext(hotelId: string, cameraCode: string, eventId: string) {
+    const [hotel, camera, existingEvent] = await Promise.all([
+      this.prisma.hotel.findUnique({
+        where: { id: hotelId },
+        select: { name: true, timezone: true },
+      }),
+      this.prisma.hotelCamera.findUnique({
+        where: { hotelId_code: { hotelId, code: cameraCode } },
+        select: {
+          name: true,
+          room: { select: { roomNumber: true } },
+        },
+      }),
+      this.prisma.cameraEvent.findFirst({
+        where: { hotelId, eventId },
+        select: {
+          occupancyAtEvent: true,
+          room: { select: { roomNumber: true } },
+        },
+      }),
+    ]);
+
+    return {
+      hotelName: hotel?.name ?? hotelId,
+      timeZone: resolveTimeZone(hotel?.timezone),
+      cameraName: camera?.name ?? cameraCode,
+      roomNumber: existingEvent?.room?.roomNumber ?? camera?.room?.roomNumber ?? null,
+      occupancyAtEvent: existingEvent?.occupancyAtEvent ?? null,
+    };
+  }
+
   async findActiveWorkstationById(hotelId: string, workstationId: string, now = new Date()) {
     return this.prisma.biometricWorkstation.findFirst({
       where: {

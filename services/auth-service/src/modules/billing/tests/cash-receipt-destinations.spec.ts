@@ -11,6 +11,10 @@ import {
 } from "@prisma/client";
 import { ConflictException } from "@nestjs/common";
 import { BillingService } from "../application/billing.service";
+import {
+  confirmManualPaymentBodySchema,
+  createBookingPaymentBodySchema,
+} from "../domain/schemas/billing.schema";
 import { HotelRevenueBookService } from "../../property/application/hotel-revenue-book.service";
 
 describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Revenue)", () => {
@@ -19,48 +23,27 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
   const activeRoleId = "role-frontdesk";
 
   describe("Flow 1: Booking Deposits (BookingPayment)", () => {
-    it("records user-provided destinationAccount for single tender deposit", async () => {
-      let createdData: any = null;
-      const txMock = {
-        invoice: { findFirst: jest.fn().mockResolvedValue(null) },
-        bookingPayment: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockImplementation(({ data }) => {
-            createdData = data;
-            return Promise.resolve({ id: "bp-1", ...data, createdAt: new Date(), updatedAt: new Date() });
-          }),
-        },
-        reservation: {
-          findFirst: jest.fn().mockResolvedValue({ id: "res-1", hotelId }),
-        },
-      };
-
-      const billingService = new BillingService(
-        {} as never,
-        {
-          assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
-          assertRoomAccess: jest.fn(),
-        } as never,
-        { $transaction: jest.fn().mockImplementation((cb) => cb(txMock)) } as never,
-        { generateEntityCode: jest.fn().mockResolvedValue("CODE-001") } as never,
-        { log: jest.fn(), warn: jest.fn() } as never,
-      );
-
-      const result = await billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
+    it("rejects deprecated destinationAccount on deposit payload at schema boundary", () => {
+      const parsedSingle = createBookingPaymentBodySchema.safeParse({
         reservationId: "res-1",
         amount: 500_000,
-        receivedAmount: 500_000,
         paymentMethod: PaymentMethod.CASH,
         destinationAccount: "Két tiền mặt lễ tân",
       });
+      expect(parsedSingle.success).toBe(false);
 
-      expect(createdData).not.toBeNull();
-      expect(createdData.destinationAccount).toBe("Két tiền mặt lễ tân");
-      expect(result.destinationAccount).toBe("Két tiền mặt lễ tân");
+      const parsedSplit = createBookingPaymentBodySchema.safeParse({
+        reservationId: "res-1",
+        amount: 1_000_000,
+        splits: [
+          { method: PaymentMethod.CASH, amount: 400_000, destinationAccount: "Két tầng 1" },
+          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000 },
+        ],
+      });
+      expect(parsedSplit.success).toBe(false);
     });
 
-    it("records null destinationAccount when user does not provide one (no fabricated default)", async () => {
+    it("records single tender deposit without destinationAccount", async () => {
       let createdData: any = null;
       const txMock = {
         invoice: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -88,7 +71,7 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         { log: jest.fn(), warn: jest.fn() } as never,
       );
 
-      const result = await billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
+      await billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
         reservationId: "res-1",
         amount: 500_000,
         receivedAmount: 500_000,
@@ -96,11 +79,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
       });
 
       expect(createdData).not.toBeNull();
-      expect(createdData.destinationAccount).toBeNull();
-      expect(result.destinationAccount).toBeNull();
+      expect(createdData.destinationAccount).toBeUndefined();
     });
 
-    it("records optional user-provided destination per actual tender in multi-split deposit", async () => {
+    it("records multi-split deposit legs without destinationAccount", async () => {
       const createdLegs: any[] = [];
       const txMock = {
         invoice: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -136,22 +118,20 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         reservationId: "res-1",
         amount: 1_000_000,
         splits: [
-          { method: PaymentMethod.CASH, amount: 400_000, destinationAccount: "Két tiền mặt tầng 1" },
-          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000, destinationAccount: "Techcombank - 1902837465" },
+          { method: PaymentMethod.CASH, amount: 400_000 },
+          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000 },
         ],
       });
 
       expect(createdLegs.length).toBe(2);
       expect(createdLegs[0].paymentMethod).toBe(PaymentMethod.CASH);
-      expect(createdLegs[0].destinationAccount).toBe("Két tiền mặt tầng 1");
+      expect(createdLegs[0].destinationAccount).toBeUndefined();
       expect(createdLegs[1].paymentMethod).toBe(PaymentMethod.BANK_TRANSFER);
-      expect(createdLegs[1].destinationAccount).toBe("Techcombank - 1902837465");
+      expect(createdLegs[1].destinationAccount).toBeUndefined();
       expect(result.payments).toBeDefined();
-      expect(result.payments[0].destinationAccount).toBe("Két tiền mặt tầng 1");
-      expect(result.payments[1].destinationAccount).toBe("Techcombank - 1902837465");
     });
 
-    it("replay never changes account and rejects replay with mismatched destinationAccount", async () => {
+    it("idempotency replay returns existing deposit and rejects mismatched amount", async () => {
       const existingDeposit = {
         id: "bp-existing",
         hotelId,
@@ -159,7 +139,6 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         receivedAmount: new Prisma.Decimal(500_000),
         paymentMethod: PaymentMethod.CASH,
         intent: BookingPaymentIntent.DEPOSIT,
-        destinationAccount: "Két tiền mặt lễ tân",
         idempotencyKey: "idem-dep-123",
       };
 
@@ -183,33 +162,46 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         { log: jest.fn(), warn: jest.fn() } as never,
       );
 
-      // Replay with matching destination returns existing without mutating account
       const replayResult = await billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
         reservationId: "res-1",
         amount: 500_000,
         paymentMethod: PaymentMethod.CASH,
         idempotencyKey: "idem-dep-123",
-        destinationAccount: "Két tiền mặt lễ tân",
       });
       expect(replayResult.id).toBe("bp-existing");
-      expect(replayResult.destinationAccount).toBe("Két tiền mặt lễ tân");
       expect(txMock.bookingPayment.create).not.toHaveBeenCalled();
 
-      // Replay with different destinationAccount throws IDEMPOTENCY_KEY_PAYLOAD_MISMATCH
       await expect(
         billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
           reservationId: "res-1",
-          amount: 500_000,
+          amount: 700_000,
           paymentMethod: PaymentMethod.CASH,
           idempotencyKey: "idem-dep-123",
-          destinationAccount: "Techcombank",
         }),
       ).rejects.toThrow(ConflictException);
     });
   });
 
   describe("Flow 2: Counter Checkout (confirmManualPayment)", () => {
-    it("records user-provided destinationAccount in Payment metadataJson for single tender checkout", async () => {
+    it("rejects deprecated destinationAccount on counter checkout schema", () => {
+      const parsedSingle = confirmManualPaymentBodySchema.safeParse({
+        method: PaymentMethod.BANK_TRANSFER,
+        amount: 800_000,
+        destinationAccount: "Vietcombank - 1012345678",
+      });
+      expect(parsedSingle.success).toBe(false);
+
+      const parsedSplit = confirmManualPaymentBodySchema.safeParse({
+        amount: 1_000_000,
+        splits: [
+          { method: PaymentMethod.CASH, amount: 400_000, destinationAccount: "Két lễ tân" },
+          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000 },
+        ],
+      });
+      expect(parsedSplit.success).toBe(false);
+    });
+
+    it("records single tender checkout without destinationAccount in Payment metadataJson or Transaction", async () => {
       let createdPaymentData: any = null;
       let createdTxData: any = null;
       const tx = {
@@ -312,19 +304,18 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         { log: jest.fn(), warn: jest.fn() } as never,
       );
 
-      const result = await billingService.confirmManualPayment(actorUserId, activeRoleId, hotelId, "inv-1", {
+      await billingService.confirmManualPayment(actorUserId, activeRoleId, hotelId, "inv-1", {
         method: PaymentMethod.BANK_TRANSFER,
         amount: 800_000,
-        destinationAccount: "Vietcombank - 1012345678",
         clientRequestId: "req-checkout-1",
       });
 
       expect(createdPaymentData).not.toBeNull();
-      expect(createdPaymentData.metadataJson.destinationAccount).toBe("Vietcombank - 1012345678");
-      expect(createdTxData.rawPayloadJson.destinationAccount).toBe("Vietcombank - 1012345678");
+      expect(createdPaymentData.metadataJson.destinationAccount).toBeUndefined();
+      expect(createdTxData.rawPayloadJson.destinationAccount).toBeUndefined();
     });
 
-    it("records user-provided destinationAccount per split leg in Payment metadataJson for multi-split checkout", async () => {
+    it("records multi-split checkout without destinationAccount in Payment metadataJson", async () => {
       const createdPayments: any[] = [];
       const tx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
@@ -426,17 +417,17 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
       await billingService.confirmManualPayment(actorUserId, activeRoleId, hotelId, "inv-2", {
         amount: 1_000_000,
         splits: [
-          { method: PaymentMethod.CASH, amount: 400_000, destinationAccount: "Két lễ tân ca sáng" },
-          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000, destinationAccount: "Vietcombank - Quầy" },
+          { method: PaymentMethod.CASH, amount: 400_000 },
+          { method: PaymentMethod.BANK_TRANSFER, amount: 600_000 },
         ],
         clientRequestId: "req-checkout-split",
       });
 
       expect(createdPayments.length).toBe(2);
       expect(createdPayments[0].method).toBe(PaymentMethod.CASH);
-      expect(createdPayments[0].metadataJson.destinationAccount).toBe("Két lễ tân ca sáng");
+      expect(createdPayments[0].metadataJson.destinationAccount).toBeUndefined();
       expect(createdPayments[1].method).toBe(PaymentMethod.BANK_TRANSFER);
-      expect(createdPayments[1].metadataJson.destinationAccount).toBe("Vietcombank - Quầy");
+      expect(createdPayments[1].metadataJson.destinationAccount).toBeUndefined();
     });
   });
 

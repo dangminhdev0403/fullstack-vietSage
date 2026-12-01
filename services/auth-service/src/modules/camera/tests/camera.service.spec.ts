@@ -860,4 +860,83 @@ describe("CameraService", () => {
       await expect(service.redeemPhotoTicket(WORKSTATION_TOKEN, ticket)).rejects.toBeInstanceOf(ForbiddenException);
     });
   });
+
+  describe("uploadEventPhoto and Telegram route", () => {
+    it("delivers valid JPEG once and deduplicates repeated uploads of the same eventId", async () => {
+      const validJpegBase64 = Buffer.from([0xff, 0xd8, 0x01, 0x02, 0xff, 0xd9]).toString("base64");
+      const mockTelegram = {
+        getCameraRoute: jest.fn().mockResolvedValue({ configured: true }),
+        sendCameraEventPhoto: jest.fn().mockResolvedValue({ delivered: true }),
+      };
+      const camSvc = new CameraService(
+        {
+          ...mockRepository,
+          findPhotoDeliveryContext: jest.fn().mockResolvedValue({
+            hotelName: "Khách sạn Sen",
+            timeZone: "Asia/Ho_Chi_Minh",
+            cameraName: "Cửa chính",
+            roomNumber: "201",
+            occupancyAtEvent: "CHECKED_IN",
+          }),
+        } as never,
+        mockEntitlementsService as never,
+        liveSessionStore,
+        photoTicketStore,
+        mockTelegram as never,
+      );
+
+      mockRepository.authenticateWorkstation!.mockResolvedValue({
+        id: "ws-1",
+        hotelId: HOTEL_ID,
+      });
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+
+      const first = await camSvc.uploadEventPhoto(WORKSTATION_TOKEN, {
+        eventId: "evt-tele-1",
+        cameraId: "cam-1",
+        occurredAt: OCCURRED_AT,
+        direction: "IN",
+        photoBase64: validJpegBase64,
+      });
+      expect(first).toEqual({ success: true, delivered: true });
+      expect(mockTelegram.sendCameraEventPhoto).toHaveBeenCalledTimes(1);
+
+      const second = await camSvc.uploadEventPhoto(WORKSTATION_TOKEN, {
+        eventId: "evt-tele-1",
+        cameraId: "cam-1",
+        occurredAt: OCCURRED_AT,
+        direction: "IN",
+        photoBase64: validJpegBase64,
+      });
+      expect(second).toEqual({ success: true, delivered: true, duplicate: true });
+      expect(mockTelegram.sendCameraEventPhoto).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects non-JPEG payloads before touching Telegram", async () => {
+      const mockTelegram = { sendCameraEventPhoto: jest.fn() };
+      const camSvc = new CameraService(
+        mockRepository as never,
+        mockEntitlementsService as never,
+        liveSessionStore,
+        photoTicketStore,
+        mockTelegram as never,
+      );
+      mockRepository.authenticateWorkstation!.mockResolvedValue({
+        id: "ws-1",
+        hotelId: HOTEL_ID,
+      });
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+
+      await expect(
+        camSvc.uploadEventPhoto(WORKSTATION_TOKEN, {
+          eventId: "evt-bad",
+          cameraId: "cam-1",
+          occurredAt: OCCURRED_AT,
+          direction: "IN",
+          photoBase64: Buffer.from("not-a-jpeg").toString("base64"),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(mockTelegram.sendCameraEventPhoto).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -12,6 +12,7 @@ describe("Overdue check-out API projection", () => {
         id: "stay-overdue",
         hotelId: "hotel-1",
         roomId: "room-101",
+        reservationId: "res-overdue-1",
         reservationCode: "RES-101",
         guestDisplayName: "Nguyen Van A",
         status: GuestStayStatus.ACTIVE,
@@ -27,6 +28,7 @@ describe("Overdue check-out API projection", () => {
 
       expect(stay.isOverdueCheckOut).toBe(true);
       expect(stay.overdueHours).toBe(2);
+      expect(stay.reservationId).toBe("res-overdue-1");
     });
 
     it("projects isOverdueCheckOut=false and overdueHours=0 for stays not past planned checkout or already checked out", () => {
@@ -73,6 +75,7 @@ describe("Overdue check-out API projection", () => {
 
       expect(checkedOutStay.isOverdueCheckOut).toBe(false);
       expect(checkedOutStay.overdueHours).toBe(0);
+      expect(checkedOutStay.reservationId).toBeNull();
     });
   });
 });

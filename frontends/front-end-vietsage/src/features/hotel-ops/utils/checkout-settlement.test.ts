@@ -127,3 +127,25 @@ test("allows checkout when the folio summary already includes the estimated room
     true,
   );
 });
+
+test("checkoutErrorMessage unwraps nested NestJS GlobalExceptionFilter details and codes", () => {
+  const nestedBalanceErr = {
+    message: "Không thể phát hành hóa đơn",
+    data: {
+      status: 409,
+      message: "CONFLICT",
+      data: { detail: "CHECKOUT_BALANCE_CHANGED" },
+    },
+  };
+  assert.match(checkoutErrorMessage(nestedBalanceErr), /Số dư hóa đơn đã thay đổi/);
+
+  const activeServiceErr = {
+    message: "BAD_REQUEST",
+    data: {
+      data: {
+        detail: 'Yêu cầu dịch vụ "Nước suối" phòng 101 chưa được xử lý. Vui lòng xác nhận trạng thái phục vụ trước khi xuất hóa đơn.',
+      },
+    },
+  };
+  assert.match(checkoutErrorMessage(activeServiceErr), /Yêu cầu dịch vụ "Nước suối" phòng 101 chưa được xử lý/);
+});

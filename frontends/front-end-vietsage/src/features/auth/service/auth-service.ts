@@ -425,7 +425,11 @@ export class AuthService {
     return unwrapApiEnvelope<{ code: string; redirectUrl: string; consentProof?: string }>(res).data;
   }
 
-  async loginScannerAccount(req: { email: string; password: string }): Promise<ScannerLoginData> {
+  async loginScannerAccount(req: {
+    email: string;
+    password: string;
+    trustedConsent?: boolean;
+  }): Promise<ScannerLoginData> {
     const payload = await this.httpClient.request<{ data: ScannerLoginData }, typeof req>({
       method: "POST",
       path: "/auth/scanner/account/login",
@@ -433,6 +437,60 @@ export class AuthService {
       isPublic: true,
     });
     return unwrapApiEnvelope<ScannerLoginData>(payload).data;
+  }
+
+  async previewScannerRestore(
+    req: { ticket: string; consentProof?: string },
+    accessToken?: string,
+  ): Promise<{
+    email: string;
+    hasValidConsentProof: boolean;
+    sameAccount: boolean;
+    differentAccount: boolean;
+    directAppLogin: boolean;
+  }> {
+    const payload = await this.httpClient.request<
+      {
+        data: {
+          email: string;
+          hasValidConsentProof: boolean;
+          sameAccount: boolean;
+          differentAccount: boolean;
+          directAppLogin: boolean;
+        };
+      },
+      typeof req
+    >({
+      method: "POST",
+      path: "/auth/scanner/account/restore/preview",
+      body: req,
+      accessToken,
+      isPublic: !accessToken,
+    });
+    return unwrapApiEnvelope<{
+      email: string;
+      hasValidConsentProof: boolean;
+      sameAccount: boolean;
+      differentAccount: boolean;
+      directAppLogin: boolean;
+    }>(payload).data;
+  }
+
+  async grantScannerRestoreConsent(
+    req: { ticket: string },
+    accessToken?: string,
+  ): Promise<{ consentProof: string; email: string }> {
+    const payload = await this.httpClient.request<
+      { data: { consentProof: string; email: string } },
+      typeof req
+    >({
+      method: "POST",
+      path: "/auth/scanner/account/restore/consent",
+      body: req,
+      accessToken,
+      isPublic: !accessToken,
+    });
+    return unwrapApiEnvelope<{ consentProof: string; email: string }>(payload).data;
   }
 
   async getScannerAccountContext(accessToken: string): Promise<ScannerAccountContextData> {

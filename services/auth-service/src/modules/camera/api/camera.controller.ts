@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException,
@@ -40,6 +41,8 @@ import {
   submitCameraLiveAnswerSchema,
   syncCameraInventorySchema,
   redeemCameraPhotoTicketSchema,
+  uploadCameraEventPhotoSchema,
+  upsertCameraTelegramRouteSchema,
 } from "../domain/schemas/camera.schema";
 
 type RequestWithUser = Request & { user: AuthenticatedUser };
@@ -484,5 +487,72 @@ export class CameraController {
     const token = extractBearerToken(authorization);
     const input = parseWithZod(redeemCameraPhotoTicketSchema, body);
     return this.cameraService.redeemPhotoTicket(token, input.ticket);
+  }
+
+  @ApiOperation({ summary: "Trạm lễ tân đẩy ảnh sự kiện camera để gửi về Telegram" })
+  @ApiBearerAuth("workstation")
+  @HttpCode(200)
+  @Post("camera-events/photo")
+  uploadEventPhoto(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() body: unknown,
+  ) {
+    const token = extractBearerToken(authorization);
+    const input = parseWithZod(uploadCameraEventPhotoSchema, body);
+    return this.cameraService.uploadEventPhoto(token, input);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission(["hotel.stays.view", "hotel.stays.manage"])
+  @ApiOperation({ summary: "Lấy cấu hình Telegram nhận ảnh sự kiện camera" })
+  @Get("hotels/:hotelId/camera/telegram-route")
+  async getTelegramRoute(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+    );
+    return this.cameraService.getTelegramRoute(hotelId);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission(["hotel.stays.manage"])
+  @ApiOperation({ summary: "Lưu cấu hình Telegram nhận ảnh sự kiện camera" })
+  @Put("hotels/:hotelId/camera/telegram-route")
+  async upsertTelegramRoute(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+    );
+    const input = parseWithZod(upsertCameraTelegramRouteSchema, body);
+    return this.cameraService.upsertTelegramRoute(hotelId, input);
+  }
+
+  @ApiBearerAuth()
+  @RequirePermission(["hotel.stays.manage"])
+  @ApiOperation({ summary: "Gửi tin nhắn kiểm tra tới nhóm Telegram camera" })
+  @HttpCode(200)
+  @Post("hotels/:hotelId/camera/telegram-route/test")
+  async testTelegramRoute(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+    );
+    return this.cameraService.testTelegramRoute(hotelId);
   }
 }

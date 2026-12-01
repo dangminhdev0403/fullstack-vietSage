@@ -236,6 +236,7 @@ enum NotificationProvider {
 enum NotificationRoutePurpose {
   SERVICE_REQUEST
   KBTT_AUTO_SUBMIT
+  CAMERA_EVENT
 }
 
 enum GuestRequestNotificationStatus {

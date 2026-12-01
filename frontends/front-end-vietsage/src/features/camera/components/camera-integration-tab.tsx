@@ -13,6 +13,7 @@ import { getCameraPeriodWindow, normalizeCameraTimeZone, type CameraPeriod } fro
 import { useCameraIntegration } from "../hooks/use-camera-integration";
 import { CameraLivePlayerModal } from "./camera-live-player-modal";
 import { CameraEventDetailModal } from "./camera-event-detail-modal";
+import { CameraTelegramModal } from "./camera-telegram-modal";
 import type {
   CameraConnectionStatus,
   CameraEventRow,
@@ -124,6 +125,7 @@ export function CameraIntegrationTab({
   >("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [showConfigModal, setShowConfigModal] = useState(false);
+  const [showTelegramModal, setShowTelegramModal] = useState(false);
 
   const [modalSearchQuery, setModalSearchQuery] = useState("");
   const [pendingEdits, setPendingEdits] = useState<Record<string, CameraDestination>>({});
@@ -364,18 +366,28 @@ export function CameraIntegrationTab({
             <span>{isFetching ? "Đang tải..." : "Làm mới"}</span>
           </button>
           {canManage && (
-            <button
-              type="button"
-              onClick={() => {
-                setSaveError(null);
-                setSaved(false);
-                setShowConfigModal(true);
-              }}
-              className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-emerald-50/90 px-3.5 text-sm font-bold text-[#003B2A] shadow-2xs transition hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
-            >
-              <VsIcon name="settings" className="h-4 w-4" />
-              <span>Gán phòng</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowTelegramModal(true)}
+                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:border-slate-300 cursor-pointer whitespace-nowrap"
+              >
+                <VsIcon name="notifications" className="h-4 w-4 text-slate-600" />
+                <span>Telegram ảnh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveError(null);
+                  setSaved(false);
+                  setShowConfigModal(true);
+                }}
+                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-emerald-50/90 px-3.5 text-sm font-bold text-[#003B2A] shadow-2xs transition hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+              >
+                <VsIcon name="settings" className="h-4 w-4" />
+                <span>Gán phòng</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -923,6 +935,14 @@ export function CameraIntegrationTab({
           isOpen={Boolean(selectedDetailEvent)}
           onClose={() => setSelectedDetailEvent(null)}
           timeZone={timeZone}
+        />
+      )}
+
+      {canManage && (
+        <CameraTelegramModal
+          hotelId={hotelId}
+          isOpen={showTelegramModal}
+          onClose={() => setShowTelegramModal(false)}
         />
       )}
     </div>

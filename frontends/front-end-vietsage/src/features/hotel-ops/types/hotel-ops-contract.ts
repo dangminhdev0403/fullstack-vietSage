@@ -167,6 +167,8 @@ export type HotelStaySummary = {
   id: string;
   hotelId?: string;
   roomId?: string | null;
+  reservationId?: string | null;
+  groupCode?: string | null;
   reservationCode?: string | null;
   guestDisplayName?: string | null;
   guestPhone?: string | null;

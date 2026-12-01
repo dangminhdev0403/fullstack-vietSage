@@ -151,3 +151,37 @@ export const cameraPhotoContextSchema = z
 
 export type CameraPhotoContext = z.infer<typeof cameraPhotoContextSchema>;
 
+export const uploadCameraEventPhotoSchema = z
+  .object({
+    eventId: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]{1,80}$/, "Mã sự kiện ảnh không hợp lệ"),
+    cameraId: z.string().trim().min(1, "Mã camera không được để trống").max(80),
+    occurredAt: z
+      .string()
+      .datetime({ message: "occurredAt phải là chuỗi thời gian ISO 8601 hợp lệ" }),
+    direction: z.enum(["IN", "OUT", "APPEARANCE", "UNKNOWN"]).optional().default("UNKNOWN"),
+    photoBase64: z.string().min(16, "Dữ liệu ảnh không hợp lệ").max(8_000_000, "Ảnh vượt quá dung lượng cho phép"),
+  })
+  .strict();
+
+export type UploadCameraEventPhotoInput = z.infer<typeof uploadCameraEventPhotoSchema>;
+
+export const upsertCameraTelegramRouteSchema = z
+  .object({
+    telegramChatId: z
+      .string()
+      .trim()
+      .min(1, "Vui lòng nhập Chat ID Telegram")
+      .max(128)
+      .regex(
+        /^-?[0-9]{4,32}$|^@[A-Za-z0-9_]{5,64}$/,
+        "Chat ID Telegram phải là ID số (ví dụ -1001234567890) hoặc @channel",
+      ),
+    isActive: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export type UpsertCameraTelegramRouteInput = z.infer<typeof upsertCameraTelegramRouteSchema>;
+
