@@ -65,7 +65,7 @@ export function WorkstationConnectionPanel({ hotelId }: { hotelId: string }) {
                   Trạm đọc chuyên dụng HN-212
                 </p>
                 <p className="text-sm sm:text-base text-stone-600 text-pretty">
-                  Trên máy tính quầy, mở VietSage Trạm lễ tân, đăng nhập tài khoản (Chủ KS hoặc Lễ tân) và chọn <strong>Kết nối trạm</strong>.
+                  Trên máy tính quầy, mở VietSage Trạm lễ tân và chọn <strong>Ghép trạm với khách sạn</strong>.
                 </p>
               </div>
             </div>

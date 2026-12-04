@@ -27,6 +27,10 @@ export const workstationResource = createResource<Scope>()({
     }),
   },
   mutations: {
+    disconnect: defineMutation({
+      mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
+        workstationRepository.disconnect(scope.hotelId),
+    }),
     requestScan: defineMutation({
       mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
         workstationRepository.requestScan(scope.hotelId),

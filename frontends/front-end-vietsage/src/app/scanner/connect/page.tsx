@@ -1,10 +1,7 @@
 import { Metadata } from "next";
 import { loadServerWorkspaceContext } from "@/libs/server-workspace-context";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
-import {
-  FRONTDESK_HN2N_CCCD_SCANNER,
-  hasHotelFeature,
-} from "@/features/hotel-features/hotel-features";
+import { hasWorkstationFeature } from "@/features/local-biometric/workstation/workstation-feature";
 import {
   validateChallenge,
   validateEphemeralPort,
@@ -14,8 +11,8 @@ import { persistentWorkstationStatus } from "@/features/local-biometric/workstat
 import { ScannerConnectForm } from "@/features/local-biometric/components/scanner-connect-form";
 
 export const metadata: Metadata = {
-  title: "Xác nhận kết nối | VietSage",
-  description: "Cho phép máy quét CCCD kết nối với khách sạn của bạn",
+  title: "Ghép trạm với khách sạn | VietSage",
+  description: "Ghép máy tính này làm Trạm lễ tân của khách sạn",
 };
 
 export const dynamic = "force-dynamic";
@@ -51,11 +48,10 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
             </div>
             <div className="space-y-2.5">
               <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-on-surface text-balance">
-                Kết nối đã hoàn tất
+                Phiên ghép trạm đã được sử dụng
               </h1>
               <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
-                Phiên xác nhận này đã kết thúc và không thể sử dụng lại. Bạn có
-                thể đóng trang này.
+                Kiểm tra kết quả trong ứng dụng VietSage Trạm lễ tân.
               </p>
             </div>
           </div>
@@ -105,11 +101,11 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
               </h1>
               <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
                 {validationError ??
-                  "Liên kết xác nhận từ ứng dụng máy quét bị thiếu hoặc đã hết hiệu lực."}
+                  "Liên kết từ Trạm lễ tân bị thiếu hoặc đã hết hiệu lực."}
               </p>
             </div>
-            <p className="text-sm leading-relaxed text-on-surface-variant/90 text-pretty">
-              Vui lòng mở lại ứng dụng máy quét CCCD trên máy tính và chọn kết nối lại.
+            <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
+              Trong VietSage Trạm lễ tân, chọn Ghép trạm với khách sạn để thử lại.
             </p>
           </div>
         </div>
@@ -128,7 +124,7 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
     identity.permissions.includes("hotel.stays.check-in");
 
   const eligibleHotels = identity.accessibleHotels.filter((hotel) =>
-    hasHotelFeature(hotel.enabledFeatures, FRONTDESK_HN2N_CCCD_SCANNER),
+    hasWorkstationFeature(hotel.enabledFeatures),
   );
 
   if (!canManage || eligibleHotels.length === 0) {
@@ -154,18 +150,14 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
             </div>
             <div className="space-y-2.5">
               <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-on-surface text-balance">
-                Không có quyền kết nối máy quét
+                Chưa thể ghép trạm
               </h1>
               <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
-                Tài khoản hiện tại chưa được phân quyền quản lý lượt lưu trú hoặc
-                chưa có khách sạn nào được kích hoạt tính năng máy quét CCCD
-                chuyên dụng.
+                {canManage
+                  ? "Khách sạn bạn quản lý chưa bật Camera hoặc máy quét CCCD."
+                  : "Bạn cần quyền quản lý lưu trú hoặc làm thủ tục nhận phòng để ghép trạm."}
               </p>
             </div>
-            <p className="text-sm leading-relaxed text-on-surface-variant/90 text-pretty">
-              Vui lòng liên hệ quản trị viên khách sạn để kiểm tra quyền hạn và
-              gói tính năng.
-            </p>
           </div>
         </div>
       </main>
@@ -220,17 +212,12 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
             </div>
             <div className="space-y-2.5">
               <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-on-surface text-balance">
-                Máy quét đã được kết nối
+                Khách sạn đã có trạm lễ tân
               </h1>
               <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
-                Khách sạn của bạn hiện đã kết nối trạm máy quét CCCD. Bạn có thể
-                đóng trang này.
+                Để ghép máy này, hãy ngắt kết nối trạm cũ trong phần cài đặt khách sạn.
               </p>
             </div>
-            <p className="text-sm leading-relaxed text-on-surface-variant/90 text-pretty">
-              Nếu muốn đổi sang máy quét khác, hãy ngắt kết nối trạm hiện tại
-              trong phần cài đặt khách sạn trước khi kết nối lại.
-            </p>
           </div>
         </div>
       </main>
@@ -247,8 +234,6 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
             state={stateParam}
             challenge={challengeParam}
             hotels={availableHotels}
-            userName={identity.fullName}
-            userRole={identity.activeRole?.name}
           />
         </div>
       </div>

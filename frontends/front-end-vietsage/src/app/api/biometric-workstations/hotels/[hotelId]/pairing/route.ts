@@ -59,12 +59,12 @@ function isRateLimited(userId: string, now: number): boolean {
 async function context(
   request: Request,
   routeContext: Context,
-  options?: { requireFeature?: boolean },
+  requireFeature: boolean,
 ) {
   const { hotelId } = await Promise.resolve(routeContext.params);
   const session = await auth();
   if (!session?.user?.id) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401, headers }) };
-  const denied = await authorizeHotelWorkstation(session, hotelId, options);
+  const denied = await authorizeHotelWorkstation(session, hotelId, { requireFeature, allowCamera: true });
   if (denied) return { response: denied };
   const { accessToken } = await readServerSessionTokens(request);
   if (!accessToken) return { response: NextResponse.json({ error: "Unauthorized" }, { status: 401, headers }) };
@@ -73,7 +73,7 @@ async function context(
 
 export async function POST(request: Request, routeContext: Context) {
   try {
-    const authorized = await context(request, routeContext, { requireFeature: true });
+    const authorized = await context(request, routeContext, true);
     if ("response" in authorized) return authorized.response;
 
     const now = Date.now();
@@ -93,7 +93,7 @@ export async function POST(request: Request, routeContext: Context) {
       if (typeof body.challenge !== "string") throw new Error("Invalid challenge");
       challenge = validateChallenge(body.challenge);
     } catch {
-      return NextResponse.json({ error: "Yêu cầu kết nối máy quét không hợp lệ" }, { status: 400, headers });
+      return NextResponse.json({ error: "Yêu cầu ghép trạm không hợp lệ." }, { status: 400, headers });
     }
 
     pruneConsumedChallenges(now);
@@ -102,21 +102,27 @@ export async function POST(request: Request, routeContext: Context) {
       return NextResponse.json(
         {
           code: "CHALLENGE_ALREADY_USED",
-          error: "Phiên kết nối này đã được sử dụng. Vui lòng mở lại ứng dụng máy quét để tạo phiên mới.",
+          error: "Phiên ghép trạm đã được sử dụng. Hãy tạo phiên mới trong VietSage Trạm lễ tân.",
         },
         { status: 409, headers },
       );
     }
 
-    const pairing = await issuePersistentPairing(
-      authorized.hotelId,
-      authorized.accessToken,
-      challenge,
-    );
-
-    consumedChallenges.set(challenge, now + CHALLENGE_REPLAY_TTL_MS);
-
-    return NextResponse.json(pairing, { status: 201, headers });
+    const expiresAt = now + CHALLENGE_REPLAY_TTL_MS;
+    consumedChallenges.set(challenge, expiresAt);
+    try {
+      const pairing = await issuePersistentPairing(
+        authorized.hotelId,
+        authorized.accessToken,
+        challenge,
+      );
+      return NextResponse.json(pairing, { status: 201, headers });
+    } catch (error) {
+      if (consumedChallenges.get(challenge) === expiresAt) {
+        consumedChallenges.delete(challenge);
+      }
+      throw error;
+    }
   } catch (error) {
     const status = (error as { status?: number }).status;
     if (status === 409) {
@@ -126,7 +132,7 @@ export async function POST(request: Request, routeContext: Context) {
       );
     }
     if (status === 400 || status === 401 || status === 403 || status === 404) {
-      return NextResponse.json({ error: "Không thể cấp quyền kết nối máy quét" }, { status, headers });
+      return NextResponse.json({ error: "Không thể cấp quyền ghép trạm." }, { status, headers });
     }
     return NextResponse.json({ error: "Chưa kết nối được máy chủ VietSage" }, { status: 503, headers });
   }
@@ -134,20 +140,20 @@ export async function POST(request: Request, routeContext: Context) {
 
 export async function GET(request: Request, routeContext: Context) {
   try {
-    const authorized = await context(request, routeContext, { requireFeature: true });
+    const authorized = await context(request, routeContext, true);
     if ("response" in authorized) return authorized.response;
     return NextResponse.json(await persistentWorkstationStatus(authorized.hotelId, authorized.accessToken), { headers });
   } catch {
-    return NextResponse.json({ error: "Không thể kiểm tra máy quét" }, { status: 502, headers });
+    return NextResponse.json({ error: "Không thể kiểm tra trạng thái trạm." }, { status: 502, headers });
   }
 }
 
 export async function DELETE(request: Request, routeContext: Context) {
   try {
-    const authorized = await context(request, routeContext, { requireFeature: false });
+    const authorized = await context(request, routeContext, false);
     if ("response" in authorized) return authorized.response;
     return NextResponse.json(await disconnectPersistentWorkstations(authorized.hotelId, authorized.accessToken), { headers });
   } catch {
-    return NextResponse.json({ error: "Không thể hủy kết nối máy quét" }, { status: 502, headers });
+    return NextResponse.json({ error: "Không thể ngắt kết nối trạm." }, { status: 502, headers });
   }
 }

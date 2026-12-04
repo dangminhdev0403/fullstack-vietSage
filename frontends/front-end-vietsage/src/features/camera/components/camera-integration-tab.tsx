@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { HttpError } from "@/core/http/http-error";
+import { showConfirmDialog } from "@/libs/swal";
 import {
   getCameraDestination,
   getChangedCameraAssignments,
@@ -193,6 +194,7 @@ export function CameraIntegrationTab({
     refreshMapping,
     assignRooms,
     isAssigning,
+    disconnectStation,
   } = useCameraIntegration(hotelId, {
     query: {
       ...queryRange,
@@ -467,6 +469,35 @@ export function CameraIntegrationTab({
               <span>{connectionStatus.label}</span>
             </span>
           </div>
+          {canManage && summary && !isError && !isUpdatingJournal ? (
+            stats.workstationBound ? (
+              <button
+                type="button"
+                disabled={disconnectStation.isPending}
+                onClick={async () => {
+                  const result = await showConfirmDialog({
+                    title: "Ngắt kết nối trạm?",
+                    text: "Trạm sẽ ngừng gửi lượt Camera và nhận yêu cầu quét CCCD cho khách sạn này.",
+                    icon: "warning",
+                    confirmText: "Ngắt kết nối",
+                  });
+                  if (result.isConfirmed) disconnectStation.mutate();
+                }}
+                className="mt-2 min-h-11 rounded-lg border border-rose-200 px-3 text-base font-semibold text-rose-800 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"
+              >
+                {disconnectStation.isPending ? "Đang ngắt kết nối…" : "Ngắt kết nối trạm"}
+              </button>
+            ) : (
+              <p className="mt-2 text-sm text-slate-700">
+                Trong VietSage Trạm lễ tân, chọn Ghép trạm với khách sạn.
+              </p>
+            )
+          ) : null}
+          {disconnectStation.error ? (
+            <p role="alert" className="mt-2 text-base text-rose-800">
+              {disconnectStation.error.message}
+            </p>
+          ) : null}
         </div>
       </div>
 

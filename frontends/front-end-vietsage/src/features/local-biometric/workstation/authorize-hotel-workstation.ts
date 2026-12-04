@@ -10,11 +10,31 @@ import {
   FRONTDESK_HN2N_CCCD_SCANNER,
   hasHotelFeature,
 } from "@/features/hotel-features/hotel-features";
+import { hasWorkstationFeature } from "./workstation-feature";
+
+function requireWorkstationFeature(
+  enabledFeatures: readonly string[] | null | undefined,
+  allowCamera: boolean | undefined,
+): Response | null {
+  const enabled = allowCamera
+    ? hasWorkstationFeature(enabledFeatures)
+    : hasHotelFeature(enabledFeatures, FRONTDESK_HN2N_CCCD_SCANNER);
+  return enabled
+    ? null
+    : Response.json(
+        {
+          error: allowCamera
+            ? "Khách sạn chưa bật Camera hoặc máy quét CCCD."
+            : "Tính năng máy quét CCCD HN2N chưa được kích hoạt cho khách sạn này",
+        },
+        { status: 403 },
+      );
+}
 
 export async function authorizeHotelWorkstation(
   session: Session,
   hotelId: string,
-  options?: { requireFeature?: boolean },
+  options?: { requireFeature?: boolean; allowCamera?: boolean },
 ): Promise<Response | null> {
   const requireFeature = options?.requireFeature ?? false;
   if (
@@ -34,23 +54,10 @@ export async function authorizeHotelWorkstation(
       },
     );
     if (authorized instanceof Response) return authorized;
-    if (
-      requireFeature &&
-      !hasHotelFeature(
-        authorized.accessibleHotels.find((hotel) => hotel.id === hotelId)
-          ?.enabledFeatures,
-        FRONTDESK_HN2N_CCCD_SCANNER,
-      )
-    ) {
-      return Response.json(
-        {
-          error:
-            "Tính năng máy quét CCCD HN2N chưa được kích hoạt cho khách sạn này",
-        },
-        { status: 403 },
-      );
-    }
-    return null;
+    const hotel = authorized.accessibleHotels.find((item) => item.id === hotelId);
+    return requireFeature
+      ? requireWorkstationFeature(hotel?.enabledFeatures, options?.allowCamera)
+      : null;
   }
 
   const callbackUrl = `/hotels/${encodeURIComponent(hotelId)}/rooms` as const;
@@ -67,30 +74,17 @@ export async function authorizeHotelWorkstation(
     workspace.permissions.includes("hotel.stays.check-in");
   if (!canUseHotelId(workspace, hotelId) || !canScan) {
     return Response.json(
-      { error: "Không có quyền sử dụng máy quét cho khách sạn này" },
+      {
+        error: options?.allowCamera
+          ? "Bạn không có quyền quản lý trạm của khách sạn này."
+          : "Không có quyền sử dụng máy quét cho khách sạn này",
+      },
       { status: 403 },
     );
   }
 
-  if (requireFeature) {
-    const selectedHotel = workspace.accessibleHotels.find(
-      (hotel) => hotel.id === hotelId,
-    );
-    if (
-      !hasHotelFeature(
-        selectedHotel?.enabledFeatures,
-        FRONTDESK_HN2N_CCCD_SCANNER,
-      )
-    ) {
-      return Response.json(
-        {
-          error:
-            "Tính năng máy quét CCCD HN2N chưa được kích hoạt cho khách sạn này",
-        },
-        { status: 403 },
-      );
-    }
-  }
-
-  return null;
+  const hotel = workspace.accessibleHotels.find((item) => item.id === hotelId);
+  return requireFeature
+    ? requireWorkstationFeature(hotel?.enabledFeatures, options?.allowCamera)
+    : null;
 }

@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { workstationResource } from "@/features/local-biometric/resources/workstation-resource";
 import { cameraResource } from "../resources/camera-resource";
 import type {
   AssignCameraRoomsPayload,
@@ -91,6 +92,15 @@ export function useCameraIntegration(
       ]);
     },
   });
+  const disconnectStation = useMutation({
+    ...workstationResource.bind({ hotelId }).mutations.disconnect.options(),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: camerasOptions.queryKey }),
+        queryClient.invalidateQueries({ queryKey: summaryOptions.queryKey }),
+      ]);
+    },
+  });
 
   return {
     summary: summaryQuery.data ?? null,
@@ -113,5 +123,6 @@ export function useCameraIntegration(
     assignRooms: (payload: AssignCameraRoomsPayload) =>
       assignRoomsMutation.mutateAsync(payload),
     isAssigning: assignRoomsMutation.isPending,
+    disconnectStation,
   };
 }

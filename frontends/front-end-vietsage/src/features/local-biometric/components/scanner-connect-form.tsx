@@ -19,30 +19,9 @@ export type ScannerConnectFormProps = {
   state: string;
   challenge: string;
   hotels: AccessibleHotelItem[];
-  userName: string;
-  userRole?: string;
 };
 
-const RAW_CODE_PATTERN = /^[A-Z][A-Z0-9_]{2,}$/;
 const TIMEOUT_MS = SCANNER_CONNECT_TIMEOUT_SECONDS * 1_000;
-
-function resolveDisplayAccount(userName: string, userRole?: string) {
-  const trimmedName = userName.trim();
-  const trimmedRole = userRole?.trim();
-  const isRawCode = RAW_CODE_PATTERN.test(trimmedName);
-
-  if (isRawCode) {
-    return {
-      primaryLabel: trimmedRole || "Tài khoản quản trị",
-      roleBadge: null,
-    };
-  }
-
-  return {
-    primaryLabel: trimmedName || trimmedRole || "Tài khoản quản trị",
-    roleBadge: trimmedRole && trimmedRole !== trimmedName ? trimmedRole : null,
-  };
-}
 
 function formatCountdown(totalSeconds: number): string {
   const clamped = Math.max(0, totalSeconds);
@@ -56,8 +35,6 @@ export function ScannerConnectForm({
   state,
   challenge,
   hotels,
-  userName,
-  userRole,
 }: ScannerConnectFormProps) {
   const sessionKey = `${state}:${challenge}`;
   const registerSession = useScannerConnectGuardStore((s) => s.registerSession);
@@ -67,7 +44,7 @@ export function ScannerConnectForm({
   );
 
   const [selectedHotelId, setSelectedHotelId] = useState<string>(
-    hotels[0]?.id ?? "",
+    hotels.length === 1 ? hotels[0].id : "",
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -79,11 +56,7 @@ export function ScannerConnectForm({
   );
   const submittingLockRef = useRef(false);
 
-  const selectedHotel = hotels.find((h) => h.id === selectedHotelId) ?? hotels[0];
-  const { primaryLabel: accountDisplayName, roleBadge } = resolveDisplayAccount(
-    userName,
-    userRole,
-  );
+  const selectedHotel = hotels.find((hotel) => hotel.id === selectedHotelId);
 
   useEffect(() => {
     const syncSession = () => {
@@ -208,12 +181,10 @@ export function ScannerConnectForm({
 
         <div className="space-y-3">
           <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-on-surface text-balance">
-            Kết nối thành công
+            Đang chuyển về Trạm lễ tân
           </h1>
           <p className="text-base sm:text-lg leading-relaxed text-on-surface-variant max-w-md text-pretty">
-            Đã kết nối máy quét CCCD cho{" "}
-            <span className="font-semibold text-on-surface">{selectedHotel?.name}</span>.
-            Bạn có thể quay lại ứng dụng máy quét và đóng trang này.
+            Kiểm tra kết quả ghép trạm trong ứng dụng VietSage Trạm lễ tân.
           </p>
         </div>
 
@@ -222,7 +193,7 @@ export function ScannerConnectForm({
             href={redirectUrl}
             className="inline-flex min-h-[54px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl bg-primary px-8 py-3.5 text-base sm:text-lg font-semibold text-on-primary shadow-[0_12px_28px_-10px_rgba(28,84,67,0.55)] transition-colors duration-200 hover:bg-primary-container focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary whitespace-nowrap motion-reduce:transition-none"
           >
-            <span>Mở ứng dụng máy quét</span>
+            <span>Hoàn tất trong ứng dụng</span>
             <svg
               className="h-5 w-5 shrink-0"
               fill="none"
@@ -259,11 +230,10 @@ export function ScannerConnectForm({
 
         <div className="space-y-2.5">
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-on-surface text-balance">
-            Kết nối đã hoàn tất
+            Phiên ghép trạm đã được sử dụng
           </h1>
           <p className="text-base leading-relaxed text-on-surface-variant max-w-md text-pretty">
-            Phiên xác nhận này đã được sử dụng và tự động khóa để bảo mật. Bạn
-            có thể đóng trang này.
+            Kiểm tra kết quả trong ứng dụng VietSage Trạm lễ tân.
           </p>
         </div>
       </div>
@@ -291,11 +261,10 @@ export function ScannerConnectForm({
 
         <div className="space-y-2.5">
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-on-surface text-balance">
-            Phiên kết nối đã hết hạn
+            Phiên ghép trạm đã hết hạn
           </h1>
           <p className="text-base leading-relaxed text-on-surface-variant max-w-md text-pretty">
-            Yêu cầu xác nhận đã quá thời gian chờ. Hãy mở ứng dụng máy quét CCCD
-            và bấm kết nối lại.
+            Trong VietSage Trạm lễ tân, chọn Ghép trạm với khách sạn để thử lại.
           </p>
         </div>
       </div>
@@ -325,52 +294,12 @@ export function ScannerConnectForm({
         </div>
         <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight leading-snug text-on-surface text-balance">
-            Xác nhận kết nối
+            Ghép trạm với khách sạn
           </h1>
-          <p className="text-base leading-relaxed text-on-surface-variant text-pretty">
-            Cho phép máy quét CCCD kết nối với khách sạn của bạn.
-          </p>
         </div>
       </div>
 
-      {/* Unified Authorization & Hotel Summary Box */}
-      <div className="overflow-hidden rounded-2xl border border-outline-variant/55 bg-surface-container-low/65 divide-y divide-outline-variant/45">
-        {/* Account Row */}
-        <div className="flex items-center gap-4 p-5 sm:p-6">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-outline-variant/45 bg-surface-container-lowest text-primary">
-            <svg
-              className="h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.9}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"
-              />
-            </svg>
-          </div>
-
-          <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-sm font-medium text-on-surface-variant">
-              Tài khoản ủy quyền
-            </p>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <p className="text-lg sm:text-xl font-bold leading-snug text-on-surface truncate">
-                {accountDisplayName}
-              </p>
-              {roleBadge ? (
-                <span className="inline-flex items-center rounded-full bg-primary-fixed px-3 py-1 text-sm font-semibold text-on-primary-fixed-variant whitespace-nowrap">
-                  {roleBadge}
-                </span>
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        {/* Hotel Row */}
+      <div className="overflow-hidden rounded-2xl border border-outline-variant/55 bg-surface-container-low/65">
         <div className="flex items-start sm:items-center gap-4 p-5 sm:p-6">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-outline-variant/45 bg-surface-container-lowest text-primary">
             <svg
@@ -393,7 +322,7 @@ export function ScannerConnectForm({
               htmlFor={hotels.length > 1 ? "scanner-hotel-select" : undefined}
               className="block text-sm font-medium text-on-surface-variant"
             >
-              Khách sạn áp dụng
+              Khách sạn
             </label>
 
             {hotels.length > 1 ? (
@@ -405,6 +334,7 @@ export function ScannerConnectForm({
                   disabled={isSubmitting}
                   className="min-h-[48px] w-full appearance-none rounded-xl border border-outline-variant/75 bg-surface-container-lowest py-2.5 pl-4 pr-11 text-base sm:text-lg font-semibold text-on-surface shadow-xs transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
                 >
+                  <option value="" disabled>Chọn khách sạn</option>
                   {hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>
                       {hotel.name}
@@ -426,15 +356,9 @@ export function ScannerConnectForm({
                 </svg>
               </div>
             ) : selectedHotel ? (
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <p className="text-lg sm:text-xl font-bold leading-snug text-on-surface">
-                  {selectedHotel.name}
-                </p>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-success-bg px-3 py-1 text-sm font-semibold text-success whitespace-nowrap">
-                  <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
-                  Chỉ định
-                </span>
-              </div>
+              <p className="text-lg sm:text-xl font-bold leading-snug text-on-surface">
+                {selectedHotel.name}
+              </p>
             ) : null}
           </div>
         </div>
@@ -490,7 +414,7 @@ export function ScannerConnectForm({
                   d="M4 12a8 8 0 018-8v3.5a4.5 4.5 0 00-4.5 4.5H4z"
                 />
               </svg>
-              <span>Đang kết nối...</span>
+              <span>Đang ghép trạm…</span>
             </>
           ) : (
             <>
@@ -507,7 +431,7 @@ export function ScannerConnectForm({
                   d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
                 />
               </svg>
-              <span>Xác nhận kết nối</span>
+              <span>Ghép trạm</span>
             </>
           )}
         </button>
@@ -527,7 +451,7 @@ export function ScannerConnectForm({
             />
           </svg>
           <span className={isLowTime ? "font-semibold text-secondary" : undefined}>
-            Phiên xác nhận còn {formatCountdown(remainingSeconds)}
+            Phiên ghép trạm còn {formatCountdown(remainingSeconds)}
           </span>
         </div>
       </div>
