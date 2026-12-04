@@ -48,3 +48,9 @@ export type MarketplaceAdminAction =
   | { action: "updatePricingConfig"; input: { deliveryServiceFeeRate?: number; localMatePlatformFeeRate?: number } }
   | { action: "previewImport"; spreadsheetUrl: string }
   | { action: "commitImport"; spreadsheetUrl: string; expectedHash: string };
+
+export type MarketplaceTenantListQuery = { page: number; limit: number; search?: string; status: "all" | "active" | "pending" };
+export type MarketplaceTenantSummary = Pick<ServiceTenant, "id" | "name" | "code"> & {
+  serviceProfile: { displayName: string; status: string; category: Pick<MarketplaceCategory, "nameVi"> | null } | null;
+};
+export type MarketplaceTenantPage = { items: MarketplaceTenantSummary[]; page: number; limit: number; total: number };

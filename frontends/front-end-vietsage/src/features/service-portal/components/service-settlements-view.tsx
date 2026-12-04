@@ -1,8 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useServicePortal } from "../use-service-portal";
+import { servicePortalResource } from "../resource";
 import {
   CodeCell,
   DataTable,
@@ -22,13 +24,20 @@ type SettlementItem = MarketplaceSettlement & { order?: MarketplaceOrder };
 
 export function ServiceSettlementsView() {
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const { financialSummary, settlements } = useServicePortal({
-    queries: ["financialSummary", "settlements"],
-    settlementStatus: statusFilter === "ALL" ? undefined : statusFilter,
-  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const { financialSummary } = useServicePortal({ queries: ["financialSummary"] });
+  const settlements = useQuery(servicePortalResource.bind({}).queries.settlementsPage.options({
+    page, limit: pageSize, status: statusFilter === "ALL" ? undefined : statusFilter,
+  }));
+
+  function selectStatus(status: string) {
+    setStatusFilter(status);
+    setPage(1);
+  }
 
   const financial = financialSummary.data;
-  const list = (settlements.data ?? []) as SettlementItem[];
+  const list = settlements.data?.items ?? [];
 
   const columns: DataTableColumnDef<SettlementItem>[] = [
     {
@@ -158,18 +167,29 @@ export function ServiceSettlementsView() {
 
       {/* Settlements Datatable */}
       <DataTable
-        minWidth="800px"
+        minWidth="620px"
         density="compact"
-        title={`Danh sách giao dịch quyết toán (${list.length})`}
+        title="Giao dịch quyết toán"
         columns={columns}
         data={list}
         getRowKey={(item) => item.id}
         loading={settlements.isPending}
+        error={settlements.error}
+        onRetry={() => void settlements.refetch()}
+        pagination={{
+          page,
+          pageSize,
+          pageSizeOptions: [10, 20, 50],
+          totalItems: settlements.data?.total ?? 0,
+          serverSide: true,
+          onPageChange: setPage,
+          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+        }}
         toolbar={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setStatusFilter("ALL")}
+              onClick={() => selectStatus("ALL")}
               className={`h-11 px-5 text-sm font-extrabold rounded-xl transition-all cursor-pointer ${
                 statusFilter === "ALL"
                   ? "bg-primary text-on-primary shadow-md shadow-primary/20 scale-[1.02]"
@@ -180,7 +200,7 @@ export function ServiceSettlementsView() {
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("UNSETTLED")}
+              onClick={() => selectStatus("UNSETTLED")}
               className={`h-11 px-5 text-sm font-extrabold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
                 statusFilter === "UNSETTLED"
                   ? "bg-gradient-to-r from-[#b2720d] to-[#925f0e] text-white shadow-md shadow-[#b2720d]/20 scale-[1.02]"
@@ -191,7 +211,7 @@ export function ServiceSettlementsView() {
             </button>
             <button
               type="button"
-              onClick={() => setStatusFilter("SETTLED")}
+              onClick={() => selectStatus("SETTLED")}
               className={`h-11 px-5 text-sm font-extrabold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
                 statusFilter === "SETTLED"
                   ? "bg-gradient-to-r from-[#16562c] to-[#0e3b1e] text-white shadow-md shadow-[#16562c]/20 scale-[1.02]"

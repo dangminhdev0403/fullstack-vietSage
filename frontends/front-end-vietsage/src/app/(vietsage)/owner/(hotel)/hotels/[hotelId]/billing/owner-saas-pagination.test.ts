@@ -13,9 +13,15 @@ const clientPath = path.join(
   "src/app/(vietsage)/owner/(hotel)/hotels/[hotelId]/billing/owner-saas-billing-client.tsx"
 );
 
+const repositoryPath = path.join(
+  process.cwd(),
+  "src/features/billing/repositories/owner-saas-billing-repository.ts"
+);
+
 test("Owner SaaS billing route: BFF forwarding, Vietnamese labels, single source of truth", async (t) => {
   const bffCode = fs.readFileSync(bffRoutePath, "utf-8");
   const clientCode = fs.readFileSync(clientPath, "utf-8");
+  const repositoryCode = fs.readFileSync(repositoryPath, "utf-8");
 
   await t.test("BFF route preserves URL search params using new URL(request.url).search", () => {
     assert.ok(
@@ -128,11 +134,14 @@ test("Owner SaaS billing route: BFF forwarding, Vietnamese labels, single source
   });
 
   await t.test("issues a single analytics fetch per state and handles loading/error/empty", () => {
-    const fetchCalls = clientCode.split("/api/owner/platform-billing/analytics/").length - 1;
+    const fetchCalls = repositoryCode.split("/api/owner/platform-billing/analytics/").length - 1;
     assert.equal(fetchCalls, 1, "Analytics endpoint must be referenced from exactly one fetch site");
-    assert.ok(clientCode.includes("AbortController"), "Must abort in-flight request on unmount");
+    assert.ok(
+      repositoryCode.includes("AbortSignal") && repositoryCode.includes("signal"),
+      "Must forward AbortSignal for in-flight cancellation"
+    );
     assert.ok(clientCode.includes("Đang đối soát dữ liệu"), "Must keep a loading state");
-    assert.ok(clientCode.includes("Không tải được dữ liệu"), "Must render an error state");
+    assert.ok(clientCode.includes("if (error)"), "Must render an error state");
     assert.ok(clientCode.includes("Thử lại"), "Error state must offer a retry");
     assert.ok(
       clientCode.includes("Chưa có phòng nào phát sinh"),

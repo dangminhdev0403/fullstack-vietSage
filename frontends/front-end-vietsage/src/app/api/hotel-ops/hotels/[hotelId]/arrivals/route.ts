@@ -22,6 +22,7 @@ const listArrivalsQuerySchema = z.object({
   from: z.string().trim().optional(),
   to: z.string().trim().optional(),
   includeOverdue: z.preprocess((val) => val === "true" || val === true, z.boolean().optional()),
+  arrivalStatus: z.enum(["assigned", "unassigned", "checked_in"]).optional(),
   q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(200).default(50),
@@ -41,7 +42,7 @@ export async function GET(request: Request, context: Params) {
     return validationErrorResponse(parsed.error.issues[0]?.message || "Tham số truy vấn danh sách khách đặt trước không hợp lệ");
   }
 
-  const { from, to, includeOverdue, q, page, limit } = parsed.data;
+  const { from, to, includeOverdue, arrivalStatus, q, page, limit } = parsed.data;
 
   const todayVn = getVietnamToday();
   const resolvedTo = to || (!q ? addDaysYmd(todayVn, 7) : undefined);
@@ -57,6 +58,7 @@ export async function GET(request: Request, context: Params) {
               : {}),
           ...(resolvedTo ? { to: resolvedTo } : {}),
           ...(includeOverdue ? { includeOverdue: true } : {}),
+          ...(arrivalStatus ? { arrivalStatus } : {}),
           ...(q ? { q } : {}),
           page,
           limit,

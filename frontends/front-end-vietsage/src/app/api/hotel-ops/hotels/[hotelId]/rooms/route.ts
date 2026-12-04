@@ -25,6 +25,7 @@ const listRoomsQuerySchema = z.object({
   floor: z.string().trim().optional(),
   zone: z.string().trim().optional(),
   type: z.string().trim().optional(),
+  roomTypeId: z.string().trim().min(1).max(80).optional(),
   vipOnly: z.preprocess((val) => val === "true" || val === true, z.boolean().optional()),
   businessDate: z.string().trim().optional(),
 });
@@ -43,7 +44,7 @@ export async function GET(request: Request, context: Params) {
     return validationErrorResponse(parsed.error.issues[0]?.message || "Tham số truy vấn danh sách phòng không hợp lệ");
   }
 
-  const { page, limit, q, status, floor, zone, type, vipOnly, businessDate } = parsed.data;
+  const { page, limit, q, status, floor, zone, type, roomTypeId, vipOnly, businessDate } = parsed.data;
 
   try {
     const data = await executeHotelOpsBackendRequest("list staff rooms", (accessToken) =>
@@ -56,6 +57,7 @@ export async function GET(request: Request, context: Params) {
           ...(floor ? { floor } : {}),
           ...(zone ? { zone } : {}),
           ...(type ? { type } : {}),
+          ...(roomTypeId ? { roomTypeId } : {}),
           ...(vipOnly ? { vipOnly } : {}),
           ...(businessDate ? { businessDate } : {}),
         },

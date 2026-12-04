@@ -1,4 +1,4 @@
-import { normalizeDayFilter } from "@/features/hotel-ops/utils/request-date-filter";
+import { normalizeDayFilter, parseRequestPage, parseRequestSort } from "@/features/hotel-ops/utils/request-date-filter";
 import { auth } from "@/auth";
 import { hotelOpsService } from "@/features/hotel-ops/service/hotel-ops-service-instance";
 import type { ListHotelRequestsQuery } from "@/features/hotel-ops/types/hotel-ops-contract";
@@ -17,25 +17,17 @@ function getFirst(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-function getPositiveInt(value: string | undefined, fallback: number): number {
-  if (!value) return fallback;
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 export default async function OwnerHotelRequestsPage({ params, searchParams }: PageProps) {
   const { hotelId } = await Promise.resolve(params);
   const resolvedSearchParams = (await searchParams) ?? {};
   const session = await auth();
-    const callbackUrl = `/owner/hotels/${hotelId}/requests` as const;
+  const callbackUrl = `/owner/hotels/${hotelId}/requests` as const;
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
-      const currentPage = getPositiveInt(getFirst(resolvedSearchParams.page), 1);
-  const currentPageSize = getPositiveInt(getFirst(resolvedSearchParams.limit), 20);
-
   const query: ListHotelRequestsQuery = {
-    page: currentPage,
-    limit: currentPageSize,
-    q: getFirst(resolvedSearchParams.q),
+    page: parseRequestPage(getFirst(resolvedSearchParams.page), 1),
+    limit: Math.min(100, parseRequestPage(getFirst(resolvedSearchParams.limit), 20)),
+    ...parseRequestSort(getFirst(resolvedSearchParams.sortBy), getFirst(resolvedSearchParams.sortDirection)),
+    q: getFirst(resolvedSearchParams.q)?.trim() || undefined,
     roomNumber: getFirst(resolvedSearchParams.roomNumber),
     serviceItemId: getFirst(resolvedSearchParams.serviceItemId),
     priority: getFirst(resolvedSearchParams.priority) as ListHotelRequestsQuery["priority"],
@@ -60,7 +52,7 @@ export default async function OwnerHotelRequestsPage({ params, searchParams }: P
   ]);
 
   const initialFilters = Object.fromEntries(
-    ["q", "status", "roomNumber", "serviceItemId", "priority", "assignedToUserId", "from", "to", "tab"].map((key) => [key, getFirst(resolvedSearchParams[key]) ?? ""]),
+    ["q", "status", "roomNumber", "serviceItemId", "priority", "assignedToUserId", "from", "to", "tab", "sortBy", "sortDirection"].map((key) => [key, getFirst(resolvedSearchParams[key]) ?? ""]),
   );
 
   return (

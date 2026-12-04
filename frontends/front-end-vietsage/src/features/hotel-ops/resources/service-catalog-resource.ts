@@ -3,6 +3,7 @@ import {
   serviceCatalogRepository,
   type ServiceCatalogScope, type SaveServiceCategoryInput, type SaveServiceItemInput,
 } from "../repositories/service-catalog-repository";
+import type { ListServiceCategoriesQuery, ListServiceItemsQuery } from "../types/hotel-ops-contract";
 
 export const serviceCatalogResource = createResource<ServiceCatalogScope>()({
   namespace: ["vietsage"],
@@ -16,6 +17,25 @@ export const serviceCatalogResource = createResource<ServiceCatalogScope>()({
     items: defineQuery({
       inputKey: (_input: undefined) => [],
       queryFn: ({ scope, signal }) => serviceCatalogRepository.items(scope, signal),
+    }),
+    categoriesPage: defineQuery({
+      inputKey: (input: ListServiceCategoriesQuery) => [
+        input.page ?? 1,
+        input.limit ?? 25,
+        input.status ?? "ALL",
+        input.q?.trim() ?? "",
+      ],
+      queryFn: ({ scope, input, signal }) => serviceCatalogRepository.categoriesPage(scope, input, signal),
+    }),
+    itemsPage: defineQuery({
+      inputKey: (input: ListServiceItemsQuery) => [
+        input.page ?? 1,
+        input.limit ?? 25,
+        input.status ?? "ALL",
+        input.categoryId ?? "",
+        input.q?.trim() ?? "",
+      ],
+      queryFn: ({ scope, input, signal }) => serviceCatalogRepository.itemsPage(scope, input, signal),
     }),
   },
   mutations: {

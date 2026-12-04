@@ -1,13 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-  type ColumnDef,
-} from "@tanstack/react-table";
+import { useDeferredValue, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import {
@@ -209,15 +203,13 @@ export function LocalMateKnowledgeView() {
   // Cascading Geography & Classification Filters
   const [regionFilter, setRegionFilter] = useState<"ALL" | RegionCode>("ALL");
   const [provinceFilter, setProvinceFilter] = useState("ALL");
-  const [scopeFilter, setScopeFilter] = useState("ALL");
+  const [scopeFilter, setScopeFilter] = useState<"ALL" | LocalMateTourScope>("ALL");
   const [durationFilter, setDurationFilter] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
   const handleSelectProvince = (provCode: string) => {
     setProvinceFilter(provCode);
-    if (provCode === "ALL") {
-      setRegionFilter("ALL");
-    } else {
+    if (provCode !== "ALL") {
       const tax = PROVINCE_MAP[provCode];
       if (tax?.regionCode) {
         setRegionFilter(tax.regionCode);
@@ -239,79 +231,37 @@ export function LocalMateKnowledgeView() {
   // Form modal state (Create / Edit)
   const [isTourModalOpen, setIsTourModalOpen] = useState(false);
   const [editingTourId, setEditingTourId] = useState<string | null>(null);
+  const [selectedTour, setSelectedTour] = useState<LocalMateTourKnowledge | null>(null);
+  const [openingTourId, setOpeningTourId] = useState<string | null>(null);
   const [tourFormData, setTourFormData] = useState<TourFormData>(initialFormData);
   const [durationDays, setDurationDays] = useState<number | string>(1);
   const [durationNights, setDurationNights] = useState<number | string>(0);
   const [mapsUrlInput, setMapsUrlInput] = useState("");
 
   // Query
+  const queryClient = useQueryClient();
   const resource = localMateAdminResource.bind({});
-  const { data, isLoading, isError, refetch } = useQuery(
-    resource.queries.data.options(undefined as never),
-  );
-
-  // Tour Mutations
+  const search = useDeferredValue(searchQuery.trim());
+  const provinceCodes = provinceFilter !== "ALL"
+    ? provinceFilter
+    : regionFilter !== "ALL"
+      ? PROVINCES.filter((province) => province.regionCode === regionFilter).map((province) => province.code).join(",")
+      : undefined;
+  const { data, isLoading, isError, refetch } = useQuery(resource.queries.tourDirectory.options({
+    page: currentPage,
+    limit: pageSize,
+    search,
+    provinceCodes,
+    scope: scopeFilter === "ALL" ? undefined : scopeFilter,
+    duration: durationFilter === "ALL" ? undefined : durationFilter,
+  }));
+  const { data: tourStats } = useQuery(resource.queries.tourDirectoryStats.options(undefined as never));
   const createTourMutation = useMutation(resource.mutations.createTour.options());
   const updateTourMutation = useMutation(resource.mutations.updateTour.options());
   const deleteTourMutation = useMutation(resource.mutations.deleteTour.options());
-
-  const tours: LocalMateTourKnowledge[] = useMemo(() => data?.tours ?? [], [data?.tours]);
-
-  // Covered provinces count
-  const coveredProvincesCount = useMemo(() => {
-    const pCodes = new Set<string>();
-    for (const t of tours) {
-      const detected = detectProvinceFromDestination(t.title);
-      const code = t.provinceCode || detected?.code;
-      if (code) pCodes.add(code);
-    }
-    return pCodes.size;
-  }, [tours]);
-
-  // Unique durations
-  const durations = useMemo(() => {
-    const set = new Set<string>();
-    for (const t of tours) {
-      if (t.duration) set.add(normalizeTourDuration(t.duration));
-    }
-    return Array.from(set).sort();
-  }, [tours]);
-
-  // Filtered tours
-  const filteredTours = useMemo(() => {
-    return tours.filter((t) => {
-      const detected = detectProvinceFromDestination(t.title);
-      const tourProvCode = t.provinceCode || detected?.code || "";
-      const tourProvName = t.province || (tourProvCode ? PROVINCE_MAP[tourProvCode]?.name : detected?.name) || "";
-      const tourScope = t.tourScope;
-
-      const tourTax = tourProvCode ? PROVINCE_MAP[tourProvCode] : undefined;
-      const tourRegCode = tourTax?.regionCode;
-
-      const matchesRegion = regionFilter === "ALL" || tourRegCode === regionFilter;
-      const matchesProvince = provinceFilter === "ALL" || tourProvCode === provinceFilter;
-      const matchesScope =
-        scopeFilter === "ALL" ||
-        (scopeFilter === "LOCAL"
-          ? tourScope === "LOCAL" || tourScope === "REGIONAL_DAYTRIP"
-          : tourScope === scopeFilter);
-      const tourDurationNorm = normalizeTourDuration(t.duration);
-      const matchesDuration =
-        durationFilter === "ALL" ||
-        tourDurationNorm === durationFilter ||
-        t.duration === durationFilter;
-
-      const q = searchQuery.trim().toLowerCase();
-      const matchesQuery =
-        !q ||
-        t.title.toLowerCase().includes(q) ||
-        t.tourCode.toLowerCase().includes(q) ||
-        tourProvName.toLowerCase().includes(q) ||
-        (t.highlights && t.highlights.some((h) => h.toLowerCase().includes(q)));
-
-      return matchesRegion && matchesProvince && matchesScope && matchesDuration && matchesQuery;
-    });
-  }, [tours, regionFilter, provinceFilter, scopeFilter, durationFilter, searchQuery]);
+  const tours = data?.items ?? [];
+  const durations = tourStats?.durations ?? [];
+  const coveredProvincesCount = tourStats ? Object.keys(tourStats.provinceCounts).filter((code) => PROVINCE_MAP[code]).length : "—";
 
   // Check if any filter is active
   const hasActiveFilters =
@@ -330,16 +280,10 @@ export function LocalMateKnowledgeView() {
     setCurrentPage(1);
   };
 
-  // Pagination calculation
-  const totalItems = filteredTours.length;
+  const totalItems = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedTours = useMemo(() => {
-    const start = (safeCurrentPage - 1) * pageSize;
-    return filteredTours.slice(start, start + pageSize);
-  }, [filteredTours, safeCurrentPage, pageSize]);
+  const safeCurrentPage = data?.page ?? currentPage;
 
-  // Handle changes for Days and Nights
   const handleDaysChange = (newDays: string) => {
     setDurationDays(newDays);
     const formatted = formatDaysNightsToDuration(newDays, durationNights);
@@ -374,7 +318,21 @@ export function LocalMateKnowledgeView() {
   };
 
   // Open Edit Modal with auto-mapping
+  const openTour = async (id: string) => {
+    if (openingTourId) return;
+    setOpeningTourId(id);
+    try {
+      const tour = await queryClient.fetchQuery(resource.queries.tourDetail.options(id));
+      handleOpenEditModal(tour);
+    } catch {
+      await showErrorAlert("Không tải được lịch trình", "Vui lòng thử lại.");
+    } finally {
+      setOpeningTourId(null);
+    }
+  };
+
   const handleOpenEditModal = (tour: LocalMateTourKnowledge) => {
+    setSelectedTour(tour);
     const detected = detectProvinceFromDestination(tour.title);
     const provCode = tour.provinceCode || detected?.code || "";
     const provName =
@@ -610,107 +568,6 @@ export function LocalMateKnowledgeView() {
 
   const isSaving = createTourMutation.isPending || updateTourMutation.isPending;
 
-  const tourColumns = useMemo<ColumnDef<LocalMateTourKnowledge>[]>(
-    () => [
-      {
-        id: "title",
-        header: "Chương trình Tour",
-        cell: ({ row }) => {
-          const tour = row.original;
-          return (
-            <div className="flex items-start gap-2">
-              {tour.tourCode && (
-                <span className="font-mono text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 rounded shadow-2xs shrink-0 mt-0.5 whitespace-nowrap">
-                  {tour.tourCode}
-                </span>
-              )}
-              <span className="font-bold text-sm sm:text-[14.5px] text-stone-900 group-hover:text-emerald-800 transition-colors leading-snug line-clamp-2">
-                {tour.title}
-              </span>
-            </div>
-          );
-        },
-      },
-      {
-        id: "geography",
-        header: "Tỉnh thành & Phạm vi",
-        cell: ({ row }) => {
-          const tour = row.original;
-          const detected = detectProvinceFromDestination(tour.title);
-          const provCode = tour.provinceCode || detected?.code;
-          const provName =
-            tour.province ||
-            (provCode ? PROVINCE_MAP[provCode]?.name : detected?.name) ||
-            "Khác";
-          const scopeDef = tour.tourScope ? TOUR_SCOPE_MAP[tour.tourScope] : undefined;
-          const hasGps = tour.latitude != null && tour.longitude != null;
-
-          return (
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-stone-100 border border-stone-200/90 px-2.5 py-1 text-xs font-semibold text-stone-800 shadow-2xs whitespace-nowrap">
-                <VsIcon name="location_on" className="text-sm text-stone-500" />
-                <span>{provName}</span>
-              </span>
-              {scopeDef && (
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold shadow-2xs whitespace-nowrap ${scopeDef.badgeClass}`}
-                  title={scopeDef.description}
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-                  <span>{scopeDef.shortLabel}</span>
-                </span>
-              )}
-              {hasGps && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 border border-emerald-200/80 px-2 py-1 text-xs font-semibold text-emerald-800 shadow-2xs whitespace-nowrap"
-                  title={`Tọa độ: ${tour.latitude}, ${tour.longitude}`}
-                >
-                  <VsIcon name="my_location" className="text-xs text-emerald-700" />
-                  <span>GPS</span>
-                </span>
-              )}
-            </div>
-          );
-        },
-      },
-      {
-        id: "duration",
-        header: "Thời lượng",
-        cell: ({ row }) => (
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50/90 border border-amber-200/90 px-3 py-1.5 text-xs font-semibold text-amber-900 shadow-2xs whitespace-nowrap">
-            <VsIcon name="schedule" className="text-sm text-amber-700" />
-            <span>{normalizeTourDuration(row.original.duration) || "Chưa rõ"}</span>
-          </span>
-        ),
-      },
-      {
-        id: "actions",
-        header: "Thao tác",
-        cell: ({ row }) => {
-          const tour = row.original;
-          return (
-            <button
-              type="button"
-              onClick={() => handleDeleteTour(tour)}
-              className="inline-flex h-8.5 w-8.5 items-center justify-center rounded-lg border border-stone-200/90 bg-white text-stone-400 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 shadow-2xs transition-all cursor-pointer group/del whitespace-nowrap"
-              title="Xoá lịch trình"
-              aria-label={`Xoá lịch trình ${tour.title}`}
-            >
-              <VsIcon name="delete" className="text-base transition-transform group-hover/del:scale-110" />
-            </button>
-          );
-        },
-      },
-    ],
-    []
-  );
-
-  const tourTable = useReactTable({
-    data: paginatedTours,
-    columns: tourColumns,
-    getCoreRowModel: getCoreRowModel(),
-  });
-
   return (
     <div className="space-y-6">
       {/* Header section */}
@@ -749,7 +606,7 @@ export function LocalMateKnowledgeView() {
             </span>
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">{tours.length}</span>
+            <span className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">{tourStats?.total ?? "—"}</span>
             <span className="text-xs font-medium text-stone-500">lịch trình</span>
           </div>
         </div>
@@ -780,7 +637,7 @@ export function LocalMateKnowledgeView() {
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
             <span className="text-2xl sm:text-3xl font-bold text-stone-900 tracking-tight">
-              {tours.filter((t) => t.latitude != null && t.longitude != null).length}
+              {tourStats?.withCoordinates ?? "—"}
             </span>
             <span className="text-xs font-medium text-stone-500">tour có tọa độ</span>
           </div>
@@ -858,7 +715,7 @@ export function LocalMateKnowledgeView() {
               <option value="ALL">Tất cả thời lượng</option>
               {durations.map((dur) => (
                 <option key={dur} value={dur}>
-                  {dur}
+                  {normalizeTourDuration(dur) || dur}
                 </option>
               ))}
             </select>
@@ -869,7 +726,7 @@ export function LocalMateKnowledgeView() {
             <select
               value={scopeFilter}
               onChange={(e) => {
-                setScopeFilter(e.target.value);
+                setScopeFilter(e.target.value as "ALL" | LocalMateTourScope);
                 setCurrentPage(1);
               }}
               className="min-h-11 w-full rounded-xl border border-stone-200 bg-stone-50/50 px-3 text-base font-medium text-stone-800 focus:border-emerald-700 focus:bg-white focus:outline-none cursor-pointer transition-all"
@@ -918,7 +775,8 @@ export function LocalMateKnowledgeView() {
           onSelectRegion={handleSelectRegion}
           provinceFilter={provinceFilter}
           onSelectProvince={handleSelectProvince}
-          tours={tours}
+          provinceCounts={tourStats?.provinceCounts}
+          totalToursCount={tourStats?.total ?? 0}
         />
 
         {/* Right Column: Main Tour List Container */}
@@ -943,7 +801,7 @@ export function LocalMateKnowledgeView() {
               Thử lại
             </button>
           </div>
-        ) : filteredTours.length === 0 ? (
+        ) : tours.length === 0 ? (
           <div className="p-16 text-center text-stone-500">
             <VsIcon name="search" className="mx-auto text-4xl text-stone-300 mb-3" />
             <p className="font-bold text-base text-stone-900">Không tìm thấy lịch trình tour nào</p>
@@ -971,65 +829,43 @@ export function LocalMateKnowledgeView() {
             </div>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                {tourTable.getHeaderGroups().map((headerGroup) => (
-                  <tr
-                    key={headerGroup.id}
-                    className="sticky top-0 z-10 border-b border-stone-200/90 bg-stone-50/95 text-xs font-bold text-stone-600 uppercase tracking-wider backdrop-blur-xs"
-                  >
-                    {headerGroup.headers.map((header) => (
-                      <th
-                        key={header.id}
-                        className={
-                          header.id === "title"
-                            ? "px-5 py-3.5 min-w-[340px]"
-                            : header.id === "geography"
-                              ? "px-4 py-3.5 min-w-[280px]"
-                              : header.id === "duration"
-                                ? "px-4 py-3.5 min-w-[130px]"
-                                : "px-5 py-3.5 w-[85px] min-w-[85px] whitespace-nowrap text-right"
-                        }
-                      >
-                        {flexRender(header.column.columnDef.header, header.getContext())}
-                      </th>
-                    ))}
+          <table className="w-full table-fixed border-collapse text-left text-sm">
+            <thead className="border-b border-stone-200 bg-stone-50 text-stone-700">
+              <tr>
+                <th scope="col" className="px-3 py-3 sm:px-5">Lịch trình</th>
+                <th scope="col" className="hidden w-36 px-3 py-3 sm:table-cell">Khu vực</th>
+                <th scope="col" className="w-28 px-3 py-3 sm:w-36">Thời lượng</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {tours.map((tour) => {
+                const province = tour.province || (tour.provinceCode && PROVINCE_MAP[tour.provinceCode]?.name) || "Chưa phân loại";
+                const scope = tour.tourScope ? TOUR_SCOPE_MAP[tour.tourScope]?.shortLabel : undefined;
+                return (
+                  <tr key={tour.id} className="align-middle hover:bg-stone-50">
+                    <td className="px-3 py-2 sm:px-5">
+                      <button type="button" onClick={() => void openTour(tour.id)}
+                        disabled={openingTourId !== null}
+                        aria-busy={openingTourId === tour.id}
+                        className="min-h-11 break-words rounded-md text-left font-semibold text-emerald-800 hover:underline focus-visible:outline-2 disabled:opacity-60">
+                        {tour.title}
+                      </button>
+                      <p className="text-sm text-stone-600 sm:hidden">{province}</p>
+                    </td>
+                    <td className="hidden break-words px-3 py-2 sm:table-cell">
+                      <span>{province}</span>
+                      {scope ? <span className="block text-sm text-stone-600">{scope}</span> : null}
+                    </td>
+                    <td className="px-3 py-2 tabular-nums">{normalizeTourDuration(tour.duration) || "Chưa rõ"}</td>
                   </tr>
-                ))}
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {tourTable.getRowModel().rows.map((row) => (
-                  <tr
-                    key={row.id}
-                    onClick={() => handleOpenEditModal(row.original)}
-                    className="group cursor-pointer transition-colors hover:bg-stone-50/80 active:bg-stone-100/60"
-                    title="Nhấp vào dòng để chỉnh sửa lịch trình"
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <td
-                        key={cell.id}
-                        className={
-                          cell.column.id === "title"
-                            ? "px-5 py-4 align-top"
-                            : cell.column.id === "actions"
-                              ? "px-5 py-4 align-top text-right whitespace-nowrap"
-                              : "px-4 py-4 align-top whitespace-nowrap"
-                        }
-                        onClick={cell.column.id === "actions" ? (e) => e.stopPropagation() : undefined}
-                      >
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         )}
 
         {/* Sticky-like bottom Pagination bar */}
-        {!isLoading && filteredTours.length > 0 && (
+        {!isLoading && tours.length > 0 && (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-t border-stone-200 bg-stone-50/60 px-4 sm:px-5 py-3 text-xs text-stone-600">
             <div className="flex items-center gap-2">
               <span>Hiển thị</span>
@@ -1095,13 +931,10 @@ export function LocalMateKnowledgeView() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {editingTourId && (
+                {editingTourId && selectedTour && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const currentTour = tours.find((t) => t.id === editingTourId);
-                      if (currentTour) handleDuplicateTour(currentTour);
-                    }}
+                    onClick={() => handleDuplicateTour(selectedTour)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1 text-xs font-semibold text-stone-700 hover:bg-stone-100 hover:text-stone-900 transition-colors cursor-pointer"
                     title="Nhân bản lịch trình này thành một bản sao mới"
                   >
@@ -1109,6 +942,12 @@ export function LocalMateKnowledgeView() {
                     <span>Nhân bản</span>
                   </button>
                 )}
+                {editingTourId && selectedTour ? (
+                  <button type="button" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-rose-700 hover:underline focus-visible:outline-2"
+                    onClick={() => { setIsTourModalOpen(false); void handleDeleteTour(selectedTour); }}>
+                    Xóa
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setIsTourModalOpen(false)}

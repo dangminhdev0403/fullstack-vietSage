@@ -4,18 +4,52 @@ import type {
   CreateLocalMateGuideInput,
   CreateLocalMateTourInput,
   LocalMateStatus,
+  LocalMateGuideDirectoryQuery,
+  LocalMateTourDirectoryQuery,
   MatchLocalMateAiInput,
   UpdateLocalMateGuideInput,
   UpdateLocalMateTourInput,
 } from "./types";
 
-const invalidates = [{ type: "query", operation: "data" }] as const;
+const invalidates = [
+  { type: "query", operation: "data" },
+  { type: "query", operation: "guideDirectory" },
+  { type: "query", operation: "guideDirectoryStats" },
+  { type: "query", operation: "guideDetail" },
+  { type: "query", operation: "tourDirectory" },
+  { type: "query", operation: "tourDirectoryStats" },
+  { type: "query", operation: "tourDetail" },
+] as const;
 
 export const localMateAdminResource = createResource<Record<string, never>>()({
   namespace: ["vietsage"],
   name: "localmate-admin",
   scopeKey: () => [],
   queries: {
+    guideDetail: defineQuery({
+      inputKey: (id: string) => [id],
+      queryFn: ({ input, signal }) => localMateAdminRepository.guideDetail(input, signal),
+    }),
+    tourDetail: defineQuery({
+      inputKey: (id: string) => [id],
+      queryFn: ({ input, signal }) => localMateAdminRepository.tourDetail(input, signal),
+    }),
+    guideDirectory: defineQuery({
+      inputKey: (input: LocalMateGuideDirectoryQuery) => [input],
+      queryFn: ({ input, signal }) => localMateAdminRepository.guideDirectory(input, signal),
+    }),
+    tourDirectory: defineQuery({
+      inputKey: (input: LocalMateTourDirectoryQuery) => [input],
+      queryFn: ({ input, signal }) => localMateAdminRepository.tourDirectory(input, signal),
+    }),
+    guideDirectoryStats: defineQuery({
+      inputKey: () => [],
+      queryFn: ({ signal }) => localMateAdminRepository.guideDirectoryStats(signal),
+    }),
+    tourDirectoryStats: defineQuery({
+      inputKey: () => [],
+      queryFn: ({ signal }) => localMateAdminRepository.tourDirectoryStats(signal),
+    }),
     data: defineQuery({
       inputKey: () => [],
       queryFn: () => localMateAdminRepository.data(),

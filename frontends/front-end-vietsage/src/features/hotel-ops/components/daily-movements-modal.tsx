@@ -2,22 +2,24 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
+import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import {
+  addDaysYmd,
   parseHotelDatetimeToIso,
   toVietnamDatetimeLocal,
   toVietnamYmd,
 } from "@/libs/vietnam-temporal";
-import { buildFrontDeskGroupSummaries } from "@/features/hotel-ops/utils/front-desk-groups";
 import type {
   HotelArrival,
   HotelRoomSummary,
   HotelStaySummary,
+  StayDeparture,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 import {
   showConfirmDialog,
@@ -57,6 +59,7 @@ type ArrivalFilter = "all" | "unassigned" | "assigned" | "checked_in";
 type DepartureFilter = "all" | "due_today" | "overdue" | "checked_out";
 type GroupFilter = "all" | "ready" | "partial" | "completed";
 
+const MOVEMENTS_PAGE_SIZE = 20;
 const GROUPS_PER_PAGE = 10;
 
 export type DepartureItem = {
@@ -143,6 +146,8 @@ export function DailyMovementsModal({
   const [arrivalFilter, setArrivalFilter] = useState<ArrivalFilter>("all");
   const [departureFilter, setDepartureFilter] = useState<DepartureFilter>("all");
   const [groupFilter, setGroupFilter] = useState<GroupFilter>("all");
+  const [arrivalPage, setArrivalPage] = useState(1);
+  const [departurePage, setDeparturePage] = useState(1);
   const [groupPage, setGroupPage] = useState(1);
   const [isAutoCheckInAfterAssign, setIsAutoCheckInAfterAssign] = useState(false);
 
@@ -161,6 +166,8 @@ export function DailyMovementsModal({
       setArrivalFilter("all");
       setDepartureFilter("all");
       setGroupFilter("all");
+      setArrivalPage(1);
+      setDeparturePage(1);
       setGroupPage(1);
       setIsAutoCheckInAfterAssign(false);
     }
@@ -179,106 +186,80 @@ export function DailyMovementsModal({
   }, [isOpen, editingArrival, assigningArrival, isSubmitting, onClose]);
 
   const targetDateYmd = businessDate || todayYmd;
+  const nextDateYmd = useMemo(() => addDaysYmd(targetDateYmd, 1), [targetDateYmd]);
+  const groupWindowEndYmd = useMemo(() => addDaysYmd(targetDateYmd, 7), [targetDateYmd]);
+  const trimmedSearch = searchQuery.trim();
+  const resource = useMemo(() => staffRoomsResource.bind({ hotelId }), [hotelId]);
 
-  // Filter Arrivals
-  const targetArrivals = useMemo(() => {
-    return arrivalsList.filter((arr) => {
-      const arrYmd = toVietnamYmd(arr.plannedCheckInAt) || "";
-      return arrYmd === targetDateYmd;
-    });
-  }, [arrivalsList, targetDateYmd]);
+  const arrivalsQuery = useQuery({
+    ...resource.queries.arrivals.options({
+      from: targetDateYmd,
+      to: nextDateYmd,
+      arrivalStatus: arrivalFilter === "all" ? undefined : arrivalFilter,
+      q: trimmedSearch || undefined,
+      page: arrivalPage,
+      limit: MOVEMENTS_PAGE_SIZE,
+    }),
+    enabled: isOpen,
+    placeholderData: keepPreviousData,
+  });
 
-  const filteredArrivals = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return targetArrivals.filter((arr) => {
-      if (arrivalFilter === "unassigned" && arr.roomId) return false;
-      if (arrivalFilter === "assigned" && (!arr.roomId || arr.status === "CHECKED_IN")) return false;
-      if (arrivalFilter === "checked_in" && arr.status !== "CHECKED_IN") return false;
+  const departuresQuery = useQuery({
+    ...resource.queries.departures.options({
+      date: targetDateYmd,
+      status: departureFilter === "all" ? undefined : departureFilter,
+      q: trimmedSearch || undefined,
+      page: departurePage,
+      limit: MOVEMENTS_PAGE_SIZE,
+    }),
+    enabled: isOpen,
+    placeholderData: keepPreviousData,
+  });
 
-      if (!q) return true;
-      const guestName = (arr.guestDisplayName || "").toLowerCase();
-      const phone = (arr.guestPhone || "").toLowerCase();
-      const code = (arr.reservationCode || arr.id || "").toLowerCase();
-      const roomNum = (arr.room?.roomNumber || "").toLowerCase();
-      const groupCode = (arr.groupCode || "").toLowerCase();
+  const groupsQuery = useQuery({
+    ...resource.queries.arrivalGroups.options({
+      from: trimmedSearch ? undefined : targetDateYmd,
+      to: trimmedSearch ? undefined : groupWindowEndYmd,
+      groupStatus: groupFilter === "all" ? undefined : groupFilter,
+      q: trimmedSearch || undefined,
+      page: groupPage,
+      limit: GROUPS_PER_PAGE,
+    }),
+    enabled: isOpen,
+    placeholderData: keepPreviousData,
+  });
 
-      return (
-        guestName.includes(q) ||
-        phone.includes(q) ||
-        code.includes(q) ||
-        roomNum.includes(q) ||
-        groupCode.includes(q)
-      );
-    });
-  }, [targetArrivals, arrivalFilter, searchQuery]);
+  const pagedArrivals = arrivalsQuery.data?.items ?? [];
+  const arrivalsTotal = arrivalsQuery.data?.total ?? 0;
+  const arrivalsTotalPages = Math.max(1, Math.ceil(arrivalsTotal / MOVEMENTS_PAGE_SIZE));
 
-  // Filter Departures
-  const targetDepartures = useMemo(() => {
-    const list: DepartureItem[] = [];
-    for (const room of rooms) {
-      const stay = room.activeStay;
-      if (!stay) continue;
+  const pagedDepartures = departuresQuery.data?.items ?? [];
+  const departuresTotal = departuresQuery.data?.total ?? 0;
+  const departuresTotalPages = Math.max(1, Math.ceil(departuresTotal / MOVEMENTS_PAGE_SIZE));
 
-      const outYmd = stay.plannedCheckOutAt ? (toVietnamYmd(stay.plannedCheckOutAt) || "") : "";
-      const actualOutYmd = stay.checkedOutAt ? (toVietnamYmd(stay.checkedOutAt) || "") : "";
+  const pagedGroups = groupsQuery.data?.items ?? [];
+  const groupsTotal = groupsQuery.data?.total ?? 0;
+  const groupTotalPages = Math.max(1, Math.ceil(groupsTotal / GROUPS_PER_PAGE));
 
-      if (stay.checkedOutAt && actualOutYmd === targetDateYmd) {
-        list.push({ room, stay, status: "CHECKED_OUT" });
-      } else if (!stay.checkedOutAt) {
-        if (outYmd === targetDateYmd) {
-          list.push({ room, stay, status: "DUE_TODAY" });
-        } else if (outYmd && outYmd < targetDateYmd) {
-          list.push({ room, stay, status: "OVERDUE" });
-        }
-      }
+  useEffect(() => {
+    if (arrivalsQuery.data && !arrivalsQuery.isFetching && arrivalPage > arrivalsTotalPages) {
+      setArrivalPage(arrivalsTotalPages);
     }
-    return list;
-  }, [rooms, targetDateYmd]);
+  }, [arrivalsQuery.data, arrivalsQuery.isFetching, arrivalPage, arrivalsTotalPages]);
 
-  const filteredDepartures = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return targetDepartures.filter(({ room, stay, status }) => {
-      if (departureFilter === "due_today" && status !== "DUE_TODAY") return false;
-      if (departureFilter === "overdue" && status !== "OVERDUE") return false;
-      if (departureFilter === "checked_out" && status !== "CHECKED_OUT") return false;
+  useEffect(() => {
+    if (departuresQuery.data && !departuresQuery.isFetching && departurePage > departuresTotalPages) {
+      setDeparturePage(departuresTotalPages);
+    }
+  }, [departuresQuery.data, departuresQuery.isFetching, departurePage, departuresTotalPages]);
 
-      if (!q) return true;
-      const guestName = (stay.guestDisplayName || "").toLowerCase();
-      const phone = (stay.guestPhone || "").toLowerCase();
-      const roomNum = (room.roomNumber || "").toLowerCase();
+  useEffect(() => {
+    if (groupsQuery.data && !groupsQuery.isFetching && groupPage > groupTotalPages) {
+      setGroupPage(groupTotalPages);
+    }
+  }, [groupsQuery.data, groupsQuery.isFetching, groupPage, groupTotalPages]);
 
-      return guestName.includes(q) || phone.includes(q) || roomNum.includes(q);
-    });
-  }, [targetDepartures, departureFilter, searchQuery]);
-
-  // Group summaries from pre-booked arrivals
-  const groupSummaries = useMemo(() => buildFrontDeskGroupSummaries(arrivalsList), [arrivalsList]);
-
-  const filteredGroups = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return groupSummaries.filter((g) => {
-      const isCompleted = g.checkedInRooms === g.totalRooms;
-      const isPartial = g.checkedInRooms > 0 && !isCompleted;
-      const isReady = !isCompleted && g.checkedInRooms === 0 && g.arrivingRooms > 0;
-      if (groupFilter === "ready" && !isReady) return false;
-      if (groupFilter === "partial" && !isPartial) return false;
-      if (groupFilter === "completed" && !isCompleted) return false;
-
-      if (!q) return true;
-      return (
-        g.groupCode.toLowerCase().includes(q) ||
-        g.leadGuestName.toLowerCase().includes(q) ||
-        Boolean(g.leadGuestPhone?.toLowerCase().includes(q)) ||
-        g.assignedRoomNumbers.some((num) => num.toLowerCase().includes(q))
-      );
-    });
-  }, [groupSummaries, groupFilter, searchQuery]);
-
-
-  const groupTotalPages = Math.max(1, Math.ceil(filteredGroups.length / GROUPS_PER_PAGE));
-  const safeGroupPage = Math.min(groupPage, groupTotalPages);
-  const groupStartIndex = (safeGroupPage - 1) * GROUPS_PER_PAGE;
-  const pagedGroups = filteredGroups.slice(groupStartIndex, groupStartIndex + GROUPS_PER_PAGE);
+  const roomById = useMemo(() => new Map(rooms.map((room) => [room.id, room])), [rooms]);
 
   // Handle Quick Check-In
   const handleQuickCheckIn = useCallback(
@@ -293,16 +274,39 @@ export function DailyMovementsModal({
     [onCheckInArrival],
   );
 
+  // Open Departure Room Detail (on-demand lookup if room is outside current room-map page)
+  const handleOpenDepartureDetail = useCallback(
+    async (departure: StayDeparture) => {
+      if (!onOpenRoomDetail) return;
+      const cached = roomById.get(departure.roomId);
+      if (cached && cached.activeStay?.id === departure.id) {
+        onOpenRoomDetail(cached);
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const room = await staffRoomsRepository.getDepartureRoom(hotelId, departure.id);
+        onOpenRoomDetail(room);
+      } catch (err) {
+        await showErrorAlert("Không thể tải chi tiết phòng", formatFriendlyHotelOpsError(err));
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [hotelId, onOpenRoomDetail, roomById],
+  );
+
   // Handle Quick Check-Out Stay
   const handleQuickCheckOut = useCallback(
-    async (room: HotelRoomSummary, stay: HotelStaySummary) => {
+    async (departure: StayDeparture) => {
       if (!canCheckOutStay && !canCheckoutBilling) return;
 
+      const roomLabel = departure.roomNumber || departure.roomId;
       const res = await showConfirmDialog({
-        title: `Trả phòng Phòng ${room.roomNumber || room.id}?`,
+        title: `Trả phòng Phòng ${roomLabel}?`,
         details: [
-          { label: "Khách", value: stay.guestDisplayName },
-          { label: "Hạn trả", value: formatDateTimeVi(stay.plannedCheckOutAt) },
+          { label: "Khách", value: departure.guestDisplayName || "Khách lưu trú" },
+          { label: "Hạn trả", value: formatDateTimeVi(departure.plannedCheckOutAt) },
         ],
         text: "Phòng chuyển sang Chờ dọn.",
         confirmText: "Xác nhận trả phòng",
@@ -314,14 +318,14 @@ export function DailyMovementsModal({
 
       setIsSubmitting(true);
       try {
-        await staffRoomsRepository.checkOutStay(hotelId, stay.id, {
+        await staffRoomsRepository.checkOutStay(hotelId, departure.id, {
           nextRoomStatus: "PROCESSING",
         });
         await invalidateHotelRealtimeQueries(queryClient, hotelId);
         await onRefreshData();
         await showSuccessAlert(
           "Trả phòng thành công",
-          `Phòng ${room.roomNumber || room.id} đã hoàn tất trả phòng và chuyển sang trạng thái chờ dọn.`,
+          `Phòng ${roomLabel} đã hoàn tất trả phòng và chuyển sang trạng thái chờ dọn.`,
         );
       } catch (err) {
         await showErrorAlert(
@@ -411,8 +415,8 @@ export function DailyMovementsModal({
                 >
                   <VsIcon name="login" className="text-base text-emerald-600" />
                   <span>Khách đến trong ngày</span>
-                  <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-black">
-                    {targetArrivals.length}
+                  <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-black tabular-nums">
+                    {arrivalsTotal}
                   </span>
                 </button>
                 <button
@@ -426,8 +430,8 @@ export function DailyMovementsModal({
                 >
                   <VsIcon name="logout" className="text-base text-amber-600" />
                   <span>Khách đi trong ngày</span>
-                  <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-black">
-                    {targetDepartures.length}
+                  <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-xs font-black tabular-nums">
+                    {departuresTotal}
                   </span>
                 </button>
                 <button
@@ -441,8 +445,8 @@ export function DailyMovementsModal({
                 >
                   <VsIcon name="groups" className="text-base text-purple-600" />
                   <span>Đoàn khách</span>
-                  <span className="rounded-full bg-purple-100 text-purple-800 px-2 py-0.5 text-xs font-black">
-                    {groupSummaries.length}
+                  <span className="rounded-full bg-purple-100 text-purple-800 px-2 py-0.5 text-xs font-black tabular-nums">
+                    {groupsTotal}
                   </span>
                 </button>
               </div>
@@ -457,7 +461,12 @@ export function DailyMovementsModal({
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => { setSearchQuery(e.target.value); setGroupPage(1); }}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setArrivalPage(1);
+                      setDeparturePage(1);
+                      setGroupPage(1);
+                    }}
                     placeholder={
                       activeTab === "arrivals"
                         ? "Tìm tên khách, SĐT, số phòng, mã đặt..."
@@ -470,7 +479,12 @@ export function DailyMovementsModal({
                   {searchQuery ? (
                     <button
                       type="button"
-                      onClick={() => setSearchQuery("")}
+                      onClick={() => {
+                        setSearchQuery("");
+                        setArrivalPage(1);
+                        setDeparturePage(1);
+                        setGroupPage(1);
+                      }}
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
                     >
                       <VsIcon name="close" className="text-sm" />
@@ -481,7 +495,10 @@ export function DailyMovementsModal({
                 {activeTab === "arrivals" ? (
                   <select
                     value={arrivalFilter}
-                    onChange={(e) => setArrivalFilter(e.target.value as ArrivalFilter)}
+                    onChange={(e) => {
+                      setArrivalFilter(e.target.value as ArrivalFilter);
+                      setArrivalPage(1);
+                    }}
                     className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs focus:border-sky-600 focus:outline-none"
                   >
                     <option value="all">Tất cả trạng thái</option>
@@ -503,7 +520,10 @@ export function DailyMovementsModal({
                 ) : (
                   <select
                     value={departureFilter}
-                    onChange={(e) => setDepartureFilter(e.target.value as DepartureFilter)}
+                    onChange={(e) => {
+                      setDepartureFilter(e.target.value as DepartureFilter);
+                      setDeparturePage(1);
+                    }}
                     className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs focus:border-sky-600 focus:outline-none"
                   >
                     <option value="all">Tất cả tình trạng</option>
@@ -519,7 +539,11 @@ export function DailyMovementsModal({
             <div className="flex-1 overflow-y-auto overflow-x-auto p-4 sm:p-6">
               {activeTab === "arrivals" ? (
                 /* TAB 1: ARRIVALS TABLE */
-                filteredArrivals.length === 0 ? (
+                arrivalsQuery.isLoading ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500">
+                    <p className="text-sm font-semibold text-slate-600">Đang tải danh sách khách đến...</p>
+                  </div>
+                ) : pagedArrivals.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
                     <VsIcon name="login" className="text-4xl text-slate-300 mb-2" />
                     <p className="text-sm font-bold text-slate-700">Không có khách đến trong ngày phù hợp</p>
@@ -528,117 +552,136 @@ export function DailyMovementsModal({
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-2xs bg-white">
-                    <table className="w-full border-collapse text-left">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                          <th scope="col" className="px-5 py-3.5">Khách hàng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Phòng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Lịch trình</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Giá phòng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Trạng thái</th>
-                          <th scope="col" className="px-5 py-3.5 text-right whitespace-nowrap">Thao tác</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filteredArrivals.map((arrival) => {
-                          const isCheckedIn = arrival.status === "CHECKED_IN";
-                          const assignedRoom = rooms.find((room) => room.id === arrival.roomId);
-                          const physicalStatus = (assignedRoom?.physicalStatus || assignedRoom?.status || "").toUpperCase();
-                          const hasActiveStay = Boolean(assignedRoom?.activeStay && !assignedRoom.activeStay.checkedOutAt);
-                          const roomReady = physicalStatus === "AVAILABLE" && !hasActiveStay;
-                          const readinessLabel = hasActiveStay || physicalStatus === "OCCUPIED"
-                            ? "Chưa trả phòng"
-                            : ["PROCESSING", "DIRTY"].includes(physicalStatus)
-                              ? "Chờ dọn"
-                              : ["BLOCKED", "MAINTENANCE", "OUT_OF_SERVICE"].includes(physicalStatus)
-                                ? "Phòng bị chặn"
-                                : roomReady ? "Sẵn sàng đón" : "Cần kiểm tra phòng";
-                          return (
-                            <tr
-                              key={arrival.id}
-                              onClick={() => onOpenArrivalDetail?.(arrival)}
-                              className="group transition-colors hover:bg-sky-50/70 cursor-pointer"
-                              title="Nhấn vào hàng để xem chi tiết đầy đủ và thao tác"
-                            >
-                              {/* Khách hàng */}
-                              <td className="px-5 py-3.5 align-middle">
-                                <div className="font-bold text-slate-900 text-sm group-hover:text-sky-800 transition-colors">
-                                  {arrival.guestDisplayName}
-                                </div>
-                              </td>
+                  <div className="space-y-3">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-2xs bg-white">
+                      <table className="w-full border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
+                            <th scope="col" className="px-4 py-3 sm:px-5">Khách / Phòng</th>
+                            <th scope="col" className="hidden px-4 py-3 whitespace-nowrap sm:table-cell">Giờ đến</th>
+                            <th scope="col" className="px-4 py-3 whitespace-nowrap">Trạng thái</th>
+                            <th scope="col" className="px-4 py-3 text-right whitespace-nowrap sm:px-5">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedArrivals.map((arrival) => {
+                            const isCheckedIn = arrival.status === "CHECKED_IN";
+                            const assignedRoom = arrival.roomId ? roomById.get(arrival.roomId) : undefined;
+                            const physicalStatus = (assignedRoom?.physicalStatus || assignedRoom?.status || "").toUpperCase();
+                            const hasActiveStay = Boolean(assignedRoom?.activeStay && !assignedRoom.activeStay.checkedOutAt);
+                            const roomReady = assignedRoom ? (physicalStatus === "AVAILABLE" && !hasActiveStay) : true;
+                            const readinessLabel = assignedRoom
+                              ? hasActiveStay || physicalStatus === "OCCUPIED"
+                                ? "Chưa trả phòng"
+                                : ["PROCESSING", "DIRTY"].includes(physicalStatus)
+                                  ? "Chờ dọn"
+                                  : ["BLOCKED", "MAINTENANCE", "OUT_OF_SERVICE"].includes(physicalStatus)
+                                    ? "Phòng bị chặn"
+                                    : roomReady ? "Đã gán phòng" : "Cần kiểm tra phòng"
+                              : "Đã gán phòng";
+                            return (
+                              <tr key={arrival.id} className="transition-colors hover:bg-sky-50/60">
+                                {/* Khách / Phòng */}
+                                <td className="px-4 py-3 align-middle sm:px-5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenArrivalDetail?.(arrival)}
+                                    className="flex min-h-11 flex-col justify-center text-left font-bold text-slate-900 hover:text-sky-800 hover:underline focus-visible:outline-2"
+                                  >
+                                    <span className="text-sm">{arrival.guestDisplayName}</span>
+                                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-600">
+                                      {arrival.room?.roomNumber ? (
+                                        <span className="font-semibold text-emerald-800">Phòng {arrival.room.roomNumber}</span>
+                                      ) : (
+                                        <span className="font-semibold text-amber-800">Chưa gán phòng</span>
+                                      )}
+                                      <span className="sm:hidden tabular-nums">· {formatDateTimeVi(arrival.plannedCheckInAt)}</span>
+                                    </span>
+                                  </button>
+                                </td>
 
-                              {/* Phòng */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                                {arrival.room?.roomNumber ? (
-                                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1 text-xs font-bold whitespace-nowrap">
-                                    <VsIcon name="meeting_room" className="text-sm text-emerald-600" />
-                                    <span>Phòng {arrival.room.roomNumber}</span>
-                                    {arrival.room.type ? <span className="font-normal text-emerald-700">({arrival.room.type})</span> : null}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-300 px-3 py-1 text-xs font-bold whitespace-nowrap">
-                                    <VsIcon name="warning" className="text-sm text-amber-600" />
-                                    <span>Chưa gán phòng</span>
-                                  </span>
-                                )}
-                              </td>
+                                {/* Giờ đến */}
+                                <td className="hidden px-4 py-3 align-middle whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 sm:table-cell">
+                                  {formatDateTimeVi(arrival.plannedCheckInAt)}
+                                </td>
 
-                              {/* Lịch trình */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs font-semibold text-slate-700">
-                                <div>{formatDateTimeVi(arrival.plannedCheckInAt)}</div>
-                                <div className="text-slate-500 font-normal">→ {formatDateTimeVi(arrival.plannedCheckOutAt)}</div>
-                              </td>
+                                {/* Trạng thái */}
+                                <td className="px-4 py-3 align-middle whitespace-nowrap">
+                                  {isCheckedIn ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
+                                      <VsIcon name="check" className="text-xs" />
+                                      <span>Đã nhận phòng</span>
+                                    </span>
+                                  ) : arrival.roomId ? (
+                                    <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-bold whitespace-nowrap ${roomReady ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-900"}`}>
+                                      <span>{readinessLabel}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
+                                      <span>Chờ xếp phòng</span>
+                                    </span>
+                                  )}
+                                </td>
 
-                              {/* Giá */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs font-bold text-slate-900">
-                                {formatVnd(arrival.rate || arrival.nightlyRateSnapshot)}
-                              </td>
-
-                              {/* Trạng thái */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                                {isCheckedIn ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
-                                    <VsIcon name="check" className="text-xs" />
-                                    <span>Đã nhận phòng</span>
-                                  </span>
-                                ) : arrival.roomId ? (
-                                  <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-xs font-bold whitespace-nowrap ${roomReady ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-900"}`}>
-                                    <span>{readinessLabel}</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
-                                    <span>Chờ xếp phòng</span>
-                                  </span>
-                                )}
-                              </td>
-
-                              {/* Thao tác */}
-                              <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                                {/* Thao tác */}
+                                <td className="px-4 py-3 align-middle text-right whitespace-nowrap sm:px-5">
                                   {!isCheckedIn && canCheckInStay ? (
                                     <button
                                       type="button"
                                       onClick={() => void handleQuickCheckIn(arrival)}
-                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap min-h-[32px]"
-                                      title="Làm thủ tục nhận phòng nhanh"
+                                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
                                     >
                                       <VsIcon name="login" className="text-sm" />
                                       <span>Nhận phòng</span>
                                     </button>
                                   ) : null}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {arrivalsTotalPages > 1 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium tabular-nums text-slate-600">
+                          {(arrivalPage - 1) * MOVEMENTS_PAGE_SIZE + 1}–{Math.min(arrivalPage * MOVEMENTS_PAGE_SIZE, arrivalsTotal)} / {arrivalsTotal} khách đến
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={arrivalPage <= 1 || arrivalsQuery.isFetching}
+                            onClick={() => setArrivalPage((p) => Math.max(1, p - 1))}
+                            aria-label="Trang trước"
+                            className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                          >
+                            <VsIcon name="chevron_left" className="text-sm" />
+                          </button>
+                          <span className="px-2 text-xs font-bold tabular-nums text-slate-700">
+                            Trang {arrivalPage} / {arrivalsTotalPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={arrivalPage >= arrivalsTotalPages || arrivalsQuery.isFetching}
+                            onClick={() => setArrivalPage((p) => Math.min(arrivalsTotalPages, p + 1))}
+                            aria-label="Trang sau"
+                            className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                          >
+                            <VsIcon name="chevron_right" className="text-sm" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 )
               ) : activeTab === "groups" ? (
                 /* TAB 3: GROUPS TABLE */
-                filteredGroups.length === 0 ? (
+                groupsQuery.isLoading ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500">
+                    <p className="text-sm font-semibold text-slate-600">Đang tải danh sách đoàn khách...</p>
+                  </div>
+                ) : pagedGroups.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
                     <VsIcon name="groups" className="text-4xl text-slate-300 mb-2" />
                     <p className="text-sm font-bold text-slate-700">Không có đoàn khách phù hợp</p>
@@ -649,11 +692,11 @@ export function DailyMovementsModal({
                       <table className="w-full border-collapse text-left">
                         <thead>
                           <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                            <th scope="col" className="px-5 py-3.5">Đoàn khách</th>
-                            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Số phòng</th>
-                            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Lịch trình</th>
-                            <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Tình trạng</th>
-                            <th scope="col" className="px-5 py-3.5 text-right whitespace-nowrap">Thao tác</th>
+                            <th scope="col" className="px-4 py-3 sm:px-5">Đoàn khách</th>
+                            <th scope="col" className="px-4 py-3 whitespace-nowrap">Số phòng</th>
+                            <th scope="col" className="hidden px-4 py-3 whitespace-nowrap sm:table-cell">Lịch trình</th>
+                            <th scope="col" className="px-4 py-3 whitespace-nowrap">Tình trạng</th>
+                            <th scope="col" className="px-4 py-3 text-right whitespace-nowrap sm:px-5">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -663,25 +706,26 @@ export function DailyMovementsModal({
                             const canCheckInGroup = canCheckInStay && !isCompleted && group.arrivingRooms > 0;
 
                             return (
-                              <tr
-                                key={group.groupCode}
-                                onClick={() => onOpenGroupDetail?.(group.groupCode)}
-                                className="group transition-colors hover:bg-purple-50/50 cursor-pointer"
-                                title="Nhấn vào hàng để xem chi tiết đoàn"
-                              >
+                              <tr key={group.groupCode} className="transition-colors hover:bg-purple-50/50">
                                 {/* Đoàn khách */}
-                                <td className="px-5 py-3.5 align-middle">
-                                  <div className="font-bold text-slate-900 text-sm group-hover:text-purple-900 transition-colors">
-                                    {group.leadGuestName}
-                                  </div>
-                                  <span className="mt-0.5 inline-flex items-center rounded-md border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono text-xs font-bold text-purple-700 whitespace-nowrap">
-                                    #{group.groupCode}
-                                  </span>
+                                <td className="px-4 py-3 align-middle sm:px-5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenGroupDetail?.(group.groupCode)}
+                                    className="flex min-h-11 flex-col justify-center text-left hover:underline focus-visible:outline-2"
+                                  >
+                                    <span className="font-bold text-slate-900 text-sm hover:text-purple-900 transition-colors">
+                                      {group.leadGuestName}
+                                    </span>
+                                    <span className="mt-0.5 inline-flex w-fit items-center rounded-md border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-mono text-xs font-bold text-purple-700 whitespace-nowrap">
+                                      #{group.groupCode}
+                                    </span>
+                                  </button>
                                 </td>
 
                                 {/* Số phòng */}
-                                <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                                  <span className="text-sm font-bold text-slate-800">{group.totalRooms} phòng</span>
+                                <td className="px-4 py-3 align-middle whitespace-nowrap">
+                                  <span className="text-sm font-bold tabular-nums text-slate-800">{group.totalRooms} phòng</span>
                                   {group.unassignedRoomCount > 0 ? (
                                     <span className="ml-2 inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
                                       {group.unassignedRoomCount} chưa gán
@@ -690,12 +734,12 @@ export function DailyMovementsModal({
                                 </td>
 
                                 {/* Lịch trình */}
-                                <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs font-semibold text-slate-700">
+                                <td className="hidden px-4 py-3 align-middle whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 sm:table-cell">
                                   {formatDateVi(group.earliestCheckInAt)} → {formatDateVi(group.latestCheckOutAt)}
                                 </td>
 
                                 {/* Tình trạng */}
-                                <td className="px-4 py-3.5 align-middle whitespace-nowrap">
+                                <td className="px-4 py-3 align-middle whitespace-nowrap">
                                   {isCompleted ? (
                                     <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
                                       Đã nhận đủ phòng
@@ -712,13 +756,13 @@ export function DailyMovementsModal({
                                 </td>
 
                                 {/* Thao tác */}
-                                <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
-                                  <div className="inline-flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                                <td className="px-4 py-3 align-middle text-right whitespace-nowrap sm:px-5">
+                                  <div className="inline-flex items-center justify-end gap-2">
                                     {canCheckInGroup && onCheckInGroup ? (
                                       <button
                                         type="button"
                                         onClick={() => onCheckInGroup(group.groupCode)}
-                                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap min-h-[32px]"
+                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-purple-700 hover:bg-purple-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
                                       >
                                         <VsIcon name="badge" className="text-sm" />
                                         <span>Check-in đoàn</span>
@@ -728,7 +772,7 @@ export function DailyMovementsModal({
                                       <button
                                         type="button"
                                         onClick={() => onPrintGroupConfirmation(group.groupCode)}
-                                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap min-h-[32px]"
+                                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
                                         title="In xác nhận đoàn"
                                       >
                                         <VsIcon name="print" className="text-sm text-slate-500" />
@@ -746,36 +790,25 @@ export function DailyMovementsModal({
 
                     {groupTotalPages > 1 ? (
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-medium text-slate-600">
-                          {groupStartIndex + 1}–{Math.min(groupStartIndex + GROUPS_PER_PAGE, filteredGroups.length)} / {filteredGroups.length} đoàn
+                        <span className="text-xs font-medium tabular-nums text-slate-600">
+                          {(groupPage - 1) * GROUPS_PER_PAGE + 1}–{Math.min(groupPage * GROUPS_PER_PAGE, groupsTotal)} / {groupsTotal} đoàn
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={safeGroupPage <= 1}
+                            disabled={groupPage <= 1 || groupsQuery.isFetching}
                             onClick={() => setGroupPage((p) => Math.max(1, p - 1))}
                             aria-label="Trang trước"
                             className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
                           >
                             <VsIcon name="chevron_left" className="text-sm" />
                           </button>
-                          {Array.from({ length: groupTotalPages }, (_, idx) => idx + 1).map((pageNum) => (
-                            <button
-                              key={pageNum}
-                              type="button"
-                              onClick={() => setGroupPage(pageNum)}
-                              className={`h-8 min-w-[32px] rounded-lg px-2 text-xs font-bold transition cursor-pointer ${
-                                pageNum === safeGroupPage
-                                  ? "bg-purple-700 text-white shadow-2xs"
-                                  : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
-                              }`}
-                            >
-                              {pageNum}
-                            </button>
-                          ))}
+                          <span className="px-2 text-xs font-bold tabular-nums text-slate-700">
+                            Trang {groupPage} / {groupTotalPages}
+                          </span>
                           <button
                             type="button"
-                            disabled={safeGroupPage >= groupTotalPages}
+                            disabled={groupPage >= groupTotalPages || groupsQuery.isFetching}
                             onClick={() => setGroupPage((p) => Math.min(groupTotalPages, p + 1))}
                             aria-label="Trang sau"
                             className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
@@ -789,7 +822,11 @@ export function DailyMovementsModal({
                 )
               ) : (
                 /* TAB 2: DEPARTURES TABLE */
-                filteredDepartures.length === 0 ? (
+                departuresQuery.isLoading ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500">
+                    <p className="text-sm font-semibold text-slate-600">Đang tải danh sách khách đi...</p>
+                  </div>
+                ) : pagedDepartures.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center text-slate-500 bg-slate-50/60 rounded-2xl border border-dashed border-slate-200">
                     <VsIcon name="logout" className="text-4xl text-slate-300 mb-2" />
                     <p className="text-sm font-bold text-slate-700">Không có khách đi trong ngày phù hợp</p>
@@ -798,96 +835,113 @@ export function DailyMovementsModal({
                     </p>
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-2xs bg-white">
-                    <table className="w-full border-collapse text-left">
-                      <thead>
-                        <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
-                          <th scope="col" className="px-5 py-3.5">Khách hàng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Phòng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Đã nhận phòng</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Dự kiến trả</th>
-                          <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Tình trạng</th>
-                          <th scope="col" className="px-5 py-3.5 text-right whitespace-nowrap">Thao tác</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filteredDepartures.map(({ room, stay, status }) => {
-                          const isCheckedOut = status === "CHECKED_OUT" || Boolean(stay.checkedOutAt);
-                          const isOverdue = status === "OVERDUE";
+                  <div className="space-y-3">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-2xs bg-white">
+                      <table className="w-full border-collapse text-left">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
+                            <th scope="col" className="px-4 py-3 sm:px-5">Khách / Phòng</th>
+                            <th scope="col" className="hidden px-4 py-3 whitespace-nowrap sm:table-cell">Hạn trả phòng</th>
+                            <th scope="col" className="px-4 py-3 whitespace-nowrap">Tình trạng</th>
+                            <th scope="col" className="px-4 py-3 text-right whitespace-nowrap sm:px-5">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {pagedDepartures.map((departure) => {
+                            const isCheckedOut = departure.status === "CHECKED_OUT" || Boolean(departure.checkedOutAt);
+                            const isOverdue = departure.status === "OVERDUE";
 
-                          return (
-                            <tr
-                              key={stay.id}
-                              onClick={() => onOpenRoomDetail?.({ ...room, activeStay: stay })}
-                              className="group transition-colors hover:bg-amber-50/50 cursor-pointer"
-                              title="Nhấn vào hàng để xem chi tiết đầy đủ và thao tác"
-                            >
-                              {/* Khách hàng */}
-                              <td className="px-5 py-3.5 align-middle">
-                                <div className="font-bold text-slate-900 text-sm group-hover:text-amber-900 transition-colors">
-                                  {stay.guestDisplayName || "Khách lưu trú"}
-                                </div>
-                              </td>
+                            return (
+                              <tr key={departure.id} className="transition-colors hover:bg-amber-50/50">
+                                {/* Khách / Phòng */}
+                                <td className="px-4 py-3 align-middle sm:px-5">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleOpenDepartureDetail(departure)}
+                                    className="flex min-h-11 flex-col justify-center text-left font-bold text-slate-900 hover:text-amber-900 hover:underline focus-visible:outline-2"
+                                  >
+                                    <span className="text-sm">{departure.guestDisplayName || "Khách lưu trú"}</span>
+                                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs font-medium text-slate-600">
+                                      <span className="font-semibold text-slate-700">Phòng {departure.roomNumber || departure.roomId}</span>
+                                      <span className="sm:hidden tabular-nums">· {formatDateTimeVi(departure.plannedCheckOutAt)}</span>
+                                    </span>
+                                  </button>
+                                </td>
 
-                              {/* Phòng */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                                <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 text-slate-800 border border-slate-200 px-3 py-1 text-xs font-bold whitespace-nowrap">
-                                  <VsIcon name="meeting_room" className="text-sm text-slate-600" />
-                                  <span>Phòng {room.roomNumber || room.id}</span>
-                                  {room.type ? <span className="font-normal text-slate-600">({room.type})</span> : null}
-                                </span>
-                              </td>
+                                {/* Hạn trả phòng */}
+                                <td className="hidden px-4 py-3 align-middle whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 sm:table-cell">
+                                  {formatDateTimeVi(departure.plannedCheckOutAt)}
+                                </td>
 
-                              {/* Đã nhận phòng */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs font-semibold text-slate-700">
-                                {formatDateTimeVi(stay.checkedInAt)}
-                              </td>
+                                {/* Tình trạng */}
+                                <td className="px-4 py-3 align-middle whitespace-nowrap">
+                                  {isCheckedOut ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
+                                      <span>Đã trả phòng</span>
+                                    </span>
+                                  ) : isOverdue ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
+                                      <VsIcon name="priority_high" className="text-xs" />
+                                      <span>Quá hạn trả phòng</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
+                                      <VsIcon name="schedule" className="text-xs" />
+                                      <span>Chờ trả phòng</span>
+                                    </span>
+                                  )}
+                                </td>
 
-                              {/* Dự kiến trả */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs font-semibold text-slate-700">
-                                {formatDateTimeVi(stay.plannedCheckOutAt)}
-                              </td>
-
-                              {/* Tình trạng */}
-                              <td className="px-4 py-3.5 align-middle whitespace-nowrap">
-                                {isCheckedOut ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
-                                    <span>✓ Đã trả phòng</span>
-                                  </span>
-                                ) : isOverdue ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-800 border border-rose-300 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
-                                    <VsIcon name="priority_high" className="text-xs" />
-                                    <span>Quá hạn trả phòng</span>
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 px-3 py-0.5 text-xs font-bold whitespace-nowrap">
-                                    <VsIcon name="schedule" className="text-xs" />
-                                    <span>Chờ trả phòng</span>
-                                  </span>
-                                )}
-                              </td>
-
-                              {/* Thao tác: Giữ gọn gàng, xoá nút Sửa & icon Mắt, click row để xem chi tiết */}
-                              <td className="px-5 py-3.5 align-middle text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
+                                {/* Thao tác */}
+                                <td className="px-4 py-3 align-middle text-right whitespace-nowrap sm:px-5">
                                   {!isCheckedOut && (canCheckOutStay || canCheckoutBilling) ? (
                                     <button
                                       type="button"
-                                      onClick={() => void handleQuickCheckOut(room, stay)}
-                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap min-h-[32px]"
-                                      title="Thực hiện trả phòng nhanh"
+                                      onClick={() => void handleQuickCheckOut(departure)}
+                                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white px-3 text-xs font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
                                     >
                                       <VsIcon name="logout" className="text-sm" />
                                       <span>Trả phòng</span>
                                     </button>
                                   ) : null}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {departuresTotalPages > 1 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-medium tabular-nums text-slate-600">
+                          {(departurePage - 1) * MOVEMENTS_PAGE_SIZE + 1}–{Math.min(departurePage * MOVEMENTS_PAGE_SIZE, departuresTotal)} / {departuresTotal} khách đi
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={departurePage <= 1 || departuresQuery.isFetching}
+                            onClick={() => setDeparturePage((p) => Math.max(1, p - 1))}
+                            aria-label="Trang trước"
+                            className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                          >
+                            <VsIcon name="chevron_left" className="text-sm" />
+                          </button>
+                          <span className="px-2 text-xs font-bold tabular-nums text-slate-700">
+                            Trang {departurePage} / {departuresTotalPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={departurePage >= departuresTotalPages || departuresQuery.isFetching}
+                            onClick={() => setDeparturePage((p) => Math.min(departuresTotalPages, p + 1))}
+                            aria-label="Trang sau"
+                            className="inline-flex h-8 min-w-[32px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+                          >
+                            <VsIcon name="chevron_right" className="text-sm" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 )
               )}
@@ -914,7 +968,7 @@ export function DailyMovementsModal({
           arrival={assigningArrival}
           hotelId={hotelId}
           rooms={rooms}
-          otherArrivals={arrivalsList.filter((a) => a.id !== assigningArrival.id && a.status !== "CHECKED_IN")}
+          otherArrivals={(pagedArrivals.length > 0 ? pagedArrivals : arrivalsList).filter((a) => a.id !== assigningArrival.id && a.status !== "CHECKED_IN")}
           onClose={() => {
             setIsAutoCheckInAfterAssign(false);
             setAssigningArrival(null);

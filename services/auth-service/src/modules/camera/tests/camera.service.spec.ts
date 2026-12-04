@@ -332,6 +332,9 @@ describe("CameraService", () => {
           lastUpdatedAt: OCCURRED_AT,
         },
         events: [],
+        total: 0,
+        page: 1,
+        limit: 20,
       };
 
       mockRepository.getEventsSummary!.mockResolvedValue(mockSummary);

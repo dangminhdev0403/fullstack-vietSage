@@ -36,6 +36,7 @@ type InHouseColumnMeta = {
 };
 
 type FrontDeskInHouseTableMeta = {
+  onOpenRoom: (room: HotelRoomSummary, trigger: HTMLElement) => void;
   hotelId: string;
   canManageKbtt: boolean;
   bcaData?: (KbttDeclarationListItem[] & { delivery?: { state: string } });
@@ -58,12 +59,15 @@ function formatDateTime(value?: string | null): string {
   }).format(date);
 }
 
-function GuestCell({ row }: CellContext<HotelRoomSummary, unknown>) {
-  const guestName = row.original.activeStay?.guestDisplayName || "Khách lưu trú";
+function GuestCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
+  const room = row.original;
+  const meta = table.options.meta as FrontDeskInHouseTableMeta | undefined;
   return (
-    <div className="font-bold text-slate-900 text-base leading-tight group-hover:text-blue-900 transition-colors">
-      {guestName}
-    </div>
+    <button type="button"
+      className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+      onClick={(event) => meta?.onOpenRoom(room, event.currentTarget)}>
+      {room.activeStay?.guestDisplayName || "Khách lưu trú"}
+    </button>
   );
 }
 
@@ -92,11 +96,6 @@ function RoomCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   );
 }
 
-function CheckInCell({ row }: CellContext<HotelRoomSummary, unknown>) {
-  const stay = row.original.activeStay;
-  return <>{formatDateTime(stay?.checkedInAt ?? stay?.plannedCheckInAt)}</>;
-}
-
 function PlannedCheckOutCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   const meta = table.options.meta as FrontDeskInHouseTableMeta | undefined;
   const stay = row.original.activeStay;
@@ -110,11 +109,6 @@ function PlannedCheckOutCell({ row, table }: CellContext<HotelRoomSummary, unkno
       {formatDateTime(stay?.plannedCheckOutAt)}
     </span>
   );
-}
-
-function OccupantsCell({ row }: CellContext<HotelRoomSummary, unknown>) {
-  const stay = row.original.activeStay;
-  return <>{`${(stay?.occupants?.length ?? 0) + 1} khách`}</>;
 }
 
 function BcaCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
@@ -155,22 +149,13 @@ function BcaCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   );
 }
 
-function DetailIndicatorCell() {
-  return (
-    <VsIcon
-      name="chevron_right"
-      className="text-xl inline-block transition-transform duration-150 group-hover:translate-x-0.5"
-    />
-  );
-}
-
 const IN_HOUSE_COLUMNS: ColumnDef<HotelRoomSummary>[] = [
   {
     id: "guest",
     header: "Khách hàng",
     meta: {
-      headerClassName: "px-4 py-3",
-      cellClassName: "px-4 py-3 align-middle",
+      headerClassName: "px-2 py-3 sm:px-4",
+      cellClassName: "px-2 py-3 sm:px-4 align-middle",
     } satisfies InHouseColumnMeta,
     cell: GuestCell,
   },
@@ -178,53 +163,25 @@ const IN_HOUSE_COLUMNS: ColumnDef<HotelRoomSummary>[] = [
     id: "room",
     header: "Phòng",
     meta: {
-      headerClassName: "px-4 py-3 whitespace-nowrap",
-      cellClassName: "px-4 py-3 align-middle whitespace-nowrap",
+      headerClassName: "px-2 py-3 sm:px-4 whitespace-nowrap",
+      cellClassName: "px-2 py-3 sm:px-4 align-middle whitespace-nowrap",
     } satisfies InHouseColumnMeta,
     cell: RoomCell,
-  },
-  {
-    id: "checkIn",
-    header: "Nhận phòng",
-    meta: {
-      headerClassName: "px-4 py-3 whitespace-nowrap",
-      cellClassName: "px-4 py-3 align-middle whitespace-nowrap text-sm font-medium text-slate-700",
-    } satisfies InHouseColumnMeta,
-    cell: CheckInCell,
   },
   {
     id: "plannedCheckOut",
     header: "Dự kiến trả",
     meta: {
-      headerClassName: "px-4 py-3 whitespace-nowrap",
-      cellClassName: "px-4 py-3 align-middle whitespace-nowrap",
+      headerClassName: "px-2 py-3 sm:px-4 whitespace-nowrap",
+      cellClassName: "px-2 py-3 sm:px-4 align-middle whitespace-nowrap",
     } satisfies InHouseColumnMeta,
     cell: PlannedCheckOutCell,
   },
   {
-    id: "occupants",
-    header: "Số khách",
-    meta: {
-      headerClassName: "px-4 py-3 whitespace-nowrap",
-      cellClassName: "px-4 py-3 align-middle whitespace-nowrap text-sm font-medium text-slate-600",
-    } satisfies InHouseColumnMeta,
-    cell: OccupantsCell,
-  },
-  {
     id: "bca",
     header: "Trạng thái BCA",
-    meta: { headerClassName: "px-4 py-3", cellClassName: "px-4 py-3 align-middle" } satisfies InHouseColumnMeta,
+    meta: { headerClassName: "px-2 py-3 sm:px-4", cellClassName: "px-2 py-3 sm:px-4 align-middle" } satisfies InHouseColumnMeta,
     cell: BcaCell,
-  },
-  {
-    id: "detailIndicator",
-    header: () => <span className="sr-only">Chi tiết</span>,
-    meta: {
-      headerClassName: "w-12 px-4 py-3 text-right",
-      cellClassName:
-        "w-12 px-4 py-3 align-middle text-right whitespace-nowrap text-slate-400 group-hover:text-blue-600 transition-colors",
-    } satisfies InHouseColumnMeta,
-    cell: DetailIndicatorCell,
   },
 ];
 
@@ -265,6 +222,10 @@ export function FrontDeskInHouseTable({
 
   const meta: FrontDeskInHouseTableMeta = useMemo(
     () => ({
+      onOpenRoom: (room, trigger) => {
+        lastFocusedTriggerRef.current = trigger;
+        setSelectedRoom(room);
+      },
       hotelId,
       canManageKbtt,
       bcaData: bca.data,
@@ -329,7 +290,7 @@ export function FrontDeskInHouseTable({
       ) : null}
       <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 shadow-2xs">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] border-collapse text-left">
+          <table className="w-full border-collapse text-left">
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr
@@ -342,7 +303,7 @@ export function FrontDeskInHouseTable({
                       <th
                         key={header.id}
                         scope="col"
-                        className={columnMeta?.headerClassName ?? "px-4 py-3"}
+                        className={columnMeta?.headerClassName ?? "px-2 py-3 sm:px-4"}
                       >
                         {header.isPlaceholder
                           ? null
@@ -355,36 +316,14 @@ export function FrontDeskInHouseTable({
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {table.getRowModel().rows.map((row) => {
-                const room = row.original;
-                const stay = room.activeStay;
-                const roomNumber = room.roomNumber || "Chưa rõ";
-                const guestName = stay?.guestDisplayName || "Khách lưu trú";
-
                 return (
-                  <tr
-                    key={row.id}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`Xem chi tiết phòng ${roomNumber} - Khách ${guestName}`}
-                    onClick={(e) => {
-                      lastFocusedTriggerRef.current = e.currentTarget;
-                      setSelectedRoom(room);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        lastFocusedTriggerRef.current = e.currentTarget;
-                        setSelectedRoom(room);
-                      }
-                    }}
-                    className="group cursor-pointer transition-colors hover:bg-blue-50/70 focus-visible:bg-blue-50/80 focus-visible:outline-none"
-                  >
+                  <tr key={row.id}>
                     {row.getVisibleCells().map((cell) => {
                       const cellMeta = cell.column.columnDef.meta as InHouseColumnMeta | undefined;
                       return (
                         <td
                           key={cell.id}
-                          className={cellMeta?.cellClassName ?? "px-4 py-3 align-middle"}
+                          className={cellMeta?.cellClassName ?? "px-2 py-3 sm:px-4 align-middle"}
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>

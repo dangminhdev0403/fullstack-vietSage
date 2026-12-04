@@ -13,7 +13,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
-import { ApiConflictResponse, ApiHeader, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiConflictResponse, ApiHeader, ApiOkResponse, ApiQuery, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { successEnvelopeSchema } from "../../../common/openapi/contract-schemas";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
@@ -47,6 +47,7 @@ import {
   hotelIdParamSchema,
   icalTokenParamSchema,
   inventoryQuerySchema,
+  otaBookingPageQuerySchema,
   updateAvailabilitySchema,
   updateRestrictionsSchema,
 } from "../domain/schemas/channel-manager.schema";
@@ -811,6 +812,46 @@ export class ChannelManagerController {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     await this.assertAccess(req, hotelId);
     return this.channexBookingIngestionService.getRecentSimulatedBookings(hotelId);
+  }
+
+  @ApiDescript("Danh sách đặt phòng OTA có tìm kiếm, lọc và phân trang")
+  @RequirePermission(["hotel.channels.view", "platform.hotels.view"])
+  @SuccessMessage("Lấy danh sách đặt phòng OTA thành công")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "channel", required: false, type: String })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["TODAY_ARRIVALS", "TODAY_DEPARTURES", "UNASSIGNED", "CONFIRMED", "CHECKED_IN", "CANCELLED"] })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema({
+      type: "object",
+      required: ["page", "limit", "total", "items", "channels", "stats"],
+      properties: {
+        page: { type: "integer" }, limit: { type: "integer" }, total: { type: "integer" },
+        items: { type: "array", items: { type: "object", additionalProperties: true } },
+        channels: { type: "array", items: { type: "string" } },
+        stats: {
+          type: "object",
+          required: ["total", "confirmed", "checkedIn", "cancelled", "arrivals", "departures", "unassigned", "revenue"],
+          properties: {
+            total: { type: "integer" }, confirmed: { type: "integer" }, checkedIn: { type: "integer" },
+            cancelled: { type: "integer" }, arrivals: { type: "integer" }, departures: { type: "integer" },
+            unassigned: { type: "integer" },
+            revenue: { type: "object", additionalProperties: { type: "number" } },
+          },
+        },
+      },
+    }, 200, "Thành công"),
+  })
+  @Get("hotels/:hotelId/channex/ota-bookings")
+  async listOtaBookings(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Query() query: unknown,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    await this.assertAccess(req, hotelId);
+    return this.channexBookingIngestionService.listOtaBookings(hotelId, parseWithZod(otaBookingPageQuerySchema, query));
   }
 
   @ApiDescript("Lấy cấu hình Channex Property của khách sạn và danh sách properties từ Channex")

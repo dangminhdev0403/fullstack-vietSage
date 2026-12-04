@@ -96,7 +96,9 @@ export class PlatformBillingController {
   @ApiOperation({ summary: "List platform billing contracts for admin" })
   async listContracts(@Query() query: unknown) {
     const parsed = parseWithZod(listContractsQuerySchema, query);
-    return this.platformBillingService.listContracts(parsed);
+    return parsed.page
+      ? this.platformBillingService.listContractsPage({ ...parsed, page: parsed.page })
+      : this.platformBillingService.listContracts(parsed);
   }
 
   @Post("contracts")
@@ -123,7 +125,9 @@ export class PlatformBillingController {
   @ApiOperation({ summary: "List all platform billing periods across contracts" })
   async listAllPeriods(@Query() query: unknown) {
     const parsed = parseWithZod(listAllPeriodsQuerySchema, query);
-    return this.platformBillingService.listAllPeriods(parsed);
+    return parsed.page
+      ? this.platformBillingService.listPeriodsPage({ ...parsed, page: parsed.page })
+      : this.platformBillingService.listAllPeriods(parsed);
   }
 
   @Post("batch-finalize")

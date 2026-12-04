@@ -346,6 +346,34 @@ export interface SimulatedBookingItem {
   segments?: SimulatedBookingSegmentItem[];
 }
 
+export type OtaBookingStatusFilter = "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
+
+export type OtaBookingPageInput = {
+  page: number;
+  limit: number;
+  q?: string;
+  channel?: string;
+  status?: OtaBookingStatusFilter;
+};
+
+export type OtaBookingPage = {
+  page: number;
+  limit: number;
+  total: number;
+  items: SimulatedBookingItem[];
+  channels: string[];
+  stats: {
+    total: number;
+    confirmed: number;
+    checkedIn: number;
+    cancelled: number;
+    arrivals: number;
+    departures: number;
+    unassigned: number;
+    revenue: Record<string, number>;
+  };
+};
+
 export interface CancelSimulatedBookingInput {
   bookingId?: string;
   reservationId?: string;

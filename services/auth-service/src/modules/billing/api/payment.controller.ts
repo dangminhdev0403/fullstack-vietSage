@@ -26,6 +26,7 @@ import {
   createBookingPaymentBodySchema,
   createPaymentSessionBodySchema,
   listCashMovementsQuerySchema,
+  listReceivablesQuerySchema,
   paymentProviderParamSchema,
   paymentWebhookBodySchema,
   transferToReceivableBodySchema,
@@ -166,6 +167,15 @@ export class PaymentController {
   @ApiDescript("Xem danh sách công nợ khách sạn")
   @ApiParam({ name: "hotelId", type: String })
   @ApiOkResponse({ description: "Danh sách HotelReceivable" })
+  @ApiQuery({ name: "status", required: false, type: String })
+  @ApiQuery({ name: "debtorType", required: false, type: String })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "includeCollections", required: false, type: Boolean })
+  @ApiQuery({ name: "stayId", required: false, type: String })
+  @ApiQuery({ name: "reservationId", required: false, type: String })
+  @ApiQuery({ name: "groupCode", required: false, type: String })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
   @Get("hotels/:hotelId/billing/receivables")
   async listReceivables(
     @Req() request: RequestWithUser,
@@ -178,7 +188,7 @@ export class PaymentController {
       request.user.userId,
       request.user.roleId,
       hotelId,
-      query,
+      parseWithZod(listReceivablesQuerySchema, query),
     );
   }
 

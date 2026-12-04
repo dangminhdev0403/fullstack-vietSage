@@ -170,6 +170,27 @@ export async function GET(request: Request) {
     }
 
     const actionParam = searchParams.get("action");
+    if (actionParam === "guideDetail" || actionParam === "tourDetail") {
+      const id = searchParams.get("id");
+      if (!id) return validationErrorResponse("Thiếu mã hồ sơ LocalMate.");
+      const data = await executeHotelOpsBackendRequest<unknown>("localmate detail", (token) =>
+        actionParam === "guideDetail" ? localMateAdminClient.getGuide(token, id) : localMateAdminClient.tourDetail(token, id));
+      return data instanceof Response ? data : successResponse(data);
+    }
+    if (actionParam === "guideDirectory" || actionParam === "tourDirectory" ||
+        actionParam === "guideDirectoryStats" || actionParam === "tourDirectoryStats") {
+      const query = new URLSearchParams(searchParams);
+      query.delete("action");
+      const data = await executeHotelOpsBackendRequest<unknown>("localmate directory", (token) => {
+        switch (actionParam) {
+          case "guideDirectory": return localMateAdminClient.guideDirectory(token, query);
+          case "tourDirectory": return localMateAdminClient.tourDirectory(token, query);
+          case "guideDirectoryStats": return localMateAdminClient.guideDirectoryStats(token);
+          case "tourDirectoryStats": return localMateAdminClient.tourDirectoryStats(token);
+        }
+      });
+      return data instanceof Response ? data : successResponse(data);
+    }
     if (actionParam === "pricingConfig") {
       const data = await executeHotelOpsBackendRequest(
         "localmate pricing config",

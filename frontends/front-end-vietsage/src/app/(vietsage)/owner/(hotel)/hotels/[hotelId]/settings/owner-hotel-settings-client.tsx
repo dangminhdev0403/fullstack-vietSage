@@ -35,6 +35,7 @@ type Props = {
   hotel: Readonly<Hotel>;
   tenantId: string | null;
   initialRooms: HotelRoomSummary[];
+  initialRoomTotal: number;
   initialCategories: HotelServiceCategory[];
   initialItems: HotelServiceItem[];
   canManageStaff: boolean;
@@ -93,6 +94,7 @@ export function OwnerHotelSettingsClient({
   hotel,
   tenantId,
   initialRooms,
+  initialRoomTotal,
   initialCategories,
   initialItems,
   canManageStaff,
@@ -161,6 +163,7 @@ export function OwnerHotelSettingsClient({
               key={hotelId}
               hotelId={hotelId}
               initialRooms={initialRooms}
+              initialTotal={initialRoomTotal}
               surfaceMode="settings"
             />
           </section>

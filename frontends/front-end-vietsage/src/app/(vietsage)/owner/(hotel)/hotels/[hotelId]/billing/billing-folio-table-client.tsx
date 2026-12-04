@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { showConfirmDialog } from "@/libs/swal";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import type { BillingPage, FolioListItem } from "@/features/billing/types/billing-contract";
+import { FOLIO_STATUSES, type BillingPage, type FolioListItem, type FolioStatus } from "@/features/billing/types/billing-contract";
 import { formatDateTime, formatMoney } from "@/features/billing/utils/money";
 import { VIETNAM_TIME_ZONE } from "@/libs/vietnam-temporal";
 
@@ -16,7 +17,7 @@ type BillingFolioTableClientProps = {
   invoiceBasePath?: string;
 };
 
-const statusLabels: Record<string, string> = {
+const statusLabels: Record<FolioStatus, string> = {
   OPEN: "Đang mở",
   CHECKOUT_PENDING: "Chờ thanh toán",
   CLOSED: "Đã thanh toán",
@@ -24,7 +25,7 @@ const statusLabels: Record<string, string> = {
 };
 
 function toDisplayStatus(status?: string) {
-  return status === "OPEN" ? "OPEN" : "CLOSED";
+  return FOLIO_STATUSES.find((value) => value === status);
 }
 
 function formatShortDate(iso?: string | null): string {
@@ -55,22 +56,18 @@ export function BillingFolioTableClient({
   const totalPages = Math.max(1, Math.ceil(totalItems / foliosPage.limit));
 
   const [selectedFolio, setSelectedFolio] = useState<FolioListItem | null>(null);
-  const [statusFilter, setStatusFilter] = useState("ALL");
-  const [query, setQuery] = useState("");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const statusFilter = toDisplayStatus(searchParams?.get("folioStatus") ?? undefined) ?? "";
+  const query = searchParams?.get("folioQuery") ?? "";
+  const billingPath = `/owner/hotels/${encodeURIComponent(hotelId)}/billing`;
 
-  const filteredFolios = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return folios.filter((folio) => {
-      const matchesStatus = statusFilter === "ALL" || toDisplayStatus(folio.status) === statusFilter;
-      const searchText = [folio.folioNumber, folio.room?.roomNumber, folio.stay?.guestNameSnapshot, folio.status]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      return matchesStatus && (!normalizedQuery || searchText.includes(normalizedQuery));
-    });
-  }, [folios, query, statusFilter]);
+  function pageHref(nextPage: number) {
+    const params = new URLSearchParams(searchParams?.toString());
+    params.set("tab", "folios");
+    params.set("folioPage", String(nextPage));
+    return `${billingPath}?${params}`;
+  }
 
   const totals = useMemo(() => {
     const serverSummary = foliosPage.summary;
@@ -149,167 +146,108 @@ export function BillingFolioTableClient({
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-slate-100 bg-white p-4 sm:p-5">
-          <label className="relative flex min-w-0 sm:min-w-[280px] flex-1 items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-sm transition-all focus-within:border-emerald-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-emerald-500/20">
-            <span className="text-slate-400">🔍</span>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Tìm kiếm mã hóa đơn, phòng, khách..."
-              className="min-w-0 flex-1 bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="text-sm font-bold text-slate-400 hover:text-slate-600"
-              >
-                ✕
-              </button>
-            ) : null}
-          </label>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              ["ALL", "Tất cả"],
-              ["OPEN", "Đang mở"],
-              ["CLOSED", "Đã phát hành/đóng"],
-            ].map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setStatusFilter(value)}
-                className={`rounded-xl px-4 py-2 text-sm font-bold whitespace-nowrap transition-all duration-150 ${
-                  statusFilter === value
-                    ? "bg-emerald-700 text-white shadow-xs"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <form
+          key={`${query}:${statusFilter}`}
+          className="flex flex-wrap items-stretch gap-3 border-b border-slate-100 bg-white p-4 sm:p-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            const next = new URLSearchParams(searchParams?.toString());
+            next.set("tab", "folios");
+            next.delete("folioPage");
+            for (const name of ["folioQuery", "folioStatus"]) {
+              const value = String(form.get(name) ?? "").trim();
+              if (value) next.set(name, value);
+              else next.delete(name);
+            }
+            router.replace(`${billingPath}?${next}`, { scroll: false });
+          }}
+        >
+          <input
+            aria-label="Mã hóa đơn, phòng hoặc khách"
+            name="folioQuery"
+            defaultValue={query}
+            maxLength={120}
+            placeholder="Mã hóa đơn, phòng hoặc khách"
+            className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-base"
+          />
+          <select
+            aria-label="Trạng thái hóa đơn"
+            name="folioStatus"
+            defaultValue={statusFilter}
+            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-base"
+          >
+            <option value="">Mọi trạng thái</option>
+            {FOLIO_STATUSES.map((value) => <option key={value} value={value}>{statusLabels[value]}</option>)}
+          </select>
+          <button type="submit" className="min-h-11 rounded-xl bg-emerald-700 px-4 text-base font-semibold text-white">
+            Tìm
+          </button>
+        </form>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-base">
-            <colgroup>
-              <col className="w-[18%]" />
-              <col className="w-[22%]" />
-              <col className="w-[18%]" />
-              <col className="w-[14%]" />
-              <col className="w-[16%]" />
-              <col className="w-[12%]" />
-            </colgroup>
+          <table className="w-full text-left text-base">
             <thead className="border-b border-slate-200/80 bg-slate-50/90 text-sm font-extrabold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300">
               <tr>
-                <th className="px-5 py-4">Mã hóa đơn</th>
-                <th className="px-5 py-4">Phòng / Khách &amp; Đặt phòng</th>
-                <th className="px-5 py-4">Người trả / Con nợ</th>
-                <th className="px-4 py-4 text-center">Trạng thái</th>
-                <th className="px-5 py-4 text-right">Tổng &amp; Đã thu</th>
-                <th className="px-4 py-4 text-center">Lưu trú / Mở</th>
+                <th scope="col" className="px-3 py-3 sm:px-5">Hóa đơn</th>
+                <th scope="col" className="hidden px-5 py-3 sm:table-cell">Phòng / Khách</th>
+                <th scope="col" className="px-3 py-3 text-center">Trạng thái</th>
+                <th scope="col" className="px-3 py-3 text-right sm:px-5">Tổng tiền</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredFolios.map((folio) => {
+              {folios.map((folio) => {
                 const paid = Number(folio.paidAmount ?? folio.invoice?.paidAmount ?? 0);
                 const balance = Number(folio.balanceAmount ?? folio.invoice?.balanceAmount ?? 0);
                 const hasDebtor = Boolean(folio.debtor);
 
                 return (
-                  <tr
-                    key={folio.id}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`Mở chi tiết hóa đơn lưu trú ${folio.folioNumber ?? folio.id}`}
-                    onClick={() => void openFolioDetail(folio)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void openFolioDetail(folio);
-                      }
-                    }}
-                    className="group cursor-pointer transition-colors duration-150 hover:bg-emerald-50/50 focus:outline-none focus-visible:bg-emerald-50/70 dark:hover:bg-slate-800/50"
-                  >
-                    <td className="px-5 py-4">
-                      <div className="font-mono font-bold text-emerald-700 text-sm sm:text-base group-hover:underline dark:text-emerald-400">
-                        {folio.folioNumber ?? folio.id}
-                      </div>
-                      {folio.invoice?.invoiceNumber && folio.invoice.invoiceNumber !== folio.folioNumber ? (
-                        <div className="text-xs text-slate-500 font-mono">
-                          HĐ: {folio.invoice.invoiceNumber}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-5 py-4 text-slate-900 dark:text-white">
-                      <div className="font-bold text-sm sm:text-base flex items-center gap-1.5">
-                        <span>Phòng {folio.room?.roomNumber ?? "-"}</span>
-                        {folio.bookingCode ? (
-                          <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-xs font-bold text-blue-700 whitespace-nowrap">
-                            #{folio.bookingCode}
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                  <tr key={folio.id} className="hover:bg-emerald-50/50 dark:hover:bg-slate-800/50">
+                    <td className="px-3 py-3 align-middle sm:px-5">
+                      <button
+                        type="button"
+                        className="min-h-11 break-all text-left font-semibold text-emerald-700 underline-offset-4 hover:underline dark:text-emerald-400"
+                        onClick={() => openFolioDetail(folio)}
+                      >
+                        {folio.folioNumber || "Chi tiết hóa đơn"}
+                      </button>
+                      <div className="text-sm text-slate-600 sm:hidden">
+                        {folio.room?.roomNumber ? `Phòng ${folio.room.roomNumber} · ` : ""}
                         {folio.stay?.guestDisplayName ?? folio.stay?.guestNameSnapshot ?? "Khách lưu trú"}
                       </div>
                     </td>
-                    <td className="px-5 py-4">
-                      {hasDebtor ? (
-                        <div>
-                          <span className="text-xs font-bold text-slate-900 dark:text-white block">
-                            {folio.debtor!.debtorName}
-                          </span>
-                          <span className="inline-flex rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-xs font-semibold text-amber-800 whitespace-nowrap mt-0.5">
-                            {folio.debtor!.debtorType === "PARTNER" ? "🏢 Đối tác/OTA" : "👤 Con nợ"}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-500 font-medium">Khách lẻ thanh toán</span>
-                      )}
+                    <td className="hidden px-5 py-3 align-middle sm:table-cell">
+                      <div className="font-semibold">Phòng {folio.room?.roomNumber ?? "—"}</div>
+                      <div className="text-sm text-slate-600 dark:text-slate-400">
+                        {folio.stay?.guestDisplayName ?? folio.stay?.guestNameSnapshot ?? "Khách lưu trú"}
+                      </div>
                     </td>
-                    <td className="px-4 py-4 text-center">
+                    <td className="px-4 py-4 text-center align-middle">
                       <StatusBadge status={folio.status} />
-                      {hasDebtor && folio.debtor!.outstandingAmount > 0 ? (
-                        <span className="text-xs font-bold text-rose-700 block mt-1 whitespace-nowrap">
-                          Nợ: {formatMoney(folio.debtor!.outstandingAmount, folio.currency)}
-                        </span>
-                      ) : null}
                     </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="font-mono text-sm sm:text-base font-black tabular-nums text-slate-900 dark:text-white">
+                    <td className="px-5 py-4 text-right align-middle">
+                      <div className="font-mono text-sm font-black tabular-nums whitespace-nowrap text-slate-900 dark:text-white">
                         {formatMoney(folio.total, folio.currency)}
                       </div>
-                      {paid > 0 ? (
-                        <div className="text-xs font-semibold text-emerald-700 whitespace-nowrap tabular-nums dark:text-emerald-400">
-                          Đã thu: {formatMoney(paid, folio.currency)}
+                      {balance > 0 ? (
+                        <div className="text-sm font-semibold tabular-nums whitespace-nowrap text-amber-700 dark:text-amber-400">
+                          {hasDebtor ? "Ghi nợ" : "Còn thiếu"}: {formatMoney(balance, folio.currency)}
+                        </div>
+                      ) : paid > 0 ? (
+                        <div className="text-sm font-semibold tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-400">
+                          Đã thu đủ
                         </div>
                       ) : null}
-                      {balance > 0 && !hasDebtor ? (
-                        <div className="text-xs font-semibold text-amber-700 whitespace-nowrap tabular-nums dark:text-amber-400">
-                          Còn thiếu: {formatMoney(balance, folio.currency)}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-4 text-center text-xs text-slate-600 dark:text-slate-400">
-                      {folio.stayDates?.checkIn ? (
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                          {formatShortDate(folio.stayDates.checkIn)} - {formatShortDate(folio.stayDates.checkOut)}
-                        </div>
-                      ) : null}
-                      <div className="text-slate-500 text-xs">
-                        {formatDateTime(folio.openedAt ?? folio.createdAt)}
-                      </div>
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {filteredFolios.length === 0 ? (
+          {folios.length === 0 ? (
             <div className="p-12 text-center text-sm text-slate-500 space-y-2">
               <div className="text-3xl">📋</div>
-              <div className="font-medium text-pretty">Không tìm thấy hóa đơn lưu trú phù hợp trong trang này.</div>
+              <div className="font-medium text-pretty">Không tìm thấy hóa đơn lưu trú phù hợp.</div>
             </div>
           ) : null}
         </div>
@@ -321,7 +259,7 @@ export function BillingFolioTableClient({
           <div className="flex items-center gap-2">
             {page > 1 ? (
               <Link
-                href={`/owner/hotels/${encodeURIComponent(hotelId)}/billing?folioPage=${page - 1}`}
+                href={pageHref(page - 1)}
                 scroll={false}
                 className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 whitespace-nowrap shadow-sm transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -334,7 +272,7 @@ export function BillingFolioTableClient({
             )}
             {page < totalPages ? (
               <Link
-                href={`/owner/hotels/${encodeURIComponent(hotelId)}/billing?folioPage=${page + 1}`}
+                href={pageHref(page + 1)}
                 scroll={false}
                 className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 whitespace-nowrap shadow-sm transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
               >
@@ -406,7 +344,7 @@ function StatusBadge({ status }: { status?: string }) {
   return (
     <span className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-sm font-bold whitespace-nowrap ${tone}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${displayStatus === "OPEN" ? "bg-emerald-600 animate-pulse" : "bg-slate-400"}`} />
-      <span>{statusLabels[displayStatus]}</span>
+      <span>{displayStatus ? statusLabels[displayStatus] : "Chưa xác định"}</span>
     </span>
   );
 }
@@ -420,6 +358,7 @@ function FolioModal({
   onClose: () => void;
   onExportOrder: () => void;
 }) {
+  const status = toDisplayStatus(folio.status);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
       <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-[2rem] bg-white shadow-2xl">
@@ -440,7 +379,11 @@ function FolioModal({
         </div>
 
         <div className="grid gap-4 p-6 md:grid-cols-3">
-          <Info label="Trạng thái" value={statusLabels[toDisplayStatus(folio.status)]} />
+          <Info label="Trạng thái" value={status ? statusLabels[status] : "Chưa xác định"} />
+          <Info label="Người trả" value={folio.debtor?.debtorName ?? folio.stay?.guestDisplayName ?? "Khách lẻ"} />
+          <Info label="Lưu trú" value={folio.stayDates?.checkIn
+            ? `${formatShortDate(folio.stayDates.checkIn)} – ${formatShortDate(folio.stayDates.checkOut)}`
+            : "—"} />
           <Info label="Mở lúc" value={formatDateTime(folio.openedAt ?? folio.createdAt)} />
           <Info label="Tổng" value={formatMoney(folio.total, folio.currency)} strong />
           <Info label="Tạm tính" value={formatMoney(folio.subtotal, folio.currency)} />

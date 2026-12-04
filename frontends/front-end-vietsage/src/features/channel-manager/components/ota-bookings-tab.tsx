@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -10,8 +10,10 @@ import {
   showSuccessAlert,
 } from "@/libs/swal";
 import { useChannex } from "../hooks/use-channel-manager";
+import { channelManagerResource } from "../api/channel-manager.resource";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import type {
+  OtaBookingStatusFilter,
   SimulatedBookingItem,
   SimulatedBookingSegmentItem,
 } from "../types/channel-manager.types";
@@ -26,14 +28,29 @@ interface OtaBookingsTabProps {
   showTechnicalTools?: boolean;
 }
 
-type StatusFilter =
-  | "ALL"
-  | "TODAY_ARRIVALS"
-  | "TODAY_DEPARTURES"
-  | "UNASSIGNED"
-  | "CONFIRMED"
-  | "CHECKED_IN"
-  | "CANCELLED";
+type StatusFilter = "ALL" | OtaBookingStatusFilter;
+
+const PAGE_SIZE = 20;
+const EMPTY_STATS = { total: 0, confirmed: 0, checkedIn: 0, cancelled: 0, arrivals: 0, departures: 0, unassigned: 0, revenue: {} as Record<string, number> };
+
+function needsCheckIn(booking: Pick<SimulatedBookingItem, "stayStatus" | "status">) {
+  return !booking.stayStatus && ["CONFIRMED", "ARRIVAL_READY"].includes(booking.status.toUpperCase());
+}
+
+function isActiveStay(booking: Pick<SimulatedBookingItem, "stayStatus" | "stayId">) {
+  return Boolean(booking.stayId && ["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(booking.stayStatus ?? ""));
+}
+
+function bookingStatus(booking: SimulatedBookingItem) {
+  const rooms = booking.segments?.length ? booking.segments : [booking];
+  const hasPending = rooms.some(needsCheckIn);
+  if (rooms.some(isActiveStay)) return hasPending ? "Đang nhận phòng" : "Đang lưu trú";
+  if (hasPending) return "Đang giữ phòng";
+  if (rooms.every((room) => room.status === "CANCELLED")) return "Đã hủy";
+  if (rooms.every((room) => room.status === "NO_SHOW")) return "Không đến";
+  if (rooms.some((room) => room.stayStatus === "CHECKED_OUT")) return "Đã trả phòng";
+  return "Đã kết thúc";
+}
 
 interface ChannelMeta {
   name: string;
@@ -122,6 +139,7 @@ function formatMoneyWithCurrency(
 ): string {
   if (amount === null || amount === undefined || isNaN(amount)) return "—";
   const curr = (currency || "VND").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(curr)) return new Intl.NumberFormat("vi-VN").format(amount) + " " + curr;
   if (curr === "VND") {
     return new Intl.NumberFormat("vi-VN", {
       style: "currency",
@@ -132,8 +150,6 @@ function formatMoneyWithCurrency(
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency: curr,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
   }).format(amount);
 }
 
@@ -142,17 +158,6 @@ function formatDate(isoStr: string | null | undefined): string {
   const [year, month, day] = isoStr.split("T")[0].split("-");
   if (!year || !month || !day) return isoStr;
   return `${day}/${month}/${year}`;
-}
-
-function calculateNights(
-  checkIn: string | null,
-  checkOut: string | null,
-): number {
-  if (!checkIn || !checkOut) return 1;
-  const start = new Date(checkIn.split("T")[0]).getTime();
-  const end = new Date(checkOut.split("T")[0]).getTime();
-  const diffDays = Math.round((end - start) / (1000 * 60 * 60 * 24));
-  return diffDays > 0 ? diffDays : 1;
 }
 
 function cleanBookingCode(
@@ -182,9 +187,6 @@ export function OtaBookingsTab({
 }: OtaBookingsTabProps) {
   const queryClient = useQueryClient();
   const {
-    simulatedBookings: rawSimulatedBookings,
-    isLoadingSimulatedBookings,
-    refreshSimulatedBookings,
     pollFeed,
     pendingModifications,
     isLoadingPendingModifications,
@@ -192,43 +194,70 @@ export function OtaBookingsTab({
     refreshPendingModifications,
     resolveModification,
   } = useChannex(hotelId, roleScope, {
-    loadSimulatedBookings: true,
+    loadSimulatedBookings: false,
     loadMappings: false,
     loadConfig: false,
     loadPendingModifications: showTechnicalTools,
   });
 
-  const simulatedBookings = useMemo(
-    () => rawSimulatedBookings ?? [],
-    [rawSimulatedBookings],
-  );
-
   const [searchQuery, setSearchQuery] = useState("");
+  const [requestSearch, setRequestSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [channelFilter, setChannelFilter] = useState<string>("ALL");
+  const [page, setPage] = useState(1);
+  const detailTrigger = useRef<HTMLElement | null>(null);
+  const detailCloseButton = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setRequestSearch(searchQuery.trim());
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [searchQuery]);
+
+  const scope = channelManagerResource.bind({ hotelId, roleScope });
+  const bookingQuery = useQuery(scope.queries.otaBookings.options({
+    page,
+    limit: PAGE_SIZE,
+    q: requestSearch || undefined,
+    channel: channelFilter === "ALL" ? undefined : channelFilter,
+    status: statusFilter === "ALL" ? undefined : statusFilter,
+  }));
+  const bookings = bookingQuery.data?.items ?? [];
+  const stats = bookingQuery.data?.stats ?? EMPTY_STATS;
+  const availableChannels = bookingQuery.data?.channels ?? [];
+  const total = bookingQuery.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const refreshSimulatedBookings = () => scope.queries.otaBookings.invalidateAll(queryClient);
+
+  function changeStatus(status: StatusFilter) {
+    setStatusFilter(status);
+    setPage(1);
+  }
+
+  useEffect(() => {
+    if (bookingQuery.data && page > totalPages) setPage(totalPages);
+  }, [bookingQuery.data, page, totalPages]);
   const [selectedBooking, setSelectedBooking] =
     useState<SimulatedBookingItem | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const isDetailOpen = selectedBooking !== null;
+  useEffect(() => {
+    if (!isDetailOpen) return;
+    detailCloseButton.current?.focus();
+    return () => detailTrigger.current?.focus();
+  }, [isDetailOpen]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [assigningBooking, setAssigningBooking] =
     useState<SimulatedBookingItem | null>(null);
   const [selectedRoomIdToAssign, setSelectedRoomIdToAssign] =
     useState<string>("");
 
-  const todayYmd = useMemo(() => {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Asia/Ho_Chi_Minh",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-  }, []);
-
   // Query available rooms for quick assignment
   const { data: availableRooms = [] } =
     useQuery({
       ...staffRoomsResource.bind({ hotelId }).queries.list.options({
         status: "AVAILABLE",
+        type: assigningBooking?.roomType ?? undefined,
         limit: 100,
       }),
       select: (data) => data.items ?? [],
@@ -245,66 +274,14 @@ export function OtaBookingsTab({
     );
   }, [assigningBooking, availableRooms]);
 
-  // Check-In Handler: Điều hướng sang màn hình Sơ đồ phòng để mở CheckInWorkspace quét CCCD chuẩn xác
   const handleFastCheckIn = async (
-    target:
-      | SimulatedBookingItem
-      | {
-          reservationId?: string;
-          roomNumber?: string | null;
-          roomId?: string | null;
-          segments?: SimulatedBookingSegmentItem[];
-        },
-    e?: React.MouseEvent,
-    segment?: SimulatedBookingSegmentItem | null,
+    booking: SimulatedBookingItem,
+    segment?: SimulatedBookingSegmentItem,
   ) => {
-    if (e) e.stopPropagation();
-    const effectiveSegment =
-      segment ||
-      (target.segments?.find(
-        (s) =>
-          s.roomNumber &&
-          (s.status || "").toUpperCase() !== "CHECKED_IN" &&
-          s.stayStatus !== "ACTIVE",
-      ) ??
-        target.segments?.[0]);
-
-    const reservationId =
-      effectiveSegment?.reservationId || target.reservationId;
-    const roomNumber = effectiveSegment?.roomNumber ?? target.roomNumber;
-    const roomId = effectiveSegment?.roomId ?? target.roomId;
-
-    if (!reservationId) return;
-
-    if (!roomNumber && !roomId) {
-      const parent =
-        simulatedBookings.find(
-          (b) =>
-            b.reservationId === reservationId ||
-            b.segments?.some((s) => s.reservationId === reservationId),
-        ) ||
-        ("bookingId" in target ? (target as SimulatedBookingItem) : undefined);
-      if (parent) {
-        const seg =
-          parent.segments?.find((s) => s.reservationId === reservationId) ||
-          effectiveSegment ||
-          parent;
-        setAssigningBooking({
-          ...parent,
-          reservationId: seg.reservationId,
-          reservationCode: seg.reservationCode,
-          roomType: seg.roomType ?? parent.roomType,
-          roomId: seg.roomId ?? null,
-          roomNumber: seg.roomNumber ?? null,
-        });
-      } else {
-        setAssigningBooking(target as SimulatedBookingItem);
-      }
-      setSelectedRoomIdToAssign("");
-      return;
-    }
-
-    const guestName = ("guestName" in target ? target.guestName : "") || "Khách";
+    const reservation = segment ?? booking;
+    if (!needsCheckIn(reservation) || !reservation.roomId) return;
+    const roomNumber = reservation.roomNumber;
+    const guestName = booking.guestName || "Khách";
     const confirm = await showConfirmDialog({
       title: "Xác nhận nhận phòng nhanh?",
       text: `Tiến hành làm thủ tục nhận phòng ${roomNumber} cho ${guestName}?`,
@@ -316,16 +293,10 @@ export function OtaBookingsTab({
     try {
       setIsProcessing(true);
       await requestInternalApiEnvelope(
-        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/stays`,
-        {
-          method: "POST",
-          body: {
-            roomId,
-            guestDisplayName: guestName,
-            plannedCheckInAt: new Date().toISOString(),
-          },
-        },
+        "/api/hotel-ops/hotels/" + encodeURIComponent(hotelId) + "/reservations/" + encodeURIComponent(reservation.reservationId) + "/check-in",
+        { method: "POST", body: { expectedRoomId: reservation.roomId } },
       );
+      setSelectedBooking(null);
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       await refreshSimulatedBookings();
       await showSuccessAlert(
@@ -420,9 +391,9 @@ export function OtaBookingsTab({
   };
 
   // Check-Out action
-  const handleCheckOut = async (b: SimulatedBookingItem, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (!b.stayId) {
+  const handleCheckOut = async (b: SimulatedBookingItem, segment?: SimulatedBookingSegmentItem) => {
+    const stay = segment ?? b;
+    if (!isActiveStay(stay) || !stay.stayId) {
       await showErrorAlert(
         "Không thể thực hiện",
         "Đơn đặt phòng này chưa có lượt lưu trú đang hoạt động để làm thủ tục trả phòng.",
@@ -431,7 +402,7 @@ export function OtaBookingsTab({
     }
     const confirm = await showConfirmDialog({
       title: "Xác nhận trả phòng?",
-      text: `Khách ${b.guestName || "khách"} (Phòng ${b.roomNumber || ""}) sẽ làm thủ tục trả phòng và hoàn tất thanh toán.`,
+      text: `Khách ${b.guestName || "khách"} (Phòng ${stay.roomNumber || ""}) sẽ làm thủ tục trả phòng và hoàn tất thanh toán.`,
       confirmText: "Xác nhận trả phòng",
       cancelText: "Hủy",
     });
@@ -440,12 +411,13 @@ export function OtaBookingsTab({
     try {
       setIsProcessing(true);
       await requestInternalApiEnvelope(
-        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/stays/${encodeURIComponent(b.stayId)}/checkout`,
+        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/stays/${encodeURIComponent(stay.stayId)}/checkout`,
         {
           method: "POST",
           body: {},
         },
       );
+      setSelectedBooking(null);
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       await refreshSimulatedBookings();
       await showSuccessAlert(
@@ -469,7 +441,7 @@ export function OtaBookingsTab({
     e?: React.MouseEvent,
   ) => {
     if (e) e.stopPropagation();
-    handleFastCheckIn(b, e);
+    void handleFastCheckIn(b);
   };
 
   // Close modal on Escape key
@@ -486,12 +458,6 @@ export function OtaBookingsTab({
     }
   }, [selectedBooking, assigningBooking]);
 
-  const handleCopy = (text: string, id: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedKey(id);
-    toast.success("Đã sao chép mã đơn vào bộ nhớ tạm");
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
 
   const handleManualDrain = async () => {
     try {
@@ -532,154 +498,6 @@ export function OtaBookingsTab({
       );
     }
   };
-
-  // Distinct channels in bookings
-  const availableChannels = useMemo(() => {
-    const set = new Set<string>();
-    for (const b of simulatedBookings) {
-      if (b.otaName) set.add(b.otaName);
-    }
-    return Array.from(set);
-  }, [simulatedBookings]);
-
-  // Operational Counters
-  const todayArrivalsCount = useMemo(() => {
-    return simulatedBookings.filter((b) => {
-      const st = (b.status || "").toUpperCase();
-      return st === "CONFIRMED" && b.checkInDate && b.checkInDate <= todayYmd;
-    }).length;
-  }, [simulatedBookings, todayYmd]);
-
-  const todayDeparturesCount = useMemo(() => {
-    return simulatedBookings.filter((b) => {
-      const st = (b.status || "").toUpperCase();
-      return (
-        (st === "CHECKED_IN" || b.stayStatus === "ACTIVE") &&
-        b.checkOutDate &&
-        b.checkOutDate <= todayYmd
-      );
-    }).length;
-  }, [simulatedBookings, todayYmd]);
-
-  const unassignedCount = useMemo(() => {
-    return simulatedBookings.filter((b) => {
-      const st = (b.status || "").toUpperCase();
-      if (st !== "CONFIRMED") return false;
-      if (b.segments && b.segments.length > 0) {
-        return b.segments.some((s) => !s.roomNumber && !s.roomId);
-      }
-      return !b.roomNumber;
-    }).length;
-  }, [simulatedBookings]);
-
-  // Filtered bookings
-  const filteredBookings = useMemo(() => {
-    return simulatedBookings.filter((b) => {
-      const normStatus = (b.status || "").toUpperCase();
-      if (statusFilter === "TODAY_ARRIVALS") {
-        if (
-          normStatus !== "CONFIRMED" ||
-          !b.checkInDate ||
-          b.checkInDate > todayYmd
-        ) {
-          return false;
-        }
-      } else if (statusFilter === "TODAY_DEPARTURES") {
-        if (
-          (normStatus !== "CHECKED_IN" && b.stayStatus !== "ACTIVE") ||
-          !b.checkOutDate ||
-          b.checkOutDate > todayYmd
-        ) {
-          return false;
-        }
-      } else if (statusFilter === "UNASSIGNED") {
-        if (normStatus !== "CONFIRMED") return false;
-        if (b.segments && b.segments.length > 0) {
-          if (!b.segments.some((s) => !s.roomNumber && !s.roomId)) return false;
-        } else if (Boolean(b.roomNumber)) {
-          return false;
-        }
-      } else if (statusFilter === "CONFIRMED") {
-        if (normStatus !== "CONFIRMED") return false;
-      } else if (statusFilter === "CHECKED_IN") {
-        if (normStatus !== "CHECKED_IN" && b.stayStatus !== "ACTIVE")
-          return false;
-      } else if (statusFilter === "CANCELLED") {
-        if (normStatus !== "CANCELLED") return false;
-      }
-
-      if (channelFilter !== "ALL") {
-        if (b.otaName !== channelFilter) return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const matchesCode = (b.reservationCode || "").toLowerCase().includes(q);
-        const matchesOtaCode = (b.otaReservationCode || "")
-          .toLowerCase()
-          .includes(q);
-        const matchesGuest = (b.guestName || "").toLowerCase().includes(q);
-        const matchesPhone = (b.guestPhone || "").toLowerCase().includes(q);
-        const matchesRoom = (b.roomNumber || "").toLowerCase().includes(q);
-        const matchesType = (b.roomType || "").toLowerCase().includes(q);
-        const matchesSegmentCode = b.segments?.some((s) =>
-          (s.reservationCode || "").toLowerCase().includes(q),
-        );
-        const matchesSegmentRoom = b.segments?.some((s) =>
-          (s.roomNumber || "").toLowerCase().includes(q),
-        );
-        const matchesSegmentType = b.segments?.some((s) =>
-          (s.roomType || "").toLowerCase().includes(q),
-        );
-        const matchesGroup = (b.groupCode || "").toLowerCase().includes(q);
-        if (
-          !matchesCode &&
-          !matchesOtaCode &&
-          !matchesGuest &&
-          !matchesPhone &&
-          !matchesRoom &&
-          !matchesType &&
-          !matchesSegmentCode &&
-          !matchesSegmentRoom &&
-          !matchesSegmentType &&
-          !matchesGroup
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [simulatedBookings, statusFilter, channelFilter, searchQuery, todayYmd]);
-
-  // Metric stats
-  const stats = useMemo(() => {
-    let confirmedCount = 0;
-    let cancelledCount = 0;
-    let checkedInCount = 0;
-    let totalRevenueVnd = 0;
-    let totalRevenueGbp = 0;
-
-    for (const b of simulatedBookings) {
-      const st = (b.status || "").toUpperCase();
-      if (st === "CONFIRMED") confirmedCount++;
-      else if (st === "CANCELLED") cancelledCount++;
-      else if (st === "CHECKED_IN") checkedInCount++;
-
-      if (st !== "CANCELLED" && b.amount) {
-        const curr = (b.currency || "VND").toUpperCase();
-        if (curr === "GBP") totalRevenueGbp += b.amount;
-        else totalRevenueVnd += b.amount;
-      }
-    }
-
-    return {
-      total: simulatedBookings.length,
-      confirmed: confirmedCount,
-      cancelled: cancelledCount,
-      checkedIn: checkedInCount,
-      revenueVnd: totalRevenueVnd,
-      revenueGbp: totalRevenueGbp,
-    };
-  }, [simulatedBookings]);
 
   return (
     <div className="space-y-5">
@@ -811,28 +629,11 @@ export function OtaBookingsTab({
             <VsIcon name="payments" className="text-lg text-amber-600" />
           </div>
           <div className="mt-2">
-            {stats.revenueGbp > 0 && (
-              <p className="text-2xl font-extrabold text-amber-950">
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "GBP",
-                }).format(stats.revenueGbp)}
+            {Object.keys(stats.revenue).length > 0 ? Object.entries(stats.revenue).map(([currency, amount]) => (
+              <p key={currency} className="text-base font-semibold text-amber-950">
+                {formatMoneyWithCurrency(amount, currency)}
               </p>
-            )}
-            {stats.revenueVnd > 0 && (
-              <p
-                className={`${stats.revenueGbp > 0 ? "text-sm text-amber-800 font-semibold" : "text-2xl font-extrabold text-amber-950"}`}
-              >
-                {new Intl.NumberFormat("vi-VN", {
-                  style: "currency",
-                  currency: "VND",
-                  maximumFractionDigits: 0,
-                }).format(stats.revenueVnd)}
-              </p>
-            )}
-            {stats.revenueGbp === 0 && stats.revenueVnd === 0 && (
-              <p className="text-2xl font-extrabold text-amber-950">0 ₫</p>
-            )}
+            )) : <p className="text-base font-semibold text-amber-950">—</p>}
           </div>
         </div>
       </div>
@@ -872,19 +673,19 @@ export function OtaBookingsTab({
             <div className="inline-flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
               <button
                 type="button"
-                onClick={() => setStatusFilter("ALL")}
+                onClick={() => changeStatus("ALL")}
                 className={`min-h-11 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   statusFilter === "ALL"
                     ? "bg-white text-slate-900 shadow-2xs font-bold"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                Tất cả ({simulatedBookings.length})
+                Tất cả ({stats.total})
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("TODAY_ARRIVALS")}
+                onClick={() => changeStatus("TODAY_ARRIVALS")}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   statusFilter === "TODAY_ARRIVALS"
                     ? "bg-emerald-700 text-white shadow-2xs font-bold"
@@ -896,13 +697,13 @@ export function OtaBookingsTab({
                 <span
                   className={`rounded-full px-1.5 py-0.2 text-xs ${statusFilter === "TODAY_ARRIVALS" ? "bg-white text-emerald-800 font-black" : "bg-emerald-100 text-emerald-800 font-bold"}`}
                 >
-                  {todayArrivalsCount}
+                  {stats.arrivals}
                 </span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("TODAY_DEPARTURES")}
+                onClick={() => changeStatus("TODAY_DEPARTURES")}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   statusFilter === "TODAY_DEPARTURES"
                     ? "bg-blue-700 text-white shadow-2xs font-bold"
@@ -914,14 +715,14 @@ export function OtaBookingsTab({
                 <span
                   className={`rounded-full px-1.5 py-0.2 text-xs ${statusFilter === "TODAY_DEPARTURES" ? "bg-white text-blue-800 font-black" : "bg-blue-100 text-blue-800 font-bold"}`}
                 >
-                  {todayDeparturesCount}
+                  {stats.departures}
                 </span>
               </button>
 
-              {unassignedCount > 0 && (
+              {stats.unassigned > 0 && (
                 <button
                   type="button"
-                  onClick={() => setStatusFilter("UNASSIGNED")}
+                  onClick={() => changeStatus("UNASSIGNED")}
                   className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                     statusFilter === "UNASSIGNED"
                       ? "bg-amber-600 text-white shadow-2xs font-bold"
@@ -933,14 +734,14 @@ export function OtaBookingsTab({
                   <span
                     className={`rounded-full px-1.5 py-0.2 text-xs ${statusFilter === "UNASSIGNED" ? "bg-white text-amber-800 font-black" : "bg-amber-100 text-amber-800 font-bold"}`}
                   >
-                    {unassignedCount}
+                    {stats.unassigned}
                   </span>
                 </button>
               )}
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("CONFIRMED")}
+                onClick={() => changeStatus("CONFIRMED")}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   statusFilter === "CONFIRMED"
                     ? "bg-white text-emerald-800 shadow-2xs font-bold"
@@ -953,7 +754,7 @@ export function OtaBookingsTab({
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("CANCELLED")}
+                onClick={() => changeStatus("CANCELLED")}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   statusFilter === "CANCELLED"
                     ? "bg-white text-rose-800 shadow-2xs font-bold"
@@ -967,7 +768,7 @@ export function OtaBookingsTab({
               {stats.checkedIn > 0 && (
                 <button
                   type="button"
-                  onClick={() => setStatusFilter("CHECKED_IN")}
+                  onClick={() => changeStatus("CHECKED_IN")}
                   className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                     statusFilter === "CHECKED_IN"
                       ? "bg-white text-blue-800 shadow-2xs font-bold"
@@ -984,7 +785,8 @@ export function OtaBookingsTab({
             {availableChannels.length > 1 && (
               <select
                 value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
+                aria-label="Lọc kênh OTA"
+                onChange={(e) => { setChannelFilter(e.target.value); setPage(1); }}
                 className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 cursor-pointer"
               >
                 <option value="ALL">Mọi kênh OTA</option>
@@ -999,293 +801,78 @@ export function OtaBookingsTab({
         </div>
       </div>
 
-      {/* Main Table */}
-      <div className="overflow-hidden rounded-2xl border border-[#e5ddcd] bg-white shadow-xs">
-        {isLoadingSimulatedBookings ? (
-          <div className="py-20 text-center text-sm text-slate-500">
-            <span className="inline-block h-7 w-7 animate-spin rounded-full border-3 border-blue-600 border-t-transparent" />
-            <p className="mt-3 font-semibold text-slate-700">
-              Đang tải danh sách đơn đặt phòng OTA...
-            </p>
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        {bookingQuery.isPending ? (
+          <p role="status" className="p-8 text-center text-slate-600">Đang tải đơn đặt phòng OTA…</p>
+        ) : bookingQuery.isError ? (
+          <div role="alert" className="p-6 text-center text-slate-800">
+            <p>Không tải được đơn đặt phòng OTA.</p>
+            <button type="button" className="min-h-11 font-semibold text-blue-800 underline" onClick={() => void bookingQuery.refetch()}>
+              Thử lại
+            </button>
           </div>
-        ) : filteredBookings.length === 0 ? (
-          <div className="py-20 text-center">
-            <span className="text-4xl text-slate-300">📭</span>
-            <p className="mt-3 text-base font-bold text-slate-800">
-              Không tìm thấy đơn đặt phòng nào
-            </p>
-            <p className="mt-1 text-sm text-slate-500 max-w-sm mx-auto">
-              {searchQuery || statusFilter !== "ALL" || channelFilter !== "ALL"
-                ? "Thử bỏ bộ lọc hoặc từ khóa tìm kiếm để xem tất cả đơn."
-                : "Chưa có đơn đặt phòng nào từ OTA được tiếp nhận vào khách sạn này."}
-            </p>
-          </div>
+        ) : bookings.length === 0 ? (
+          <p className="p-8 text-center text-slate-600">Không tìm thấy đơn đặt phòng phù hợp.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-500">
+              <thead className="bg-slate-50 text-sm text-slate-700">
                 <tr>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Kênh & Mã đơn</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Khách hàng</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Phòng gán</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Lịch lưu trú</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Tổng tiền</th>
-                  <th className="py-3.5 px-4 text-center whitespace-nowrap">Trạng thái</th>
-                  <th className="py-3.5 px-4 text-right whitespace-nowrap">Tác vụ</th>
+                  <th scope="col" className="px-2 py-3 sm:px-4">Khách / Đơn OTA</th>
+                  <th scope="col" className="hidden px-4 py-3 md:table-cell">Lịch lưu trú</th>
+                  <th scope="col" className="hidden px-4 py-3 sm:table-cell">Phòng</th>
+                  <th scope="col" className="px-2 py-3 sm:px-4">Trạng thái</th>
+                  <th scope="col" className="px-2 py-3 text-right sm:px-4">Tác vụ</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredBookings.map((b) => {
-                  const isCancelled =
-                    (b.status || "").toUpperCase() === "CANCELLED";
-                  const isCheckedIn =
-                    (b.status || "").toUpperCase() === "CHECKED_IN";
-                  const channel = getChannelMeta(b.otaName);
-                  const nights = calculateNights(b.checkInDate, b.checkOutDate);
-                  const unassignedSegment = b.segments?.find(
-                    (s) => !s.roomNumber && !s.roomId,
-                  );
-                  const readyToCheckInSegment =
-                    b.segments?.find(
-                      (s) =>
-                        s.roomNumber &&
-                        (s.status || "").toUpperCase() !== "CHECKED_IN" &&
-                        s.stayStatus !== "ACTIVE",
-                    ) || b.segments?.[0];
-                  const cleanCode = cleanBookingCode(
-                    b.otaReservationCode || b.reservationCode,
-                    b.otaName,
-                  );
-                  const assignedRooms = b.segments?.length
-                    ? b.segments
-                        .map((s) => s.roomNumber)
-                        .filter((r): r is string => Boolean(r))
-                    : b.roomNumber
-                      ? [b.roomNumber]
-                      : [];
-                  const totalRoomsCount =
-                    b.totalSegments ?? b.segments?.length ?? 1;
-
+              <tbody className="divide-y divide-slate-200">
+                {bookings.map((booking) => {
+                  const segments = booking.segments?.length ? booking.segments : [booking];
+                  const unassigned = segments.find((segment) => needsCheckIn(segment) && !segment.roomId);
+                  const ready = segments.find((segment) => needsCheckIn(segment) && segment.roomId);
+                  const active = segments.find(isActiveStay);
+                  const totalRooms = booking.totalSegments ?? segments.length;
+                  const assigned = booking.assignedCount ?? segments.filter((segment) => segment.roomId || segment.roomNumber).length;
+                  const dates = [booking.checkInDate, booking.checkOutDate].map(formatDate).join(" – ");
+                  const rooms = totalRooms > 1
+                    ? assigned + "/" + totalRooms + " đã gán"
+                    : booking.roomNumber ? "P." + booking.roomNumber : "Chưa gán";
+                  const action = unassigned
+                    ? { label: "Xếp phòng", run: () => handleOpenAssignModalForSegment(booking, "bookingId" in unassigned ? undefined : unassigned) }
+                    : ready
+                      ? { label: "Nhận phòng", run: () => void handleFastCheckIn(booking, "bookingId" in ready ? undefined : ready) }
+                      : active
+                        ? { label: "Trả phòng", run: () => void handleCheckOut(booking, "bookingId" in active ? undefined : active) }
+                        : null;
                   return (
-                    <tr
-                      key={`booking-${b.bookingId}-${b.reservationId}`}
-                      onClick={() => setSelectedBooking(b)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setSelectedBooking(b);
-                        }
-                      }}
-                      className={`group cursor-pointer transition-colors duration-150 ${
-                        isCancelled
-                          ? "bg-slate-50/50 hover:bg-slate-100/70 text-slate-500"
-                          : "hover:bg-amber-50/25"
-                      }`}
-                      title="Nhấp vào đơn để xem thông tin chi tiết"
-                    >
-                      {/* Column 1: Kênh & Mã đơn */}
-                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
-                        <div className="flex items-center gap-2.5">
-                          {/* Channel Badge / Logo */}
-                          <div
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-bold text-xs shadow-2xs ${channel.bgColor} ${channel.textColor}`}
-                            title={channel.name}
-                          >
-                            {channel.tag}
-                          </div>
-
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-800">
-                              {channel.name}
-                            </div>
-                            <div className="flex items-center gap-1 font-mono text-xs font-semibold text-slate-600">
-                              <span>{cleanCode}</span>
-                              <button
-                                type="button"
-                                aria-label={`Sao chép mã đơn ${b.reservationCode}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCopy(cleanCode, b.bookingId);
-                                }}
-                                className="inline-flex h-5 w-5 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-blue-600 transition cursor-pointer"
-                                title="Sao chép mã đơn"
-                              >
-                                {copiedKey === b.bookingId ? (
-                                  <span className="text-emerald-600 font-bold text-xs">
-                                    ✓
-                                  </span>
-                                ) : (
-                                  <VsIcon
-                                    name="content_copy"
-                                    className="text-xs"
-                                  />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Column 2: Khách hàng */}
-                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
-                          {b.guestName}
-                        </div>
-                        {b.guestPhone ? (
-                          <div className="mt-0.5 flex items-center gap-1 text-xs font-mono text-slate-500">
-                            <VsIcon
-                              name="call"
-                              className="text-xs text-slate-400"
-                            />
-                            <span>{b.guestPhone}</span>
-                          </div>
-                        ) : (
-                          <div className="mt-0.5 text-xs text-slate-400 italic">
-                            Chưa có SĐT
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Column 3: Phòng gán */}
-                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
-                        {assignedRooms.length === 0 ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-xs font-bold text-amber-800 whitespace-nowrap">
-                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                            Chưa gán
-                          </span>
-                        ) : assignedRooms.length === 1 && totalRoomsCount === 1 ? (
-                          <span className="inline-flex items-center gap-1.5 font-bold text-sm text-slate-900 whitespace-nowrap">
-                            <VsIcon
-                              name="meeting_room"
-                              className="text-base text-slate-400"
-                            />
-                            Phòng {assignedRooms[0]}
-                          </span>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {assignedRooms.map((r, i) => (
-                              <span
-                                key={i}
-                                className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-bold text-slate-800 whitespace-nowrap"
-                              >
-                                P.{r}
-                              </span>
-                            ))}
-                            {assignedRooms.length < totalRoomsCount && (
-                              <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
-                                +{totalRoomsCount - assignedRooms.length} chưa gán
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Column 4: Lịch lưu trú */}
-                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
-                        <div className="text-sm font-semibold text-slate-900">
-                          {formatDate(b.checkInDate)} →{" "}
-                          {formatDate(b.checkOutDate)}
-                        </div>
-                        <div className="mt-0.5">
-                          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
-                            {nights} đêm
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Column 5: Tổng tiền */}
-                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
-                        <div className="text-sm font-bold text-slate-900">
-                          {formatMoneyWithCurrency(b.amount, b.currency)}
-                        </div>
-                      </td>
-
-                      {/* Column 6: Trạng thái */}
-                      <td className="py-3.5 px-4 text-center align-middle whitespace-nowrap">
-                        {isCancelled ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 border border-rose-200 px-3 py-1 text-xs font-bold text-rose-700 whitespace-nowrap">
-                            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                            <span>Đã hủy</span>
-                          </span>
-                        ) : isCheckedIn ? (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-blue-700 whitespace-nowrap">
-                            <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                            <span>Đã nhận phòng</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700 whitespace-nowrap">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>Đang giữ phòng</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Column 7: Tác vụ */}
-                      <td className="py-3.5 px-4 text-right align-middle whitespace-nowrap">
-                        <div
-                          className="flex items-center justify-end gap-1.5"
-                          onClick={(e) => e.stopPropagation()}
+                    <tr key={booking.bookingId}>
+                      <td className="px-2 py-2 align-top sm:px-4">
+                        <button
+                          type="button"
+                          className="min-h-11 max-w-full break-words text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+                          onClick={(event) => {
+                            detailTrigger.current = event.currentTarget;
+                            setSelectedBooking(booking);
+                          }}
                         >
-                          {!isCancelled &&
-                            !isCheckedIn &&
-                            unassignedSegment && (
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenAssignModalForSegment(
-                                    b,
-                                    unassignedSegment,
-                                  );
-                                }}
-                                className="inline-flex min-h-9 items-center rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-amber-700 active:scale-95 transition cursor-pointer whitespace-nowrap"
-                              >
-                                Xếp phòng
-                              </button>
-                            )}
-                          {!isCancelled &&
-                            !isCheckedIn &&
-                            !unassignedSegment && (
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={(e) =>
-                                  void handleFastCheckIn(
-                                    b,
-                                    e,
-                                    readyToCheckInSegment,
-                                  )
-                                }
-                                className="inline-flex min-h-9 items-center rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-800 active:scale-95 transition cursor-pointer whitespace-nowrap"
-                              >
-                                Nhận phòng
-                              </button>
-                            )}
-                          {isCheckedIn && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleCheckOut(b, e)}
-                              className="inline-flex min-h-9 items-center rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-800 active:scale-95 transition cursor-pointer whitespace-nowrap"
-                            >
-                              Trả phòng
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            aria-label={`Xem chi tiết đơn ${b.reservationCode}`}
-                            onClick={() => setSelectedBooking(b)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
-                            title="Xem chi tiết"
-                          >
-                            <VsIcon
-                              name="chevron_right"
-                              className="text-lg inline-block"
-                            />
+                          {booking.guestName}
+                        </button>
+                        <span className="block break-all text-sm text-slate-600">
+                          {getChannelMeta(booking.otaName).name} · {cleanBookingCode(booking.otaReservationCode || booking.reservationCode, booking.otaName)}
+                        </span>
+                        <span className="block text-sm text-slate-600 md:hidden">{dates}</span>
+                        <span className="block text-sm text-slate-600 sm:hidden">{rooms}</span>
+                      </td>
+                      <td className="hidden px-4 py-2 md:table-cell">{dates}</td>
+                      <td className="hidden px-4 py-2 sm:table-cell">{rooms}</td>
+                      <td className="px-2 py-2 text-sm font-semibold sm:px-4">{bookingStatus(booking)}</td>
+                      <td className="px-2 py-2 text-right sm:px-4">
+                        {action ? (
+                          <button type="button" disabled={isProcessing} onClick={action.run}
+                            className="min-h-11 rounded-lg bg-blue-700 px-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-50 sm:px-3">
+                            {action.label}
                           </button>
-                        </div>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -1294,6 +881,15 @@ export function OtaBookingsTab({
             </table>
           </div>
         )}
+        {bookingQuery.data && totalPages > 1 ? (
+          <nav aria-label="Phân trang đơn đặt phòng OTA" className="flex flex-wrap items-center justify-center gap-3 border-t border-slate-200 px-3 py-2 text-sm">
+            <button type="button" disabled={page <= 1 || bookingQuery.isFetching} onClick={() => setPage(page - 1)}
+              className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold disabled:opacity-50">Trang trước</button>
+            <span>Trang {page} / {totalPages} · {total} đơn</span>
+            <button type="button" disabled={page >= totalPages || bookingQuery.isFetching} onClick={() => setPage(page + 1)}
+              className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold disabled:opacity-50">Trang sau</button>
+          </nav>
+        ) : null}
       </div>
 
       {/* Booking Detail Modal */}
@@ -1303,7 +899,11 @@ export function OtaBookingsTab({
           onClick={() => setSelectedBooking(null)}
         >
           <div
-            className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chi tiết đơn OTA"
+            onKeyDown={(event) => { if (event.key === "Escape") setSelectedBooking(null); }}
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -1329,6 +929,7 @@ export function OtaBookingsTab({
                 </div>
               </div>
               <button
+                ref={detailCloseButton}
                 type="button"
                 aria-label="Đóng chi tiết đơn"
                 onClick={() => setSelectedBooking(null)}
@@ -1409,17 +1010,7 @@ export function OtaBookingsTab({
                     Trạng thái phòng
                   </span>
                   <p className="font-bold mt-1 text-sm">
-                    {(selectedBooking.status || "").toUpperCase() ===
-                    "CANCELLED" ? (
-                      <span className="text-rose-600">
-                        Đã giải phóng về kho trống
-                      </span>
-                    ) : (selectedBooking.status || "").toUpperCase() ===
-                      "CHECKED_IN" ? (
-                      <span className="text-blue-600">Đang lưu trú</span>
-                    ) : (
-                      <span className="text-emerald-600">Đang giữ chỗ</span>
-                    )}
+                    {bookingStatus(selectedBooking)}
                   </p>
                 </div>
               </div>
@@ -1456,21 +1047,9 @@ export function OtaBookingsTab({
 
                     <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                       {selectedBooking.segments.map((seg, sIdx) => {
-                        const isSegCancelled =
-                          (
-                            seg.status ||
-                            selectedBooking.status ||
-                            ""
-                          ).toUpperCase() === "CANCELLED";
-                        const isSegCheckedIn =
-                          (seg.status || "").toUpperCase() === "CHECKED_IN" ||
-                          seg.stayStatus === "ACTIVE";
-                        const isSegConfirmed =
-                          (
-                            seg.status ||
-                            selectedBooking.status ||
-                            ""
-                          ).toUpperCase() === "CONFIRMED";
+                        const isSegCancelled = seg.status === "CANCELLED";
+                        const isSegCheckedIn = isActiveStay(seg);
+                        const isSegConfirmed = needsCheckIn(seg);
                         const segModalKey = `modal-seg-${selectedBooking.bookingId}-${seg.reservationId || sIdx}`;
 
                         return (
@@ -1553,25 +1132,18 @@ export function OtaBookingsTab({
                                     Xếp phòng
                                   </button>
                                 )}
-                              {!isSegCancelled &&
-                                seg.roomNumber &&
-                                !isSegCheckedIn &&
-                                isSegConfirmed && (
-                                  <button
-                                    type="button"
-                                    disabled={isProcessing}
-                                    onClick={(e) =>
-                                      void handleFastCheckIn(
-                                        selectedBooking,
-                                        e,
-                                        seg,
-                                      )
-                                    }
-                                    className="inline-flex items-center rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-800 active:scale-95 transition cursor-pointer"
-                                  >
-                                    Nhận phòng
-                                  </button>
-                                )}
+                              {seg.roomId && isSegConfirmed ? (
+                                <button type="button" disabled={isProcessing} onClick={() => void handleFastCheckIn(selectedBooking, seg)}
+                                  className="min-h-11 rounded-lg bg-emerald-700 px-2 font-semibold text-white hover:bg-emerald-800">
+                                  Nhận phòng
+                                </button>
+                              ) : null}
+                              {isSegCheckedIn ? (
+                                <button type="button" disabled={isProcessing} onClick={() => void handleCheckOut(selectedBooking, seg)}
+                                  className="min-h-11 rounded-lg bg-rose-700 px-2 font-semibold text-white hover:bg-rose-800">
+                                  Trả phòng
+                                </button>
+                              ) : null}
                             </div>
                           </div>
                         );
@@ -1617,81 +1189,25 @@ export function OtaBookingsTab({
             {/* Modal Actions */}
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-4">
               <div className="flex flex-wrap items-center gap-2">
-                {(() => {
-                  const isBookingCancelled =
-                    (selectedBooking.status || "").toUpperCase() ===
-                    "CANCELLED";
-                  const isBookingCheckedIn =
-                    (selectedBooking.status || "").toUpperCase() ===
-                    "CHECKED_IN";
-                  const unassignedSeg = selectedBooking.segments?.find(
-                    (s) => !s.roomNumber && !s.roomId,
-                  );
-                  const readyToCheckInSeg =
-                    selectedBooking.segments?.find(
-                      (s) =>
-                        s.roomNumber &&
-                        (s.status || "").toUpperCase() !== "CHECKED_IN" &&
-                        s.stayStatus !== "ACTIVE",
-                    ) || selectedBooking.segments?.[0];
-
-                  if (isBookingCancelled) return null;
-
-                  return (
-                    <>
-                      {unassignedSeg && (
-                        <button
-                          type="button"
-                          disabled={isProcessing}
-                          onClick={() =>
-                            handleOpenAssignModalForSegment(
-                              selectedBooking,
-                              unassignedSeg,
-                            )
-                          }
-                          className="inline-flex items-center rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-amber-700 active:scale-95 transition cursor-pointer"
-                        >
-                          Xếp phòng
-                        </button>
-                      )}
-
-                      {!unassignedSeg && !isBookingCheckedIn && (
-                        <button
-                          type="button"
-                          disabled={isProcessing}
-                          onClick={(e) =>
-                            void handleFastCheckIn(
-                              selectedBooking,
-                              e,
-                              readyToCheckInSeg,
-                            )
-                          }
-                          className="inline-flex items-center rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-emerald-800 active:scale-95 transition cursor-pointer"
-                        >
-                          Nhận phòng
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenRegistration(selectedBooking)}
-                        className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
-                      >
-                        Đăng ký CCCD
-                      </button>
-
-                      {isBookingCheckedIn && (
-                        <button
-                          type="button"
-                          onClick={(e) => handleCheckOut(selectedBooking, e)}
-                          className="inline-flex items-center rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-rose-800 active:scale-95 transition cursor-pointer"
-                        >
-                          Trả phòng
-                        </button>
-                      )}
-                    </>
-                  );
-                })()}
+                {!selectedBooking.segments?.length && needsCheckIn(selectedBooking) ? (
+                  <button type="button" disabled={isProcessing}
+                    onClick={() => selectedBooking.roomId ? void handleFastCheckIn(selectedBooking) : handleOpenAssignModalForSegment(selectedBooking)}
+                    className="min-h-11 rounded-lg bg-blue-700 px-3 font-semibold text-white hover:bg-blue-800">
+                    {selectedBooking.roomId ? "Nhận phòng" : "Xếp phòng"}
+                  </button>
+                ) : null}
+                {!selectedBooking.segments?.length && isActiveStay(selectedBooking) ? (
+                  <button type="button" disabled={isProcessing} onClick={() => void handleCheckOut(selectedBooking)}
+                    className="min-h-11 rounded-lg bg-rose-700 px-3 font-semibold text-white hover:bg-rose-800">
+                    Trả phòng
+                  </button>
+                ) : null}
+                {(selectedBooking.segments?.length ? selectedBooking.segments : [selectedBooking]).some(needsCheckIn) ? (
+                  <button type="button" onClick={() => handleOpenRegistration(selectedBooking)}
+                    className="min-h-11 rounded-lg border border-slate-300 px-3 font-semibold text-slate-800">
+                    Đăng ký CCCD
+                  </button>
+                ) : null}
               </div>
 
               <button

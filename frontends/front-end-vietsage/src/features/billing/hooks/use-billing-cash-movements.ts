@@ -3,18 +3,11 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
-import type { CashMovementsResponse } from "@/features/billing/types/billing-contract";
+import type { CashMovementsQuery, CashMovementsResponse } from "@/features/billing/types/billing-contract";
 
 export interface UseBillingCashMovementsOptions {
   hotelId: string;
-  query?: {
-    from?: string;
-    to?: string;
-    paymentMethod?: string;
-    destinationAccount?: string;
-    movementType?: string;
-    q?: string;
-  };
+  query?: CashMovementsQuery;
   enabled?: boolean;
 }
 

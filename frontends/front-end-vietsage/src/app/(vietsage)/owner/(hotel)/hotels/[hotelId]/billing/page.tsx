@@ -1,12 +1,13 @@
 import { auth } from "@/auth";
 import { billingService } from "@/features/billing/service/billing-service-instance";
+import { FOLIO_STATUSES } from "@/features/billing/types/billing-contract";
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 
 import { BillingTabSwitcher } from "./billing-tab-switcher";
 
 type PageProps = {
   params: Promise<{ hotelId: string }>;
-  searchParams?: Promise<{ folioPage?: string; tab?: string }>;
+  searchParams?: Promise<{ folioPage?: string; folioQuery?: string; folioStatus?: string; tab?: string }>;
 };
 
 export const dynamic = "force-dynamic";
@@ -15,14 +16,16 @@ export default async function OwnerBillingPage({ params, searchParams }: PagePro
   const { hotelId } = await Promise.resolve(params);
   const resolvedSearchParams = searchParams ? await Promise.resolve(searchParams) : {};
   const rawPage = parseInt(resolvedSearchParams.folioPage ?? "1", 10);
-  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const q = resolvedSearchParams.folioQuery?.trim().slice(0, 120) || undefined;
+  const exactStatus = FOLIO_STATUSES.find((status) => status === resolvedSearchParams.folioStatus);
 
   const session = await auth();
   const callbackUrl = `/owner/hotels/${hotelId}/billing` as const;
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
 
   const foliosPage = await authorizedApi("list billing folios", (accessToken) =>
-    billingService.listFolios(hotelId, { query: { page, limit: 20 }, accessToken }),
+    billingService.listFolios(hotelId, { query: { page, limit: 20, q, exactStatus }, accessToken }),
   );
 
   return (

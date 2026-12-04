@@ -14,6 +14,7 @@ import type {
   HotelDashboard,
   HotelGuestRequest,
   HotelArrival,
+  HotelArrivalGroup,
   HotelOpsPage,
   HotelRoomSummary,
   HotelRoomType,
@@ -26,10 +27,12 @@ import type {
   ListHotelRoomsQuery,
   ListHotelArrivalsQuery,
   ListHotelRequestsQuery,
+  ListStayDeparturesQuery,
   ListServiceCategoriesQuery,
   ListServiceItemsQuery,
   StaffRequestListItem,
   StaffRequestSummaryResponse,
+  StayDeparture,
   UpdateHotelRequestAssignmentInput,
   UpdateHotelRequestStatusInput,
   UpdateHotelRoomInput,
@@ -252,6 +255,35 @@ export class HotelOpsService {
       accessTokenExpiresAt: options.accessTokenExpiresAt,
     });
     return unwrapApiEnvelope<HousekeepingTask>(payload).data;
+  }
+
+  async listDepartures(hotelId: string, options: { query: ListStayDeparturesQuery } & AuthRequestOptions) {
+    const payload = await this.httpClient.request<unknown>({
+      method: "GET", path: hotelPath(hotelId, "/stay-departures"), query: options.query,
+      accessToken: options.accessToken, accessTokenExpiresAt: options.accessTokenExpiresAt,
+    });
+    return unwrapApiEnvelope<HotelOpsPage<StayDeparture>>(payload).data;
+  }
+
+  async getDepartureRoom(hotelId: string, stayId: string, accessToken: string) {
+    const payload = await this.httpClient.request<unknown>({
+      method: "GET", path: hotelPath(hotelId, `/stay-departures/${encodeURIComponent(stayId)}/room`), accessToken,
+    });
+    return unwrapApiEnvelope<HotelRoomSummary>(payload).data;
+  }
+
+  async listArrivalGroups(
+    hotelId: string,
+    options: { query: Omit<ListHotelArrivalsQuery, "view" | "includeOverdue"> } & AuthRequestOptions,
+  ): Promise<HotelOpsPage<HotelArrivalGroup>> {
+    const payload = await this.httpClient.request<unknown>({
+      method: "GET",
+      path: hotelPath(hotelId, "/arrival-groups"),
+      query: options.query as HttpQuery,
+      accessToken: options.accessToken,
+      accessTokenExpiresAt: options.accessTokenExpiresAt,
+    });
+    return unwrapApiEnvelope<HotelOpsPage<HotelArrivalGroup>>(payload).data;
   }
 
   async listArrivals(
@@ -1284,6 +1316,16 @@ export class HotelOpsService {
       method: "GET",
       path: hotelPath(hotelId, "/billing/receivables"),
       query,
+      accessToken: options.accessToken,
+      accessTokenExpiresAt: options.accessTokenExpiresAt,
+    });
+    return unwrapApiEnvelope<unknown>(payload).data;
+  }
+
+  async getReceivable(hotelId: string, receivableId: string, options: AuthRequestOptions = {}): Promise<unknown> {
+    const payload = await this.httpClient.request<unknown>({
+      method: "GET",
+      path: hotelPath(hotelId, `/billing/receivables/${encodeURIComponent(receivableId)}`),
       accessToken: options.accessToken,
       accessTokenExpiresAt: options.accessTokenExpiresAt,
     });

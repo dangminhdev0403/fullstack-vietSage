@@ -48,6 +48,7 @@ export default async function OwnerHotelRoomsPage({ params }: PageProps) {
     <OwnerRoomsClient
       hotelId={hotelId}
       initialRooms={roomsPage.items}
+      initialTotal={roomsPage.total}
       initialTypes={roomsPage.types}
       initialFloors={roomsPage.floors}
     />

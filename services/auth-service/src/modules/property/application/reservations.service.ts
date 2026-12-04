@@ -295,6 +295,35 @@ export class ReservationsService {
     });
   }
 
+  async listArrivalGroups(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    query: ListArrivalsQueryInput,
+  ) {
+    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const timezone = resolveTimeZone(scope.hotel.timezone);
+    const rows = await this.reservationsRepository.listArrivalGroups({
+      hotelId,
+      roomId: scope.allowedRoomId ?? undefined,
+      roomIds: scope.allowedRoomIds ?? undefined,
+      from: query.from ? getBusinessDateRange(toYmd(query.from, timezone), timezone).start : undefined,
+      to: query.to ? getBusinessDateRange(toYmd(query.to, timezone), timezone).start : undefined,
+      q: query.q,
+      ...(query.groupStatus ? { groupStatus: query.groupStatus } : {}),
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    const items = rows.flatMap(({ total: _total, groupCode, ...row }) =>
+      groupCode === null ? [] : [{ groupCode, leadGuestName: row.leadGuestName, totalRooms: row.totalRooms,
+        checkedInRooms: row.checkedInRooms, arrivingRooms: row.arrivingRooms,
+        unassignedRoomCount: row.unassignedRoomCount, earliestCheckInAt: row.earliestCheckInAt,
+        latestCheckOutAt: row.latestCheckOutAt }]);
+    return { page, limit, total: rows[0]?.total ?? 0, items };
+  }
+
   async listArrivals(
     actorUserId: string,
     activeRoleId: string,
@@ -327,6 +356,7 @@ export class ReservationsService {
       roomIds: scope.allowedRoomIds ?? undefined,
       q: query.q,
       view: query.view,
+      ...(query.arrivalStatus ? { arrivalStatus: query.arrivalStatus } : {}),
     });
     const items = rawItems.map((r: any) => {
       let roomSubtotal = 0;

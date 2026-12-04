@@ -283,62 +283,52 @@ describe("Camera inventory and room assignments", () => {
     ]);
   });
 
-  it("collapses legacy same-day duplicate rows and computes accurate filtered stats", async () => {
-    const rawEvents = [
-      {
+  it("returns the authoritative counts and a bounded newest-first journal page", async () => {
+    const latestEventAt = new Date("2026-11-30T05:00:00.000Z");
+    const queryRaw = jest.fn().mockResolvedValue([{
+      inTotal: 0n,
+      outTotal: 0n,
+      appearanceTotal: 5004n,
+      checkedInCount: 3000n,
+      notCheckedInCount: 2003n,
+      areaCount: 1n,
+      latestEventAt,
+      total: 53n,
+      events: [{
         id: "row-1",
         eventId: "evt-1",
         cameraId: "cam-phone",
-        occurredAt: new Date("2026-11-30T04:25:10.000Z"),
+        cameraName: "Cam Phone",
+        occurredAt: "2026-11-30T04:25:10+00:00",
         direction: CameraDirection.APPEARANCE,
         delta: 1,
         occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN,
-        roomId: "room-200",
-        room: { id: "room-200", roomNumber: "200", code: "200" },
-        hotelCamera: { id: "hc-1", name: "Cam Phone", code: "cam-phone", zone: null },
-        guestStay: null,
-      },
-      {
-        id: "row-2",
-        eventId: "evt-2",
-        cameraId: "cam-phone",
-        occurredAt: new Date("2026-11-30T04:48:23.000Z"),
-        direction: CameraDirection.APPEARANCE,
-        delta: 1,
-        occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN,
-        roomId: "room-200",
-        room: { id: "room-200", roomNumber: "200", code: "200" },
-        hotelCamera: { id: "hc-1", name: "Cam Phone", code: "cam-phone", zone: null },
-        guestStay: null,
-      },
-      {
-        id: "row-3",
-        eventId: "evt-3",
-        cameraId: "cam-lobby",
-        occurredAt: new Date("2026-11-30T05:00:00.000Z"),
-        direction: CameraDirection.APPEARANCE,
-        delta: 1,
-        occupancyAtEvent: CameraOccupancyStatus.AREA,
-        roomId: null,
-        room: null,
-        hotelCamera: { id: "hc-2", name: "Cam Sảnh", code: "cam-lobby", zone: "LOBBY" },
-        guestStay: null,
-      },
-    ];
-    const findMany = jest.fn().mockResolvedValue(rawEvents);
+        roomNumber: "200",
+        guestName: null,
+        reservationCode: null,
+      }],
+    }]);
     const repository = new CameraRepository({
-      hotel: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Ho_Chi_Minh" }) },
-      cameraEvent: { findMany },
+      $queryRaw: queryRaw,
+      hotel: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Saigon" }) },
       hotelCamera: { findMany: jest.fn().mockResolvedValue([]) },
       biometricWorkstation: { findFirst: jest.fn().mockResolvedValue(null) },
     } as unknown as PrismaService);
 
-    const summary = await repository.getEventsSummary("hotel-a", { limit: 50 });
+    const summary = await repository.getEventsSummary("hotel-a", {
+      page: 2,
+      limit: 20,
+      eventOccupancy: CameraOccupancyStatus.NOT_CHECKED_IN,
+      q: "phòng 200",
+    });
 
-    expect(summary.events).toHaveLength(2);
-    expect(summary.events.map((e) => e.eventId)).toEqual(["evt-3", "evt-1"]);
-    expect(summary.stats.notCheckedInCount).toBe(1);
-    expect(summary.stats.areaCount).toBe(1);
-    expect(summary.stats.totalEvents).toBe(2);
+    expect(summary).toMatchObject({ total: 53, page: 2, limit: 20 });
+    expect(summary.events[0]).toMatchObject({ eventId: "evt-1", occurredAt: "2026-11-30T04:25:10.000Z" });
+    expect(summary.stats.totalEvents).toBe(5004);
+    expect(summary.stats.lastUpdatedAt).toBe(latestEventAt.toISOString());
+    expect(queryRaw).toHaveBeenCalledWith(expect.objectContaining({
+      sql: expect.stringContaining('ORDER BY "occurredAt" DESC, id DESC'),
+      values: ["Asia/Ho_Chi_Minh", "hotel-a", "NOT_CHECKED_IN", "phòng 200", 20, 20],
+    }));
   });
 });

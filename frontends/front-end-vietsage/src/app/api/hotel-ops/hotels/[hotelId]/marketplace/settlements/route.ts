@@ -6,8 +6,15 @@ type Params = { params: Promise<{ hotelId: string }> };
 
 export async function GET(request: Request, { params }: Params) {
   const { hotelId } = await params;
-  const status = new URL(request.url).searchParams.get("status") ?? undefined;
+  const query = new URL(request.url).searchParams;
+  const status = query.get("status") ?? undefined;
   try {
+    if (query.has("page")) {
+      const page = await executeHotelOpsBackendRequest("hotel partner settlement page", (token) =>
+        servicePortalClient.hotelPartnerSettlementsPage(token, hotelId, query),
+      );
+      return page instanceof Response ? page : successResponse(page);
+    }
     const data = await executeHotelOpsBackendRequest("hotel partner settlements", (token) =>
       servicePortalClient.hotelPartnerSettlements(token, hotelId, status),
     );

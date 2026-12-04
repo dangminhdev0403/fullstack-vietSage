@@ -221,11 +221,14 @@ export class KbttController {
   @ApiOperation({ summary: "Reconcile in-house guests against BOTH BCA sources; provider failures suspend the session, retry reads twice 10 seconds apart, then clear and revoke it; never logs in or imports guests" })
   @ApiQuery({ name: "localOnly", required: false, enum: ["true", "false"], description: "Immediate local guest preview; never contacts BCA" })
   @ApiQuery({ name: "force", required: false, enum: ["true", "false"], description: "Refresh BOTH provider groups; concurrent calls share the same read" })
+  @ApiQuery({ name: "summary", required: false, enum: ["true", "false"], description: "Omit declaration drafts from the returned list" })
   @ApiOkResponse({ schema: successEnvelopeSchema(kbttReconciliationOpenApiSchema, 200, "Thành công") })
-  getReconciliation(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string, @Query() query?: unknown) {
+  async getReconciliation(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string, @Query() query?: unknown) {
     const options = parseWithZod(kbttReconciliationQuerySchema, query ?? {});
     if (!this.reconciliation) throw new ServiceUnavailableException("Đối soát BCA chưa sẵn sàng.");
-    return this.reconciliation.get(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), options.force, options.localOnly);
+    const result = await this.reconciliation.get(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), options.force, options.localOnly);
+    if (!options.summary) return result;
+    return { ...result, items: result.items.map((row) => ({ ...row, draftPayload: null })) };
   }
 
   @Get("daily-movements")

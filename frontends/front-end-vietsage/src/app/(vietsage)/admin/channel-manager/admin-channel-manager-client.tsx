@@ -172,59 +172,6 @@ export function AdminChannelManagerClient({
     }
   };
 
-  // Issue description
-  const renderIssueDescription = (item: AdminChannelOverviewItem) => {
-    if (!item.primaryIssueCode) {
-      return (
-        <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-1.5 text-xs whitespace-nowrap">
-          <VsIcon name="check_circle" className="text-sm text-emerald-600 shrink-0" />
-          <span className="text-emerald-900 font-bold">Bình thường</span>
-        </div>
-      );
-    }
-
-    const label = PRIMARY_ISSUE_LABELS[item.primaryIssueCode] || item.primaryIssueCode;
-
-    switch (item.primaryIssueCode) {
-      case "PROPERTY_MISSING":
-        return (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-xs text-amber-900 whitespace-nowrap">
-            <VsIcon name="warning" className="text-sm text-amber-600 shrink-0" />
-            <span className="font-bold">{label}</span>
-          </div>
-        );
-      case "MAPPING_INCOMPLETE":
-        return (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-blue-200/80 bg-blue-50/70 px-3 py-1.5 text-xs text-blue-900 whitespace-nowrap">
-            <VsIcon name="sync_alt" className="text-sm text-blue-600 shrink-0" />
-            <span className="font-bold">{label}</span>
-          </div>
-        );
-      case "RECONCILIATION_REQUIRED":
-        return (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-orange-200/80 bg-orange-50/70 px-3 py-1.5 text-xs text-orange-900 whitespace-nowrap">
-            <VsIcon name="receipt_long" className="text-sm text-orange-600 shrink-0" />
-            <span className="font-bold">{label}</span>
-          </div>
-        );
-      case "SYNC_FAILED":
-        return (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-1.5 text-xs text-rose-900 whitespace-nowrap">
-            <VsIcon name="error" className="text-sm text-rose-600 shrink-0" />
-            <span className="font-bold">{label}</span>
-          </div>
-        );
-      case "CONNECTION_INTERRUPTED":
-      default:
-        return (
-          <div className="inline-flex items-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-3 py-1.5 text-xs text-rose-900 whitespace-nowrap">
-            <VsIcon name="bolt" className="text-sm text-rose-600 shrink-0" />
-            <span className="font-bold">{label}</span>
-          </div>
-        );
-    }
-  };
-
   // -------------------------------------------------------------
   // DRILL-DOWN VIEW (when a hotel is selected)
   // -------------------------------------------------------------
@@ -949,125 +896,42 @@ export function AdminChannelManagerClient({
           </div>
         )}
 
-        {/* Populated Table */}
         {!isLoading && !isError && items.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-[#17201b]">
-              <thead className="border-b border-[#e5dcd0] bg-[#f8f5ee] text-xs font-bold uppercase tracking-[0.1em] text-[#69726b]">
-                <tr>
-                  <th scope="col" className="px-6 py-4">
-                    Khách sạn
-                  </th>
-                  <th scope="col" className="px-5 py-4">
-                    Chủ sở hữu
-                  </th>
-                  <th scope="col" className="px-5 py-4">
-                    Trạng thái kết nối
-                  </th>
-                  <th scope="col" className="px-5 py-4">
-                    Tình trạng đồng bộ / Cảnh báo
-                  </th>
-                  <th scope="col" className="px-5 py-4">
-                    Đồng bộ gần nhất
-                  </th>
-                  <th scope="col" className="px-6 py-4 text-right">
-                    Thao tác
-                  </th>
+          <table className="w-full table-fixed text-left text-sm text-[#17201b]">
+            <thead className="border-b border-[#e5dcd0] bg-[#f8f5ee] text-[#384d42]">
+              <tr>
+                <th scope="col" className="px-3 py-3 sm:px-5">Khách sạn</th>
+                <th scope="col" className="w-[52%] px-3 py-3 sm:w-[45%] sm:px-5">Kết nối</th>
+                <th scope="col" className="hidden w-32 px-4 py-3 md:table-cell">Đồng bộ gần nhất</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#f0eae0]">
+              {items.map((item) => (
+                <tr key={item.hotelId} className="align-middle hover:bg-[#fcfaf7]">
+                  <td className="break-words px-3 py-2 sm:px-5">
+                    <button type="button" onClick={() => handleOpenHotel(item, "OVERVIEW")}
+                      className="min-h-11 rounded-md text-left font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
+                      {item.hotelName}
+                    </button>
+                    <p className="text-sm text-[#485951]">{item.hotelCode}</p>
+                  </td>
+                  <td className="px-3 py-2 sm:px-5">
+                    {renderStateBadge(item.state)}
+                    {item.primaryIssueCode ? (
+                      <p className="mt-1 text-sm text-[#485951]">{PRIMARY_ISSUE_LABELS[item.primaryIssueCode] || item.primaryIssueCode}</p>
+                    ) : null}
+                    {item.state !== "ACTIVE" || item.primaryIssueCode ? (
+                      <button type="button" onClick={() => handleOpenHotel(item)}
+                        className="min-h-11 rounded-md text-left font-semibold text-[#24473d] hover:underline focus-visible:outline-2">
+                        {getPrimaryActionLabel(item.state, item.primaryIssueCode)}
+                      </button>
+                    ) : null}
+                  </td>
+                  <td className="hidden px-4 py-2 tabular-nums md:table-cell">{formatLastSyncText(item.lastSyncAt)}</td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[#f0eae0]">
-                {items.map((item) => {
-                  const actionLabel = getPrimaryActionLabel(
-                    item.state,
-                    item.primaryIssueCode,
-                  );
-
-                  const sync = formatLastSync(item.lastSyncAt);
-
-                  return (
-                    <tr
-                      key={item.hotelId}
-                      className="group transition-colors hover:bg-[#fcfaf7]"
-                    >
-                      <td className="px-6 py-4.5 align-middle">
-                        <div className="flex items-center gap-3.5">
-                          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#24473d] text-[#e8b363] shadow-xs ring-2 ring-[#e8b363]/30">
-                            <VsIcon name="hotel" className="text-lg" />
-                          </div>
-                          <div>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenHotel(item, "OVERVIEW")}
-                              className="text-left font-bold text-sm text-[#17201b] transition-colors hover:text-[#24473d] focus:outline-none focus:underline"
-                            >
-                              {item.hotelName}
-                            </button>
-                            <div className="mt-0.5">
-                              <span className="inline-block font-mono text-xs font-semibold text-[#69726b] bg-[#f4ede2] px-2 py-0.5 rounded-md">
-                                {item.hotelCode}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-5 py-4.5 align-middle">
-                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] px-3 py-1.5 text-xs font-semibold text-[#17201b]">
-                          <VsIcon name="apartment" className="text-sm text-[#8b948d]" />
-                          <span>{formatTenantName(item.tenantName)}</span>
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4.5 align-middle">
-                        {renderStateBadge(item.state)}
-                      </td>
-
-                      <td className="px-5 py-4.5 align-middle">
-                        {renderIssueDescription(item)}
-                      </td>
-
-                      <td className="px-5 py-4.5 align-middle">
-                        {!sync ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-[#8b948d] italic">
-                            <VsIcon name="schedule" className="text-xs" />
-                            <span>Chưa đồng bộ</span>
-                          </span>
-                        ) : (
-                          <div className="flex items-center gap-2 text-xs">
-                            <VsIcon name="schedule" className="text-sm text-[#8b948d] shrink-0" />
-                            <div>
-                              <p className="font-bold text-[#17201b]">{sync.time}</p>
-                              <p className="text-xs text-[#69726b]">{sync.date}</p>
-                            </div>
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="px-6 py-4.5 text-right align-middle">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenHotel(item)}
-                          className={`min-h-10 inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all shadow-xs hover:scale-102 focus:outline-none focus:ring-2 focus:ring-[#24473d]/30 ${
-                            actionLabel === "Liên kết Channex"
-                              ? "bg-[#24473d] text-[#fff8e8] hover:bg-[#1a352d]"
-                              : "border border-[#24473d]/25 bg-[#24473d]/5 text-[#24473d] hover:bg-[#24473d] hover:text-[#fff8e8]"
-                          }`}
-                        >
-                          <span>{actionLabel}</span>
-                          <VsIcon
-                            name="arrow_forward"
-                            className={`text-xs ${
-                              actionLabel === "Liên kết Channex" ? "text-[#e8b363]" : ""
-                            }`}
-                          />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         )}
 
         {/* Pagination Bar */}

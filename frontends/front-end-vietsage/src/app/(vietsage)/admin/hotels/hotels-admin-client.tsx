@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { AdminDirectoryPager } from "../_components/admin-directory-pager";
 import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import {
   showConfirmDialog,
@@ -23,6 +25,9 @@ type HotelsAdminClientProps = {
   initialHotels: Hotel[];
   initialTenantOwners: TenantOwner[];
   total: number;
+  page: number;
+  limit: number;
+  search: string;
   canManageFeatures?: boolean;
 };
 
@@ -194,9 +199,8 @@ async function confirmHotelSave(mode: FormMode, hotelName: string, tenantName: s
   return result.isConfirmed;
 }
 
-export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, canManageFeatures = false }: HotelsAdminClientProps) {
-  const [hotels, setHotels] = useState(initialHotels);
-  const [query, setQuery] = useState("");
+export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, page, limit, search, canManageFeatures = false }: HotelsAdminClientProps) {
+  const router = useRouter();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
   const [activeTab, setActiveTab] = useState<HotelDialogTab>("basic");
@@ -214,23 +218,6 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
 
   const tenantOptions = useMemo(() => buildTenantOptions(initialTenantOwners), [initialTenantOwners]);
   const hasTenantOptions = tenantOptions.length > 0;
-
-  const filteredHotels = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) {
-      return hotels;
-    }
-
-    return hotels.filter((hotel) =>
-      [hotel.name, hotel.code ?? "", tenantLabel(hotel.tenantId, tenantOptions)]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedQuery),
-    );
-  }, [hotels, query, tenantOptions]);
-
-  const activeCount = hotels.filter((hotel) => hotel.status === "ACTIVE" || !hotel.status).length;
-  const tenantCount = tenantOptions.length;
 
   function openCreateDialog() {
     if (formMode === "create" && !hasTenantOptions) {
@@ -353,7 +340,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
 
     try {
       setIsSaving(true);
-      const saved =
+      await (
         formMode === "create"
           ? await requestJson<Hotel>("/api/admin/hotels", {
               method: "POST",
@@ -374,12 +361,8 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
                 ...(form.longitude ? { longitude: Number(form.longitude) } : {}),
                 ...(form.locationAccuracyMeters ? { locationAccuracyMeters: Number(form.locationAccuracyMeters) } : {}),
                 ...(form.locationSource ? { locationSource: form.locationSource } : {}),
-            });
-
-      setHotels((current) => {
-        const exists = current.some((hotel) => hotel.id === saved.id);
-        return exists ? current.map((hotel) => (hotel.id === saved.id ? saved : hotel)) : [saved, ...current];
-      });
+            }));
+      router.refresh();
       setIsDialogOpen(false);
       setFormMode("create");
       setActiveTab("basic");
@@ -404,26 +387,6 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
 
   return (
     <div className="space-y-6">
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[
-          { label: "Tổng khách sạn", value: total || hotels.length, icon: "hotel" },
-          { label: "Đang vận hành", value: activeCount, icon: "verified_user" },
-          { label: "Tổ chức khả dụng", value: tenantCount, icon: "domain" },
-        ].map((metric) => (
-          <article key={metric.label} className="rounded-xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-6">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-[var(--on-surface-variant)]">{metric.label}</p>
-                <p className="mt-3 text-4xl font-semibold text-[var(--primary)]">{metric.value}</p>
-              </div>
-              <span className="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-[var(--secondary-container)] text-[var(--on-secondary-container)]">
-                <VsIcon name={metric.icon} className="text-[24px]" />
-              </span>
-            </div>
-          </article>
-        ))}
-      </section>
-
       {!hasTenantOptions ? (
         <section className="rounded-xl border border-dashed border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-5 text-sm text-[var(--on-surface-variant)]">
           Cần có ít nhất một tổ chức hợp lệ trước khi tạo khách sạn. Tạo đối tác khách sạn ở mục Quản lý chủ sở hữu để thiết lập tổ chức trước.
@@ -432,16 +395,17 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
 
       <section className="rounded-[1.4rem] border border-[#e8dfd1] bg-white/90 p-5 shadow-[0_16px_40px_rgba(23,32,27,0.05)] backdrop-blur-md">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 min-w-[200px]">
+          <form action="/admin/hotels" className="relative flex-1 min-w-[200px]">
             <VsIcon name="search" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8b948d]" />
             <input
               type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              name="q"
+              defaultValue={search}
+              aria-label="Tìm khách sạn"
               placeholder="Tìm theo khách sạn, mã, tổ chức..."
               className="w-full rounded-xl border border-[#e2d7c5] bg-[#faf6ef] pl-11 pr-4 py-3 text-sm font-semibold text-[#17201b] outline-none transition-all focus:border-[#24473d] focus:bg-white focus:ring-2 focus:ring-[#24473d]/20"
             />
-          </div>
+          </form>
           <button
             type="button"
             onClick={openCreateDialog}
@@ -454,74 +418,37 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
         </div>
       </section>
 
-      <section className="overflow-hidden rounded-[1.6rem] border border-[#e8dfd1] bg-white/95 shadow-[0_16px_45px_rgba(23,32,27,0.06)] backdrop-blur-md">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <colgroup>
-              <col className="w-[35%]" />
-              <col className="w-[27%]" />
-              <col className="w-[19%]" />
-              <col className="w-[19%]" />
-            </colgroup>
-            <thead className="border-b border-[#e5dcd0] bg-[#f6f1e7]/90 text-xs font-semibold uppercase tracking-[0.1em] text-[#69726b]">
-              <tr>
-                <th className="px-6 py-4 font-semibold">Khách sạn</th>
-                <th className="px-6 py-4 font-semibold">Tổ chức</th>
-                <th className="px-6 py-4 text-center font-semibold">Trạng thái</th>
-                <th className="px-6 py-4 text-center font-semibold">Cập nhật</th>
-
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#f2ebd9]">
-              {filteredHotels.map((hotel) => (
-                <tr
-                  key={hotel.id}
-                  onClick={() => void openEditDialog(hotel)}
-                  className="group cursor-pointer transition-colors hover:bg-[#fcf8f2]"
-                >
-                  <td className="px-6 py-4.5 align-middle">
-                    <div className="flex items-center gap-3">
-                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#24473d] text-[#e8b363] shadow-xs ring-2 ring-[#e8b363]/30">
-                        <VsIcon name="hotel" className="text-lg" />
-                      </div>
-                      <div>
-                        <p className="font-semibold text-[#17201b] group-hover:text-[#24473d] transition-colors">{hotel.name}</p>
-                        <p className="text-xs font-medium text-[#69726b]">{hotel.code || "Chưa có mã"}</p>
-                      </div>
-                    </div>
+      <section className="rounded-xl border border-[var(--outline-variant)] bg-white">
+        <table className="w-full table-fixed text-left text-sm">
+          <thead className="border-b bg-[var(--surface-container-low)]">
+            <tr>
+              <th scope="col" className="w-[70%] px-3 py-3 sm:w-auto">Khách sạn</th>
+              <th scope="col" className="hidden px-3 py-3 sm:table-cell">Tổ chức</th>
+              <th scope="col" className="px-3 py-3">Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {initialHotels.map((hotel) => {
+              const organization = hotel.tenant
+                ? formatTenantDisplayName(hotel.tenant.name, hotel.tenant.code)
+                : tenantLabel(hotel.tenantId, tenantOptions);
+              return (
+                <tr key={hotel.id}>
+                  <td className="px-3 py-2">
+                    <button type="button" disabled={loadingHotelId === hotel.id} className="min-h-11 text-left font-semibold text-[var(--primary)] hover:underline break-words" onClick={() => void openEditDialog(hotel)}>
+                      {hotel.name}
+                    </button>
+                    <p className="break-words text-sm text-[var(--on-surface-variant)]">{hotel.code}{hotel.code ? <span className="sm:hidden"> · </span> : null}<span className="sm:hidden">{organization}</span></p>
                   </td>
-                  <td className="px-6 py-4.5 align-middle">
-                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] px-3 py-1.5 font-sans text-xs font-medium text-[#17201b]">
-                      <VsIcon name="domain" className="text-[#24473d]" />
-                      {hotel.tenant ? formatTenantDisplayName(hotel.tenant.name, hotel.tenant.code) : tenantLabel(hotel.tenantId, tenantOptions)}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4.5 align-middle">
-                    <div className="flex items-center justify-center">
-                      {(hotel.status ?? "ACTIVE") === "ACTIVE" ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cbe5d8] bg-[#ecf7f1] px-3.5 py-1 text-xs font-semibold text-[#1a5d3f]">
-                        <span className="h-2 w-2 rounded-full bg-[#1a5d3f] animate-pulse"></span>
-                        Hoạt động
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e2dad0] bg-[#f5efe8] px-3.5 py-1 text-xs font-semibold text-[#6b6660]">
-                        <span className="h-2 w-2 rounded-full bg-[#8c857d]"></span>
-                        Tạm ngưng
-                      </span>
-                    )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4.5 align-middle text-center text-xs font-medium text-[#69726b]">{formatDate(hotel.updatedAt ?? hotel.createdAt)}</td>
+                  <td className="hidden break-words px-3 py-2 sm:table-cell">{organization}</td>
+                  <td className="px-3 py-2 font-semibold">{(hotel.status ?? "ACTIVE") === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"}</td>
                 </tr>
-              ))}
-              {filteredHotels.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-6 py-12 text-center text-sm font-semibold text-[#6d756e]">Chưa có khách sạn phù hợp.</td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+              );
+            })}
+            {initialHotels.length === 0 && <tr><td colSpan={3} className="p-8 text-center">Chưa có khách sạn phù hợp.</td></tr>}
+          </tbody>
+        </table>
+        <AdminDirectoryPager path="/admin/hotels" page={page} limit={limit} total={total} search={search} />
       </section>
 
       {isDialogOpen ? (
@@ -550,6 +477,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, c
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
                         {editingHotel.name}
                       </span>
+                      <span>Cập nhật {formatDate(editingHotel.updatedAt ?? editingHotel.createdAt)}</span>
                       {editingHotel.code ? (
                         <span className="whitespace-nowrap rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {editingHotel.code}

@@ -377,6 +377,59 @@ export class ReservationsController {
   }
 
   @RequirePermission("hotel.reservations.view")
+  @SuccessMessage("Lấy danh sách đoàn khách thành công")
+  @ApiDescript("Tóm tắt đặt phòng theo đoàn trong phạm vi phòng được phân quyền")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiQuery({ name: "from", required: false, type: String })
+  @ApiQuery({ name: "to", required: false, type: String })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "groupStatus", required: false, enum: ["ready", "partial", "completed"] })
+  @ApiOkResponse({
+    schema: {
+      type: "object",
+      required: ["page", "limit", "total", "items"],
+      properties: {
+        page: { type: "integer" },
+        limit: { type: "integer" },
+        total: { type: "integer" },
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["groupCode", "leadGuestName", "totalRooms", "checkedInRooms", "arrivingRooms",
+              "unassignedRoomCount", "earliestCheckInAt", "latestCheckOutAt"],
+            properties: {
+              groupCode: { type: "string" },
+              leadGuestName: { type: "string" },
+              totalRooms: { type: "integer" },
+              checkedInRooms: { type: "integer" },
+              arrivingRooms: { type: "integer" },
+              unassignedRoomCount: { type: "integer" },
+              earliestCheckInAt: { type: "string", format: "date-time" },
+              latestCheckOutAt: { type: "string", format: "date-time" },
+            },
+          },
+        },
+      },
+    },
+  })
+  @Get(":hotelId/arrival-groups")
+  async listArrivalGroups(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Query() query: unknown,
+  ) {
+    return this.reservationsService.listArrivalGroups(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelIdParam),
+      parseWithZod(listArrivalsQuerySchema, query),
+    );
+  }
+
+  @RequirePermission("hotel.reservations.view")
   @SuccessMessage("Lấy danh sách khách đặt trước thành công")
   @ApiDescript("Danh sách khách đặt trước theo khoảng thời gian")
   @ApiParam({ name: "hotelId", type: String })
@@ -384,6 +437,7 @@ export class ReservationsController {
   @ApiQuery({ name: "to", required: false, type: String })
   @ApiQuery({ name: "view", required: false, enum: ["bookings", "individual-bookings", "group-bookings"], description: "Danh sách đặt phòng mọi trạng thái. individual-bookings chỉ lấy khách lẻ (groupCode null), group-bookings chỉ lấy thành viên đoàn." })
   @ApiQuery({ name: "includeOverdue", required: false, type: Boolean })
+  @ApiQuery({ name: "arrivalStatus", required: false, enum: ["assigned", "unassigned", "checked_in"] })
   @ApiQuery({ name: "page", required: false, type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "q", required: false, type: String })

@@ -1,6 +1,7 @@
 import { unwrapApiEnvelope } from "@/core/http/api-envelope";
 import { HttpClient } from "@/core/http/http-client";
 import type { HotelMarketplaceOrder, LocalPartner, LocalPartnerCategory, LocalPartnerInput, LocalPartnerStatus, NearbyServiceProvider } from "../types/local-partners-contract";
+import type { MarketplacePage } from "@/features/marketplace/types/marketplace-contract";
 
 export class LocalPartnersClientService {
   constructor(private readonly http: HttpClient) {}
@@ -19,6 +20,16 @@ export class LocalPartnersClientService {
 
   async marketplaceOrders(hotelId: string, accessToken: string): Promise<HotelMarketplaceOrder[]> {
     return unwrapApiEnvelope<HotelMarketplaceOrder[]>(await this.http.request<unknown>({ method: "GET", path: `/hotels/${encodeURIComponent(hotelId)}/marketplace/orders`, accessToken })).data;
+  }
+
+  async marketplaceOrderPage(hotelId: string, query: Record<string, string>, accessToken: string) {
+    const response = await this.http.request<unknown>({
+      method: "GET",
+      path: `/hotels/${encodeURIComponent(hotelId)}/marketplace/orders`,
+      accessToken,
+      query,
+    });
+    return unwrapApiEnvelope<MarketplacePage<HotelMarketplaceOrder>>(response).data;
   }
 
   async acknowledgeOrder(hotelId: string, orderId: string, accessToken: string): Promise<HotelMarketplaceOrder> {

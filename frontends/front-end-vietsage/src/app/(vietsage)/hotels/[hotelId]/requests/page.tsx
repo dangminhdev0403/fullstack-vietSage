@@ -1,4 +1,4 @@
-import { normalizeDayFilter } from "@/features/hotel-ops/utils/request-date-filter";
+import { normalizeDayFilter, parseRequestPage, parseRequestSort } from "@/features/hotel-ops/utils/request-date-filter";
 import { auth } from "@/auth";
 
 import { notFound } from "next/navigation";
@@ -41,9 +41,10 @@ export default async function HotelRequestsPage({ params, searchParams }: Reques
   }
 
   const query: ListHotelRequestsQuery = {
-    page: 1,
-    limit: 100,
-    q: getFirst(resolvedSearchParams.q),
+    page: parseRequestPage(getFirst(resolvedSearchParams.page), 1),
+    limit: Math.min(100, parseRequestPage(getFirst(resolvedSearchParams.limit), 20)),
+    ...parseRequestSort(getFirst(resolvedSearchParams.sortBy), getFirst(resolvedSearchParams.sortDirection)),
+    q: getFirst(resolvedSearchParams.q)?.trim() || undefined,
     roomNumber: getFirst(resolvedSearchParams.roomNumber),
     serviceItemId: getFirst(resolvedSearchParams.serviceItemId),
     priority: getFirst(resolvedSearchParams.priority) as ListHotelRequestsQuery["priority"],
@@ -90,7 +91,7 @@ export default async function HotelRequestsPage({ params, searchParams }: Reques
   }
 
   const initialFilters = Object.fromEntries(
-    ["q", "status", "roomNumber", "serviceItemId", "priority", "assignedToUserId", "from", "to", "tab"].map((key) => [key, getFirst(resolvedSearchParams[key]) ?? ""]),
+    ["q", "status", "roomNumber", "serviceItemId", "priority", "assignedToUserId", "from", "to", "tab", "sortBy", "sortDirection"].map((key) => [key, getFirst(resolvedSearchParams[key]) ?? ""]),
   );
 
   return (
@@ -103,6 +104,8 @@ export default async function HotelRequestsPage({ params, searchParams }: Reques
         hotelId={hotelId}
         requests={requestsPage.items}
         total={requestsPage.total}
+        page={requestsPage.page}
+        pageSize={requestsPage.limit}
         summary={requestSummary}
         serviceItems={serviceItemsPage.items}
         initialFilters={initialFilters}

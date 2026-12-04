@@ -1,3 +1,4 @@
+import type { ListServiceItemsQuery } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { z } from "zod";
 
 import {
@@ -29,13 +30,27 @@ const createItemSchema = z.object({
   translations: translationsSchema,
 }).strict();
 
-export async function GET(_request: Request, context: Params) {
+export async function GET(request: Request, context: Params) {
   const { hotelId } = await context.params;
   if (!hotelId) return validationErrorResponse("hotelId is required");
 
+  const params = new URL(request.url).searchParams;
+  const status = params.get("status");
+  const pagination = z.object({
+    page: z.coerce.number().int().min(1),
+    limit: z.coerce.number().int().min(1).max(100),
+  }).safeParse({ page: params.get("page") ?? 1, limit: params.get("limit") ?? 100 });
+  if (!pagination.success) return validationErrorResponse("Trang danh mục không hợp lệ.");
+  const query: ListServiceItemsQuery = {
+    ...pagination.data,
+    status: status === "ACTIVE" || status === "DISABLED" || status === "ALL" ? status : undefined,
+    q: params.get("q")?.trim() || undefined,
+    categoryId: params.get("categoryId") || undefined,
+  };
+
   try {
     const data = await executeHotelOpsBackendRequest("list hotel service items", (accessToken) =>
-      hotelOpsService.listServiceItems(hotelId, { query: { page: 1, limit: 100 }, accessToken }),
+      hotelOpsService.listServiceItems(hotelId, { query, accessToken }),
     );
     return data instanceof Response ? data : successResponse(data);
   } catch (error) {

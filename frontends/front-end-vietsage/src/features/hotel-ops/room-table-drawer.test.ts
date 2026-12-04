@@ -9,7 +9,7 @@ const drawerSource = readFileSync(new URL("./components/room-detail-drawer.tsx",
 test("owner-rooms-client integrates RoomDetailDrawer and selectedDetailRoom state", () => {
   assert.match(ownerRoomsSource, /RoomDetailDrawer/);
   assert.match(ownerRoomsSource, /selectedDetailRoom/);
-  assert.match(ownerRoomsSource, /onRowClick=\{\(room\) => setSelectedDetailRoom\(room\)\}/);
+  assert.match(ownerRoomsSource, /onClick=\{\(\) => setSelectedDetailRoom\(room\)\}/);
 });
 
 test("owner-rooms-client stops propagation on action button and select clicks", () => {

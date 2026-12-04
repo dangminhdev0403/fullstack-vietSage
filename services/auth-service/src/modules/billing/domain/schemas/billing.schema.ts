@@ -21,6 +21,15 @@ const numberFromQuery = z.preprocess((value) => {
 export const listFoliosQuerySchema = z
   .object({
     status: z.nativeEnum(FolioStatus).optional(),
+    exactStatus: z.nativeEnum(FolioStatus).optional(),
+    q: z.string().trim().max(120).optional(),
+    groupId: billingIdParamSchema.optional(),
+    groupCode: billingIdParamSchema.optional(),
+    folioId: billingIdParamSchema.optional(),
+    stayId: billingIdParamSchema.optional(),
+    roomId: billingIdParamSchema.optional(),
+    roomNumber: billingIdParamSchema.optional(),
+    includeSummary: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
     page: numberFromQuery.optional(),
     limit: numberFromQuery.optional(),
   })
@@ -344,6 +353,18 @@ export type CollectReceivableInput = {
   destinationAccount?: string;
   idempotencyKey?: string;
 };
+
+export const listReceivablesQuerySchema = z.object({
+  status: z.nativeEnum(ReceivableStatus).optional(),
+  debtorType: z.nativeEnum(ReceivableDebtorType).optional(),
+  q: z.string().trim().max(160).optional(),
+  stayId: billingIdParamSchema.optional(),
+  reservationId: billingIdParamSchema.optional(),
+  groupCode: z.string().trim().min(1).max(80).optional(),
+  page: numberFromQuery.optional(),
+  limit: numberFromQuery.optional(),
+  includeCollections: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+});
 
 export const listCashMovementsQuerySchema = z
   .object({

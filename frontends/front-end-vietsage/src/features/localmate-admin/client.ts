@@ -6,6 +6,11 @@ import type {
   CreatedLocalMateGuide,
   CreateLocalMateTourInput,
   LocalMateGuide,
+  LocalMateDirectoryPage,
+  LocalMateGuideDirectoryStats,
+  LocalMateTourDirectoryStats,
+  LocalMateGuideSummary,
+  LocalMateTourSummary,
   LocalMateOrder,
   LocalMateStatus,
   LocalMateTourKnowledge,
@@ -28,6 +33,16 @@ const call = async <T, B = unknown>(
 ) => unwrapApiEnvelope<T>(await http.request<unknown, B>({ method, path, accessToken: token, body })).data;
 
 export const localMateAdminClient = {
+  guideDirectory: (token: string, query: URLSearchParams) =>
+    call<LocalMateDirectoryPage<LocalMateGuideSummary>>(token, "GET", `/localmate-admin/guides?${query}&summary=true`),
+  guideDirectoryStats: (token: string) =>
+    call<LocalMateGuideDirectoryStats>(token, "GET", "/localmate-admin/guide-directory/stats"),
+  tourDirectory: (token: string, query: URLSearchParams) =>
+    call<LocalMateDirectoryPage<LocalMateTourSummary>>(token, "GET", `/localmate-admin/knowledge/tour-directory?${query}`),
+  tourDirectoryStats: (token: string) =>
+    call<LocalMateTourDirectoryStats>(token, "GET", "/localmate-admin/knowledge/tour-directory/stats"),
+  tourDetail: (token: string, id: string) =>
+    call<LocalMateTourKnowledge>(token, "GET", `/localmate-admin/knowledge/tour-directory/${encodeURIComponent(id)}`),
   listGuides: (token: string, status?: LocalMateStatus) =>
     call<{ items: LocalMateGuide[]; total: number }>(
       token,
@@ -36,7 +51,7 @@ export const localMateAdminClient = {
     ),
 
   getGuide: (token: string, guideId: string) =>
-    call<LocalMateGuide>(token, "GET", `/localmate-admin/guides/${guideId}`),
+    call<LocalMateGuide>(token, "GET", `/localmate-admin/guides/${encodeURIComponent(guideId)}`),
 
   createGuide: (token: string, dto: CreateLocalMateGuideInput) =>
     call<CreatedLocalMateGuide, CreateLocalMateGuideInput>(

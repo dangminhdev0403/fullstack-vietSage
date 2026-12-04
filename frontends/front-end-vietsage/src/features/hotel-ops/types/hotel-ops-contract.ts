@@ -487,8 +487,39 @@ export type UpdateReservationInput = {
   expectedUpdatedAt?: string;
 };
 
+export type HotelArrivalGroup = {
+  groupCode: string;
+  leadGuestName: string;
+  totalRooms: number;
+  checkedInRooms: number;
+  arrivingRooms: number;
+  unassignedRoomCount: number;
+  earliestCheckInAt: string;
+  latestCheckOutAt: string;
+};
+
+export type StayDeparture = {
+  id: string;
+  roomId: string;
+  roomNumber: string | null;
+  guestDisplayName: string;
+  plannedCheckOutAt: string | null;
+  checkedOutAt: string | null;
+  status: "DUE_TODAY" | "OVERDUE" | "CHECKED_OUT";
+};
+
+export type ListStayDeparturesQuery = {
+  date: string;
+  q?: string;
+  status?: "due_today" | "overdue" | "checked_out";
+  page?: number;
+  limit?: number;
+};
+
 export type ListHotelArrivalsQuery = {
   view?: "bookings" | "individual-bookings" | "group-bookings";
+  arrivalStatus?: "assigned" | "unassigned" | "checked_in";
+  groupStatus?: "ready" | "partial" | "completed";
   from?: string;
   to?: string;
   includeOverdue?: boolean;
@@ -564,7 +595,7 @@ export type StaffRequestSummaryResponse = {
 };
 
 export type ListServiceCategoriesQuery = {
-  status?: HotelServiceStatus;
+  status?: HotelServiceStatus | "ALL";
   page?: number;
   limit?: number;
   q?: string;
@@ -572,13 +603,15 @@ export type ListServiceCategoriesQuery = {
 
 export type ListServiceItemsQuery = {
   categoryId?: string;
-  status?: HotelServiceStatus;
+  status?: HotelServiceStatus | "ALL";
   page?: number;
   limit?: number;
   q?: string;
 };
 
 export type ListHotelRequestsQuery = {
+  sortBy?: "room" | "guest" | "service" | "priority" | "status" | "created";
+  sortDirection?: "asc" | "desc";
   q?: string;
   roomNumber?: string;
   serviceItemId?: string;
@@ -592,6 +625,10 @@ export type ListHotelRequestsQuery = {
 };
 
 export type ListHotelRoomsQuery = {
+  roomTypeId?: string;
+  qrStatus?: "ACTIVE" | "INACTIVE" | "EXPIRED";
+  sortBy?: "roomNumber" | "type" | "price";
+  sortDirection?: "asc" | "desc";
   q?: string;
   status?: string;
   floor?: string;

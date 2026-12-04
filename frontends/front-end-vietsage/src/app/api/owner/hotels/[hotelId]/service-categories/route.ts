@@ -1,3 +1,4 @@
+import type { ListServiceCategoriesQuery } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { collectCatalogPages } from "@/features/owner/utils/owner-settings";
 import { z } from "zod";
 
@@ -40,6 +41,9 @@ export async function GET(request: Request, context: Params) {
   }
 
   const { searchParams } = new URL(request.url);
+  const statusParam = searchParams.get("status");
+  const status = statusParam === "ACTIVE" || statusParam === "DISABLED" || statusParam === "ALL" ? statusParam : undefined;
+  const q = searchParams.get("q")?.trim() || undefined;
   const pageParam = searchParams.get("page");
   const limitParam = searchParams.get("limit");
   const pagination = z.object({
@@ -56,7 +60,7 @@ export async function GET(request: Request, context: Params) {
           const page = pagination.data.page ?? 1;
           const limit = pagination.data.limit ?? 100;
           return hotelOpsService.listServiceCategories(hotelId, {
-            query: { page, limit },
+            query: { page, limit, status, q } satisfies ListServiceCategoriesQuery,
             accessToken,
           });
         }

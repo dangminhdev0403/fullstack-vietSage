@@ -7,6 +7,7 @@ export const requestIdParamSchema = z.string().trim().min(1, "requestId là bắ
 
 export const guestRequestPriorityValues = ["NORMAL", "URGENT"] as const;
 export const guestRequestPrioritySchema = z.enum(guestRequestPriorityValues);
+export const staffRequestSortFields = ["room", "guest", "service", "priority", "status", "created"] as const;
 
 export const listStaffRequestsQuerySchema = z
   .object({
@@ -18,6 +19,8 @@ export const listStaffRequestsQuerySchema = z
     assignedToUserId: z.string().trim().min(1).optional(),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),
+    sortBy: z.enum(staffRequestSortFields).optional(),
+    sortDirection: z.enum(["asc", "desc"]).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
   })

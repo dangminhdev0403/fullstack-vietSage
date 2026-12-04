@@ -25,6 +25,9 @@ export const cameraResource = createResource<Scope>()({
         query.to ?? "",
         query.roomId ?? "",
         query.occupancyAtEvent ?? "",
+        query.eventOccupancy ?? "",
+        query.q ?? "",
+        query.page ?? 1,
         query.limit ?? 50,
       ],
       queryFn: ({ scope, input, signal }: ResourceQueryContext<Scope, CameraEventsQuery>) =>

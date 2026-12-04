@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cameraResource } from "../resources/camera-resource";
 import type {
   AssignCameraRoomsPayload,
@@ -24,9 +24,15 @@ export function useCameraIntegration(
       to: options?.query?.to,
       roomId: options?.query?.roomId,
       occupancyAtEvent: options?.query?.occupancyAtEvent,
+      eventOccupancy: options?.query?.eventOccupancy,
+      page: options?.query?.page,
+      q: options?.query?.q,
     }),
     [
       options?.query?.from,
+      options?.query?.eventOccupancy,
+      options?.query?.page,
+      options?.query?.q,
       options?.query?.limit,
       options?.query?.occupancyAtEvent,
       options?.query?.roomId,
@@ -52,6 +58,7 @@ export function useCameraIntegration(
   const summaryQuery = useQuery({
     ...summaryOptions,
     enabled: Boolean(hotelId),
+    placeholderData: keepPreviousData,
     staleTime: 10_000,
     refetchInterval: 30_000,
   });
@@ -90,6 +97,7 @@ export function useCameraIntegration(
     cameras: camerasQuery.data ?? [],
     rooms: roomsQuery.data ?? [],
     isLoading: summaryQuery.isLoading,
+    isUpdatingJournal: summaryQuery.isPlaceholderData,
     isFetching: summaryQuery.isFetching || camerasQuery.isFetching,
     isError: summaryQuery.isError,
     error: summaryQuery.error,

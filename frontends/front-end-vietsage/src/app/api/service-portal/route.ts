@@ -36,6 +36,24 @@ export async function GET(request: Request) {
     }
     const url = new URL(request.url);
     const action = url.searchParams.get("action");
+    const query = new URLSearchParams(url.searchParams);
+    query.delete("action");
+    if (action === "profile") {
+      const data = await executeHotelOpsBackendRequest("service profile", servicePortalClient.profileDetails);
+      return data instanceof Response ? data : successResponse(data);
+    }
+    if (action === "orders" || action === "settlementsPage") {
+      const data = await executeHotelOpsBackendRequest<unknown>("service portal page", (token) =>
+        action === "orders" ? servicePortalClient.ordersPage(token, query) : servicePortalClient.settlementsPage(token, query),
+      );
+      return data instanceof Response ? data : successResponse(data);
+    }
+    if (action === "orderDetail") {
+      const id = query.get("id");
+      if (!id) return validationErrorResponse("Thiếu mã đơn dịch vụ");
+      const order = await executeHotelOpsBackendRequest("service order details", (token) => servicePortalClient.orderDetail(token, id));
+      return order instanceof Response ? order : successResponse(order);
+    }
     if (action === "financialSummary") {
       const summary = await executeHotelOpsBackendRequest("financial summary", (token) => servicePortalClient.financialSummary(token));
       return summary instanceof Response ? summary : successResponse(summary);

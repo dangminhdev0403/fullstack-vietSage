@@ -1,11 +1,13 @@
 "use client";
 
-import { type FormEvent, useCallback, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { useServiceCatalog } from "@/features/hotel-ops/hooks/use-service-catalog";
+import { serviceCatalogResource } from "@/features/hotel-ops/resources/service-catalog-resource";
 import type {
   HotelServiceCategory,
   HotelServiceItem,
@@ -72,31 +74,63 @@ export function ServiceCatalogClient({
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [categoryPage, setCategoryPage] = useState(1);
+  const [itemPage, setItemPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [categoryForm, setCategoryForm] = useState<CategoryFormState | null>(null);
   const [itemForm, setItemForm] = useState<ItemFormState | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const catalogResource = useMemo(
+    () => serviceCatalogResource.bind({ hotelId, surface: "hotel-ops" }),
+    [hotelId],
+  );
+  const trimmedQuery = query.trim();
+  const effectiveStatus: HotelServiceStatus | "ALL" =
+    statusFilter === "ACTIVE" || statusFilter === "DISABLED" ? statusFilter : "ALL";
+
+  const categoriesPageQuery = useQuery({
+    ...catalogResource.queries.categoriesPage.options({
+      page: categoryPage,
+      limit: pageSize,
+      status: effectiveStatus,
+      q: trimmedQuery || undefined,
+    }),
+    placeholderData: keepPreviousData,
+  });
+
+  const itemsPageQuery = useQuery({
+    ...catalogResource.queries.itemsPage.options({
+      page: itemPage,
+      limit: pageSize,
+      status: effectiveStatus,
+      categoryId: categoryFilter || undefined,
+      q: trimmedQuery || undefined,
+    }),
+    placeholderData: keepPreviousData,
+  });
+
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
 
-  const filteredCategories = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return categories.filter((category) => {
-      const matchesQuery = !normalizedQuery || `${category.name} ${category.description ?? ""}`.toLowerCase().includes(normalizedQuery);
-      const matchesStatus = !statusFilter || category.status === statusFilter;
-      return matchesQuery && matchesStatus;
-    });
-  }, [categories, query, statusFilter]);
+  const displayedCategories = categoriesPageQuery.data?.items ?? categories.slice(0, pageSize);
+  const categoriesTotal = categoriesPageQuery.data?.total ?? categories.length;
+  const displayedItems = itemsPageQuery.data?.items ?? items.slice(0, pageSize);
+  const itemsTotal = itemsPageQuery.data?.total ?? items.length;
 
-  const filteredItems = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return items.filter((item) => {
-      const matchesQuery = !normalizedQuery || `${item.name} ${item.description ?? ""}`.toLowerCase().includes(normalizedQuery);
-      const matchesCategory = !categoryFilter || item.categoryId === categoryFilter;
-      const matchesStatus = !statusFilter || item.status === statusFilter;
-      return matchesQuery && matchesCategory && matchesStatus;
-    });
-  }, [categoryFilter, items, query, statusFilter]);
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(categoriesTotal / pageSize));
+    if (categoriesPageQuery.data && !categoriesPageQuery.isFetching && categoryPage > totalPages) {
+      setCategoryPage(totalPages);
+    }
+  }, [categoriesPageQuery.data, categoriesPageQuery.isFetching, categoryPage, categoriesTotal, pageSize]);
+
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(itemsTotal / pageSize));
+    if (itemsPageQuery.data && !itemsPageQuery.isFetching && itemPage > totalPages) {
+      setItemPage(totalPages);
+    }
+  }, [itemsPageQuery.data, itemsPageQuery.isFetching, itemPage, itemsTotal, pageSize]);
 
   async function saveCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -261,7 +295,27 @@ export function ServiceCatalogClient({
       {
         key: "name",
         header: "Tên nhóm",
-        cell: (category) => <span className="text-base font-semibold text-[var(--primary)]">{category.name}</span>,
+        cell: (category) =>
+          canManage ? (
+            <button
+              type="button"
+              onClick={() =>
+                setCategoryForm({
+                  id: category.id,
+                  name: category.name,
+                  description: category.description ?? "",
+                  id_group: category.id_group ?? "",
+                  sortOrder: String(category.sortOrder ?? 0),
+                  status: category.status,
+                })
+              }
+              className="min-h-11 break-words rounded-md text-left text-base font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2"
+            >
+              {category.name}
+            </button>
+          ) : (
+            <span className="text-base font-semibold text-[var(--primary)]">{category.name}</span>
+          ),
       },
       {
         key: "status",
@@ -281,37 +335,19 @@ export function ServiceCatalogClient({
         key: "actions",
         header: "Thao tác",
         headerClassName: "text-right",
-        className: "text-right",
+        className: "text-right whitespace-nowrap",
         cell: (category) => (
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setCategoryForm({
-                  id: category.id,
-                  name: category.name,
-                  description: category.description ?? "",
-                  id_group: category.id_group ?? "",
-                  sortOrder: String(category.sortOrder ?? 0),
-                  status: category.status,
-                })
-              }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              Sửa
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleCategory(category)}
-              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${
-                category.status === "ACTIVE"
-                  ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                  : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-              }`}
-            >
-              {category.status === "ACTIVE" ? "Vô hiệu hóa" : "Kích hoạt"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void toggleCategory(category)}
+            className={`min-h-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              category.status === "ACTIVE"
+                ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            }`}
+          >
+            {category.status === "ACTIVE" ? "Vô hiệu hóa" : "Kích hoạt"}
+          </button>
         ),
       });
     }
@@ -324,27 +360,48 @@ export function ServiceCatalogClient({
       {
         key: "item",
         header: "Tên dịch vụ",
-        cell: (item) => <span className="text-base font-semibold text-[var(--primary)]">{item.name}</span>,
+        cell: (item) =>
+          canManage ? (
+            <button
+              type="button"
+              onClick={() =>
+                setItemForm({
+                  id: item.id,
+                  categoryId: item.categoryId,
+                  name: item.name,
+                  description: item.description ?? "",
+                  price: item.priceOverride != null ? String(item.priceOverride) : "",
+                  sortOrder: String(item.sortOrder ?? 0),
+                  status: item.status,
+                })
+              }
+              className="min-h-11 break-words rounded-md text-left text-base font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2"
+            >
+              {item.name}
+            </button>
+          ) : (
+            <span className="text-base font-semibold text-[var(--primary)]">{item.name}</span>
+          ),
       },
       {
         key: "category",
         header: "Nhóm dịch vụ",
-        cell: (item) => <span className="text-base font-medium text-[var(--on-surface)]">{categoryById.get(item.categoryId)?.name ?? item.categoryId}</span>,
+        cell: (item) => <span className="text-sm font-medium text-[var(--on-surface)]">{categoryById.get(item.categoryId)?.name ?? item.categoryId}</span>,
       },
       {
         key: "price",
         header: "Giá tiền",
         headerClassName: "text-right",
-        className: "text-right",
-        cell: (item) => <span className="text-base font-semibold text-[var(--primary)]">{formatMoney(item)}</span>,
+        className: "text-right whitespace-nowrap tabular-nums",
+        cell: (item) => <span className="text-sm font-semibold text-[var(--primary)]">{formatMoney(item)}</span>,
       },
       {
         key: "status",
         header: "Trạng thái",
         headerClassName: "text-center",
-        className: "text-center",
+        className: "text-center whitespace-nowrap",
         cell: (item) => (
-          <span className={`inline-block rounded-full px-3 py-1 text-xs font-bold ${serviceStatusTone(item.status)}`}>
+          <span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${serviceStatusTone(item.status)}`}>
             {serviceStatusLabelMap[item.status]}
           </span>
         ),
@@ -356,39 +413,19 @@ export function ServiceCatalogClient({
         key: "actions",
         header: "Thao tác",
         headerClassName: "text-right",
-        className: "text-right",
+        className: "text-right whitespace-nowrap",
         cell: (item) => (
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                setItemForm({
-                  id: item.id,
-                  categoryId: item.categoryId,
-                  name: item.name,
-                  description: item.description ?? "",
-                  price: item.priceOverride != null ? String(item.priceOverride) : "",
-
-                  sortOrder: String(item.sortOrder ?? 0),
-                  status: item.status,
-                })
-              }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              Sửa
-            </button>
-            <button
-              type="button"
-              onClick={() => void toggleItem(item)}
-              className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-colors ${
-                item.status === "ACTIVE"
-                  ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                  : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-              }`}
-            >
-              {item.status === "ACTIVE" ? "Vô hiệu hóa" : "Kích hoạt"}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void toggleItem(item)}
+            className={`min-h-9 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              item.status === "ACTIVE"
+                ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+            }`}
+          >
+            {item.status === "ACTIVE" ? "Vô hiệu hóa" : "Kích hoạt"}
+          </button>
         ),
       });
     }
@@ -405,14 +442,14 @@ export function ServiceCatalogClient({
         </div>
 
         <div className="flex flex-1 flex-wrap items-center gap-2 lg:max-w-4xl">
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm kiếm dịch vụ..." className="min-h-11 min-w-[200px] flex-1 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base outline-none focus:border-[var(--primary)]" />
+          <input value={query} onChange={(event) => { setQuery(event.target.value); setCategoryPage(1); setItemPage(1); }} placeholder="Tìm kiếm dịch vụ..." className="min-h-11 min-w-[200px] flex-1 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base outline-none focus:border-[var(--primary)]" />
           {tab === "items" ? (
-            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="min-h-11 min-w-[150px] shrink-0 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base">
+            <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setItemPage(1); }} className="min-h-11 min-w-[150px] shrink-0 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base">
               <option value="">Tất cả nhóm</option>
               {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
             </select>
           ) : null}
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="min-h-11 min-w-[160px] shrink-0 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base">
+          <select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setCategoryPage(1); setItemPage(1); }} className="min-h-11 min-w-[160px] shrink-0 rounded-lg border border-[color:rgba(198,197,213,0.55)] px-4 text-base">
             <option value="">Tất cả trạng thái</option>
             {hotelServiceStatuses.map((status) => <option key={status} value={status}>{serviceStatusLabelMap[status]}</option>)}
           </select>
@@ -460,37 +497,42 @@ export function ServiceCatalogClient({
       {tab === "categories" ? (
         <DataTable
           columns={categoryColumns}
-          data={filteredCategories}
+          data={displayedCategories}
           getRowKey={(category) => category.id}
           emptyMessage="Không tìm thấy nhóm dịch vụ nào khớp với bộ lọc."
-          minWidth="860px"
+          minWidth="320px"
           rowClassName={(category) => category.status === "DISABLED" ? "bg-zinc-50 text-zinc-500" : ""}
-          onRowClick={canManage ? (category) => setCategoryForm({
-            id: category.id,
-            name: category.name,
-            description: category.description ?? "",
-            id_group: category.id_group ?? "",
-            sortOrder: String(category.sortOrder ?? 0),
-            status: category.status,
-          }) : undefined}
+          pagination={{
+            page: categoryPage,
+            pageSize,
+            totalItems: categoriesTotal,
+            onPageChange: setCategoryPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize);
+              setCategoryPage(1);
+              setItemPage(1);
+            },
+          }}
         />
       ) : (
         <DataTable
           columns={itemColumns}
-          data={filteredItems}
+          data={displayedItems}
           getRowKey={(item) => item.id}
           emptyMessage="Không tìm thấy dịch vụ nào khớp với bộ lọc."
-          minWidth="980px"
+          minWidth="390px"
           rowClassName={(item) => item.status === "DISABLED" ? "bg-zinc-50 text-zinc-500" : ""}
-          onRowClick={canManage ? (item) => setItemForm({
-            id: item.id,
-            categoryId: item.categoryId,
-            name: item.name,
-            description: item.description ?? "",
-            price: item.priceOverride != null ? String(item.priceOverride) : "",
-            sortOrder: String(item.sortOrder ?? 0),
-            status: item.status,
-          }) : undefined}
+          pagination={{
+            page: itemPage,
+            pageSize,
+            totalItems: itemsTotal,
+            onPageChange: setItemPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize);
+              setCategoryPage(1);
+              setItemPage(1);
+            },
+          }}
         />
       )}
 

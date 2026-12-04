@@ -9,10 +9,10 @@ import { kbttResource } from "../resources/kbtt-resource";
 import { KbttAutoSubmitSection } from "./kbtt-auto-submit-section";
 import { KbttScheduleInfo } from "./kbtt-schedule-info";
 import { InHouseBcaControls } from "./in-house-bca-status";
-import { InHouseDeclarationCells } from "./in-house-declaration-cells";
+import { getReconciliationRowStatusBadge } from "./in-house-declaration-cells";
 import { DeclarationModal } from "./kbtt-declarations-page";
 import {
-  canRetryReconciledGuest, getKbttSubmissionIssue, sanitizeErrorMessage,
+  canRetryReconciledGuest, getKbttSubmissionIssue, getVietnamCalendarDate, sanitizeErrorMessage,
   type KbttDeclarationListItem, type KbttReconciliationRow,
 } from "../types/kbtt-contract";
 
@@ -24,7 +24,7 @@ const states = {
 const guestColumns: ColumnDef<KbttReconciliationRow>[] = [{ accessorKey: "id" }];
 const emptyRows: KbttReconciliationRow[] = [];
 
-type SortField = "fullName" | "birthDate" | "identityNumber" | "checkedInAt" | "plannedCheckOutAt" | "bcaStatus" | "nationality";
+type SortField = "fullName" | "plannedCheckOutAt" | "bcaStatus";
 type SortDirection = "asc" | "desc";
 
 function SortHeader({
@@ -360,25 +360,11 @@ export function InHouseReconciliation({
       switch (sortField) {
         case "fullName":
           return factor * (a.fullName || "").localeCompare(b.fullName || "", "vi");
-        case "birthDate": {
-          const valA = a.draftPayload?.ngayThangNamSinhStr || "";
-          const valB = b.draftPayload?.ngayThangNamSinhStr || "";
-          return factor * String(valA).localeCompare(String(valB));
-        }
-        case "identityNumber":
-          return factor * (a.identityNumber || "").localeCompare(b.identityNumber || "", "vi", { numeric: true });
-        case "checkedInAt": {
-          const timeA = a.checkedInAt ? new Date(a.checkedInAt).getTime() : 0;
-          const timeB = b.checkedInAt ? new Date(b.checkedInAt).getTime() : 0;
-          return factor * (timeA - timeB);
-        }
         case "plannedCheckOutAt": {
           const timeA = a.plannedCheckOutAt ? new Date(a.plannedCheckOutAt).getTime() : 0;
           const timeB = b.plannedCheckOutAt ? new Date(b.plannedCheckOutAt).getTime() : 0;
           return factor * (timeA - timeB);
         }
-        case "nationality":
-          return factor * (a.nationality || "").localeCompare(b.nationality || "", "vi");
         case "bcaStatus": {
           const rank = (row: KbttReconciliationRow) =>
             row.declarationStatus === "FAILED" ? 3 : row.status === "MATCHED" ? 2 : row.status === "NOT_FOUND" ? 1 : 0;
@@ -678,186 +664,65 @@ export function InHouseReconciliation({
           <span>{query.isError ? "Chưa có dữ liệu để hiển thị." : "Không tìm thấy khách phù hợp với tiêu chí tìm kiếm."}</span>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-200/90 shadow-2xs">
-          <table className="w-full table-fixed text-left text-sm min-w-[1020px]">
-            <thead className="border-b border-[#E8E2D5] bg-[#FBF9F5] text-slate-700">
+        <div className="rounded-xl border border-slate-200 shadow-xs">
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
               <tr>
-                <th
-                  scope="col"
-                  className={`px-2.5 py-3 font-bold uppercase tracking-wider text-slate-700 text-xs sm:text-sm text-left ${
-                    kind === "FOREIGN" ? "w-[16%] min-w-[170px]" : "w-[18%] min-w-[180px]"
-                  }`}
-                >
-                  <SortHeader label="Khách" field="fullName" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="left" />
+                <th scope="col" className="w-[38%] px-2 py-2 sm:px-4">
+                  <SortHeader label="Khách" field="fullName" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[6%] min-w-[75px]" : "w-[8%] min-w-[80px]"
-                  }`}
-                >
-                  Giới tính
+                <th scope="col" className="w-[24%] px-2 py-2 sm:px-4">
+                  <SortHeader label="Trả phòng" field="plannedCheckOutAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[10%] min-w-[120px]" : "w-[12%] min-w-[125px]"
-                  }`}
-                >
-                  <SortHeader label="Ngày sinh" field="birthDate" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[14%] min-w-[140px]" : "w-[17%] min-w-[160px]"
-                  }`}
-                >
-                  <SortHeader label={kind === "FOREIGN" ? "Hộ chiếu" : "Giấy tờ"} field="identityNumber" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[11%] min-w-[125px]" : "w-[13%] min-w-[130px]"
-                  }`}
-                >
-                  <SortHeader label="Nhận phòng" field="checkedInAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[11%] min-w-[125px]" : "w-[13%] min-w-[130px]"
-                  }`}
-                >
-                  <SortHeader label="Dự kiến trả" field="plannedCheckOutAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                </th>
-                {kind === "FOREIGN" ? (
-                  <th
-                    scope="col"
-                    className="px-2 py-3 font-bold uppercase tracking-wider text-slate-700 text-xs sm:text-sm w-[9%] min-w-[110px] text-center"
-                  >
-                    <SortHeader label="Quốc tịch" field="nationality" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                  </th>
-                ) : null}
-                {kind === "FOREIGN" ? (
-                  <th
-                    scope="col"
-                    className="px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm w-[10%] min-w-[125px] text-center"
-                  >
-                    Hạn tạm trú
-                  </th>
-                ) : null}
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[7%] min-w-[90px]" : "w-[9%] min-w-[100px]"
-                  }`}
-                >
-                  <SortHeader label="BCA" field="bcaStatus" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} align="center" />
-                </th>
-                <th
-                  scope="col"
-                  className={`px-2 py-3 font-bold uppercase tracking-wider text-slate-700 whitespace-nowrap text-xs sm:text-sm text-center ${
-                    kind === "FOREIGN" ? "w-[6%] min-w-[90px]" : "w-[10%] min-w-[100px]"
-                  }`}
-                >
-                  Thao tác
+                <th scope="col" className="px-2 py-2 sm:px-4">
+                  <SortHeader label="BCA" field="bcaStatus" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {visible.map((row) => (
-                <tr
-                  key={row.id}
-                  tabIndex={0}
-                  aria-label={"Chi tiết " + row.fullName}
-                  onClick={(event) => {
-                    if (!(event.target as HTMLElement).closest("button, a, input, select, textarea, label")) {
-                      openDetail(row, event.currentTarget);
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-                      event.preventDefault();
-                      openDetail(row, event.currentTarget);
-                    }
-                  }}
-                  className="group cursor-pointer transition-colors hover:bg-[#FDFBF7] focus-visible:bg-[#FDFBF7] focus-visible:outline-none"
-                >
-                  <InHouseDeclarationCells
-                    key={row.id}
-                    hotelId={hotelId}
-                    row={row}
-                    canManage={canManage}
-                    onUpdated={async () => {
-                      const options = resource.queries.reconciliation.options();
-                      const result = await queryClient.ensureQueryData(options);
-                      if (result.sources.VIETNAMESE.state !== "COMPLETE" || result.sources.FOREIGN.state !== "COMPLETE") {
-                        throw new Error("Đã lưu hồ sơ; chưa đối soát đầy đủ BCA. Hãy kiểm tra kết nối trước khi gửi.");
-                      }
-                    }}
-                    renderActions={(dirty) => {
-                      if (!canManage || !row.occupantId) return null;
-                      const isFailedOrError =
-                        row.declarationStatus === "FAILED" ||
-                        (row.status !== "MATCHED" && Boolean(row.providerMessage));
-                      const isClearable =
-                        isFailedOrError &&
-                        !["SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
-                      const canSend =
-                        row.status !== "MATCHED" &&
-                        !["UNKNOWN", "SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
-
-                      if (!canSend && !isClearable) return null;
-
-                      return (
-                        <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {visible.map((row) => {
+                const badge = getReconciliationRowStatusBadge(row);
+                const canSend = canManage && ready && canRetryReconciledGuest(row);
+                const canClear = canManage && row.occupantId
+                  && (row.declarationStatus === "FAILED" || (row.status !== "MATCHED" && row.providerMessage))
+                  && !["SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
+                return (
+                  <tr key={row.id} className="align-middle hover:bg-slate-50">
+                    <td className="px-2 py-2 sm:px-4">
+                      <button
+                        type="button"
+                        onClick={(event) => openDetail(row, event.currentTarget)}
+                        className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        <span className="break-words">{row.fullName}</span>
+                        {row.roomNumber ? <span className="font-normal text-slate-600">Phòng {row.roomNumber}</span> : null}
+                      </button>
+                    </td>
+                    <td className="px-2 py-2 tabular-nums sm:px-4">
+                      {row.plannedCheckOutAt ? getVietnamCalendarDate(row.plannedCheckOutAt)?.split("-").reverse().join("/") : "—"}
+                    </td>
+                    <td className="px-2 py-2 sm:px-4">
+                      <span className={`inline-block rounded-md border px-1.5 py-0.5 font-medium ${badge?.badgeClass ?? "border-slate-200 bg-slate-50"}`}>
+                        {badge?.label ?? "Chưa đối soát"}
+                      </span>
+                      {canSend || canClear ? (
+                        <div className="flex flex-wrap items-center gap-x-3">
                           {canSend ? (
-                            <button
-                              type="button"
-                              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#003B2A] px-3.5 text-sm font-bold text-white shadow-2xs transition-all hover:bg-[#00281c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/40 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                              title={
-                                dirty
-                                  ? "Đang chỉnh sửa hoặc tự lưu; hoàn tất đối soát trước khi gửi."
-                                  : !ready
-                                    ? "Cần đối soát đầy đủ cả hai nhóm BCA trước khi gửi."
-                                    : !canRetryReconciledGuest(row)
-                                      ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc cấu hình cho phép gửi BCA."
-                                      : undefined
-                              }
-                              disabled={dirty || !ready || submit.isPending || !canRetryReconciledGuest(row)}
-                              onClick={() => void retry(row)}
-                            >
-                              <VsIcon name="send" className="h-3.5 w-3.5" />
-                              <span>
-                                {submit.isPending
-                                  ? "Đang gửi…"
-                                  : row.declarationStatus === "FAILED"
-                                    ? "Gửi lại"
-                                    : "Gửi BCA"}
-                              </span>
+                            <button type="button" disabled={submit.isPending} onClick={() => void retry(row)} className="min-h-11 rounded-md font-semibold text-primary hover:underline focus-visible:outline-2 disabled:opacity-50">
+                              {row.declarationStatus === "FAILED" ? "Gửi lại" : "Gửi BCA"}
                             </button>
                           ) : null}
-                          {isClearable ? (
-                            <button
-                              type="button"
-                              className="inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-all hover:bg-slate-50 hover:text-slate-900 hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 cursor-pointer whitespace-nowrap"
-                              title="Bỏ qua hoặc đánh dấu đã gửi BCA (xóa bản ghi lỗi khỏi danh sách)"
-                              disabled={clearDeclarationMutation.isPending}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void handleClearDeclaration(row);
-                              }}
-                            >
-                              <VsIcon name="check_circle" className="h-3.5 w-3.5 text-emerald-600" />
-                              <span>Đã gửi</span>
+                          {canClear ? (
+                            <button type="button" disabled={clearDeclarationMutation.isPending} onClick={() => void handleClearDeclaration(row)} className="min-h-11 rounded-md font-medium text-slate-700 hover:underline focus-visible:outline-2 disabled:opacity-50">
+                              Đánh dấu đã gửi
                             </button>
                           ) : null}
                         </div>
-                      );
-                    }}
-                  />
-                </tr>
-              ))}
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

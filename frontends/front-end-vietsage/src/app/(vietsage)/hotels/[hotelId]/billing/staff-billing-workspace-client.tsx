@@ -16,6 +16,7 @@ import {
 
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type {
+  BillingPage,
   FolioItem,
   FolioListItem,
   FolioSummary,
@@ -24,6 +25,7 @@ import type {
   IssueInvoiceAdjustment,
   Payment,
 } from "@/features/billing/types/billing-contract";
+import { groupFoliosResource } from "@/features/billing/resources/group-folios-resource";
 import { folioPreviewResource } from "@/features/billing/resources/folio-preview-resource";
 import { formatMoney } from "@/features/billing/utils/money";
 import { PaymentMethodSplitInput } from "@/features/billing/components/payment-method-split-input";
@@ -39,12 +41,9 @@ import { publishHotelRoomChange } from "@/features/hotel-ops/utils/hotel-ops-tab
 
 type Props = {
   hotelId: string;
-  folios: FolioListItem[];
+  foliosPage: BillingPage<FolioListItem>;
+  targetFolio: FolioListItem | null;
   canManage: boolean;
-};
-
-type FolioItemsPage = {
-  items: FolioItem[];
 };
 
 type StatusFilter = "ALL" | "CHECKOUT_PENDING" | "OPEN" | "CLOSED";
@@ -68,6 +67,10 @@ export type BillingGroup = {
   closedCount: number;
   currency: string;
 };
+
+function canSettleGroupFolio(folio: FolioListItem): boolean {
+  return folio.status === "OPEN" || folio.status === "CHECKOUT_PENDING";
+}
 
 function isFolioItemVoided(item: FolioItem): boolean {
   return (
@@ -253,9 +256,11 @@ function generateFallbackAttemptId(prefix: string): string {
 
 export function StaffBillingWorkspaceClient({
   hotelId,
-  folios,
+  foliosPage,
+  targetFolio,
   canManage,
 }: Props) {
+  const folios = foliosPage.items;
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -274,7 +279,15 @@ export function StaffBillingWorkspaceClient({
 
   // Chế độ thanh toán: Phòng lẻ (SINGLE) hoặc Theo đoàn / Đa phòng (GROUP)
   const [checkoutMode, setCheckoutMode] = useState<"SINGLE" | "GROUP">(hasFolioTarget ? "SINGLE" : "GROUP");
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
+    queryGroupCode ? `code:${queryGroupCode}` : null,
+  );
+  const [selectedSingleFolio, setSelectedSingleFolio] = useState<FolioListItem | null>(null);
+  const groupQuery = useQuery({
+    ...groupFoliosResource.bind({ hotelId }).queries.list.options(selectedGroupId ?? ""),
+    enabled: checkoutMode === "GROUP" && Boolean(selectedGroupId),
+    staleTime: 0,
+  });
   const [selectedGroupFolioIds, setSelectedGroupFolioIds] = useState<Set<string>>(new Set());
   const [groupDiscountInput, setGroupDiscountInput] = useState<string>("");
   const [groupSurchargeInput, setGroupSurchargeInput] = useState<string>("");
@@ -296,30 +309,7 @@ export function StaffBillingWorkspaceClient({
   const previewFolioSummary = previewFolioId ? previewQuery.data?.summary ?? null : null;
   const previewFolioItems = previewFolioId ? previewQuery.data?.items ?? [] : [];
 
-  const initialFolio = useMemo(() => {
-    if (queryFolioId) {
-      const found = folios.find((f) => f.id === queryFolioId);
-      if (found) return found;
-    }
-    if (queryStayId) {
-      const found = folios.find(
-        (f) => f.stayId === queryStayId || f.stay?.id === queryStayId,
-      );
-      if (found) return found;
-    }
-    if (queryRoomId) {
-      const found = folios.find((f) => f.room?.id === queryRoomId);
-      if (found) return found;
-    }
-    if (queryRoomNumber) {
-      const found = folios.find(
-        (f) =>
-          f.room?.roomNumber?.toLowerCase() === queryRoomNumber.toLowerCase(),
-      );
-      if (found) return found;
-    }
-    return hasFolioTarget ? null : folios[0] ?? null;
-  }, [folios, queryFolioId, queryStayId, queryRoomId, queryRoomNumber, hasFolioTarget]);
+  const initialFolio = hasFolioTarget ? targetFolio : folios[0] ?? null;
 
   const [selectedFolioId, setSelectedFolioId] = useState(
     () => initialFolio?.id ?? "",
@@ -343,14 +333,30 @@ export function StaffBillingWorkspaceClient({
       setCheckoutMode("SINGLE");
     }
   }
-  const [summary, setSummary] = useState<FolioSummary | null>(
-    initialFolio ?? null,
-  );
-  const [items, setItems] = useState<FolioItem[]>([]);
-  const [loadedFolioId, setLoadedFolioId] = useState("");
+  const [itemsPage, setItemsPage] = useState(1);
+  const detailQuery = useQuery({
+    ...folioPreviewResource.bind({ hotelId }).queries.detail.options(selectedFolioId),
+    enabled: checkoutMode === "SINGLE" && Boolean(selectedFolioId),
+    staleTime: 10_000,
+    refetchInterval: 10_000,
+  });
   const [saving, setSaving] = useState(false);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
+  const search = searchParams?.get("folioQuery") ?? "";
+  const statusFilter = searchParams?.get("folioStatus") ?? "ALL";
+  const listPageCount = Math.max(1, Math.ceil(foliosPage.total / foliosPage.limit));
+
+  function updateList(params: Record<string, string | null>) {
+    const next = new URLSearchParams(searchParams?.toString());
+    for (const [name, value] of Object.entries(params)) {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    }
+    router.replace(`/hotels/${encodeURIComponent(hotelId)}/billing?${next}`, { scroll: false });
+  }
+
+  function setStatusFilter(status: StatusFilter) {
+    updateList({ folioStatus: status === "ALL" ? null : status, folioPage: null });
+  }
   const [reconciliations, setReconciliations] = useState<
     Record<string, ReconciliationChoice>
   >({});
@@ -374,9 +380,7 @@ export function StaffBillingWorkspaceClient({
 
   if (selectedFolioId !== prevSelectedFolioId) {
       setPrevSelectedFolioId(selectedFolioId);
-      setLoadedFolioId("");
-      setSummary(null);
-      setItems([]);
+      setItemsPage(1);
       setDiscountInput("");
       setSurchargeInput("");
       setDiscountNote("");
@@ -390,41 +394,22 @@ export function StaffBillingWorkspaceClient({
     checkoutPaymentAttemptRef.current = null;
   }, [selectedFolioId]);
 
-  const filteredFolios = useMemo(() => {
-    return folios.filter((folio) => {
-      const roomStr = folio.room?.roomNumber?.toLowerCase() ?? "";
-      const guestStr = folio.stay?.guestNameSnapshot?.toLowerCase() ?? "";
-      const folioCode = (folio.folioNumber ?? folio.id).toLowerCase();
-      const q = search.trim().toLowerCase();
-      const matchesSearch =
-        !q ||
-        roomStr.includes(q) ||
-        guestStr.includes(q) ||
-        folioCode.includes(q);
-
-      const matchesStatus =
-        statusFilter === "ALL" ||
-        (statusFilter === "CHECKOUT_PENDING" &&
-          folio.status === "CHECKOUT_PENDING") ||
-        (statusFilter === "OPEN" && folio.status === "OPEN") ||
-        (statusFilter === "CLOSED" && folio.status === "CLOSED");
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [folios, search, statusFilter]);
-
-  const isDetailLoaded =
-    selectedFolioId !== "" && loadedFolioId === selectedFolioId;
-  const loading = selectedFolioId !== "" && !isDetailLoaded;
-  const activeSummary = isDetailLoaded ? summary : null;
+  const isDetailLoaded = Boolean(detailQuery.data) && !detailQuery.isError;
+  const loading = Boolean(selectedFolioId) && detailQuery.isLoading;
+  const activeSummary = isDetailLoaded ? detailQuery.data?.summary ?? null : null;
   const selectedFolio = useMemo(() => {
-    const folio = folios.find((entry) => entry.id === selectedFolioId);
+    const folio = folios.find((entry) => entry.id === selectedFolioId)
+      ?? (targetFolio?.id === selectedFolioId ? targetFolio : null)
+      ?? (selectedSingleFolio?.id === selectedFolioId ? selectedSingleFolio : null);
     return folio ? { ...folio, ...activeSummary, id: folio.id } : undefined;
-  }, [folios, selectedFolioId, activeSummary]);
+  }, [folios, targetFolio, selectedSingleFolio, selectedFolioId, activeSummary]);
   const activeItems = useMemo(
-    () => (isDetailLoaded ? items : []),
-    [isDetailLoaded, items],
+    () => isDetailLoaded ? detailQuery.data?.items ?? [] : [],
+    [detailQuery.data?.items, isDetailLoaded],
   );
+  const itemsPageCount = Math.max(1, Math.ceil(activeItems.length / 25));
+  const currentItemsPage = Math.min(itemsPage, itemsPageCount);
+  const visibleItems = activeItems.slice((currentItemsPage - 1) * 25, currentItemsPage * 25);
 
   const currency = activeSummary?.currency ?? selectedFolio?.currency ?? "VND";
   const hasPostedRoomCharge = useMemo(() => {
@@ -615,8 +600,8 @@ export function StaffBillingWorkspaceClient({
   }, [getFolioRoomCharge]);
 
   const selectedGroupFolios = useMemo(
-    () => folios.filter((f) => selectedGroupFolioIds.has(f.id)),
-    [folios, selectedGroupFolioIds],
+    () => (groupQuery.data ?? []).filter((folio) => selectedGroupFolioIds.has(folio.id)),
+    [groupQuery.data, selectedGroupFolioIds],
   );
 
   const toggleGroupFolio = useCallback((id: string) => {
@@ -628,182 +613,72 @@ export function StaffBillingWorkspaceClient({
     });
   }, []);
 
-  const selectAllFilteredFolios = useCallback(() => {
-    setSelectedGroupFolioIds(new Set(filteredFolios.map((f) => f.id)));
-  }, [filteredFolios]);
-
   const clearGroupSelection = useCallback(() => {
     setSelectedGroupFolioIds(new Set());
   }, []);
 
-  // Tự động phân loại và gom các phòng thành các Đoàn (BillingGroup)
-  const { billingGroups, soloFolios } = useMemo(() => {
-    const groupClusters = new Map<
-      string,
-      { leadName: string; groupCode: string; folios: FolioListItem[] }
-    >();
-
-    // Pass 1: Kiểm tra reservationCode dùng chung
-    const resCodeCounts = new Map<string, number>();
-    for (const f of folios) {
-      const code = f.stay?.reservationCode?.trim();
-      if (code) {
-        resCodeCounts.set(code, (resCodeCounts.get(code) || 0) + 1);
+  const billingGroups = useMemo(() => {
+    const groups = new Map<string, { id: string; groupCode: string; leadGuestName: string }>();
+    for (const folio of folios) {
+      const reservation = folio.stay?.reservation;
+      const groupCode = reservation?.group?.groupCode ?? reservation?.groupCode;
+      if (!groupCode) continue;
+      const key = reservation?.groupId ? `id:${reservation.groupId}` : `code:${groupCode}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          id: key,
+          groupCode,
+          leadGuestName: reservation?.group?.leadGuestName ?? displayGuest(folio),
+        });
       }
     }
+    return [...groups.values()];
+  }, [folios]);
 
-    const processedFolioIds = new Set<string>();
+  const activeGroup = useMemo((): BillingGroup | null => {
+    if (!selectedGroupId || !groupQuery.data?.length) return null;
+    const rows = groupQuery.data;
+    const first = rows[0];
+    const reservation = first.stay?.reservation;
+    const roomChargeTotal = rows.reduce((sum, folio) => sum + getFolioRoomCharge(folio), 0);
+    const totalAmount = rows.reduce((sum, folio) => sum + getFolioTotalAmount(folio), 0);
 
-    // Nhóm 1: Các phòng có chung reservationCode
-    for (const f of folios) {
-      const code = f.stay?.reservationCode?.trim();
-      if (code && (resCodeCounts.get(code) || 0) > 1) {
-        const key = `res:${code}`;
-        const leadName =
-          f.stay?.guestDisplayName?.trim() ||
-          f.stay?.guestNameSnapshot?.trim() ||
-          "Khách đoàn";
-        if (!groupClusters.has(key)) {
-          groupClusters.set(key, { leadName, groupCode: code, folios: [] });
-        }
-        groupClusters.get(key)!.folios.push(f);
-        processedFolioIds.add(f.id);
-      }
-    }
+    return {
+      id: selectedGroupId,
+      groupCode: reservation?.group?.groupCode ?? reservation?.groupCode ?? queryGroupCode,
+      leadGuestName: reservation?.group?.leadGuestName ?? displayGuest(first),
+      folioIds: rows.map((folio) => folio.id),
+      folios: rows,
+      roomChargeTotal,
+      totalAmount,
+      serviceTotal: Math.max(0, totalAmount - roomChargeTotal),
+      roomCount: rows.length,
+      pendingCount: rows.filter((folio) => folio.status === "CHECKOUT_PENDING").length,
+      openCount: rows.filter((folio) => folio.status === "OPEN").length,
+      closedCount: rows.filter((folio) => folio.status === "CLOSED").length,
+      currency: first.currency ?? "VND",
+    };
+  }, [selectedGroupId, groupQuery.data, queryGroupCode, getFolioRoomCharge, getFolioTotalAmount]);
 
-    // Nhóm 2: Các phòng có chung tên khách hoặc chứa từ khóa đoàn
-    const guestCounts = new Map<string, FolioListItem[]>();
-    for (const f of folios) {
-      if (processedFolioIds.has(f.id)) continue;
-      const rawName =
-        f.stay?.guestDisplayName?.trim() ||
-        f.stay?.guestNameSnapshot?.trim() ||
-        "Khách đoàn";
-      if (!guestCounts.has(rawName)) {
-        guestCounts.set(rawName, []);
-      }
-      guestCounts.get(rawName)!.push(f);
-    }
-
-    for (const [rawName, list] of guestCounts.entries()) {
-      const isGroupKeyword =
-        rawName.toLowerCase().includes("đoàn") ||
-        rawName.toLowerCase().includes("tour") ||
-        rawName.toLowerCase().includes("công ty") ||
-        rawName.toLowerCase().includes("group") ||
-        rawName.toLowerCase().includes("lưu trú");
-
-      if ((list.length >= 2 || isGroupKeyword) && list.length >= 2) {
-        const firstRoom = list[0]?.room?.roomNumber || "01";
-        const groupCode = list[0]?.stay?.reservationCode || `GRP-${firstRoom}`;
-        const key = `guest:${rawName.toLowerCase()}`;
-        groupClusters.set(key, { leadName: rawName, groupCode, folios: list });
-        list.forEach((f) => processedFolioIds.add(f.id));
-      }
-    }
-
-    const groups: BillingGroup[] = [];
-    for (const [id, cluster] of groupClusters.entries()) {
-      let roomCharge = 0;
-      let total = 0;
-      let pending = 0;
-      let open = 0;
-      let closed = 0;
-
-      for (const f of cluster.folios) {
-        const rCharge = getFolioRoomCharge(f);
-        const tot = getFolioTotalAmount(f);
-        roomCharge += rCharge;
-        total += tot;
-        if (f.status === "CHECKOUT_PENDING") pending++;
-        else if (f.status === "OPEN") open++;
-        else if (f.status === "CLOSED") closed++;
-      }
-
-      groups.push({
-        id,
-        leadGuestName: cluster.leadName,
-        groupCode: cluster.groupCode,
-        folioIds: cluster.folios.map((f) => f.id),
-        folios: cluster.folios,
-        totalAmount: total,
-        roomChargeTotal: roomCharge,
-        serviceTotal: Math.max(0, total - roomCharge),
-        roomCount: cluster.folios.length,
-        pendingCount: pending,
-        openCount: open,
-        closedCount: closed,
-        currency: cluster.folios[0]?.currency ?? "VND",
-      });
-    }
-
-    const solo = folios.filter((f) => !processedFolioIds.has(f.id));
-
-    return { billingGroups: groups, soloFolios: solo };
-  }, [folios, getFolioRoomCharge, getFolioTotalAmount]);
-
-  // Đoàn đang được chọn trong workspace
-  const activeGroup = useMemo(() => {
-    if (selectedGroupId) {
-      const found = billingGroups.find((g) => g.id === selectedGroupId);
-      if (found) return found;
-    }
-    return billingGroups[0] ?? null;
-  }, [billingGroups, selectedGroupId]);
-
-  const filteredBillingGroups = useMemo(() => {
-    if (!search.trim()) return billingGroups;
-    const q = search.trim().toLowerCase();
-    return billingGroups.filter(
-      (g) =>
-        g.leadGuestName.toLowerCase().includes(q) ||
-        g.groupCode.toLowerCase().includes(q) ||
-        g.folios.some((f) => (f.room?.roomNumber ?? "").toLowerCase().includes(q)),
-    );
-  }, [billingGroups, search]);
-
-  // Tự động khởi tạo selectedGroupId và selectedGroupFolioIds khi có billingGroups
-  if (!selectedGroupId && billingGroups.length > 0) {
-      const firstGroup = billingGroups[0];
-      setSelectedGroupId(firstGroup.id);
-      const openIds = firstGroup.folios
-        .filter((f) => f.status !== "CLOSED")
-        .map((f) => f.id);
-      setSelectedGroupFolioIds(new Set(openIds));
-  }
-
-  const selectGroup = useCallback((group: BillingGroup) => {
+  const selectGroup = useCallback((group: { id: string }) => {
     setSelectedGroupId(group.id);
     setCheckoutMode("GROUP");
-    const openIds = group.folios
-      .filter((f) => f.status !== "CLOSED")
-      .map((f) => f.id);
-    setSelectedGroupFolioIds(new Set(openIds));
+    setSelectedGroupFolioIds(new Set());
     setGroupTableSearch("");
   }, []);
 
-  const selectSoloFolio = useCallback((folioId: string) => {
-    setSelectedFolioId(folioId);
+  const selectSoloFolio = useCallback((folio: FolioListItem) => {
+    setSelectedFolioId(folio.id);
+    setSelectedSingleFolio(folio);
     setCheckoutMode("SINGLE");
     setSelectedGroupId(null);
   }, []);
 
   const selectAllActiveGroupFolios = useCallback(() => {
-    if (activeGroup) {
-      const openIds = activeGroup.folios
-        .filter((f) => f.status !== "CLOSED")
-        .map((f) => f.id);
-      setSelectedGroupFolioIds(new Set(openIds));
-    } else {
-      setSelectedGroupFolioIds(
-        new Set(
-          filteredFolios
-            .filter((f) => f.status !== "CLOSED")
-            .map((f) => f.id),
-        ),
-      );
-    }
-  }, [activeGroup, filteredFolios]);
+    setSelectedGroupFolioIds(new Set((activeGroup?.folios ?? [])
+      .filter(canSettleGroupFolio)
+      .map((folio) => folio.id)));
+  }, [activeGroup]);
 
   // Danh sách các phòng thuộc đoàn đang được lọc tìm kiếm trong bảng đoàn (Cột 2)
   const filteredGroupRooms = useMemo(() => {
@@ -892,64 +767,9 @@ export function StaffBillingWorkspaceClient({
     return Math.max(0, groupSubtotal + groupSurchargeVal - groupDiscountVal);
   }, [groupSubtotal, groupSurchargeVal, groupDiscountVal]);
 
-  const refreshActiveFolio = useCallback(async (invalidateDetail = false) => {
-    if (!selectedFolioId) return;
-    if (invalidateDetail) setLoadedFolioId("");
-    try {
-      const [summaryResponse, itemsResponse] = await Promise.all([
-        requestInternalApiEnvelope<FolioSummary>(
-          `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/summary`,
-          { method: "GET" },
-        ),
-        requestInternalApiEnvelope<FolioItemsPage>(
-          `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/items?page=1&limit=100`,
-          { method: "GET" },
-        ),
-      ]);
-      setSummary(summaryResponse.data);
-      setItems(itemsResponse.data.items);
-      setLoadedFolioId(selectedFolioId);
-    } catch {
-      // Background refresh silent catch
-    }
-  }, [apiBase, selectedFolioId]);
-
-  useEffect(() => {
-    if (!selectedFolioId) return;
-
-    let cancelled = false;
-    Promise.all([
-      requestInternalApiEnvelope<FolioSummary>(
-        `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/summary`,
-        { method: "GET" },
-      ),
-      requestInternalApiEnvelope<FolioItemsPage>(
-        `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/items?page=1&limit=100`,
-        { method: "GET" },
-      ),
-    ])
-      .then(([summaryResponse, itemsResponse]) => {
-        if (cancelled) return;
-        setSummary(summaryResponse.data);
-        setItems(itemsResponse.data.items);
-        setLoadedFolioId(selectedFolioId);
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        void showErrorAlert("Không thể tải chi tiết hóa đơn lưu trú", error);
-      });
-
-    const interval = setInterval(() => {
-      if (!document.hidden) {
-        void refreshActiveFolio();
-      }
-    }, 10000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [apiBase, selectedFolioId, refreshActiveFolio]);
+  async function refreshActiveFolio() {
+    if (selectedFolioId) await detailQuery.refetch();
+  }
 
   async function issueInvoiceAndCollect() {
     if (!selectedFolioId || !selectedFolio || !canManage || saving || !isDetailLoaded || !activeSummary || isClosedFolio) return;
@@ -1206,14 +1026,14 @@ export function StaffBillingWorkspaceClient({
     } catch (error) {
       await showErrorAlert("Không thể hoàn tất trả phòng", error);
     } finally {
-      await refreshActiveFolio(true);
+      await refreshActiveFolio();
       router.refresh();
       setSaving(false);
     }
   }
 
   async function issueGroupInvoicesAndCollect() {
-    if (selectedGroupFolios.length === 0 || !canManage || saving) return;
+    if (!activeGroup || groupQuery.isFetching || groupQuery.isError || selectedGroupFolios.length === 0 || !canManage || saving) return;
 
     if (groupDiscountVal > groupSubtotal + groupSurchargeVal) {
       await showWarningAlert(
@@ -1223,7 +1043,7 @@ export function StaffBillingWorkspaceClient({
       return;
     }
 
-    const foliosToSettle = selectedGroupFolios.filter((f) => f.status !== "CLOSED");
+    const foliosToSettle = selectedGroupFolios.filter(canSettleGroupFolio);
     if (foliosToSettle.length === 0) {
       await showWarningAlert(
         "Tất cả phòng đã đóng",
@@ -1379,7 +1199,7 @@ export function StaffBillingWorkspaceClient({
     }
 
     if (successCount > 0) publishHotelRoomChange(hotelId);
-    await refreshActiveFolio(true);
+    await refreshActiveFolio();
     router.refresh();
     setSaving(false);
     await invalidateHotelRealtimeQueries(queryClient, hotelId);
@@ -1506,24 +1326,26 @@ export function StaffBillingWorkspaceClient({
             </button>
           </div>
 
-          {/* Search bar */}
-          <div className="relative">
-            <VsIcon
-              name="search"
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xl text-[var(--outline)]"
-            />
+          <form
+            className="flex gap-2"
+            key={search}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const q = String(new FormData(event.currentTarget).get("folioQuery") ?? "").trim();
+              updateList({ folioQuery: q || null, folioPage: null });
+            }}
+          >
             <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                checkoutMode === "GROUP"
-                  ? "Tìm tên đoàn, mã đoàn, số phòng..."
-                  : "Tìm số phòng, tên khách..."
-              }
-              className="h-9 w-full rounded-xl border-0 bg-[var(--surface-container-low,#f4efe6)] pl-9 pr-3 text-xs font-semibold outline-none ring-1 ring-transparent focus:ring-[var(--primary)]"
+              aria-label="Tìm hóa đơn lưu trú"
+              name="folioQuery"
+              type="search"
+              defaultValue={search}
+              maxLength={120}
+              placeholder="Số phòng, mã đoàn, tên khách"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-base"
             />
-          </div>
+            <button type="submit" className="min-h-11 rounded-xl bg-primary px-3 font-semibold text-on-primary">Tìm</button>
+          </form>
 
           {/* Filter Pills khi ở chế độ Phòng lẻ */}
           {checkoutMode === "SINGLE" ? (
@@ -1537,7 +1359,7 @@ export function StaffBillingWorkspaceClient({
                     : "bg-[var(--surface-container-low)] text-[var(--on-surface-variant)] hover:bg-gray-200"
                 }`}
               >
-                Tất cả ({folios.length})
+                Tất cả
               </button>
               <button
                 type="button"
@@ -1569,63 +1391,20 @@ export function StaffBillingWorkspaceClient({
         <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-[var(--outline-variant)]/40">
           {checkoutMode === "GROUP" ? (
             <>
-              {filteredBillingGroups.map((grp) => {
-                const isSelected = selectedGroupId === grp.id;
-                return (
-                  <div
-                    key={grp.id}
-                    onClick={() => selectGroup(grp)}
-                    className={`w-full p-3.5 text-left transition-all cursor-pointer ${
-                      isSelected
-                        ? "bg-amber-50/90 border-l-4 border-l-amber-600 shadow-2xs"
-                        : "hover:bg-[var(--surface-container-low)]"
-                    }`}
-                  >
-                    {/* Hàng 1: Badge số phòng & Badge trạng thái đoàn */}
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="rounded-lg bg-amber-800 px-2 py-0.5 text-xs font-black text-amber-100 shadow-xs flex items-center gap-1 whitespace-nowrap">
-                        <VsIcon name="groups" className="text-xs" />
-                        <span>{grp.roomCount} phòng</span>
-                      </span>
-                      {grp.pendingCount > 0 ? (
-                        <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-amber-800 whitespace-nowrap animate-pulse flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500"></span>
-                          <span>{grp.pendingCount} chờ trả</span>
-                        </span>
-                      ) : grp.openCount > 0 ? (
-                        <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-extrabold text-emerald-800 whitespace-nowrap flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                          <span>{grp.openCount} đang mở</span>
-                        </span>
-                      ) : (
-                        <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-extrabold text-slate-700 whitespace-nowrap flex items-center gap-1">
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-400"></span>
-                          <span>Đã đóng ({grp.closedCount})</span>
-                        </span>
-                      )}
-                    </div>
+              {billingGroups.map((group) => (
+                <button
+                  key={group.id}
+                  type="button"
+                  aria-pressed={selectedGroupId === group.id}
+                  onClick={() => selectGroup(group)}
+                  className="w-full px-3 py-2.5 text-left text-base font-semibold hover:bg-amber-50 aria-pressed:bg-amber-100"
+                >
+                  {group.leadGuestName}
+                  <span className="block text-sm font-normal text-slate-600">{group.groupCode}</span>
+                </button>
+              ))}
 
-                    {/* Hàng 2: Trưởng đoàn / Mã đoàn & Tổng tiền */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-sm text-[var(--primary)] truncate">
-                          {grp.leadGuestName}
-                        </p>
-                        <p className="text-xs text-[var(--on-surface-variant)] truncate font-mono font-bold mt-0.5">
-                          {grp.groupCode}
-                        </p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-black text-[var(--primary)]">
-                          {formatMoney(grp.totalAmount, grp.currency)}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {filteredBillingGroups.length === 0 ? (
+              {billingGroups.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[var(--on-surface-variant)]">
                   Không tìm thấy đoàn khách nào phù hợp.
                 </div>
@@ -1633,7 +1412,7 @@ export function StaffBillingWorkspaceClient({
             </>
           ) : (
             <>
-              {filteredFolios.map((folio) => {
+              {folios.map((folio) => {
                 const isSingleSelected = selectedFolioId === folio.id;
                 const badge = getStatusBadge(folio.status);
 
@@ -1641,7 +1420,7 @@ export function StaffBillingWorkspaceClient({
                   <button
                     key={folio.id}
                     type="button"
-                    onClick={() => selectSoloFolio(folio.id)}
+                    onClick={() => selectSoloFolio(folio)}
                     className={`w-full p-3.5 text-left transition-all cursor-pointer ${
                       isSingleSelected
                         ? "bg-primary-fixed border-l-4 border-l-primary"
@@ -1677,7 +1456,7 @@ export function StaffBillingWorkspaceClient({
                 );
               })}
 
-              {filteredFolios.length === 0 ? (
+              {folios.length === 0 ? (
                 <div className="p-8 text-center text-xs text-[var(--on-surface-variant)]">
                   Không tìm thấy hóa đơn lưu trú phù hợp với bộ lọc.
                 </div>
@@ -1685,6 +1464,13 @@ export function StaffBillingWorkspaceClient({
             </>
           )}
         </div>
+        {listPageCount > 1 && (
+          <nav aria-label="Trang hóa đơn lưu trú" className="flex flex-wrap items-center justify-between gap-2 border-t p-2 text-sm">
+            <button type="button" disabled={foliosPage.page <= 1} className="min-h-11 px-1 disabled:opacity-50" onClick={() => updateList({ folioPage: String(foliosPage.page - 1) })}>Trước</button>
+            <span aria-live="polite">Trang {foliosPage.page}/{listPageCount}</span>
+            <button type="button" disabled={foliosPage.page >= listPageCount} className="min-h-11 px-1 disabled:opacity-50" onClick={() => updateList({ folioPage: String(foliosPage.page + 1) })}>Sau</button>
+          </nav>
+        )}
       </aside>
 
       {/* CỘT 2: CHI TIẾT FOLIO HOẶC BẢNG THANH TOÁN ĐOÀN */}
@@ -1788,7 +1574,14 @@ export function StaffBillingWorkspaceClient({
             </div>
 
             {/* Bảng Dịch Vụ & Phòng Đoàn */}
-            {!activeGroup || filteredGroupRooms.length === 0 ? (
+            {groupQuery.isError ? (
+              <div role="alert" className="p-4 text-sm">
+                Không tải được hóa đơn của đoàn.
+                <button type="button" className="ml-2 min-h-11 underline" onClick={() => void groupQuery.refetch()}>Thử lại</button>
+              </div>
+            ) : selectedGroupId && groupQuery.isFetching ? (
+              <p role="status" className="p-4 text-sm">Đang tải hóa đơn của đoàn…</p>
+            ) : !activeGroup || filteredGroupRooms.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[var(--on-surface-variant)]">
                 <VsIcon
                   name="checklist"
@@ -1811,13 +1604,13 @@ export function StaffBillingWorkspaceClient({
                           type="checkbox"
                           disabled={filteredGroupRooms.length === 0 || filteredGroupRooms.every((f) => f.status === "CLOSED")}
                           checked={
-                            filteredGroupRooms.filter((f) => f.status !== "CLOSED").length > 0 &&
+                            filteredGroupRooms.filter(canSettleGroupFolio).length > 0 &&
                             filteredGroupRooms
-                              .filter((f) => f.status !== "CLOSED")
+                              .filter(canSettleGroupFolio)
                               .every((f) => selectedGroupFolioIds.has(f.id))
                           }
                           onChange={(e) => {
-                            const openFolios = filteredGroupRooms.filter((f) => f.status !== "CLOSED");
+                            const openFolios = filteredGroupRooms.filter(canSettleGroupFolio);
                             if (e.target.checked) {
                               setSelectedGroupFolioIds((prev) => {
                                 const next = new Set(prev);
@@ -1867,7 +1660,7 @@ export function StaffBillingWorkspaceClient({
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              disabled={isClosed}
+                              disabled={!canSettleGroupFolio(folio)}
                               onChange={() => toggleGroupFolio(folio.id)}
                               className="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500 cursor-pointer disabled:opacity-40"
                             />
@@ -2083,7 +1876,7 @@ export function StaffBillingWorkspaceClient({
                       </td>
                     </tr>
                   ) : null}
-                  {activeItems.map((item) => {
+                  {visibleItems.map((item) => {
                     const isVoided = item.status === "VOID";
                     return (
                       <tr
@@ -2223,18 +2016,7 @@ export function StaffBillingWorkspaceClient({
                                       },
                                     },
                                   );
-                                  const [summaryRes, itemsRes] = await Promise.all([
-                                    requestInternalApiEnvelope<FolioSummary>(
-                                      `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/summary`,
-                                      { method: "GET" },
-                                    ),
-                                    requestInternalApiEnvelope<FolioItemsPage>(
-                                      `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/items?page=1&limit=100`,
-                                      { method: "GET" },
-                                    ),
-                                  ]);
-                                  setSummary(summaryRes.data);
-                                  setItems(itemsRes.data.items);
+                                  await refreshActiveFolio();
                                   await invalidateHotelRealtimeQueries(
                                     queryClient,
                                     hotelId,
@@ -2264,7 +2046,19 @@ export function StaffBillingWorkspaceClient({
                 </tbody>
               </table>
 
-              {!loading && activeItems.length === 0 && (!roomChargeTotal || selectedFolio?.status !== "OPEN") ? (
+              {itemsPageCount > 1 ? (
+                <nav aria-label="Phân trang dòng phí" className="flex flex-wrap items-center justify-between gap-2 border-y border-slate-200 px-4 py-2 text-sm">
+                  <span>Trang {currentItemsPage}/{itemsPageCount} · {activeItems.length} khoản</span>
+                  <div className="flex gap-3">
+                    <button type="button" className="min-h-11 font-semibold disabled:text-slate-500" disabled={currentItemsPage <= 1} onClick={() => setItemsPage(currentItemsPage - 1)}>Trang trước</button>
+                    <button type="button" className="min-h-11 font-semibold disabled:text-slate-500" disabled={currentItemsPage >= itemsPageCount} onClick={() => setItemsPage(currentItemsPage + 1)}>Trang sau</button>
+                  </div>
+                </nav>
+              ) : null}
+              {detailQuery.isError ? (
+                <p role="alert" className="p-4 text-sm text-rose-800">Không tải được khoản phí. <button type="button" className="min-h-11 font-semibold underline" onClick={() => void refreshActiveFolio()}>Thử lại</button></p>
+              ) : null}
+              {!loading && !detailQuery.isError && activeItems.length === 0 && (!roomChargeTotal || selectedFolio?.status !== "OPEN") ? (
                 <div className="flex flex-col items-center justify-center p-12 text-center text-[var(--on-surface-variant)]">
                   <VsIcon
                     name="receipt_long"
@@ -2576,7 +2370,7 @@ export function StaffBillingWorkspaceClient({
                   type="button"
                   onClick={async () => {
                     const closedInvoiceId = (
-                      selectedGroupFolios.length > 0 ? selectedGroupFolios : activeGroup.folios
+                      selectedGroupFolios.length > 0 ? selectedGroupFolios : (activeGroup?.folios ?? [])
                     )
                       .map((f) => getFolioInvoiceId(f))
                       .find(Boolean);
@@ -2614,7 +2408,9 @@ export function StaffBillingWorkspaceClient({
                   type="button"
                   onClick={() => void issueGroupInvoicesAndCollect()}
                   disabled={
-                    selectedGroupFolios.filter((f) => f.status !== "CLOSED").length === 0 ||
+                    groupQuery.isFetching ||
+                    groupQuery.isError ||
+                    selectedGroupFolios.filter(canSettleGroupFolio).length === 0 ||
                     !canManage ||
                     saving
                   }
@@ -2626,7 +2422,7 @@ export function StaffBillingWorkspaceClient({
                   />
                   {saving
                     ? "Đang xử lý trả phòng..."
-                    : `Thanh toán & Trả phòng (${selectedGroupFolios.filter((f) => f.status !== "CLOSED").length} phòng)`}
+                    : `Thanh toán & Trả phòng (${selectedGroupFolios.filter(canSettleGroupFolio).length} phòng)`}
                 </button>
               )}
             </div>

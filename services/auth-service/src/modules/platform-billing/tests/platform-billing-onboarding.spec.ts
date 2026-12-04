@@ -277,6 +277,7 @@ describe("PlatformBillingService Onboarding & Analytics", () => {
         unpaidPeriodCount: 2,
         overduePeriodCount: 1,
         overdueAmount: new Prisma.Decimal(400000),
+        duePeriodIds: ["p-partial-overdue", "p-unpaid-future"],
       },
     ]);
     mockPrisma.platformBillingPeriod.findMany.mockResolvedValueOnce([
@@ -288,7 +289,9 @@ describe("PlatformBillingService Onboarding & Analytics", () => {
     const summary = await service.getDashboardSummary();
 
     expect(mockPrisma.platformBillingPeriod.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 20 }),
+      expect.objectContaining({
+        where: { id: { in: ["p-partial-overdue", "p-unpaid-future"] } },
+      }),
     );
 
     expect(summary).toEqual({

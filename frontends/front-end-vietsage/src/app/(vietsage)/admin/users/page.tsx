@@ -64,7 +64,14 @@ export default async function AdminUsersPage({ searchParams }: Props) {
         </nav>
 
         {tab === "owners" ? (
-          <TenantOwnersClient initialOwners={ownersPage.items} total={ownersPage.total} />
+          <TenantOwnersClient
+            key={q}
+            initialOwners={ownersPage.items}
+            total={ownersPage.total}
+            page={ownersPage.page}
+            limit={ownersPage.limit}
+            search={q}
+          />
         ) : canViewStaff ? (
           <AdminStaffClient
             tenantOptions={tenantOptions}

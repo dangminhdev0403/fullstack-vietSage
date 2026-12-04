@@ -7,6 +7,7 @@ import { auth } from "@/auth";
 import { hotelOpsService } from "@/features/hotel-ops/service/hotel-ops-service-instance";
 import type {
   HotelArrival,
+  HotelArrivalGroup,
   HotelOpsPage,
   HotelRoomSummary,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
@@ -31,6 +32,7 @@ import { CameraIntegrationTab } from "@/features/camera/components/camera-integr
 import { InHouseReconciliation } from "@/features/kbtt/components/in-house-reconciliation";
 import { FrontDeskInHouseTable } from "./front-desk-in-house-table";
 import { FrontDeskArrivalsTable } from "./front-desk-arrivals-table";
+import { FrontDeskGroupsTable } from "./front-desk-groups-table";
 import { FrontDeskSearchBar } from "./front-desk-search-bar";
 import { FrontDeskLiveRefresh } from "./front-desk-live-refresh";
 
@@ -209,16 +211,23 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
 
   let arrivalsPage: HotelOpsPage<HotelArrival> | null = null;
+  let groupsPage: HotelOpsPage<HotelArrivalGroup> | null = null;
   let inHousePage: HotelOpsPage<HotelRoomSummary> | null = null;
   let loadFailed = false;
 
   try {
-    if (tab === "arrivals" || tab === "groups") {
-      const isGroupTab = tab === "groups";
+    if (tab === "groups") {
+      groupsPage = await authorizedApi("load front desk booking groups", (accessToken) =>
+        hotelOpsService.listArrivalGroups(hotelId, {
+          query: { ...(q ? { q } : dateRange), page, limit: PAGE_SIZE },
+          accessToken,
+        }),
+      );
+    } else if (tab === "arrivals") {
       arrivalsPage = await authorizedApi("load front desk bookings", (accessToken) =>
         hotelOpsService.listArrivals(hotelId, {
           query: {
-            view: isGroupTab ? "group-bookings" : "individual-bookings",
+            view: "individual-bookings",
             ...(q ? {} : dateRange),
             ...(q ? { q } : {}),
             page,
@@ -255,7 +264,7 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
     });
   }
 
-  const total = arrivalsPage?.total ?? inHousePage?.total ?? 0;
+  const total = groupsPage?.total ?? arrivalsPage?.total ?? inHousePage?.total ?? 0;
   const isBookingTab = tab === "arrivals" || tab === "groups";
   const canOperateArrivals =
     canViewInHouse &&
@@ -334,9 +343,9 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
             >
               <VsIcon name="calendar_today" className="h-4 w-4" />
               <span>Khách hàng đặt phòng</span>
-              {isBookingTab && !loadFailed && arrivalsPage?.total !== undefined ? (
+              {isBookingTab && !loadFailed && (groupsPage ?? arrivalsPage) ? (
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 whitespace-nowrap">
-                  {arrivalsPage.total}
+                  {total}
                 </span>
               ) : null}
             </Link>
@@ -576,17 +585,13 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
             </div>
           </div>
         ) : tab === "groups" ? (
-          arrivalsPage?.items.length ? (
-            <FrontDeskArrivalsTable
+          groupsPage?.items.length ? (
+            <FrontDeskGroupsTable
               hotelId={hotelId}
-              arrivals={arrivalsPage.items}
-              range={range}
+              groups={groupsPage.items}
               todayYmd={todayYmd}
               canOperateArrivals={canOperateArrivals}
               canCheckInStay={canCheckInStay}
-              canManageReservations={canManageReservations}
-              canViewBilling={canViewBilling}
-              canCheckoutBilling={canCheckoutBilling}
               canCheckOutStay={canCheckOutStay}
             />
           ) : (

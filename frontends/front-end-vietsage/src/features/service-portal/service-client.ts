@@ -2,7 +2,7 @@ import { unwrapApiEnvelope } from "@/core/http/api-envelope";
 import { getBackendApiBaseUrl } from "@/core/http/backend-api-config";
 import { HttpClient } from "@/core/http/http-client";
 import type { ServiceItem, ServiceItemImportPreview, ServicePortalData, ServiceProfile } from "./types";
-import type { MarketplaceOrder, MarketplaceSettlement, PartnerFinancialSummary } from "@/features/marketplace/types/marketplace-contract";
+import type { MarketplaceOrder, MarketplacePage, MarketplaceSettlement, MarketplaceSettlementPage, PartnerFinancialSummary } from "@/features/marketplace/types/marketplace-contract";
 const http = new HttpClient({ baseUrl: getBackendApiBaseUrl() });
 const req = async <T, B = unknown>(token: string, method: "GET" | "POST" | "PATCH", path: string, body?: B) => unwrapApiEnvelope<T>(await http.request<unknown, B>({ method, path, accessToken: token, body })).data;
 const csvReq = async (token: string, path: string) => {
@@ -11,6 +11,12 @@ const csvReq = async (token: string, path: string) => {
   return response.text();
 };
 export const servicePortalClient = {
+  profileDetails: (token: string) => req<ServiceProfile>(token, "GET", "/service-portal/profile"),
+  ordersPage: (token: string, query: URLSearchParams) => req<MarketplacePage<MarketplaceOrder>>(token, "GET", `/service-portal/orders?${query}`),
+  orderDetail: (token: string, id: string) => req<MarketplaceOrder>(token, "GET", `/service-portal/orders/${encodeURIComponent(id)}`),
+  settlementsPage: (token: string, query: URLSearchParams) => req<MarketplaceSettlementPage>(token, "GET", `/service-portal/settlements?${query}`),
+  hotelPartnerSettlementsPage: (token: string, hotelId: string, query: URLSearchParams) =>
+    req<MarketplaceSettlementPage>(token, "GET", `/hotels/${encodeURIComponent(hotelId)}/marketplace/settlements?${query}`),
   data: async (token: string): Promise<ServicePortalData> => {
     const [profile, services, orders] = await Promise.all([
       req<ServiceProfile>(token, "GET", "/service-portal/profile"),

@@ -44,6 +44,9 @@ export const folioListSelect = {
         select: {
           id: true,
           reservationCode: true,
+          groupId: true,
+          groupCode: true,
+          group: { select: { groupCode: true, leadGuestName: true } },
           sourceCategory: true,
           sourcePartner: { select: { id: true, name: true, code: true } },
           nightlyRateSnapshot: true,
@@ -172,27 +175,53 @@ export class BillingRepository {
   async listFolios(input: {
     hotelId: string;
     status?: FolioStatus;
-    roomId?: string | null;
+    exactStatus?: FolioStatus;
+    q?: string;
+    groupId?: string;
+    groupCode?: string;
+    folioId?: string;
+    stayId?: string;
+    roomId?: string;
+    roomNumber?: string;
+    allowedRoomIds?: string[] | null;
+    includeSummary?: boolean;
     skip: number;
     take: number;
   }) {
-    const where: Prisma.FolioWhereInput = {
-      hotelId: input.hotelId,
-      ...(input.roomId ? { roomId: input.roomId } : {}),
-      ...(input.status
-        ? {
-            status:
-              input.status === FolioStatus.CLOSED
-                ? { in: [FolioStatus.CLOSED, FolioStatus.CHECKOUT_PENDING] }
-                : input.status,
-          }
-        : {}),
-    };
-
+    const roomScope = input.allowedRoomIds ? { roomId: { in: input.allowedRoomIds } } : {};
     const scopeWhere: Prisma.FolioWhereInput = {
       hotelId: input.hotelId,
-      ...(input.roomId ? { roomId: input.roomId } : {}),
+      ...roomScope,
       status: { not: FolioStatus.VOID },
+    };
+    const search = input.q ? { contains: input.q, mode: "insensitive" } as const : undefined;
+    const group = input.groupId
+      ? { groupId: input.groupId }
+      : input.groupCode
+        ? { OR: [{ groupId: null, groupCode: input.groupCode }, { group: { groupCode: input.groupCode } }] }
+        : undefined;
+    const where: Prisma.FolioWhereInput = {
+      hotelId: input.hotelId,
+      ...roomScope,
+      status: input.exactStatus ?? (input.status === FolioStatus.CLOSED
+        ? { in: [FolioStatus.CLOSED, FolioStatus.CHECKOUT_PENDING] }
+        : input.status),
+      ...(input.folioId ? { id: input.folioId } : {}),
+      ...(input.stayId ? { stayId: input.stayId } : {}),
+      ...(input.roomId ? { AND: [{ roomId: input.roomId }] } : {}),
+      ...(input.roomNumber ? { room: { roomNumber: { equals: input.roomNumber, mode: "insensitive" } } } : {}),
+      ...(group ? { stay: { reservation: group } } : {}),
+      ...(search
+        ? { OR: [
+            { folioNumber: search },
+            { room: { roomNumber: search } },
+            { stay: { guestDisplayName: search } },
+            { stay: { reservationCode: search } },
+            { stay: { reservation: { groupCode: search } } },
+            { stay: { reservation: { group: { groupCode: search } } } },
+            { stay: { reservation: { group: { leadGuestName: search } } } },
+          ] }
+        : {}),
     };
 
     const [total, rows, summaryRows] = await Promise.all([
@@ -204,9 +233,19 @@ export class BillingRepository {
         skip: input.skip,
         take: input.take,
       }),
-      this.prisma.folio.findMany({
+      input.includeSummary === false ? Promise.resolve([]) : this.prisma.folio.findMany({
         where: scopeWhere,
-        select: folioListSelect,
+        select: {
+          status: true,
+          openedAt: true,
+          createdAt: true,
+          subtotalAmount: true,
+          totalAmount: true,
+          invoices: folioListSelect.invoices,
+          items: folioListSelect.items,
+          room: folioListSelect.room,
+          stay: folioListSelect.stay,
+        },
       }),
     ]);
 

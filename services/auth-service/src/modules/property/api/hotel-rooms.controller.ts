@@ -25,6 +25,7 @@ import {
   createRoomTypeBodySchema,
   createRoomsBodySchema,
   createStayBodySchema,
+  hotelDeparturesQuerySchema,
   listRoomsQuerySchema,
   qrReasonBodySchema,
   updateRoomBodySchema,
@@ -46,6 +47,35 @@ interface RequestWithUser extends Request {
 @Controller("hotels")
 export class HotelRoomsController {
   constructor(private readonly hotelRoomsService: HotelRoomsService) {}
+
+  @RequirePermission(["hotel.stays.view", "hotel.stays.manage", "hotel.stays.check-out"])
+  @ApiDescript("Xem khách đến hạn, quá hạn hoặc đã trả phòng trong ngày")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiQuery({ name: "date", required: true, type: String })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["due_today", "overdue", "checked_out"] })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiOkResponse({ description: "Trang khách trả phòng theo phạm vi được phép" })
+  @Get(":hotelId/stay-departures")
+  listDepartures(@Req() request: RequestWithUser, @Param("hotelId") hotelId: string, @Query() query: unknown) {
+    return this.hotelRoomsService.listDepartures(
+      request.user.userId, request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(hotelDeparturesQuerySchema, query),
+    );
+  }
+
+  @RequirePermission(["hotel.stays.view", "hotel.stays.manage", "hotel.stays.check-out"])
+  @ApiDescript("Xem chi tiết phòng và lượt lưu trú đã chọn")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "stayId", type: String })
+  @ApiOkResponse({ description: "Phòng và lượt lưu trú trong phạm vi được phép" })
+  @Get(":hotelId/stay-departures/:stayId/room")
+  getDepartureRoom(@Req() request: RequestWithUser, @Param("hotelId") hotelId: string, @Param("stayId") stayId: string) {
+    return this.hotelRoomsService.getDepartureRoom(
+      request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(stayIdParamSchema, stayId),
+    );
+  }
 
   @RequirePermission("hotel.rooms.view")
   @ApiParam({ name: "hotelId", type: String })
@@ -180,6 +210,10 @@ export class HotelRoomsController {
   @ApiQuery({ name: "q", required: false, type: String })
   @ApiQuery({ name: "unassignedOnly", required: false, type: Boolean })
   @ApiQuery({ name: "businessDate", required: false, type: String })
+  @ApiQuery({ name: "roomTypeId", required: false, type: String })
+  @ApiQuery({ name: "qrStatus", required: false, enum: ["ACTIVE", "INACTIVE", "EXPIRED"] })
+  @ApiQuery({ name: "sortBy", required: false, enum: ["roomNumber", "type", "price"] })
+  @ApiQuery({ name: "sortDirection", required: false, enum: ["asc", "desc"] })
   @ApiOkResponse({ description: "Đã lấy danh sách phòng" })
   @Get(":hotelId/rooms")
   async listRooms(

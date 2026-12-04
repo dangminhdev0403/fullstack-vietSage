@@ -16,12 +16,22 @@ const deleteCategory = z.object({ action: z.literal("deleteCategory"), id: z.str
 const updatePricingConfig = z.object({ action: z.literal("updatePricingConfig"), input: z.object({ deliveryServiceFeeRate: z.number().min(0).max(100).optional(), localMatePlatformFeeRate: z.number().min(0).max(100).optional() }).refine((input) => input.deliveryServiceFeeRate !== undefined || input.localMatePlatformFeeRate !== undefined) });
 const actionSchema = z.discriminatedUnion("action", [category, tenant, updateCategory, deleteCategory, updateTenant, updatePricingConfig, previewImport, commitImport]);
 
-export async function GET() {
+export async function GET(request: Request) {
+  const params = new URL(request.url).searchParams;
+  const tenantId = params.get("tenantId");
   try {
+    if (tenantId) {
+      const data = await executeHotelOpsBackendRequest("marketplace partner", (token) => marketplaceAdminClient.tenantDetail(token, tenantId));
+      return data instanceof Response ? data : successResponse(data);
+    }
+    if (params.has("page")) {
+      const data = await executeHotelOpsBackendRequest("marketplace partners", (token) => marketplaceAdminClient.tenantsPage(token, params));
+      return data instanceof Response ? data : successResponse(data);
+    }
     const data = await executeHotelOpsBackendRequest("marketplace admin data", async (token) => {
       const [categories, tenants, pricingConfig] = await Promise.all([
         marketplaceAdminClient.categories(token),
-        marketplaceAdminClient.tenants(token),
+        params.has("catalog") ? Promise.resolve([]) : marketplaceAdminClient.tenants(token),
         marketplaceAdminClient.pricingConfig(token),
       ]);
       return { categories, tenants, pricingConfig };

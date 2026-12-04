@@ -25,6 +25,8 @@ export const hotelExpensesRepository = {
     if (query.category) params.set("category", query.category);
     if (query.paymentStatus) params.set("paymentStatus", query.paymentStatus);
     if (query.includeVoided) params.set("includeVoided", "true");
+    if (query.page) params.set("page", String(query.page));
+    if (query.limit) params.set("limit", String(query.limit));
     const qs = params.toString();
     const res = await requestInternalApiEnvelope<HotelExpensesResponse>(
       `${basePath(hotelId)}${qs ? `?${qs}` : ""}`,

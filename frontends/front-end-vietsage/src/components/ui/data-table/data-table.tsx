@@ -2,6 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   type ColumnDef,
   flexRender,
@@ -152,6 +153,7 @@ export function DataTable<TData>({
   rowClassName,
   onRowClick,
 }: Readonly<DataTableProps<TData>>) {
+  const router = useRouter();
   const selectable = Boolean(selection);
   const totalItems = pagination?.totalItems ?? data.length;
   const pageSize = Math.max(1, pagination?.pageSize ?? (data.length || 1));
@@ -329,6 +331,7 @@ export function DataTable<TData>({
                   return (
                     <th
                       key={hdr.id}
+                      aria-sort={sort?.key === hdr.id ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
                       className={`${headerPyClass} ${alignClass} ${widthClass} overflow-hidden min-w-0 ${originalCol?.headerClassName ?? ""}`}
                     >
                       {flexRender(hdr.column.columnDef.header, hdr.getContext())}
@@ -445,7 +448,15 @@ export function DataTable<TData>({
             <span className="font-medium text-slate-500">Hiển thị</span>
             <select
               value={pageSize}
-              onChange={(e) => pagination.onPageSizeChange?.(Number(e.target.value))}
+              aria-label="Số dòng mỗi trang"
+              onChange={(e) => {
+                const nextPageSize = Number(e.target.value);
+                if (pagination.onPageSizeChange) {
+                  pagination.onPageSizeChange(nextPageSize);
+                } else if (pagination.getPageSizeHref) {
+                  router.push(pagination.getPageSizeHref(nextPageSize), { scroll: false });
+                }
+              }}
               className="h-10 min-h-[44px] sm:min-h-[36px] sm:h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-base sm:text-xs font-bold text-slate-800 shadow-2xs focus:border-emerald-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             >
               {pageSizeOptions.map((opt) => (

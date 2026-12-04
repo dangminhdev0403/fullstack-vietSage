@@ -1,3 +1,6 @@
+export const FOLIO_STATUSES = ["OPEN", "CHECKOUT_PENDING", "CLOSED", "VOID"] as const;
+export type FolioStatus = (typeof FOLIO_STATUSES)[number];
+
 export type FolioListSummary = {
   totalFolios: number;
   openFolios: number;
@@ -89,7 +92,13 @@ export type FolioListItem = FolioSummary & {
   createdAt?: string | null;
   room?: { id?: string; roomNumber?: string | null; price?: MoneyValue | null; roomType?: { basePrice?: MoneyValue | null } | null } | null;
   stay?: {
-    reservation?: { nightlyRateSnapshot?: MoneyValue | null; baseNightlyRateSnapshot?: MoneyValue | null } | null;
+    reservation?: {
+      nightlyRateSnapshot?: MoneyValue | null;
+      baseNightlyRateSnapshot?: MoneyValue | null;
+      groupId?: string | null;
+      groupCode?: string | null;
+      group?: { groupCode: string; leadGuestName?: string | null } | null;
+    } | null;
     id?: string;
     guestNameSnapshot?: string | null;
     status?: string | null;
@@ -317,6 +326,17 @@ export type AccountBalanceSummary = {
   cashOut: number;
   netCash: number;
   transactionCount: number;
+};
+
+export type CashMovementsQuery = {
+  from?: string;
+  to?: string;
+  paymentMethod?: string;
+  destinationAccount?: string;
+  movementType?: string;
+  q?: string;
+  page?: number;
+  pageSize?: number;
 };
 
 export type CashMovementsResponse = {

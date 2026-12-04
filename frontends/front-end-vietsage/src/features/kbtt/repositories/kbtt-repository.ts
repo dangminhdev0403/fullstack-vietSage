@@ -92,7 +92,7 @@ export const kbttRepository = {
     if (!localOnly) await kbttRepository.ensureReconciliationSession(hotelId, signal);
     const read = async () => {
       const payload = await requestInternalApiEnvelope<unknown>(
-        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/kbtt/reconciliation${localOnly ? "?localOnly=true" : force ? "?force=true" : ""}`,
+        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/kbtt/reconciliation?summary=true${localOnly ? "&localOnly=true" : force ? "&force=true" : ""}`,
         { method: "GET", signal },
       );
       return kbttReconciliationSchema.parse(payload.data);

@@ -2334,12 +2334,34 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       allowedRoomId: null,
       mode: "HOTEL_WIDE",
     };
-    let occupants = (await this.occupantsReadService?.getActiveStayOccupants(hotelId, pagination?.stayIds ? { stayIds: pagination.stayIds } : undefined)) ?? [];
-    if (scope.mode === "ROOM_EXCLUSIVE") {
-      occupants = occupants.filter((o) => o.roomId === scope.allowedRoomId);
-    }
     const page = Math.max(1, pagination?.page ?? 1);
     const limit = Math.min(100, Math.max(1, pagination?.limit ?? 50));
+    const checkInBounds = pagination?.checkInDate
+      ? getDayBounds(pagination.checkInDate, VIETNAM_TIME_ZONE)
+      : null;
+    const restrictedRooms = scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE"
+      ? scope.allowedRoomId ? [scope.allowedRoomId] : []
+      : undefined);
+    const baseScope = {
+      ...(pagination?.stayIds ? { stayIds: pagination.stayIds } : {}),
+      ...(restrictedRooms ? { roomIds: restrictedRooms } : {}),
+      ...(checkInBounds ? { arrivalStart: checkInBounds.start, arrivalEnd: checkInBounds.end } : {}),
+    };
+    // Draft fields can override the values used by search/classification. Preserve those
+    // filters until their projected fields are available directly at the data source.
+    const databasePaged = !pagination?.q && !pagination?.status && !pagination?.nationality
+      && typeof this.occupantsReadService?.countActiveStayOccupants === "function";
+    const [readOccupants, scopedTotal] = await Promise.all([
+      this.occupantsReadService?.getActiveStayOccupants(
+        hotelId,
+        databasePaged ? { ...baseScope, take: limit, offset: (page - 1) * limit }
+          : Object.keys(baseScope).length ? baseScope : undefined,
+      ),
+      databasePaged ? this.occupantsReadService?.countActiveStayOccupants(hotelId, baseScope) : undefined,
+    ]);
+    const occupants = restrictedRooms
+      ? (readOccupants ?? []).filter((occupant) => restrictedRooms.includes(occupant.roomId))
+      : readOccupants ?? [];
     const occupantIds = occupants.map((o) => o.id);
     const [declarations, connection, pendingRuns] = await Promise.all([
       this.repository.findDeclarationsByHotel(hotelId, occupantIds),
@@ -2511,7 +2533,6 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     });
 
     const query = pagination?.q?.trim().toLocaleLowerCase("vi") ?? "";
-    const checkInBounds = pagination?.checkInDate ? getDayBounds(pagination.checkInDate, VIETNAM_TIME_ZONE) : null;
     const localFailureCodes = new Set(["LOCAL_VALIDATION","LOCAL_STATE_CHANGED","CONNECTION_SCOPE_CHANGED","DELIVERY_BUSY","RECONCILIATION_REQUIRED","LOCAL_PREPARATION","LOCAL_STAY_ENDED","DELIVERY_PAUSED","KBTT_NOT_CONFIGURED","KBTT_AUTH_FAILED","KBTT_PROVIDER_UNAVAILABLE","KBTT_TEMP_DISCONNECTED","KBTT_RETRY_PENDING","KBTT_SESSION_ENDED","PRIOR_DAY_MANUAL_REQUIRED","OUT_OF_DATE_WINDOW","KBTT_FACILITY_CONFLICT","KBTT_UNAVAILABLE"]);
     const filteredItems = items.filter((item) => {
       if (query && ![item.roomNumber, item.fullName, item.identityNumber]
@@ -2531,12 +2552,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       return true;
     });
 
+    const total = scopedTotal ?? filteredItems.length;
     return {
-      items: filteredItems.slice((page - 1) * limit, page * limit),
+      items: databasePaged ? filteredItems : filteredItems.slice((page - 1) * limit, page * limit),
       delivery: await this.deliverySummary(hotelId,
         scope.mode === "ROOM_EXCLUSIVE" ? scope.allowedRoomId ?? "" : null),
-      total: filteredItems.length,
-      totalPages: Math.max(1, Math.ceil(filteredItems.length / limit)),
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
       page,
       limit,
     };

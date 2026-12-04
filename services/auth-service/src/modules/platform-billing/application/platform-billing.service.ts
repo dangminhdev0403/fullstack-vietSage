@@ -726,6 +726,85 @@ export class PlatformBillingService {
     return projectedPeriods;
   }
 
+  async listPeriodsPage(query: {
+    page: number;
+    limit?: number;
+    status?: "DRAFT" | "FINALIZED" | "VOID";
+    paymentState?: PeriodPaymentState;
+    unpaidOnly?: boolean;
+    isOverdue?: boolean;
+    search?: string;
+    periodStart?: string;
+    periodEnd?: string;
+  }) {
+    const limit = query.limit ?? 25;
+    const offset = (query.page - 1) * limit;
+    const search = query.search
+      ? "%" + query.search.replace(/[\\%_]/g, "\\$&") + "%"
+      : null;
+    const conditions = [
+      query.status ? Prisma.sql`p.status = ${query.status}::"PlatformBillingPeriodStatus"` : Prisma.empty,
+      query.periodStart ? Prisma.sql`p."periodStart" >= ${new Date(query.periodStart)}` : Prisma.empty,
+      query.periodEnd ? Prisma.sql`p."periodEnd" <= ${new Date(query.periodEnd)}` : Prisma.empty,
+      search ? Prisma.sql`(h.name ILIKE ${search} OR h.code ILIKE ${search})` : Prisma.empty,
+    ].filter((condition) => condition !== Prisma.empty);
+    const paymentConditions = [
+      query.paymentState ? Prisma.sql`payment_state = ${query.paymentState}` : Prisma.empty,
+      query.unpaidOnly ? Prisma.sql`payment_state <> 'PAID'` : Prisma.empty,
+      query.isOverdue !== undefined
+        ? Prisma.sql`(payment_state <> 'PAID' AND "dueAt" IS NOT NULL AND "dueAt" < NOW()) = ${query.isOverdue}`
+        : Prisma.empty,
+    ].filter((condition) => condition !== Prisma.empty);
+
+    const [selection] = await this.prisma.$queryRaw<Array<{ ids: string[]; total: bigint }>>`
+      WITH candidates AS (
+        SELECT p.id, p."periodStart", p."dueAt",
+          CASE
+            WHEN COALESCE(s.settled, 0) = 0 THEN 'UNPAID'
+            WHEN p.total - COALESCE(s.settled, 0) <= 0 THEN 'PAID'
+            ELSE 'PARTIALLY_PAID'
+          END AS payment_state
+        FROM "PlatformBillingPeriod" p
+        JOIN "PlatformBillingContract" c ON c.id = p."contractId"
+        JOIN "Hotel" h ON h.id = c."hotelId"
+        LEFT JOIN LATERAL (
+          SELECT SUM(amount) AS settled
+          FROM "PlatformBillingSettlement"
+          WHERE "periodId" = p.id
+        ) s ON TRUE
+        ${conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}` : Prisma.empty}
+      ), filtered AS (
+        SELECT id, "periodStart" FROM candidates
+        ${paymentConditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(paymentConditions, " AND ")}` : Prisma.empty}
+      )
+      SELECT
+        ARRAY(SELECT id FROM filtered ORDER BY "periodStart" DESC, id DESC LIMIT ${limit} OFFSET ${offset}) AS ids,
+        (SELECT COUNT(*) FROM filtered) AS total
+    `;
+    const ids = selection?.ids ?? [];
+    const periods = ids.length === 0
+      ? []
+      : await this.prisma.platformBillingPeriod.findMany({
+          where: { id: { in: ids } },
+          include: {
+            contract: { include: { hotel: { select: { id: true, name: true, code: true } } } },
+            settlements: { select: { amount: true } },
+          },
+          orderBy: [{ periodStart: "desc" }, { id: "desc" }],
+        });
+    const noticeMap = await this.getPeriodNoticesMap(periods.map(({ id }) => id));
+    return {
+      items: periods.map((period) => {
+        const { settlements, ...item } = attachPeriodProjection(period, noticeMap.get(period.id));
+        void settlements;
+        return item;
+      }),
+      total: Number(selection?.total ?? 0),
+      page: query.page,
+      limit,
+    };
+  }
+
   async batchFinalize(
     input: {
       periodStart: string;
@@ -796,7 +875,7 @@ export class PlatformBillingService {
     const period = await this.prisma.platformBillingPeriod.findUnique({
       where: { id: periodId },
       include: {
-        contract: { include: { hotel: { select: { id: true, name: true, code: true } } } },
+        contract: { include: { hotel: { select: { id: true, name: true, code: true } }, revisions: { orderBy: { effectiveFrom: "desc" }, take: 1 } } },
         settlements: true,
         adjustments: true,
       },
@@ -807,7 +886,7 @@ export class PlatformBillingService {
   }
 
   async getDashboardSummary() {
-    const [contractCount, kpiRows, rawDuePeriods] = await Promise.all([
+    const [contractCount, kpiRows] = await Promise.all([
       this.prisma.platformBillingContract.count({ where: { status: "ACTIVE" } }),
       this.prisma.$queryRaw<
         Array<{
@@ -818,36 +897,44 @@ export class PlatformBillingService {
           unpaidPeriodCount?: bigint | number | string;
           overduePeriodCount?: bigint | number | string;
           overdueAmount?: Prisma.Decimal | number | string;
+          duePeriodIds?: string[];
         }>
       >`
+        WITH finalized AS (
+          SELECT p.id, p."dueAt", p.total, COALESCE(s.settled, 0) AS settled
+          FROM "PlatformBillingPeriod" p
+          LEFT JOIN (
+            SELECT "periodId", SUM(amount) AS settled
+            FROM "PlatformBillingSettlement"
+            GROUP BY "periodId"
+          ) s ON s."periodId" = p.id
+          WHERE p.status = 'FINALIZED'::"PlatformBillingPeriodStatus"
+        )
         SELECT
           COUNT(*)::bigint AS "finalizedPeriods",
-          COALESCE(SUM(p.total), 0) AS "finalizedAmount",
-          COALESCE(SUM(s.settled), 0) AS "collectedAmount",
-          COALESCE(SUM(GREATEST(0, p.total - COALESCE(s.settled, 0))), 0) AS "outstandingAmount",
-          COUNT(CASE WHEN p.total - COALESCE(s.settled, 0) > 0 THEN 1 END)::bigint AS "unpaidPeriodCount",
-          COUNT(CASE WHEN p.total - COALESCE(s.settled, 0) > 0 AND p."dueAt" < NOW() THEN 1 END)::bigint AS "overduePeriodCount",
-          COALESCE(SUM(CASE WHEN p.total - COALESCE(s.settled, 0) > 0 AND p."dueAt" < NOW() THEN p.total - COALESCE(s.settled, 0) ELSE 0 END), 0) AS "overdueAmount"
-        FROM "PlatformBillingPeriod" p
-        LEFT JOIN (
-          SELECT "periodId", SUM(amount) AS settled
-          FROM "PlatformBillingSettlement"
-          GROUP BY "periodId"
-        ) s ON s."periodId" = p.id
-        WHERE p.status = 'FINALIZED'::"PlatformBillingPeriodStatus"
+          COALESCE(SUM(total), 0) AS "finalizedAmount",
+          COALESCE(SUM(settled), 0) AS "collectedAmount",
+          COALESCE(SUM(GREATEST(0, total - settled)), 0) AS "outstandingAmount",
+          COUNT(CASE WHEN total - settled > 0 THEN 1 END)::bigint AS "unpaidPeriodCount",
+          COUNT(CASE WHEN total - settled > 0 AND "dueAt" < NOW() THEN 1 END)::bigint AS "overduePeriodCount",
+          COALESCE(SUM(CASE WHEN total - settled > 0 AND "dueAt" < NOW() THEN total - settled ELSE 0 END), 0) AS "overdueAmount",
+          ARRAY(SELECT id FROM finalized WHERE total - settled > 0 ORDER BY "dueAt" ASC NULLS LAST, id ASC LIMIT 20) AS "duePeriodIds"
+        FROM finalized
       `,
-      this.prisma.platformBillingPeriod.findMany({
-        where: { status: "FINALIZED" },
-        include: {
-          contract: { include: { hotel: { select: { name: true } } } },
-          settlements: true,
-        },
-        orderBy: { dueAt: "asc" },
-        take: 20,
-      }),
     ]);
 
     const kpi = kpiRows?.[0];
+    const duePeriodIds = kpi?.duePeriodIds ?? [];
+    const rawDuePeriods = duePeriodIds.length === 0
+      ? []
+      : await this.prisma.platformBillingPeriod.findMany({
+          where: { id: { in: duePeriodIds } },
+          include: {
+            contract: { include: { hotel: { select: { name: true } } } },
+            settlements: true,
+          },
+          orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+        });
 
     const finalizedPeriods = Number(kpi?.finalizedPeriods ?? 0);
 
@@ -1003,6 +1090,63 @@ export class PlatformBillingService {
       data: { status },
       include: { hotel: { select: { id: true, name: true, code: true } } },
     });
+  }
+
+  async listContractsPage(query: {
+    page: number;
+    limit?: number;
+    status?: PlatformBillingContractStatus;
+    search?: string;
+    periodStart?: string;
+  }) {
+    const limit = query.limit ?? 25;
+    const where: Prisma.PlatformBillingContractWhereInput = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.search
+        ? {
+            hotel: {
+              OR: [
+                { name: { contains: query.search, mode: "insensitive" } },
+                { code: { contains: query.search, mode: "insensitive" } },
+              ],
+            },
+          }
+        : {}),
+    };
+    const [total, contracts] = await this.prisma.$transaction([
+      this.prisma.platformBillingContract.count({ where }),
+      this.prisma.platformBillingContract.findMany({
+        where,
+        include: {
+          hotel: { select: { id: true, name: true, code: true } },
+          revisions: { orderBy: { effectiveFrom: "desc" }, take: 1 },
+          _count: { select: { periods: { where: { status: "FINALIZED" } } } },
+          ...(query.periodStart
+            ? {
+                periods: {
+                  where: { periodStart: new Date(query.periodStart), status: "FINALIZED" },
+                  select: { id: true },
+                  take: 1,
+                },
+              }
+            : {}),
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (query.page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+
+    return {
+      items: contracts.map(({ _count, periods, ...contract }) => ({
+        ...contract,
+        finalizedPeriodCount: _count.periods,
+        selectedPeriodId: periods?.[0]?.id ?? null,
+      })),
+      total,
+      page: query.page,
+      limit,
+    };
   }
 
   async listContracts(query?: { status?: PlatformBillingContractStatus; search?: string }) {

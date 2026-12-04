@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import { ApiQuery } from "@nestjs/swagger";
 import type { Response } from "express";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
@@ -20,6 +21,7 @@ import { MarketplaceOrderService } from "../application/marketplace-order.servic
 import { ServiceItemImportService } from "../application/service-item-import.service";
 import {
   marketplaceOrderIdSchema,
+  marketplaceOrderListQuerySchema,
   marketplaceTransitionSchema,
   partnerSettlementQuerySchema,
 } from "../domain/marketplace-order.schema";
@@ -134,8 +136,13 @@ export class ServicePortalController {
 
   @ApiDescript("Xem đơn Service Tenant")
   @RequirePermission("service.marketplace.view")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
   @Get("orders")
-  orderList(@Req() req: RequestWithRequiredUser) {
+  orderList(@Req() req: RequestWithRequiredUser, @Query() query: unknown) {
+    const input = parseWithZod(marketplaceOrderListQuerySchema, query ?? {});
+    if (input.page) return this.orders.listServiceOrdersPage(req.user.userId, input);
     return this.orders.listServiceOrders(req.user.userId);
   }
 
@@ -186,9 +193,12 @@ export class ServicePortalController {
 
   @ApiDescript("Xem danh sách quyết toán của đối tác dịch vụ")
   @RequirePermission("service.marketplace.view")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
   @Get("settlements")
   settlements(@Req() req: RequestWithRequiredUser, @Query() query: unknown) {
     const parsed = parseWithZod(partnerSettlementQuerySchema, query ?? {});
+    if (parsed.page) return this.orders.listServiceSettlementPage(req.user.userId, parsed);
     return this.orders.listPartnerSettlements(req.user.userId, parsed.status);
   }
 

@@ -35,7 +35,14 @@ async function listTenantOwnersForSelector(accessToken?: string) {
   return [firstPage, ...pages].flatMap((page) => page.items);
 }
 
-export default async function AdminHotelsPage() {
+export default async function AdminHotelsPage({ searchParams }: {
+  searchParams?: Promise<{ page?: string | string[]; q?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const pageParam = Array.isArray(params?.page) ? params.page[0] : params?.page;
+  const queryParam = Array.isArray(params?.q) ? params.q[0] : params?.q;
+  const page = Math.max(1, Number.parseInt(pageParam ?? "", 10) || 1);
+  const search = queryParam?.trim() ?? "";
   const callbackUrl = "/admin/hotels" as const;
   const context = await loadServerWorkspaceContext(callbackUrl);
   const persona = resolveWorkspacePersona(context.activeRole.code);
@@ -48,7 +55,7 @@ export default async function AdminHotelsPage() {
   const [hotelsPage, tenantOwners] = await Promise.all([
     authorizedApi("list hotels", (accessToken) =>
       adminService.listHotels({
-        query: { page: 1, limit: 100 },
+        query: { page, limit: 25, q: search || undefined },
         accessToken,
       }),
     ),
@@ -72,7 +79,11 @@ export default async function AdminHotelsPage() {
           </header>
 
           <HotelsAdminClient
+            key={search}
             initialHotels={hotelsPage.items}
+            page={hotelsPage.page}
+            limit={hotelsPage.limit}
+            search={search}
             initialTenantOwners={tenantOwners}
             total={hotelsPage.total}
             canManageFeatures={canManageFeatures}

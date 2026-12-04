@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useDeferredValue, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -75,39 +75,28 @@ export function LocalMateGuidesView() {
     "ALL" | "GUIDE" | "COORDINATOR" | "LEADER"
   >("ALL");
 
-  const [openMenuGuideId, setOpenMenuGuideId] = useState<string | null>(null);
-
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
+  const [activeGuide, setActiveGuide] = useState<LocalMateGuide | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState<GuideFormData>(initialFormData);
 
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  // Close popup menu on outside click
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setOpenMenuGuideId(null);
-      }
-    }
-    if (openMenuGuideId) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [openMenuGuideId]);
-
-  // TanStack Query Resource query
+  const queryClient = useQueryClient();
   const resource = localMateAdminResource.bind({});
-  const { data, isLoading, isError, refetch } = useQuery(
-    resource.queries.data.options(undefined as never),
-  );
+  const search = useDeferredValue(searchQuery.trim());
+  const { data, isLoading, isError, refetch } = useQuery(resource.queries.guideDirectory.options({
+    page: currentPage,
+    limit: pageSize,
+    search,
+    status: statusFilter === "ALL" ? undefined : statusFilter,
+    position: positionFilter === "ALL" ? undefined : positionFilter,
+  }));
+  const { data: directoryStats } = useQuery(resource.queries.guideDirectoryStats.options(undefined as never));
+  const { data: pricing } = useQuery(resource.queries.pricingConfig.options(undefined as never));
 
   // Mutations
   const updateQualificationMutation = useMutation(
@@ -135,11 +124,7 @@ export function LocalMateGuidesView() {
   const [isUpdatingPricing, setIsUpdatingPricing] = useState(false);
   const [pricingError, setPricingError] = useState<string | null>(null);
 
-  const currentFeeRate = useMemo(() => {
-    return data?.pricingConfig?.localMatePlatformFeeRate != null
-      ? Number(data.pricingConfig.localMatePlatformFeeRate)
-      : 15;
-  }, [data?.pricingConfig?.localMatePlatformFeeRate]);
+  const currentFeeRate = Number(pricing?.localMatePlatformFeeRate ?? 15);
 
   // Telegram pairing modal state
   const [pairingModalOpen, setPairingModalOpen] = useState(false);
@@ -152,62 +137,44 @@ export function LocalMateGuidesView() {
   const [isPairingLoading, setIsPairingLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const guides: LocalMateGuide[] = useMemo(() => data?.guides ?? [], [data?.guides]);
-
-  // Filtered guides
-  const filteredGuides = useMemo(() => {
-    return guides.filter((guide: LocalMateGuide) => {
-      const matchesStatus = statusFilter === "ALL" || guide.status === statusFilter;
-      const matchesPosition =
-        positionFilter === "ALL" || (guide.position || "GUIDE") === positionFilter;
-
-      const q = searchQuery.trim().toLowerCase();
-      const matchesQuery =
-        !q ||
-        guide.fullName.toLowerCase().includes(q) ||
-        guide.guideCode.toLowerCase().includes(q) ||
-        (guide.position && guide.position.toLowerCase().includes(q)) ||
-        guide.operatingRegions.some((r: string) => r.toLowerCase().includes(q)) ||
-        guide.specialties.some((s: string) => s.toLowerCase().includes(q)) ||
-        (guide.phone && guide.phone.includes(q)) ||
-        (guide.email && guide.email.toLowerCase().includes(q));
-
-      return matchesStatus && matchesPosition && matchesQuery;
-    });
-  }, [guides, statusFilter, positionFilter, searchQuery]);
-
-  // Statistics
-  const qualifiedCount = guides.filter((g) => g.status === "QUALIFIED").length;
-  const pendingCount = guides.filter((g) => g.status === "PENDING").length;
-  const telegramConnectedCount = guides.filter(
-    (g) =>
-      g.telegramBinding &&
-      !g.telegramBinding.revokedAt &&
-      !g.telegramBinding.blockedAt,
-  ).length;
-
-  // Pagination calculation
-  const totalItems = filteredGuides.length;
+  const paginatedGuides = data?.items ?? [];
+  const qualifiedCount = directoryStats?.qualified ?? "—";
+  const pendingCount = directoryStats?.pending ?? "—";
+  const telegramConnectedCount = directoryStats?.telegramConnected ?? "—";
+  const totalItems = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedGuides = useMemo(() => {
-    const start = (safeCurrentPage - 1) * pageSize;
-    return filteredGuides.slice(start, start + pageSize);
-  }, [filteredGuides, safeCurrentPage, pageSize]);
+  const safeCurrentPage = data?.page ?? currentPage;
+  const statusLabels = { QUALIFIED: "Đạt chuẩn", PENDING: "Chờ duyệt", SUSPENDED: "Tạm dừng" } as const;
 
   // Open Create Modal
   const handleOpenCreateModal = () => {
     setIsEditing(false);
+    setActiveGuide(null);
     setFormData({
       ...initialFormData,
-      guideCode: `LM-00${guides.length + 1}`,
       position: "GUIDE",
     });
     setModalOpen(true);
   };
 
   // Open Edit Modal
+  const [openingGuideId, setOpeningGuideId] = useState<string | null>(null);
+
+  const openGuide = async (id: string) => {
+    if (openingGuideId) return;
+    setOpeningGuideId(id);
+    try {
+      const guide = await queryClient.fetchQuery(resource.queries.guideDetail.options(id));
+      handleOpenEditModal(guide);
+    } catch {
+      await showErrorAlert("Không tải được hồ sơ", "Vui lòng thử lại.");
+    } finally {
+      setOpeningGuideId(null);
+    }
+  };
+
   const handleOpenEditModal = (guide: LocalMateGuide) => {
+    setActiveGuide(guide);
     setIsEditing(true);
     setFormData({
       id: guide.id,
@@ -226,7 +193,6 @@ export function LocalMateGuidesView() {
       serviceLatitude: guide.serviceLatitude == null ? "" : String(guide.serviceLatitude),
       serviceLongitude: guide.serviceLongitude == null ? "" : String(guide.serviceLongitude),
     });
-    setOpenMenuGuideId(null);
     setModalOpen(true);
   };
 
@@ -366,7 +332,6 @@ export function LocalMateGuidesView() {
 
   // Toggle Qualification
   const handleToggleQualification = async (guide: LocalMateGuide) => {
-    setOpenMenuGuideId(null);
     const newStatus: LocalMateStatus =
       guide.status === "QUALIFIED" ? "SUSPENDED" : "QUALIFIED";
     const actionLabel =
@@ -406,7 +371,6 @@ export function LocalMateGuidesView() {
 
   // Telegram pairing handlers
   const handleConnectTelegram = async (guide: LocalMateGuide) => {
-    setOpenMenuGuideId(null);
     setPairingGuide(guide);
     setPairingData(null);
     setCopiedLink(false);
@@ -429,7 +393,6 @@ export function LocalMateGuidesView() {
   };
 
   const handleDisconnectTelegram = async (guide: LocalMateGuide) => {
-    setOpenMenuGuideId(null);
     const confirmResult = await showConfirmDialog({
       title: "Hủy kết nối Telegram?",
       text: `Bạn có chắc chắn muốn ngắt kết nối Telegram của hướng dẫn viên ${guide.fullName}? Hướng dẫn viên sẽ không còn nhận được thông báo chuyến đi qua bot.`,
@@ -468,10 +431,9 @@ export function LocalMateGuidesView() {
   };
 
   const handleRefreshTelegramStatus = async () => {
-    const refreshed = await refetch();
     if (pairingGuide) {
-      const refreshedGuides = refreshed.data?.guides ?? [];
-      const updated = refreshedGuides.find((g: LocalMateGuide) => g.id === pairingGuide.id);
+      const updated = await queryClient.fetchQuery(resource.queries.guideDetail.options(pairingGuide.id));
+      void refetch();
       if (
         updated?.telegramBinding &&
         !updated.telegramBinding.revokedAt &&
@@ -577,7 +539,7 @@ export function LocalMateGuidesView() {
             </span>
           </div>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-[#142823] tracking-tight">{guides.length}</span>
+            <span className="text-3xl font-black text-[#142823] tracking-tight">{directoryStats?.total ?? "—"}</span>
             <span className="text-xs font-semibold text-[#5A6861]">nhân sự thực địa</span>
           </div>
         </div>
@@ -629,7 +591,7 @@ export function LocalMateGuidesView() {
       <div className="rounded-2xl border border-[#25483F]/12 bg-white p-4 sm:p-5 shadow-[0_4px_20px_rgba(20,40,35,0.04)]">
         <div className="flex flex-wrap items-center gap-3">
           {/* Search Input */}
-          <div className="relative min-w-[280px] flex-1">
+          <div className="relative min-w-0 flex-1">
             <VsIcon
               name="search"
               className="absolute left-4 top-1/2 -translate-y-1/2 text-xl text-[#788880]"
@@ -641,7 +603,8 @@ export function LocalMateGuidesView() {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              placeholder="Tìm kiếm LocalMate, khu vực, ngôn ngữ..."
+              aria-label="Tìm hướng dẫn viên"
+              placeholder="Tên, mã, khu vực, email hoặc điện thoại"
               className="h-12 w-full rounded-xl border border-[#25483F]/15 bg-[#FBF9F5] pl-11 pr-4 text-sm font-medium text-[#142823] placeholder:text-[#788880] focus:border-[#173F35] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#173F35]/15 transition-all"
             />
           </div>
@@ -737,7 +700,7 @@ export function LocalMateGuidesView() {
               Thử lại
             </button>
           </div>
-        ) : filteredGuides.length === 0 ? (
+        ) : paginatedGuides.length === 0 ? (
           <div className="p-16 text-center text-[#52635A]">
             <VsIcon name="search" className="mx-auto text-4xl text-[#788880]/40 mb-3" />
             <p className="font-bold text-base text-[#142823]">
@@ -756,167 +719,44 @@ export function LocalMateGuidesView() {
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="sticky top-0 z-10 border-b border-[#25483F]/12 bg-[#FAF7F0] text-xs font-bold uppercase tracking-wider text-[#485951]">
-                  <th className="px-6 py-4 min-w-[280px]">LocalMate</th>
-                  <th className="px-6 py-4 min-w-[200px]">Khu vực</th>
-                  <th className="px-6 py-4 min-w-[180px]">Ngôn ngữ</th>
-                  <th className="px-6 py-4 min-w-[150px]">Phí dịch vụ</th>
-                  <th className="px-6 py-4 w-[100px] text-right">Thao tác</th>
+          <table className="w-full table-fixed border-collapse text-left text-sm">
+            <thead className="border-b border-[#25483F]/12 bg-[#FAF7F0] text-[#485951]">
+              <tr>
+                <th scope="col" className="px-3 py-3 sm:px-4">LocalMate</th>
+                <th scope="col" className="hidden px-4 py-3 md:table-cell">Khu vực</th>
+                <th scope="col" className="hidden px-4 py-3 lg:table-cell">Ngôn ngữ</th>
+                <th scope="col" className="w-28 px-3 py-3 text-right sm:w-36 sm:px-4">Phí / ngày</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#25483F]/8">
+              {paginatedGuides.map((guide) => (
+                <tr key={guide.id} className="align-middle hover:bg-[#FAF7F0]/50">
+                  <td className="px-3 py-2 sm:px-4">
+                    <button type="button" onClick={() => void openGuide(guide.id)}
+                      disabled={openingGuideId !== null}
+                      aria-busy={openingGuideId === guide.id}
+                      className="min-h-11 break-words rounded-md text-left font-semibold text-[#173F35] hover:underline focus-visible:outline-2 disabled:opacity-60">
+                      {guide.fullName}
+                    </button>
+                    <p className="text-sm text-[#52635A]">{statusLabels[guide.status]}</p>
+                  </td>
+                  <td className="hidden break-words px-4 py-2 md:table-cell">
+                    {guide.operatingRegions[0] || "—"}{guide.operatingRegions.length > 1 ? " +" + (guide.operatingRegions.length - 1) : ""}
+                  </td>
+                  <td className="hidden break-words px-4 py-2 lg:table-cell">
+                    {guide.languages.slice(0, 2).join(", ") || "—"}{guide.languages.length > 2 ? " +" + (guide.languages.length - 2) : ""}
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-[#173F35] sm:px-4">
+                    {formatVnd(guide.dailyRateVnd)}
+                  </td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-[#25483F]/8">
-                {paginatedGuides.map((guide) => {
-                  return (
-                    <tr
-                      key={guide.id}
-                      onClick={() => handleOpenEditModal(guide)}
-                      className="group transition-colors hover:bg-[#FAF7F0]/50 cursor-pointer"
-                    >
-                      {/* LocalMate Identity Column */}
-                      <td className="px-6 py-5">
-                        <div className="flex items-center gap-3.5">
-                          <img
-                            src={guide.avatarUrl}
-                            alt={guide.fullName}
-                            className="h-11 w-11 shrink-0 rounded-2xl object-cover ring-2 ring-[#25483F]/10 shadow-xs"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-base text-[#142823] group-hover:text-[#173F35] transition-colors leading-snug">
-                                {guide.fullName}
-                              </span>
-                              <span className="font-mono text-xs font-bold text-[#485951] bg-[#FAF7F0] border border-[#25483F]/12 px-2 py-0.5 rounded-md whitespace-nowrap">
-                                {guide.guideCode}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Areas Column */}
-                      <td className="px-6 py-5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {guide.operatingRegions.slice(0, 2).map((reg) => (
-                            <span
-                              key={reg}
-                              className="rounded-lg bg-[#FAF7F0] border border-[#25483F]/12 px-3 py-1 text-xs font-semibold text-[#142823]"
-                            >
-                              📍 {reg}
-                            </span>
-                          ))}
-                          {guide.operatingRegions.length > 2 && (
-                            <span className="rounded-lg bg-[#FAF7F0] border border-[#25483F]/12 px-2 py-1 text-xs font-semibold text-[#52635A]">
-                              +{guide.operatingRegions.length - 2}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Languages Column */}
-                      <td className="px-6 py-5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {guide.languages.map((lang) => (
-                            <span
-                              key={lang}
-                              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-[#142823]"
-                            >
-                              {lang}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-
-                      {/* Daily Price Column */}
-                      <td className="px-6 py-5">
-                        <div className="font-black text-base text-[#173F35]">
-                          {formatVnd(guide.dailyRateVnd)}
-                        </div>
-                        <div className="text-xs text-[#52635A]">/ ngày</div>
-                      </td>
-
-                      {/* Action Menu Column */}
-                      <td
-                        className="px-6 py-5 text-right relative"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex items-center justify-end">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenMenuGuideId(
-                                openMenuGuideId === guide.id ? null : guide.id,
-                              )
-                            }
-                            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#52635A] hover:bg-[#FAF7F0] hover:text-[#142823] transition-colors cursor-pointer"
-                            title="Tùy chọn thao tác"
-                          >
-                            <VsIcon name="more_vert" className="text-xl" />
-                          </button>
-                        </div>
-
-                        {/* Floating Popup Menu */}
-                        {openMenuGuideId === guide.id && (
-                          <div
-                            ref={menuRef}
-                            className="absolute right-6 top-12 z-20 w-56 rounded-2xl border border-[#25483F]/12 bg-white p-2 shadow-2xl text-left"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleToggleQualification(guide)}
-                              className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
-                                guide.status === "QUALIFIED"
-                                  ? "text-[#C94A4A] hover:bg-rose-50"
-                                  : "text-[#16805C] hover:bg-emerald-50"
-                              }`}
-                            >
-                              <VsIcon
-                                name={guide.status === "QUALIFIED" ? "block" : "task_alt"}
-                                className="text-lg"
-                              />
-                              <span>
-                                {guide.status === "QUALIFIED"
-                                  ? "Tạm dừng hoạt động"
-                                  : "Duyệt thẩm định đạt chuẩn"}
-                              </span>
-                            </button>
-                            <div className="my-1 border-t border-[#25483F]/10" />
-                            {guide.telegramBinding &&
-                            !guide.telegramBinding.revokedAt &&
-                            !guide.telegramBinding.blockedAt ? (
-                              <button
-                                type="button"
-                                onClick={() => handleDisconnectTelegram(guide)}
-                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-amber-700 hover:bg-amber-50 cursor-pointer transition-colors"
-                              >
-                                <VsIcon name="link_off" className="text-lg text-amber-600" />
-                                <span>Hủy kết nối Telegram</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleConnectTelegram(guide)}
-                                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-semibold text-sky-700 hover:bg-sky-50 cursor-pointer transition-colors"
-                              >
-                                <VsIcon name="send" className="text-lg text-sky-600" />
-                                <span>Kết nối Telegram</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
         )}
 
         {/* Bottom Pagination bar */}
-        {!isLoading && filteredGuides.length > 0 && (
+        {!isLoading && paginatedGuides.length > 0 && (
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-t border-[#25483F]/12 bg-[#FAF7F0] px-6 py-4 text-sm font-medium text-[#52635A]">
             <div className="flex items-center gap-2.5">
               <span>Hiển thị</span>
@@ -983,6 +823,21 @@ export function LocalMateGuidesView() {
 
             <form onSubmit={handleSaveGuide} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 custom-scrollbar min-h-0">
+                {activeGuide ? (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="min-h-11 rounded-lg border border-[#25483F]/20 px-3 text-sm font-semibold focus-visible:outline-2"
+                      onClick={() => { setModalOpen(false); void handleToggleQualification(activeGuide); }}>
+                      {activeGuide.status === "QUALIFIED" ? "Tạm dừng hoạt động" : "Duyệt đạt chuẩn"}
+                    </button>
+                    {activeGuide.telegramBinding && !activeGuide.telegramBinding.revokedAt && !activeGuide.telegramBinding.blockedAt ? (
+                      <button type="button" className="min-h-11 rounded-lg border border-[#25483F]/20 px-3 text-sm font-semibold focus-visible:outline-2"
+                        onClick={() => { setModalOpen(false); void handleDisconnectTelegram(activeGuide); }}>Hủy kết nối Telegram</button>
+                    ) : (
+                      <button type="button" className="min-h-11 rounded-lg border border-[#25483F]/20 px-3 text-sm font-semibold focus-visible:outline-2"
+                        onClick={() => { setModalOpen(false); void handleConnectTelegram(activeGuide); }}>Kết nối Telegram</button>
+                    )}
+                  </div>
+                ) : null}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-[#485951] mb-1">

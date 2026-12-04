@@ -3,6 +3,7 @@ import { z } from "zod";
 export const kbttReconciliationQuerySchema = z.object({
   localOnly: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
   force: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
+  summary: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
 }).strict().refine((value) => !(value.force && value.localOnly), "Choose local preview or provider refresh, not both");
 export const kbttReconciliationSourceSchema = z.object({
   state: z.enum(["PENDING", "COMPLETE", "FAILED", "NOT_CONNECTED", "NEEDS_LOGIN", "INCOMPLETE"]),

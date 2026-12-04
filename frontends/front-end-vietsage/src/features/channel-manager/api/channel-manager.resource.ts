@@ -27,6 +27,8 @@ import type {
   RestrictionUpdateItem,
   SimulateBookingInput,
   SimulateBookingResult,
+  OtaBookingPage,
+  OtaBookingPageInput,
   SimulatedBookingItem,
   CancelSimulatedBookingInput,
   CancelSimulatedBookingResult,
@@ -133,6 +135,11 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
           scope.hotelId,
           scope.roleScope ?? "admin",
         ),
+    }),
+    otaBookings: defineQuery({
+      inputKey: (input: OtaBookingPageInput) => [input.page, input.limit, input.q, input.channel, input.status],
+      queryFn: ({ scope, input, signal }: ResourceQueryContext<ChannelManagerScope, OtaBookingPageInput>): Promise<OtaBookingPage> =>
+        channelManagerRepository.listOtaBookings(scope.hotelId, input, scope.roleScope ?? "admin", signal),
     }),
     simulatedBookings: defineQuery({
       inputKey: () => [],
@@ -461,6 +468,7 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
       invalidates: [
         { type: "query", operation: "channexMappings" },
         { type: "query", operation: "simulatedBookings" },
+        { type: "query", operation: "otaBookings" },
         { type: "query", operation: "inventoryGrid" },
       ],
     }),
@@ -480,6 +488,7 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
       invalidates: [
         { type: "query", operation: "channexMappings" },
         { type: "query", operation: "simulatedBookings" },
+        { type: "query", operation: "otaBookings" },
         { type: "query", operation: "inventoryGrid" },
       ],
     }),

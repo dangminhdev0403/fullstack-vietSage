@@ -1,8 +1,8 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { DataTable } from "@/components/ui/data-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -10,7 +10,7 @@ import { OneTimePasswordDialog } from "@/features/account/security/one-time-pass
 import { showConfirmDialog, showErrorAlert, showSuccessAlert, SwalVietSage } from "@/libs/swal";
 import { marketplaceAdminResource } from "./resource";
 import { useMarketplaceAdminImportStore } from "./store/marketplace-admin-import-store";
-import type { MarketplaceCategorySheetPreview, ServiceTenant } from "./types";
+import type { MarketplaceCategorySheetPreview, MarketplaceTenantListQuery, MarketplaceTenantSummary, ServiceTenant } from "./types";
 import type { MarketplaceCategory } from "@/features/marketplace/types/marketplace-contract";
 
 function generateTemporaryPassword(): string {
@@ -114,11 +114,8 @@ function getErrorMessage(error: unknown, fallback: string): string {
 
 export function MarketplaceAdminClient() {
   const resource = marketplaceAdminResource.bind({});
-  const data = useQuery({
-    ...resource.queries.data.options(undefined as never),
-    refetchInterval: 10000,
-    refetchOnWindowFocus: true,
-  });
+  const queryClient = useQueryClient();
+  const data = useQuery(resource.queries.data.options(undefined as never));
 
   const mutation = useMutation({
     ...resource.mutations.mutate.options(),
@@ -223,9 +220,34 @@ export function MarketplaceAdminClient() {
 
   // Search & Pagination State
   const [tenantSearch, setTenantSearch] = useState("");
-  const [tenantStatusFilter, setTenantStatusFilter] = useState("all");
+  const [tenantStatusFilter, setTenantStatusFilter] = useState<MarketplaceTenantListQuery["status"]>("all");
   const [tenantPage, setTenantPage] = useState(1);
   const [tenantPageSize, setTenantPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [debouncedTenantSearch, setDebouncedTenantSearch] = useState("");
+  const [loadingPartnerId, setLoadingPartnerId] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedTenantSearch(tenantSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [tenantSearch]);
+  const tenantsPageQuery = useQuery({
+    ...resource.queries.tenants.options({
+      page: tenantPage, limit: tenantPageSize, status: tenantStatusFilter, search: debouncedTenantSearch || undefined,
+    }),
+    enabled: activeTab === "partners",
+  });
+
+  async function openPartner(id: string) {
+    setFormValidationError(null);
+    setLoadingPartnerId(id);
+    try {
+      setEditingTenant(await queryClient.fetchQuery(resource.queries.tenant.options(id)));
+    } catch (error) {
+      await showErrorAlert("Không thể mở đối tác", getErrorMessage(error, "Vui lòng thử lại."));
+    } finally {
+      setLoadingPartnerId(null);
+    }
+  }
+
 
   const [categorySearch, setCategorySearch] = useState("");
   const [categoryPage, setCategoryPage] = useState(1);
@@ -460,30 +482,6 @@ export function MarketplaceAdminClient() {
       return;
     }
 
-    const tenantsList = data.data?.tenants ?? [];
-    if (
-      tenantsList.some(
-        (t) =>
-          (t.serviceProfile?.displayName ?? t.name).toLowerCase() ===
-          displayName.toLowerCase(),
-      )
-    ) {
-      setFormValidationError(
-        `Tên thương hiệu đối tác "${displayName}" đã tồn tại trên hệ thống.`,
-      );
-      return;
-    }
-    if (
-      tenantsList.some(
-        (t) => t.ownerEmail?.toLowerCase() === email.toLowerCase(),
-      )
-    ) {
-      setFormValidationError(
-        `Email tài khoản quản trị "${email}" đã được đăng ký cho đối tác khác.`,
-      );
-      return;
-    }
-
     showConfirmDialog({ title: "Xác nhận tạo đối tác", text: `Bạn có chắc chắn muốn khởi tạo đối tác "${displayName}" với tài khoản owner "${email}" không?`, confirmText: "Tạo đối tác", cancelText: "Hủy bỏ" }).then((result) => {
       if (result.isConfirmed) {
         const form = new FormData(formElement);
@@ -557,43 +555,6 @@ export function MarketplaceAdminClient() {
     const currentFeeRate = editingTenant.serviceProfile?.deliveryServiceFeeRate == null
       ? null
       : Number(editingTenant.serviceProfile.deliveryServiceFeeRate);
-
-    const tenantsList = data.data?.tenants ?? [];
-    const isDisplayNameChanged =
-      displayName.toLowerCase() !== currentDisplayName.toLowerCase();
-    if (
-      displayName &&
-      isDisplayNameChanged &&
-      tenantsList.some(
-        (t) =>
-          t.id !== editingTenant.id &&
-          t.code !== editingTenant.code &&
-          (t.serviceProfile?.displayName ?? t.name).toLowerCase() ===
-            displayName.toLowerCase(),
-      )
-    ) {
-      setFormValidationError(
-        `Tên thương hiệu đối tác "${displayName}" trùng với đối tác khác.`,
-      );
-      return;
-    }
-
-    const isEmailChanged = email.toLowerCase() !== currentEmail.toLowerCase();
-    if (
-      email &&
-      isEmailChanged &&
-      tenantsList.some(
-        (t) =>
-          t.id !== editingTenant.id &&
-          t.code !== editingTenant.code &&
-          t.ownerEmail?.toLowerCase() === email.toLowerCase(),
-      )
-    ) {
-      setFormValidationError(
-        `Email "${email}" trùng với tài khoản owner khác.`,
-      );
-      return;
-    }
 
     const spreadsheetUrl = String(form.get("spreadsheetUrl") ?? "").trim();
     const currentSpreadsheetUrl = (
@@ -770,38 +731,6 @@ export function MarketplaceAdminClient() {
   };
 
 
-  const filteredTenants = useMemo(() => {
-    const tenantsList = data.data?.tenants;
-    if (!tenantsList) return [];
-    return tenantsList.filter((item) => {
-      const q = tenantSearch.toLowerCase().trim();
-      const displayName = (
-        item.serviceProfile?.displayName ?? ""
-      ).toLowerCase();
-      const name = item.name.toLowerCase();
-      const email = (item.ownerEmail ?? "").toLowerCase();
-      const code = item.code.toLowerCase();
-
-      const matchesSearch =
-        !q ||
-        displayName.includes(q) ||
-        name.includes(q) ||
-        email.includes(q) ||
-        code.includes(q);
-
-      const status = (item.serviceProfile?.status ?? "active").toLowerCase();
-      const matchesStatus =
-        tenantStatusFilter === "all" ||
-        (tenantStatusFilter === "active" &&
-          (status === "active" || status === "published")) ||
-        (tenantStatusFilter === "pending" &&
-          status !== "active" &&
-          status !== "published");
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [data.data, tenantSearch, tenantStatusFilter]);
-
   // Filtered categories
   const filteredCategories = useMemo(() => {
     const catList = data.data?.categories;
@@ -913,12 +842,7 @@ export function MarketplaceAdminClient() {
     );
   }
 
-  const { categories, tenants, pricingConfig } = data.data;
-  const activeTenantsCount = tenants.filter(
-    (t) =>
-      (t.serviceProfile?.status ?? "active").toLowerCase() === "active" ||
-      (t.serviceProfile?.status ?? "").toLowerCase() === "published",
-  ).length;
+  const { categories, pricingConfig } = data.data;
 
   const currentDeliveryFee =
     pricingConfig?.deliveryServiceFeeRate != null
@@ -934,16 +858,6 @@ export function MarketplaceAdminClient() {
       {/* Metric Summary Cards Bar */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          {
-            label: "Tổng đối tác dịch vụ",
-            value: tenants.length,
-            icon: "domain",
-          },
-          {
-            label: "Đang hoạt động",
-            value: `${activeTenantsCount} / ${tenants.length}`,
-            icon: "verified_user",
-          },
           {
             label: "Danh mục dịch vụ",
             value: categories.length,
@@ -1043,7 +957,7 @@ export function MarketplaceAdminClient() {
                 aria-label="Lọc trạng thái đối tác"
                 value={tenantStatusFilter}
                 onChange={(e) => {
-                  setTenantStatusFilter(e.target.value);
+                  setTenantStatusFilter(e.target.value as MarketplaceTenantListQuery["status"]);
                   setTenantPage(1);
                 }}
                 className="h-12 shrink-0 rounded-full border border-[#e2d7c5] bg-[#faf6ef] px-5 text-sm font-extrabold text-[#17201b] outline-none focus:border-[#24473d]"
@@ -1095,185 +1009,58 @@ export function MarketplaceAdminClient() {
 
 
       {activeTab === "partners" && (
-        <section className="space-y-6">
-          {/* Primary Google Sheets Sync Card for Service Partners */}
-
-          <div className="hidden md:block">
-            <DataTable
-              minWidth="920px"
+        <section>
+          {tenantsPageQuery.isError ? (
+            <div role="alert" className="rounded-xl border p-4">
+              Không tải được danh sách đối tác.
+              <button type="button" className="ms-3 min-h-11 font-semibold underline" onClick={() => void tenantsPageQuery.refetch()}>Thử lại</button>
+            </div>
+          ) : (
+            <DataTable<MarketplaceTenantSummary>
               columns={[
                 {
-                  key: "owner",
-                  header: (
-                    <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      ĐỐI TÁC DỊCH VỤ
-                    </span>
-                  ),
-                  cell: (item: ServiceTenant) => {
-                    const displayName =
-                      item.serviceProfile?.displayName ?? item.name;
-                    return (
-                      <div className="flex items-center gap-3">
-                        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#24473d] text-sm font-extrabold text-[#e8b363] shadow-xs ring-2 ring-[#e8b363]/30">
-                          {displayName.charAt(0).toUpperCase()}
-                        </div>
-                        <p className="text-base font-extrabold text-[#17201b]">
-                          {displayName}
-                        </p>
-                      </div>
-                    );
-                  },
-                },
-                {
-                  key: "ownerEmail",
-                  header: (
-                    <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      TÀI KHOẢN QUẢN TRỊ
-                    </span>
-                  ),
-                  cell: (item: ServiceTenant) => (
-                    <div className="flex items-center gap-2">
-                      <VsIcon name="person" className="text-base text-[#69726b]" />
-                      <span className="font-sans text-sm font-bold text-[#17201b]">
-                        {item.ownerEmail ?? "Chưa thiết lập"}
-                      </span>
+                  key: "name",
+                  header: "Đối tác",
+                  cell: (item) => (
+                    <div className="min-w-0">
+                      <button type="button" className="min-h-11 break-words text-left font-semibold hover:underline" disabled={loadingPartnerId !== null} onClick={() => void openPartner(item.id)}>
+                        {item.serviceProfile?.displayName ?? item.name}
+                      </button>
+                      <p className="text-sm text-[#69726b] sm:hidden">{item.serviceProfile?.category?.nameVi ?? "Chưa gán danh mục"}</p>
                     </div>
                   ),
                 },
                 {
                   key: "category",
-                  header: (
-                    <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      DANH MỤC
-                    </span>
-                  ),
-                  cell: (item: ServiceTenant) => (
-                    <span className="inline-flex rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800">
-                      {item.serviceProfile?.category?.nameVi ?? "Chưa gán"}
-                    </span>
-                  ),
-                },
-                {
-                  key: "code",
-                  header: (
-                    <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      MÃ MẠNG LƯỚI
-                    </span>
-                  ),
-                  cell: (item: ServiceTenant) => (
-                    <span className="inline-flex items-center gap-2 rounded-xl border border-[#eddab9] bg-[#fcf6ea] px-3.5 py-1.5 text-sm font-extrabold text-[#8c5e1a]">
-                      <VsIcon
-                        name="badge"
-                        className="text-[#c89b4f] text-base"
-                      />
-                      {item.code}
-                    </span>
-                  ),
+                  header: "Danh mục",
+                  headerClassName: "hidden sm:table-cell",
+                  className: "hidden sm:table-cell",
+                  cell: (item) => item.serviceProfile?.category?.nameVi ?? "Chưa gán",
                 },
                 {
                   key: "status",
-                  header: (
-                    <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      TRẠNG THÁI
-                    </span>
-                  ),
-                  cell: (item: ServiceTenant) => {
-                    const isStatusActive =
-                      (
-                        item.serviceProfile?.status ?? "active"
-                      ).toLowerCase() === "active" ||
-                      (item.serviceProfile?.status ?? "").toLowerCase() ===
-                        "published";
-                    return isStatusActive ? (
-                      <span className="inline-flex items-center gap-2 rounded-full border border-[#cbe5d8] bg-[#ecf7f1] px-4 py-1.5 text-sm font-extrabold text-[#1a5d3f]">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#1a5d3f] animate-pulse"></span>
-                        Hoạt động
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-2 rounded-full border border-[#e2dad0] bg-[#f5efe8] px-4 py-1.5 text-sm font-extrabold text-[#6b6660]">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#8c857d]"></span>
-                        Khởi tạo / Tạm tắt
-                      </span>
-                    );
-                  },
-                },
-                {
-                  key: "actions",
-                  header: (
-                    <div className="text-right text-xs font-black uppercase tracking-wider text-[#24473d]">
-                      THAO TÁC
-                    </div>
-                  ),
-                  cell: (item: ServiceTenant) => {
-                    const isStatusActive =
-                      (
-                        item.serviceProfile?.status ?? "active"
-                      ).toLowerCase() === "active" ||
-                      (item.serviceProfile?.status ?? "").toLowerCase() ===
-                        "published";
-                    return (
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFormValidationError(null);
-                            setEditingTenant(item);
-                          }}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#dcd1bf] bg-[#fffcf7] px-4 py-1.5 text-sm font-bold text-[#24473d] shadow-2xs transition-all hover:border-[#24473d] hover:bg-[#f5efe4]"
-                        >
-                          <VsIcon name="edit" className="text-base" />
-                          Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleTenantStatus(item);
-                          }}
-                          disabled={mutation.isPending}
-                          className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-bold shadow-2xs transition-all ${
-                            isStatusActive
-                              ? "border-amber-300 bg-amber-50/60 text-amber-800 hover:border-amber-400 hover:bg-amber-100"
-                              : "border-emerald-300 bg-emerald-50/60 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100"
-                          }`}
-                        >
-                          <VsIcon
-                            name={
-                              isStatusActive ? "visibility_off" : "visibility"
-                            }
-                            className="text-base"
-                          />
-                          {isStatusActive ? "Tạm tắt" : "Kích hoạt"}
-                        </button>
-                      </div>
-                    );
-                  },
+                  header: "Trạng thái",
+                  cell: (item) => !item.serviceProfile || item.serviceProfile.status === "ACTIVE"
+                    ? "Hoạt động"
+                    : item.serviceProfile.status === "DRAFT" ? "Khởi tạo" : "Tạm tắt",
                 },
               ]}
-              data={filteredTenants}
+              data={tenantsPageQuery.data?.items ?? []}
               getRowKey={(item) => item.id}
-              onRowClick={(item) => {
-                setFormValidationError(null);
-                setEditingTenant(item);
-              }}
-              emptyMessage="Không tìm thấy đối tác dịch vụ nào phù hợp"
+              emptyMessage={tenantsPageQuery.isPending ? "Đang tải đối tác…" : "Không có đối tác phù hợp."}
               pagination={{
+                serverSide: true,
                 page: tenantPage,
                 pageSize: tenantPageSize,
-                totalItems: filteredTenants.length,
-                onPageChange: (p) => setTenantPage(p),
-                onPageSizeChange: (s) => {
-                  setTenantPageSize(s);
-                  setTenantPage(1);
-                },
+                totalItems: tenantsPageQuery.data?.total ?? 0,
+                onPageChange: setTenantPage,
+                onPageSizeChange: (size) => { setTenantPageSize(size); setTenantPage(1); },
               }}
             />
-          </div>
+          )}
         </section>
       )}
 
-      {/* Secondary Management Area: Service Categories Table & Google Sheets Sync */}
       {activeTab === "categories" && (
         <section className="space-y-6">
           {/* Primary Google Sheets Batch Import Card */}
@@ -1540,126 +1327,24 @@ export function MarketplaceAdminClient() {
             )}
           </div>
 
-          <DataTable
-            minWidth="760px"
+          <DataTable<MarketplaceCategory>
             columns={[
               {
                 key: "nameVi",
-                header: (
-                  <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                    TÊN TIẾNG VIỆT
-                  </span>
-                ),
-                cell: (item: MarketplaceCategory) => (
-                  <div className="flex items-center gap-3">
-                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#24473d] text-base font-bold text-[#e8b363]">
-                      <VsIcon name="storefront" className="text-lg" />
-                    </div>
-                    <p className="text-base font-extrabold text-[#17201b]">
-                      {item.nameVi}
-                    </p>
-                  </div>
+                header: "Danh mục",
+                cell: (item) => (
+                  <button type="button" className="min-h-11 break-words text-left font-semibold hover:underline" onClick={() => {
+                    setFormValidationError(null);
+                    setEditingCategory(item);
+                  }}>
+                    {item.nameVi}
+                  </button>
                 ),
               },
-
-              {
-                key: "code",
-                header: (
-                  <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                    MÃ DANH MỤC
-                  </span>
-                ),
-                cell: (item: MarketplaceCategory) => (
-                  <span className="inline-flex items-center gap-2 rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] px-3.5 py-1.5 font-sans text-sm font-bold text-[#17201b]">
-                    {item.code}
-                  </span>
-                ),
-              },
-              {
-                key: "status",
-                header: (
-                  <span className="text-xs font-black uppercase tracking-wider text-[#24473d]">
-                    TRẠNG THÁI
-                  </span>
-                ),
-                cell: (item: MarketplaceCategory) =>
-                  item.isActive ? (
-                    <span className="inline-flex items-center gap-2 rounded-full border border-[#cbe5d8] bg-[#ecf7f1] px-4 py-1.5 text-sm font-extrabold text-[#1a5d3f]">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#1a5d3f]"></span>
-                      Hoạt động
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-2 rounded-full border border-[#e2dad0] bg-[#f5efe8] px-4 py-1.5 text-sm font-extrabold text-[#6b6660]">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#8c857d]"></span>
-                      Tạm tắt
-                    </span>
-                  ),
-              },
-              {
-                key: "actions",
-                header: (
-                  <div className="text-right text-xs font-black uppercase tracking-wider text-[#24473d]">
-                    THAO TÁC
-                  </div>
-                ),
-                cell: (item: MarketplaceCategory) => (
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setFormValidationError(null);
-                        setEditingCategory(item);
-                      }}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#dcd1bf] bg-[#fffcf7] px-4 py-1.5 text-sm font-bold text-[#24473d] shadow-2xs transition-all hover:border-[#24473d] hover:bg-[#f5efe4]"
-                    >
-                      <VsIcon name="edit" className="text-base" />
-                      Sửa
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        toggleCategoryStatus(item);
-                      }}
-                      disabled={mutation.isPending}
-                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-4 py-1.5 text-sm font-bold shadow-2xs transition-all ${
-                        item.isActive
-                          ? "border-amber-300 bg-amber-50/60 text-amber-800 hover:border-amber-400 hover:bg-amber-100"
-                          : "border-emerald-300 bg-emerald-50/60 text-emerald-800 hover:border-emerald-400 hover:bg-emerald-100"
-                      }`}
-                    >
-                      <VsIcon
-                        name={item.isActive ? "visibility_off" : "visibility"}
-                        className="text-base"
-                      />
-                      {item.isActive ? "Tạm tắt" : "Kích hoạt"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteCategory(item);
-                      }}
-                      disabled={deleteCategoryMutation.isPending}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-rose-300 bg-rose-50/60 px-4 py-1.5 text-sm font-bold text-rose-800 shadow-2xs transition-all hover:border-rose-400 hover:bg-rose-100 disabled:opacity-50"
-                    >
-                      <VsIcon
-                        name="delete"
-                        className="text-base text-rose-600"
-                      />
-                      Xóa
-                    </button>
-                  </div>
-                ),
-              },
+              { key: "status", header: "Trạng thái", cell: (item) => item.isActive ? "Hoạt động" : "Tạm tắt" },
             ]}
             data={filteredCategories}
             getRowKey={(item) => item.id}
-            onRowClick={(item) => {
-              setFormValidationError(null);
-              setEditingCategory(item);
-            }}
             emptyMessage="Chưa có danh mục dịch vụ nào được tạo"
             pagination={{
               page: categoryPage,
@@ -1909,6 +1594,10 @@ export function MarketplaceAdminClient() {
                 <span>{formValidationError}</span>
               </div>
             )}
+
+            <button type="button" disabled={mutation.isPending} onClick={() => toggleTenantStatus(editingTenant)} className="min-h-11 rounded-lg border px-3 font-semibold">
+              {(!editingTenant.serviceProfile || editingTenant.serviceProfile.status === "ACTIVE") ? "Tạm tắt" : "Kích hoạt"}
+            </button>
 
             <form onSubmit={submitUpdateTenant} className="space-y-4">
               <div>
@@ -2273,6 +1962,13 @@ export function MarketplaceAdminClient() {
                 <span>{formValidationError}</span>
               </div>
             )}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={mutation.isPending} onClick={() => toggleCategoryStatus(editingCategory)} className="min-h-11 rounded-lg border px-3 font-semibold">
+                {editingCategory.isActive ? "Tạm tắt" : "Kích hoạt"}
+              </button>
+              <button type="button" disabled={deleteCategoryMutation.isPending} onClick={() => void handleDeleteCategory(editingCategory)} className="min-h-11 rounded-lg border px-3 font-semibold text-rose-700">Xóa danh mục</button>
+            </div>
 
             <form onSubmit={submitUpdateCategory} className="space-y-4">
               <div>

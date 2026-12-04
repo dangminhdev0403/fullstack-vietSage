@@ -1350,6 +1350,15 @@ function OverviewPanel({ reports }: { reports: HotelReportsData }) {
 // ----------------------------------------------------------------------
 // 2. Daily Revenue Panel (with @tanstack/react-table, sorting, filter, pagination & chart metric switcher)
 // ----------------------------------------------------------------------
+function ReportBreakdownButton({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={expanded} onClick={onClick}
+      className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm font-semibold text-primary hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2">
+      {expanded ? "Thu gọn cột" : "Mở cột đối soát"}
+    </button>
+  );
+}
+
 function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
   const { revenueByDay, timeZone } = reports;
   const [chartMode, setChartMode] = useState<"revenue" | "pnl" | "occupancy" | "onbooks">("revenue");
@@ -1357,6 +1366,15 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "date", desc: true },
   ]);
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const columnClass = (id: string) => showBreakdown || ["date", "totalRevenue", "netProfit"].includes(id)
+    ? ""
+    : ["expense", "occupancyRate"].includes(id) ? "hidden lg:table-cell" : "hidden";
+  function toggleBreakdown() {
+    if (showBreakdown && !["date", "totalRevenue", "netProfit"].includes(sorting[0]?.id ?? "")) setSorting([{ id: "date", desc: true }]);
+    setShowBreakdown(!showBreakdown);
+  }
+
 
   const maxDayRevenue = Math.max(...revenueByDay.map((d) => d.totalRevenue), 1);
   const maxDayAbsPnl = Math.max(...revenueByDay.map((d) => Math.abs(d.netProfit ?? 0)), 1);
@@ -1845,6 +1863,9 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
           </div>
         </div>
 
+        <div className="flex justify-end px-4 py-2 print:hidden">
+          <ReportBreakdownButton expanded={showBreakdown} onClick={toggleBreakdown} />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm md:text-base">
             <thead className="border-b border-slate-200 bg-slate-50/90 text-xs md:text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-300">
@@ -1854,7 +1875,7 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
                     <th
                       key={header.id}
                       scope="col"
-                      className="px-4 py-3.5 whitespace-nowrap"
+                      className={`px-2 py-2 sm:px-4 ${columnClass(header.column.id)}`}
                     >
                       {header.isPlaceholder
                         ? null
@@ -1884,7 +1905,7 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
                     className="hover:bg-emerald-50/40 transition-colors dark:hover:bg-slate-800/50"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3.5 whitespace-nowrap">
+                      <td key={cell.id} className={`px-2 py-2 align-middle sm:px-4 ${columnClass(cell.column.id)}`}>
                         {flexRender(
                           cell.column.columnDef.cell,
                           cell.getContext(),
@@ -1898,26 +1919,26 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
             {filteredDays.length > 0 && (
               <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800/90 dark:text-white">
                 <tr>
-                  <td className="px-4 py-3.5 whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4  ${columnClass("date")}`}>
                     Tổng cộng / Bình quân ({filteredDays.length} ngày)
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("roomsOccupied")}`}>
                     {totals.roomsOccSum} đêm phòng
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("roomRevenue")}`}>
                     {formatVnd(totals.roomRev)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("serviceRevenue")}`}>
                     {formatVnd(totals.serviceRev)}
                   </td>
-                  <td className="px-4 py-3.5 text-right font-extrabold text-emerald-800 tabular-nums whitespace-nowrap dark:text-emerald-400">
+                  <td className={`px-2 py-2 sm:px-4 text-right font-extrabold text-emerald-800 tabular-nums  dark:text-emerald-400 ${columnClass("totalRevenue")}`}>
                     {formatVnd(totals.totalRev)}
                   </td>
-                  <td className="px-4 py-3.5 text-right font-bold text-rose-700 tabular-nums whitespace-nowrap dark:text-rose-400">
+                  <td className={`px-2 py-2 sm:px-4 text-right font-bold text-rose-700 tabular-nums  dark:text-rose-400 ${columnClass("expense")}`}>
                     {formatVnd(totals.expenseSum)}
                   </td>
                   <td
-                    className={`px-4 py-3.5 text-right font-extrabold tabular-nums whitespace-nowrap ${
+                    className={`px-2 py-2 sm:px-4 ${columnClass("netProfit")} text-right font-extrabold tabular-nums whitespace-nowrap ${
                       totals.netProfitSum >= 0
                         ? "text-emerald-700 dark:text-emerald-400"
                         : "text-rose-700 dark:text-rose-400"
@@ -1925,10 +1946,10 @@ function DailyRevenuePanel({ reports }: { reports: HotelReportsData }) {
                   >
                     {formatVnd(totals.netProfitSum)}
                   </td>
-                  <td className="px-4 py-3.5 text-right text-blue-700 tabular-nums whitespace-nowrap dark:text-blue-400">
+                  <td className={`px-2 py-2 sm:px-4 text-right text-blue-700 tabular-nums  dark:text-blue-400 ${columnClass("adr")}`}>
                     TB: {formatVnd(totals.avgAdr)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("occupancyRate")}`}>
                     TB: {formatPercent(totals.avgOcc)}
                   </td>
                 </tr>
@@ -1994,6 +2015,15 @@ function MonthlyRevenuePanel({
   const [sorting, setSorting] = useState<SortingState>([
     { id: "month", desc: true },
   ]);
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const columnClass = (id: string) => showBreakdown || ["month", "totalRevenue", "netProfit"].includes(id)
+    ? ""
+    : ["expense", "averageOccupancy"].includes(id) ? "hidden lg:table-cell" : "hidden";
+  function toggleBreakdown() {
+    if (showBreakdown && !["month", "totalRevenue", "netProfit"].includes(sorting[0]?.id ?? "")) setSorting([{ id: "month", desc: true }]);
+    setShowBreakdown(!showBreakdown);
+  }
+
   const [isTargetModalOpen, setIsTargetModalOpen] = useState(false);
 
   const maxMonthRev = Math.max(...revenueByMonth.map((m) => m.totalRevenue), 1);
@@ -2544,6 +2574,9 @@ function MonthlyRevenuePanel({
             </button>
           )}
         </div>
+        <div className="flex justify-end px-4 py-2 print:hidden">
+          <ReportBreakdownButton expanded={showBreakdown} onClick={toggleBreakdown} />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm md:text-base">
             <thead className="border-b border-slate-200 bg-slate-50/90 text-xs md:text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-300">
@@ -2553,7 +2586,7 @@ function MonthlyRevenuePanel({
                     <th
                       key={header.id}
                       scope="col"
-                      className="px-4 py-3.5 whitespace-nowrap"
+                      className={`px-2 py-2 sm:px-4 ${columnClass(header.column.id)}`}
                     >
                       {header.isPlaceholder
                         ? null
@@ -2573,7 +2606,7 @@ function MonthlyRevenuePanel({
                   className="hover:bg-emerald-50/40 transition-colors dark:hover:bg-slate-800/50"
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="px-4 py-3.5 whitespace-nowrap">
+                    <td key={cell.id} className={`px-2 py-2 align-middle sm:px-4 ${columnClass(cell.column.id)}`}>
                       {flexRender(
                         cell.column.columnDef.cell,
                         cell.getContext(),
@@ -2585,31 +2618,31 @@ function MonthlyRevenuePanel({
             </tbody>
             <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800/90 dark:text-white">
               <tr>
-                <td className="px-4 py-3.5 whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4  ${columnClass("month")}`}>
                   Tổng 12 tháng
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("bookingCount")}`}>
                   {totals.bookings} lượt
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("roomsSold")}`}>
                   {totals.roomsSold} đêm
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("roomRevenue")}`}>
                   {formatVnd(totals.roomRev)}
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("serviceRevenue")}`}>
                   {formatVnd(totals.serviceRev)}
                 </td>
-                <td className="px-4 py-3.5 text-right font-extrabold text-emerald-800 tabular-nums whitespace-nowrap dark:text-emerald-400">
+                <td className={`px-2 py-2 sm:px-4 text-right font-extrabold text-emerald-800 tabular-nums  dark:text-emerald-400 ${columnClass("totalRevenue")}`}>
                   {formatVnd(totals.totalRev)}
                 </td>
-                <td className="px-4 py-3.5 text-right text-slate-400 whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right text-slate-400  ${columnClass("momChangePercent")}`}>
                   —
                 </td>
-                <td className="px-4 py-3.5 text-right text-slate-400 whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right text-slate-400  ${columnClass("yoyChangePercent")}`}>
                   —
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("targetRevenue")}`}>
                   {totals.targetSum > 0 ? (
                     <span>
                       {formatCompactVnd(totals.targetSum)}
@@ -2621,11 +2654,11 @@ function MonthlyRevenuePanel({
                     <span className="text-slate-400">—</span>
                   )}
                 </td>
-                <td className="px-4 py-3.5 text-right font-bold text-rose-700 tabular-nums whitespace-nowrap dark:text-rose-400">
+                <td className={`px-2 py-2 sm:px-4 text-right font-bold text-rose-700 tabular-nums  dark:text-rose-400 ${columnClass("expense")}`}>
                   {formatVnd(totals.expenseSum)}
                 </td>
                 <td
-                  className={`px-4 py-3.5 text-right font-extrabold tabular-nums whitespace-nowrap ${
+                  className={`px-2 py-2 sm:px-4 ${columnClass("netProfit")} text-right font-extrabold tabular-nums whitespace-nowrap ${
                     totals.netProfitSum >= 0
                       ? "text-emerald-700 dark:text-emerald-400"
                       : "text-rose-700 dark:text-rose-400"
@@ -2633,10 +2666,10 @@ function MonthlyRevenuePanel({
                 >
                   {formatVnd(totals.netProfitSum)}
                 </td>
-                <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("averageOccupancy")}`}>
                   TB: {formatPercent(totals.avgOcc)}
                 </td>
-                <td className="px-4 py-3.5 text-right text-blue-700 tabular-nums whitespace-nowrap dark:text-blue-400">
+                <td className={`px-2 py-2 sm:px-4 text-right text-blue-700 tabular-nums  dark:text-blue-400 ${columnClass("adr")}`}>
                   TB: {formatVnd(totals.avgAdr)}
                 </td>
               </tr>
@@ -3381,6 +3414,16 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "collectedAmount", desc: true },
   ]);
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const columnClass = (id: string) =>
+    showBreakdown || ["staffName", "collectedAmount", "transactionCount"].includes(id)
+      ? ""
+      : "hidden";
+  function toggleBreakdown() {
+    if (showBreakdown && !["staffName", "collectedAmount", "transactionCount"].includes(sorting[0]?.id ?? "")) setSorting([{ id: "collectedAmount", desc: true }]);
+    setShowBreakdown(!showBreakdown);
+  }
+
 
   const totals = useMemo(() => {
     let collected = 0;
@@ -3547,6 +3590,9 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
           </p>
         </div>
 
+        <div className="flex justify-end px-4 py-2 print:hidden">
+          <ReportBreakdownButton expanded={showBreakdown} onClick={toggleBreakdown} />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm md:text-base">
             <thead className="border-b border-slate-200 bg-slate-50/90 text-xs md:text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-300">
@@ -3556,7 +3602,7 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
                     <th
                       key={header.id}
                       scope="col"
-                      className="px-4 py-3.5 whitespace-nowrap"
+                      className={`px-2 py-2 sm:px-4 ${columnClass(header.column.id)}`}
                     >
                       {header.isPlaceholder
                         ? null
@@ -3586,7 +3632,7 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
                     className="hover:bg-emerald-50/40 transition-colors dark:hover:bg-slate-800/50"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3.5 whitespace-nowrap">
+                      <td key={cell.id} className={`px-2 py-2 align-middle sm:px-4 ${columnClass(cell.column.id)}`}>
                         {flexRender(
                           cell.column.columnDef.cell,
                           cell.getContext(),
@@ -3600,25 +3646,25 @@ function StaffRevenuePanel({ reports }: { reports: HotelReportsData }) {
             {revenueByStaff.length > 0 && (
               <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800/90 dark:text-white">
                 <tr>
-                  <td className="px-4 py-3.5 whitespace-nowrap" colSpan={2}>
+                  <td className={`px-2 py-2 sm:px-4  ${columnClass("staffName")}`} colSpan={showBreakdown ? 2 : 1}>
                     Tổng cộng ({revenueByStaff.length} nhân sự)
                   </td>
-                  <td className="px-4 py-3.5 text-right font-extrabold text-emerald-800 tabular-nums whitespace-nowrap dark:text-emerald-400">
+                  <td className={`px-2 py-2 sm:px-4 text-right font-extrabold text-emerald-800 tabular-nums  dark:text-emerald-400 ${columnClass("collectedAmount")}`}>
                     {formatVnd(totals.collected)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("transactionCount")}`}>
                     {totals.txCount} lần
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("cashAmount")}`}>
                     {formatVnd(totals.cash)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("bankTransferAmount")}`}>
                     {formatVnd(totals.bank)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("otherAmount")}`}>
                     {formatVnd(totals.other)}
                   </td>
-                  <td className="px-4 py-3.5 text-right tabular-nums whitespace-nowrap">
+                  <td className={`px-2 py-2 sm:px-4 text-right tabular-nums  ${columnClass("staysHandled")}`}>
                     {totals.stays} lượt
                   </td>
                 </tr>

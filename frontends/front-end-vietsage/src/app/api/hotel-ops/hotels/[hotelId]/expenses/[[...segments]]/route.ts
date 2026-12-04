@@ -50,6 +50,8 @@ async function forward(request: Request, context: Context) {
           category: url.searchParams.get("category") ?? undefined,
           paymentStatus: url.searchParams.get("paymentStatus") ?? undefined,
           includeVoided: url.searchParams.get("includeVoided") ?? undefined,
+          page: url.searchParams.get("page") ?? undefined,
+          limit: url.searchParams.get("limit") ?? undefined,
         },
         body,
       }),

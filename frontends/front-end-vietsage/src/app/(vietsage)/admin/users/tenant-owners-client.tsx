@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   showConfirmDialog,
@@ -17,11 +17,15 @@ import { DataTable } from "@/components/ui/data-table";
 import { OneTimePasswordDialog } from "@/features/account/security/one-time-password-dialog";
 import { useResetTenantOwnerPassword } from "@/features/admin/hooks/use-reset-tenant-owner-password";
 import { exportToExcel } from "@/libs/excel-export";
+import { AdminDirectoryPager } from "../_components/admin-directory-pager";
 import { VsIcon } from "../../_components/vs-icon";
 
 type TenantOwnersClientProps = {
   initialOwners: TenantOwner[];
   total: number;
+  page: number;
+  limit: number;
+  search: string;
 };
 
 type FormMode = "create" | "edit";
@@ -58,11 +62,11 @@ const OWNER_STATUS_LABELS: Record<string, string> = {
   DISABLED: "Tạm ngưng",
 };
 
-const ROLE_CODE_LABELS: Record<string, string> = {
-  SUPER_ADMIN: "Quản trị nền tảng",
-  TENANT_OWNER: "Chủ sở hữu",
-  STAFF: "Nhân viên",
-};
+function accessLabel(owner: TenantOwner) {
+  if (owner.status !== "ACTIVE") return OWNER_STATUS_LABELS[owner.status];
+  if (owner.tenantUser.status === "INVITED") return "Chờ kích hoạt";
+  return owner.tenantUser.status === "ACTIVE" ? "Hoạt động" : "Tạm ngưng";
+}
 
 const emptyForm: OwnerFormState = {
   fullName: "",
@@ -147,10 +151,8 @@ async function confirmOwnerSave(mode: FormMode, ownerName: string, tenantName: s
   return result.isConfirmed;
 }
 
-export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientProps) {
+export function TenantOwnersClient({ initialOwners, total, page, limit, search }: TenantOwnersClientProps) {
   const router = useRouter();
-  const [owners, setOwners] = useState(initialOwners);
-  const [query, setQuery] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
   const [editingOwner, setEditingOwner] = useState<TenantOwner | null>(null);
@@ -181,23 +183,6 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
       );
     }
   }
-
-  const filteredOwners = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    if (!normalizedQuery) {
-      return owners;
-    }
-
-    return owners.filter((owner) =>
-      [owner.fullName, owner.email, owner.tenant.name, owner.tenant.code]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalizedQuery),
-    );
-  }, [owners, query]);
-
-  const activeCount = owners.filter((owner) => owner.status === "ACTIVE" && owner.tenantUser.status === "ACTIVE").length;
-  const tenantCount = new Set(owners.map((owner) => owner.tenant.id).filter(Boolean)).size;
 
   function openCreateDialog() {
     setFormMode("create");
@@ -245,7 +230,7 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
 
     try {
       setIsSaving(true);
-      const saved =
+      await (
         formMode === "create"
           ? await requestJson<TenantOwner>("/api/admin/tenant-owners", {
               method: "POST",
@@ -272,12 +257,8 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
                 },
                 tenantUserStatus: form.tenantUserStatus,
               },
-            });
-
-      setOwners((current) => {
-        const exists = current.some((owner) => owner.id === saved.id);
-        return exists ? current.map((owner) => (owner.id === saved.id ? saved : owner)) : [saved, ...current];
-      });
+            }));
+      router.refresh();
       closeDialog();
       await showSuccessAlert(
         "Thành công",
@@ -297,7 +278,7 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
   }
 
   function handleExportExcel() {
-    const listToExport = filteredOwners.length > 0 ? filteredOwners : owners;
+    const listToExport = initialOwners;
     if (listToExport.length === 0) {
       void showWarningAlert(
         "Không có dữ liệu",
@@ -346,46 +327,27 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
 
   return (
     <div className="space-y-6">
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[
-          { label: "Tổng đối tác", value: total || owners.length, icon: "group" },
-          { label: "Đang hoạt động", value: activeCount, icon: "verified_user" },
-          { label: "Tổ chức", value: tenantCount, icon: "domain" },
-        ].map((metric) => (
-          <article key={metric.label} className="rounded-xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-6">
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-[var(--on-surface-variant)]">{metric.label}</p>
-                <p className="mt-3 text-4xl font-semibold text-[var(--primary)]">{metric.value}</p>
-              </div>
-              <span className="inline-flex h-14 w-14 items-center justify-center rounded-xl bg-[var(--secondary-container)] text-[var(--on-secondary-container)]">
-                <VsIcon name={metric.icon} className="text-[24px]" />
-              </span>
-            </div>
-          </article>
-        ))}
-      </section>
-
       <section className="rounded-[1.4rem] border border-[#e8dfd1] bg-white/90 p-5 shadow-[0_16px_40px_rgba(23,32,27,0.05)] backdrop-blur-md">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 min-w-[200px]">
+          <form action="/admin/users" className="relative flex-1 min-w-[200px]">
             <VsIcon name="search" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8b948d]" />
             <input
               type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              name="q"
+              defaultValue={search}
+              aria-label="Tìm chủ đơn vị"
               placeholder="Tìm theo tên, email, tổ chức..."
               className="w-full rounded-xl border border-[#e2d7c5] bg-[#faf6ef] pl-11 pr-4 py-3 text-sm font-semibold text-[#17201b] outline-none transition-all focus:border-[#24473d] focus:bg-white focus:ring-2 focus:ring-[#24473d]/20"
             />
-          </div>
-          <div className="flex items-center gap-2.5">
+          </form>
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={handleExportExcel}
               className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-[#24473d]/20 bg-white px-5 py-3 text-sm font-semibold text-[#24473d] shadow-sm transition-all hover:bg-[#faf6ef] active:scale-98"
             >
               <VsIcon name="file_download" className="text-lg text-[#24473d]" />
-              Xuất Excel ({filteredOwners.length})
+              Xuất trang này ({initialOwners.length})
             </button>
             <button type="button" onClick={openCreateDialog} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#24473d] px-5 py-3 text-sm font-semibold text-[#fff8e8] shadow-md shadow-[#24473d]/20 transition-all hover:bg-[#1a352d] active:scale-98">
               <VsIcon name="person_add" className="text-lg text-[#e8b363]" />
@@ -395,134 +357,41 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
         </div>
       </section>
 
-      <section className="hidden md:block">
+      <section className="space-y-2">
         <DataTable
           columns={[
             {
               key: "owner",
               header: "Chủ sở hữu",
               cell: (owner) => (
-                <div className="flex items-center gap-3">
-                  <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-[#24473d] font-semibold text-[#e8b363] shadow-xs ring-2 ring-[#e8b363]/30">
-                    {owner.fullName.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <p className="font-semibold text-[#17201b]">{owner.fullName}</p>
-                    <p className="text-xs font-medium text-[#69726b]">{owner.email}</p>
-                  </div>
+                <div className="min-w-0">
+                  <button type="button" className="min-h-11 text-left font-semibold text-[var(--primary)] hover:underline break-words" onClick={() => openEditDialog(owner)}>
+                    {owner.fullName}
+                  </button>
+                  <p className="break-words text-sm text-[var(--on-surface-variant)] sm:hidden">
+                    {formatTenantDisplayName(owner.tenant.name, owner.tenant.code)}
+                  </p>
                 </div>
               ),
             },
             {
               key: "tenant",
               header: "Tổ chức",
-              cell: (owner) => (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] px-3 py-1.5 font-sans text-xs font-medium text-[#17201b]">
-                  <VsIcon name="domain" className="text-[#24473d]" />
-                  {formatTenantDisplayName(owner.tenant.name, owner.tenant.code)}
-                </span>
-              ),
+              className: "hidden sm:table-cell",
+              headerClassName: "hidden sm:table-cell",
+              cell: (owner) => formatTenantDisplayName(owner.tenant.name, owner.tenant.code),
             },
             {
               key: "status",
               header: "Trạng thái",
-              cell: (owner) =>
-                owner.status === "ACTIVE" ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#cbe5d8] bg-[#ecf7f1] px-3.5 py-1 text-xs font-extrabold text-[#1a5d3f]">
-                    <span className="h-2 w-2 rounded-full bg-[#1a5d3f] animate-pulse"></span>
-                    Hoạt động
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e2dad0] bg-[#f5efe8] px-3.5 py-1 text-xs font-extrabold text-[#6b6660]">
-                    <span className="h-2 w-2 rounded-full bg-[#8c857d]"></span>
-                    Tạm ngưng
-                  </span>
-                ),
-            },
-            {
-              key: "updatedAt",
-              header: "Cập nhật",
-              cell: (owner) => formatDate(owner.updatedAt),
-            },
-            {
-              key: "actions",
-              header: <div className="text-right">Thao tác</div>,
-              cell: (owner) => (
-                <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    disabled={resetPassword.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      resetOwnerPassword(owner);
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#ebd6b7] bg-[#fffaf3] px-4 py-1.5 text-xs font-semibold text-[#8c5e1a] shadow-2xs transition-all hover:bg-[#f9efe0] disabled:opacity-50"
-                  >
-                    <VsIcon name="key" className="text-sm text-[#c89b4f]" />
-                    Cấp lại mật khẩu
-                  </button>
-                </div>
-              ),
+              cell: (owner) => <span className="text-sm font-semibold">{accessLabel(owner)}</span>,
             },
           ]}
-          data={filteredOwners}
+          data={initialOwners}
           getRowKey={(owner) => owner.id}
-          onRowClick={(owner) => openEditDialog(owner)}
           emptyMessage="Chưa có đối tác phù hợp."
-          minWidth="760px"
         />
-      </section>
-
-      {/* Mobile view (cards) */}
-      <section className="space-y-4 md:hidden">
-        {filteredOwners.map((owner) => (
-          <article
-            key={owner.id}
-            className="rounded-xl border border-[var(--outline-variant)] bg-white p-5 shadow-sm space-y-3"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-semibold text-base text-[var(--primary)]">{owner.fullName}</p>
-                <p className="text-sm text-[var(--on-surface-variant)]">{owner.email}</p>
-              </div>
-              <span className="shrink-0 rounded-full bg-[var(--secondary-container)] px-3 py-1 text-xs font-semibold text-[var(--on-secondary-container)] whitespace-nowrap">
-                {OWNER_STATUS_LABELS[owner.status] ?? owner.status}
-              </span>
-            </div>
-            <div className="border-t border-[var(--outline-variant)] pt-3 text-sm space-y-1">
-              <p className="text-[var(--on-surface)]">
-                <span className="font-semibold text-[var(--on-surface-variant)]">Tổ chức: </span>
-                {owner.tenant.name} ({owner.tenant.code})
-              </p>
-              <p className="text-[var(--on-surface)]">
-                <span className="font-semibold text-[var(--on-surface-variant)]">Vai trò: </span>
-                {ROLE_CODE_LABELS[owner.role.code] ?? owner.role.name ?? owner.role.code}
-              </p>
-              <p className="text-[var(--on-surface-variant)]">
-                <span>Cập nhật: </span>
-                {formatDate(owner.updatedAt)}
-              </p>
-            </div>
-            <div className="grid gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => openEditDialog(owner)}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[var(--outline-variant)] px-4 py-2 text-sm font-semibold text-[var(--primary)] active:bg-[var(--surface-container-low)]"
-              >
-                <VsIcon name="edit" className="text-[18px]" />
-                Chỉnh sửa
-              </button>
-              <button type="button" disabled={resetPassword.isPending} onClick={() => resetOwnerPassword(owner)} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-300 px-4 py-2 text-sm font-semibold text-amber-800 disabled:opacity-50">
-                <VsIcon name="key" className="text-[18px]" /> Cấp lại mật khẩu
-              </button>
-            </div>
-          </article>
-        ))}
-        {filteredOwners.length === 0 ? (
-          <div className="rounded-xl border border-[var(--outline-variant)] bg-white p-8 text-center text-sm text-[var(--on-surface-variant)]">
-            Chưa có đối tác phù hợp.
-          </div>
-        ) : null}
+        <AdminDirectoryPager path="/admin/users" page={page} limit={limit} total={total} search={search} />
       </section>
 
       {isDialogOpen ? (
@@ -531,12 +400,17 @@ export function TenantOwnersClient({ initialOwners, total }: TenantOwnersClientP
             <div className="mb-5 flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-2xl font-semibold text-[var(--primary)]">{formMode === "create" ? "Tạo đối tác mới" : "Cập nhật thông tin đối tác"}</h2>
-                <p className="mt-1 text-sm text-[var(--on-surface-variant)]">Tạo tài khoản đại diện và tổ chức quản lý khách sạn.</p>
+                {editingOwner && <p className="mt-1 text-sm text-[var(--on-surface-variant)]">Cập nhật {formatDate(editingOwner.updatedAt)}</p>}
               </div>
               <button type="button" onClick={closeDialog} className="rounded-lg p-2 text-[var(--on-surface-variant)] hover:bg-[var(--surface-container-low)]" aria-label="Đóng">
                 <VsIcon name="close" className="text-[22px]" />
               </button>
             </div>
+            {editingOwner && (
+              <button type="button" disabled={resetPassword.isPending} onClick={() => void resetOwnerPassword(editingOwner)} className="mb-4 min-h-11 rounded-lg border px-3 font-semibold">
+                Cấp lại mật khẩu
+              </button>
+            )}
 
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-2 text-sm font-semibold text-[var(--on-surface)]">

@@ -14,6 +14,7 @@ import {
 } from "@/libs/swal";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
+import { ownerRoomsRepository } from "@/features/hotel-ops/repositories/owner-rooms-repository";
 import { ownerRoomsResource } from "@/features/hotel-ops/resources/owner-rooms-resource";
 import type { HotelRoomSummary } from "@/features/hotel-ops/types/hotel-ops-contract";
 
@@ -171,11 +172,14 @@ export function RoomTypeRoomsModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const todayStr = useMemo(() => getTodayInVietnam(), []);
   const [userDate, setUserDate] = useState<string | null>(null);
-  const [prevSelectedDate, setPrevSelectedDate] = useState(selectedDate);
-
-  if (prevSelectedDate !== selectedDate) {
-    setPrevSelectedDate(selectedDate);
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
+  const selectionKey = JSON.stringify([isOpen, hotelId, roomType.roomTypeId, roomType.roomTypeName, selectedDate]);
+  const [previousSelectionKey, setPreviousSelectionKey] = useState(selectionKey);
+  if (previousSelectionKey !== selectionKey) {
+    setPreviousSelectionKey(selectionKey);
     setUserDate(null);
+    setPage(1);
   }
 
   const currentDate = userDate ?? selectedDate;
@@ -204,6 +208,7 @@ export function RoomTypeRoomsModal({
     [hotelId],
   );
 
+  const roomTypeFilter = roomType.roomTypeId ? { roomTypeId: roomType.roomTypeId } : { type: roomType.roomTypeName };
   const {
     data: roomsPage,
     isLoading,
@@ -212,30 +217,20 @@ export function RoomTypeRoomsModal({
     refetch: refetchRooms,
   } = useQuery({
     ...staffRoomsScope.queries.list.options({
-      type: roomType.roomTypeName,
+      ...roomTypeFilter,
       businessDate: currentDate,
-      limit: 100,
+      page,
+      limit: pageSize,
     }),
     enabled: isOpen && Boolean(hotelId) && Boolean(roomType.roomTypeName),
     staleTime: 5_000,
   });
 
-  // Filter exact room type
-  const rooms = useMemo(() => {
-    const items = roomsPage?.items ?? [];
-    return items.filter((r) => {
-      if (r.roomTypeId && roomType.roomTypeId) {
-        return r.roomTypeId === roomType.roomTypeId;
-      }
-      if (r.type && roomType.roomTypeName) {
-        return (
-          r.type.toLowerCase().trim() ===
-          roomType.roomTypeName.toLowerCase().trim()
-        );
-      }
-      return true;
-    });
-  }, [roomsPage?.items, roomType.roomTypeId, roomType.roomTypeName]);
+  const rooms = roomsPage?.items ?? [];
+  const totalPages = Math.max(1, Math.ceil((roomsPage?.total ?? 0) / pageSize));
+  useEffect(() => {
+    if (roomsPage && page > totalPages) setPage(totalPages);
+  }, [roomsPage, page, totalPages]);
 
   // Mutation for creating owner room
   const ownerRoomsScope = useMemo(
@@ -283,30 +278,24 @@ export function RoomTypeRoomsModal({
   const handleBatchActivateQr = async () => {
     if (!canManageQr || isBulkQrBusy) return;
 
-    const targetRooms = rooms.filter(
-      (room) =>
-        getQrStatus(room) !== "ACTIVE" && getQrStatus(room) !== "REVOKED",
-    );
-
-    if (targetRooms.length === 0) {
-      await showWarningAlert(
-        "Tất cả QR đã kích hoạt",
-        `Toàn bộ ${rooms.length} phòng của hạng ${roomType.roomTypeName} đều đang có mã QR GuestOS hoạt động.`,
-      );
-      return;
-    }
-
-    const confirmed = await showConfirmDialog({
-      icon: "question",
-      title: `Kích hoạt QR cho ${targetRooms.length} phòng?`,
-      text: `Hệ thống sẽ tạo và bật mã QR GuestOS cho các phòng chưa kích hoạt thuộc hạng ${roomType.roomTypeName}.`,
-      confirmText: "Kích hoạt tất cả",
-      cancelText: "Hủy",
-    });
-    if (!confirmed.isConfirmed) return;
-
     setIsBulkQrBusy(true);
     try {
+      const allRooms = await ownerRoomsRepository.listAll(hotelId, roomTypeFilter);
+      const targetRooms = allRooms.filter(
+        (room) => getQrStatus(room) !== "ACTIVE" && getQrStatus(room) !== "REVOKED",
+      );
+      if (!targetRooms.length) {
+        await showWarningAlert("Không có phòng cần kích hoạt QR", roomType.roomTypeName);
+        return;
+      }
+      const confirmed = await showConfirmDialog({
+        icon: "question",
+        title: `Kích hoạt QR cho ${targetRooms.length} phòng?`,
+        text: roomType.roomTypeName,
+        confirmText: "Kích hoạt QR",
+        cancelText: "Hủy",
+      });
+      if (!confirmed.isConfirmed) return;
       let successCount = 0;
       for (const room of targetRooms) {
         try {
@@ -320,10 +309,11 @@ export function RoomTypeRoomsModal({
         }
       }
       await refetchRooms();
-      await showSuccessAlert(
-        "Kích hoạt QR thành công",
-        `Đã kích hoạt mã QR cho ${successCount}/${targetRooms.length} phòng của hạng ${roomType.roomTypeName}.`,
-      );
+      if (successCount === targetRooms.length) {
+        await showSuccessAlert("Đã kích hoạt QR", `${successCount} phòng`);
+      } else {
+        await showWarningAlert("Một số phòng chưa kích hoạt QR", `${successCount}/${targetRooms.length} phòng đã kích hoạt.`);
+      }
     } catch (error) {
       await showErrorAlert(
         "Không thể kích hoạt QR hàng loạt",
@@ -460,7 +450,7 @@ export function RoomTypeRoomsModal({
               type="date"
               value={currentDate}
               onChange={(e) => {
-                if (e.target.value) setUserDate(e.target.value);
+                if (e.target.value) { setUserDate(e.target.value); setPage(1); }
               }}
               className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 shadow-2xs transition focus:outline-none focus:ring-2 focus:ring-emerald-600/30 cursor-pointer"
             />
@@ -683,166 +673,67 @@ export function RoomTypeRoomsModal({
               </p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-bold uppercase tracking-wider text-slate-600">
-                    <th scope="col" className="p-3 pl-4">
-                      Số phòng
-                    </th>
-                    <th scope="col" className="p-3">
-                      Tầng
-                    </th>
-                    <th scope="col" className="p-3 text-center">
-                      Trạng thái ({formatDateDisplay(currentDate)})
-                    </th>
-                    <th scope="col" className="p-3">
-                      Khách / Đặt phòng
-                    </th>
-                    <th scope="col" className="p-3 text-center">
-                      Mã đoàn
-                    </th>
-                    {canManageQr && (
-                      <th scope="col" className="p-3 text-center">
-                        Mã QR GuestOS
-                      </th>
-                    )}
+            <div className="rounded-xl border border-slate-200 bg-white shadow-xs">
+              <table className="w-full table-fixed text-left text-sm">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                  <tr>
+                    <th scope="col" className="w-[30%] px-2 py-2 sm:px-4">Phòng</th>
+                    <th scope="col" className="w-[35%] px-2 py-2 sm:px-4">Trạng thái</th>
+                    <th scope="col" className="px-2 py-2 sm:px-4">Khách / Đặt phòng</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {rooms.map((room) => {
-                    const {
-                      label,
-                      badgeClass,
-                      guestName,
-                      reservationCode,
-                      groupCode,
-                    } = resolveRoomProjection(room, isToday, isFuture);
-
+                    const { label, badgeClass, guestName, reservationCode, groupCode } =
+                      resolveRoomProjection(room, isToday, isFuture);
+                    const qrStatus = getQrStatus(room);
                     return (
-                      <tr
-                        key={room.id}
-                        className="transition-colors hover:bg-slate-50/70"
-                      >
-                        {/* Room Number */}
-                        <td className="p-3 pl-4">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-xs font-black text-slate-900 border border-slate-200/80">
-                              {room.roomNumber ?? "—"}
-                            </span>
-                          </div>
+                      <tr key={room.id} className="align-top hover:bg-slate-50">
+                        <td className="px-2 py-2 sm:px-4">
+                          <details>
+                            <summary className="min-h-11 cursor-pointer content-center rounded font-semibold text-primary focus-visible:outline-2">
+                              {getRoomNumber(room)}
+                            </summary>
+                            <dl className="space-y-1 py-1 text-slate-600">
+                              {room.floor ? <div><dt className="inline">Tầng </dt><dd className="inline">{room.floor}</dd></div> : null}
+                              {reservationCode && guestName ? <div><dt>Mã đặt phòng</dt><dd className="break-all">{reservationCode}</dd></div> : null}
+                              {groupCode ? <div><dt>Mã đoàn</dt><dd className="break-all">{groupCode}</dd></div> : null}
+                            </dl>
+                            {canManageQr && qrStatus !== "REVOKED" ? (
+                              <button
+                                type="button"
+                                disabled={qrActionBusyRoomId === room.id || isBulkQrBusy}
+                                onClick={() => {
+                                  if (qrStatus === "ACTIVE") {
+                                    setClientOrigin(window.location.origin);
+                                    setSelectedQrRoom(room);
+                                  } else {
+                                    void handleSingleRoomQrAction(room, "activate");
+                                  }
+                                }}
+                                className="min-h-11 rounded-lg border border-slate-200 px-2 text-sm font-semibold text-primary focus-visible:outline-2 disabled:opacity-50"
+                              >
+                                {qrStatus === "ACTIVE" ? "Xem QR" : "Bật QR"}
+                              </button>
+                            ) : null}
+                          </details>
                         </td>
-
-                        {/* Floor */}
-                        <td className="p-3 text-xs font-semibold text-slate-600">
-                          {room.floor?.trim() || "—"}
+                        <td className="px-2 py-3 sm:px-4">
+                          <span className={`inline-block rounded-md border px-1.5 py-0.5 font-semibold ${badgeClass}`}>{label}</span>
                         </td>
-
-                        {/* Status Label (Trống / Đặt trước / Đang ở / Hard-block) */}
-                        <td className="p-3 text-center">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold shadow-2xs ${badgeClass}`}
-                          >
-                            <span className="h-1.5 w-1.5 rounded-full bg-current opacity-80" />
-                            <span>{label}</span>
-                          </span>
-                        </td>
-
-                        {/* Guest / Reservation Context */}
-                        <td className="p-3 text-xs text-slate-700">
-                          {guestName ? (
-                            <div>
-                              <div className="font-bold text-slate-900">
-                                {guestName}
-                              </div>
-                              {reservationCode && (
-                                <div className="text-xs font-mono text-slate-500">
-                                  #{reservationCode}
-                                </div>
-                              )}
-                            </div>
-                          ) : reservationCode ? (
-                            <div className="font-mono text-xs font-semibold text-slate-700">
-                              #{reservationCode}
-                            </div>
-                          ) : (
-                            <span className="text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        {/* Group Code (Exposed & Visible) */}
-                        <td className="p-3 text-center">
-                          {groupCode ? (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-mono font-bold text-indigo-700 shadow-2xs">
-                              <VsIcon name="group" className="text-xs" />
-                              <span>{groupCode}</span>
-                            </span>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        {/* GuestOS QR Status & Actions (Tenant only) */}
-                        {canManageQr && (
-                          <td className="p-3 text-center">
-                            {(() => {
-                              const status = getQrStatus(room);
-                              const isActive = status === "ACTIVE";
-                              const isBusy = qrActionBusyRoomId === room.id;
-
-                              return (
-                                <div className="inline-flex items-center justify-center gap-1.5">
-                                  {isActive ? (
-                                    <>
-                                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 shadow-2xs whitespace-nowrap">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                                        <span>Đang bật</span>
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => { setClientOrigin(window.location.origin); setSelectedQrRoom(room); }}
-                                        title={`Xem & tải mã QR phòng ${getRoomNumber(room)}`}
-                                        aria-label={`Xem QR phòng ${getRoomNumber(room)}`}
-                                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-xs font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                                      >
-                                        <VsIcon name="qr_code_2" className="text-xs text-emerald-700" />
-                                        <span>Xem QR</span>
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 shadow-2xs whitespace-nowrap">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                                        <span>Chưa bật</span>
-                                      </span>
-                                      <button
-                                        type="button"
-                                        disabled={isBusy || isBulkQrBusy}
-                                        onClick={() =>
-                                          void handleSingleRoomQrAction(room, "activate")
-                                        }
-                                        title={`Kích hoạt mã QR cho phòng ${getRoomNumber(room)}`}
-                                        aria-label={`Kích hoạt QR phòng ${getRoomNumber(room)}`}
-                                        className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 hover:border-emerald-400 transition cursor-pointer disabled:opacity-50 shadow-2xs whitespace-nowrap"
-                                      >
-                                        <VsIcon
-                                          name={isBusy ? "refresh" : "power_settings_new"}
-                                          className={`text-xs ${isBusy ? "animate-spin" : ""}`}
-                                        />
-                                        <span>{isBusy ? "Đang bật..." : "Kích hoạt"}</span>
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              );
-                            })()}
-                          </td>
-                        )}
+                        <td className="break-words px-2 py-3 sm:px-4">{guestName || reservationCode || "—"}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
+              {totalPages > 1 ? (
+                <nav aria-label="Phân trang phòng theo hạng" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3 text-sm">
+                  <button type="button" disabled={isFetching || page <= 1} onClick={() => setPage(page - 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50">Trang trước</button>
+                  <span>Trang {page}/{totalPages} · {roomsPage?.total ?? 0} phòng</span>
+                  <button type="button" disabled={isFetching || page >= totalPages} onClick={() => setPage(page + 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50">Trang sau</button>
+                </nav>
+              ) : null}
             </div>
           )}
         </div>

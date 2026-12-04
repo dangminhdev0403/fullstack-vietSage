@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { ApiQuery } from "@nestjs/swagger";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
@@ -10,6 +11,7 @@ import { hotelServiceLinkBodySchema } from "../domain/marketplace-admin.schema";
 import {
   batchSettleSchema,
   marketplaceOrderIdSchema,
+  marketplaceOrderListQuerySchema,
   marketplaceRevenueQuerySchema,
   partnerSettlementQuerySchema,
   settlementIdSchema,
@@ -70,14 +72,27 @@ export class HotelMarketplaceController {
 
   @ApiDescript("Xem đơn Marketplace của khách sạn")
   @RequirePermission("hotel.requests.view")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
   @Get("orders")
-  async list(@Req() req: RequestWithRequiredUser, @Param("hotelId") id: string) {
+  async list(@Req() req: RequestWithRequiredUser, @Param("hotelId") id: string, @Query() query: unknown) {
     const hotelId = await this.hotel(req, id);
     const scope = (await this.access.resolveRoomScope?.(
       req.user.userId,
       req.user.roleId,
       hotelId,
     )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
+    const input = parseWithZod(marketplaceOrderListQuerySchema, query ?? {});
+    if (input.page) {
+      const roomIds = scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE"
+        ? scope.allowedRoomId ? [scope.allowedRoomId] : []
+        : null);
+      return this.orders.listOrdersPage({
+        hotelId,
+        ...(roomIds === null ? {} : { stay: { roomId: { in: roomIds } } }),
+      }, input);
+    }
     return this.orders.listHotelOrders(hotelId, scope.allowedRoomId);
   }
 
@@ -186,6 +201,8 @@ export class HotelMarketplaceController {
 
   @ApiDescript("Xem danh sách quyết toán công nợ đối tác dịch vụ ngoài")
   @RequirePermission("hotel.marketplace.view")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
   @Get("settlements")
   async settlements(
     @Req() req: RequestWithRequiredUser,
@@ -194,6 +211,7 @@ export class HotelMarketplaceController {
   ) {
     const hotelId = await this.hotel(req, id);
     const parsed = parseWithZod(partnerSettlementQuerySchema, query ?? {});
+    if (parsed.page) return this.orders.listSettlementsPage({ hotelId }, parsed);
     return this.orders.listHotelPartnerSettlements(hotelId, parsed);
   }
 

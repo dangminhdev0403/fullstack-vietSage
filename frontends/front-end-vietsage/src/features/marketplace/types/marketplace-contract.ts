@@ -306,3 +306,29 @@ export type GuestChatAction = {
     pricingUnit: string | null;
   };
 };
+export type MarketplacePage<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+};
+
+export type MarketplaceOrderPageQuery = {
+  page: number;
+  limit: number;
+  id?: string;
+  status?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  roomNumber?: string;
+  sortBy?: string;
+  sortDirection?: "asc" | "desc";
+};
+
+export type MarketplaceSettlementPageQuery = { page: number; limit: number; status?: string };
+
+export type MarketplaceSettlementPage = MarketplacePage<MarketplaceSettlement & { order: MarketplaceOrder }> & {
+  byStatus: { status: string; currency: string; _count: { _all: number }; _sum: { netAmount: number | string | null } }[];
+  collected: { currency: string; _sum: { customerTotalAmount: number | string | null } }[];
+};

@@ -6,19 +6,20 @@ import {
   PROVINCE_MAP,
   PROVINCES,
   REGIONS,
-  detectProvinceFromDestination,
   type ProvinceTaxonomy,
   type RegionCode,
   type RegionTaxonomy,
 } from "../constants/geography";
-import type { LocalMateTourKnowledge } from "../types";
+
+const EMPTY_COUNTS: Record<string, number> = {};
 
 interface LocalMateGeographyNavProps {
   regionFilter: "ALL" | RegionCode;
   onSelectRegion: (region: "ALL" | RegionCode) => void;
   provinceFilter: string;
   onSelectProvince: (provinceCode: string) => void;
-  tours: LocalMateTourKnowledge[];
+  provinceCounts?: Record<string, number>;
+  totalToursCount: number;
 }
 
 export function LocalMateGeographyNav({
@@ -26,41 +27,17 @@ export function LocalMateGeographyNav({
   onSelectRegion,
   provinceFilter,
   onSelectProvince,
-  tours,
+  provinceCounts = EMPTY_COUNTS,
+  totalToursCount,
 }: LocalMateGeographyNavProps) {
-  // Compute tour counts per province and per region
-  const { provinceCounts, regionCounts, totalToursCount } = useMemo(() => {
-    const pCounts: Record<string, number> = {};
-    const rCounts: Record<RegionCode, number> = {
-      BAC: 0,
-      TRUNG: 0,
-      TAY_NGUYEN: 0,
-      NAM: 0,
-    };
-
-    for (const p of PROVINCES) {
-      pCounts[p.code] = 0;
+  const regionCounts = useMemo(() => {
+    const counts = { BAC: 0, TRUNG: 0, TAY_NGUYEN: 0, NAM: 0 };
+    for (const [code, count] of Object.entries(provinceCounts ?? {})) {
+      const region = PROVINCE_MAP[code]?.regionCode;
+      if (region) counts[region] += count;
     }
-
-    for (const t of tours) {
-      const detected = detectProvinceFromDestination(t.title);
-      const code = t.provinceCode || detected?.code;
-
-      if (code) {
-        pCounts[code] = (pCounts[code] || 0) + 1;
-        const tax = PROVINCE_MAP[code];
-        if (tax?.regionCode && rCounts[tax.regionCode] !== undefined) {
-          rCounts[tax.regionCode] += 1;
-        }
-      }
-    }
-
-    return {
-      provinceCounts: pCounts,
-      regionCounts: rCounts,
-      totalToursCount: tours.length,
-    };
-  }, [tours]);
+    return counts;
+  }, [provinceCounts]);
 
   // Initial expanded state: ONLY expand the region that has tours or matches active filter!
   // In our system, Miền Bắc has active tours, so by default only BAC is expanded.
@@ -139,7 +116,7 @@ export function LocalMateGeographyNav({
               <p className="truncate text-sm font-semibold text-stone-900">
                 {activeLabel}{" "}
                 <span className="text-xs text-emerald-800 font-semibold">
-                  ({provinceFilter !== "ALL" ? provinceCounts[provinceFilter] ?? 0 : totalToursCount})
+                  ({provinceFilter !== "ALL" ? provinceCounts?.[provinceFilter] ?? 0 : totalToursCount})
                 </span>
               </p>
             </div>
@@ -148,7 +125,7 @@ export function LocalMateGeographyNav({
           <button
             type="button"
             onClick={() => setIsMobileOpen(!isMobileOpen)}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 text-base font-semibold text-stone-700 hover:bg-emerald-800 hover:text-white transition-colors cursor-pointer shrink-0"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 text-base font-semibold text-[#173F35] hover:bg-emerald-800 hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <VsIcon name="filter_list" className="text-base" />
             <span>{isMobileOpen ? "Đóng" : "Chọn vùng"}</span>
@@ -272,8 +249,8 @@ function NavigationList({
 
         // Sort provinces: ones with tours first, then alphabetical
         const sortedProvinces = [...allProvinces].sort((a, b) => {
-          const countA = provinceCounts[a.code] ?? 0;
-          const countB = provinceCounts[b.code] ?? 0;
+          const countA = provinceCounts?.[a.code] ?? 0;
+          const countB = provinceCounts?.[b.code] ?? 0;
           if (countA !== countB) return countB - countA;
           return a.name.localeCompare(b.name, "vi");
         });
@@ -349,7 +326,7 @@ function NavigationList({
               <div className="mt-1 space-y-0.5 pl-3 pr-1 py-1 max-h-80 overflow-y-auto">
                 {sortedProvinces.map((prov) => {
                   const isProvActive = provinceFilter === prov.code;
-                  const tourCount = provinceCounts[prov.code] ?? 0;
+                  const tourCount = provinceCounts?.[prov.code] ?? 0;
 
                   return (
                     <button

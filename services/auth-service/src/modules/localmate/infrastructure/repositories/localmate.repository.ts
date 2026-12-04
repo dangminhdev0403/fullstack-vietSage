@@ -5,6 +5,7 @@ import type {
   CreateLocalMateGuideDto,
   UpdateLocalMateGuideDto,
   ListLocalMateGuidesQueryDto,
+  ListAdminLocalMateToursQueryDto,
 } from "../../domain/schemas/localmate.schema";
 
 export type GeographicBounds = {
@@ -241,39 +242,51 @@ export class LocalMateRepository {
         { guideCode: { contains: query.search, mode: "insensitive" } },
         { bio: { contains: query.search, mode: "insensitive" } },
         { position: { contains: query.search, mode: "insensitive" } },
+        { phone: { contains: query.search, mode: "insensitive" } },
+        { email: { contains: query.search, mode: "insensitive" } },
+        { operatingRegions: { has: query.search } },
+        { specialties: { has: query.search } },
       ];
     }
 
-    const skip = (query.page - 1) * query.limit;
-    const [total, items] = await Promise.all([
-      this.prisma.localMateProfile.count({ where }),
-      this.prisma.localMateProfile.findMany({
-        where,
-        skip,
-        take: query.limit,
-        orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
-        include: {
-          user: {
-            select: { id: true, email: true, fullName: true, status: true },
+    const total = await this.prisma.localMateProfile.count({ where });
+    const page = query.summary === "true"
+      ? Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)))
+      : query.page;
+    const range: Prisma.LocalMateProfileFindManyArgs = {
+      where,
+      skip: (page - 1) * query.limit,
+      take: query.limit,
+      orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+    };
+    const items = query.summary === "true"
+      ? await this.prisma.localMateProfile.findMany({
+          ...range,
+          select: {
+            id: true,
+            fullName: true,
+            status: true,
+            languages: true,
+            operatingRegions: true,
+            dailyRateVnd: true,
           },
-          telegramBinding: {
-            select: {
-              id: true,
-              telegramUserId: true,
-              telegramChatId: true,
-              pairedAt: true,
-              revokedAt: true,
-              blockedAt: true,
+        })
+      : await this.prisma.localMateProfile.findMany({
+          ...range,
+          include: {
+            user: { select: { id: true, email: true, fullName: true, status: true } },
+            telegramBinding: {
+              select: {
+                id: true, telegramUserId: true, telegramChatId: true, pairedAt: true, revokedAt: true, blockedAt: true,
+              },
             },
           },
-        },
-      }),
-    ]);
+        });
 
     return {
       items,
       total,
-      page: query.page,
+      page,
       limit: query.limit,
       totalPages: Math.ceil(total / query.limit),
     };
@@ -387,6 +400,65 @@ export class LocalMateRepository {
       take: limit,
       orderBy: { tourCode: "asc" },
     });
+  }
+
+  async getGuideDirectoryStats() {
+    const [statuses, telegramConnected] = await Promise.all([
+      this.prisma.localMateProfile.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.prisma.localMateProfile.count({
+        where: { telegramBinding: { is: { revokedAt: null, blockedAt: null } } },
+      }),
+    ]);
+    const counts = Object.fromEntries(statuses.map((row) => [row.status, row._count._all]));
+    return {
+      total: statuses.reduce((sum, row) => sum + row._count._all, 0),
+      qualified: counts.QUALIFIED ?? 0,
+      pending: counts.PENDING ?? 0,
+      telegramConnected,
+    };
+  }
+
+  async listAdminTours(query: ListAdminLocalMateToursQueryDto) {
+    const where: Prisma.LocalMateTourKnowledgeWhereInput = {
+      ...(query.provinceCodes && { provinceCode: { in: query.provinceCodes } }),
+      ...(query.scope === "LOCAL"
+        ? { tourScope: { in: ["LOCAL", "REGIONAL_DAYTRIP"] } }
+        : query.scope && { tourScope: query.scope }),
+      ...(query.duration && { duration: query.duration }),
+    };
+    if (query.search) {
+      const match = { contains: query.search, mode: "insensitive" } as const;
+      where.OR = [
+        { title: match }, { tourCode: match }, { province: match },
+        { highlights: { has: query.search } }, { content: match },
+      ];
+    }
+    const total = await this.prisma.localMateTourKnowledge.count({ where });
+    const page = Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)));
+    const items = await this.prisma.localMateTourKnowledge.findMany({
+      where,
+      skip: (page - 1) * query.limit,
+      take: query.limit,
+      orderBy: [{ createdAt: "desc" }, { tourCode: "asc" }],
+      select: { id: true, title: true, provinceCode: true, province: true, tourScope: true, duration: true },
+    });
+    return { items, total, page, limit: query.limit };
+  }
+
+  async getTourDirectoryStats() {
+    const [provinces, durations, withCoordinates] = await Promise.all([
+      this.prisma.localMateTourKnowledge.groupBy({ by: ["provinceCode"], _count: { _all: true } }),
+      this.prisma.localMateTourKnowledge.groupBy({ by: ["duration"], orderBy: { duration: "asc" } }),
+      this.prisma.localMateTourKnowledge.count({
+        where: { latitude: { not: null }, longitude: { not: null } },
+      }),
+    ]);
+    return {
+      total: provinces.reduce((sum, row) => sum + row._count._all, 0),
+      provinceCounts: Object.fromEntries(provinces.map((row) => [row.provinceCode, row._count._all])),
+      durations: durations.map((row) => row.duration),
+      withCoordinates,
+    };
   }
 
   async searchTourKnowledge(query?: {

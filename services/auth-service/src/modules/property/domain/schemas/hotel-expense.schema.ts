@@ -90,6 +90,8 @@ export const listHotelExpensesQuerySchema = z
     category: z.enum(EXPENSE_CATEGORIES).optional(),
     paymentStatus: z.enum(EXPENSE_PAYMENT_STATUSES).optional(),
     includeVoided: booleanFromQuery,
+    page: z.coerce.number().int().min(1).max(1_000_000).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
   })
   .strict()
   .refine((d) => !d.from || !d.to || d.from <= d.to, {

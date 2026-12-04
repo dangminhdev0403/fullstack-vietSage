@@ -103,6 +103,7 @@ export default async function OwnerHotelSettingsPage({ params, searchParams }: P
       hotel={hotel}
       tenantId={tenantId}
       initialRooms={roomsPage.items}
+      initialRoomTotal={"total" in roomsPage ? roomsPage.total : 0}
       initialCategories={categoriesPage}
       initialItems={itemsPage}
       canManageStaff={context.permissions.includes("hotel.staff.manage")}

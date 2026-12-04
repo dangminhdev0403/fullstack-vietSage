@@ -76,6 +76,9 @@ export const cameraQuerySchema = z
     roomId: z.string().trim().optional(),
     occupancyAtEvent: z.enum(["CHECKED_IN", "NOT_CHECKED_IN", "AREA"]).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional().default(50),
+    page: z.coerce.number().int().min(1).max(1_000_000).optional(),
+    q: z.string().trim().max(120).optional(),
+    eventOccupancy: z.enum(["CHECKED_IN", "NOT_CHECKED_IN", "AREA"]).optional(),
   })
   .strict();
 

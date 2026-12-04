@@ -29,12 +29,13 @@ export class HotelServicesService {
     const limit = query.limit ?? 20;
     const where: Prisma.HotelServiceCategoryWhereInput = {
       hotelId,
-      status: query.status ?? ServiceCatalogStatus.ACTIVE,
+      ...(query.status !== "ALL" && { status: query.status ?? ServiceCatalogStatus.ACTIVE }),
     };
 
     const q = query.q?.trim();
     if (q) {
-      where.name = { contains: q, mode: "insensitive" };
+      const text = { contains: q, mode: "insensitive" } as const;
+      where.OR = [{ name: text }, { description: text }];
     }
 
     const [total, rows] = await this.hotelServiceCatalogRepository.listServiceCategories(
@@ -151,12 +152,13 @@ export class HotelServicesService {
     const where: Prisma.HotelServiceItemWhereInput = {
       hotelId,
       ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-      status: query.status ?? ServiceCatalogStatus.ACTIVE,
+      ...(query.status !== "ALL" && { status: query.status ?? ServiceCatalogStatus.ACTIVE }),
     };
 
     const q = query.q?.trim();
     if (q) {
-      where.name = { contains: q, mode: "insensitive" };
+      const text = { contains: q, mode: "insensitive" } as const;
+      where.OR = [{ name: text }, { description: text }, { category: { name: text } }];
     }
 
     const [total, rows] = await this.hotelServiceCatalogRepository.listServiceItems(

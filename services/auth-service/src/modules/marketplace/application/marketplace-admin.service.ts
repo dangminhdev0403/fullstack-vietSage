@@ -204,6 +204,73 @@ export class MarketplaceAdminService {
     });
   }
 
+  async listServiceTenantsPage(query: { page: number; limit: number; search?: string; status: "all" | "active" | "pending" }) {
+    const where: Prisma.TenantWhereInput = {
+      type: TenantType.SERVICE,
+      AND: [
+        ...(query.search ? [{
+          OR: [
+            { code: { contains: query.search, mode: "insensitive" as const } },
+            { name: { contains: query.search, mode: "insensitive" as const } },
+            { serviceProfile: { is: { displayName: { contains: query.search, mode: "insensitive" as const } } } },
+            { tenantUsers: { some: { user: { userType: UserType.PARTNER, email: { contains: query.search, mode: "insensitive" as const } } } } },
+          ],
+        }] : []),
+        ...(query.status === "active" ? [{
+          OR: [{ serviceProfile: { is: null } }, { serviceProfile: { is: { status: MarketplaceRecordStatus.ACTIVE } } }],
+        }] : []),
+        ...(query.status === "pending" ? [{
+          serviceProfile: { is: { status: { not: MarketplaceRecordStatus.ACTIVE } } },
+        }] : []),
+      ],
+    };
+    const [total, items] = await this.prisma.$transaction([
+      this.prisma.tenant.count({ where }),
+      this.prisma.tenant.findMany({
+        where,
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          serviceProfile: {
+            select: {
+              displayName: true,
+              status: true,
+              category: { select: { nameVi: true } },
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+    ]);
+    return { items, total, page: query.page, limit: query.limit };
+  }
+
+  async getServiceTenantDetails(id: string) {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { id, type: TenantType.SERVICE },
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        serviceProfile: {
+          select: { displayName: true, status: true, categoryId: true, googleSheetsUrl: true, deliveryServiceFeeRate: true },
+        },
+        tenantUsers: {
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          where: { user: { userType: UserType.PARTNER } },
+          take: 1,
+          select: { user: { select: { email: true, fullName: true } } },
+        },
+      },
+    });
+    if (!tenant) throw new NotFoundException("Không tìm thấy đối tác dịch vụ");
+    const { tenantUsers, ...detail } = tenant;
+    return { ...detail, ownerEmail: tenantUsers[0]?.user.email ?? null, ownerFullName: tenantUsers[0]?.user.fullName ?? null };
+  }
+
   async listNearbyServiceTenants(hotelId: string) {
     const hotel = await this.prisma.hotel.findUniqueOrThrow({
       where: { id: hotelId },
@@ -381,6 +448,18 @@ export class MarketplaceAdminService {
         where: { id: tenantId },
         select: { name: true },
       });
+
+      if (body.displayName && body.displayName.toLowerCase() !== existingTenant?.name.toLowerCase()) {
+        const duplicate = await tx.tenant.findFirst({
+          where: {
+            id: { not: tenantId },
+            type: TenantType.SERVICE,
+            name: { equals: body.displayName, mode: "insensitive" },
+          },
+          select: { id: true },
+        });
+        if (duplicate) throw new ConflictException("Tên thương hiệu đối tác dịch vụ đã tồn tại");
+      }
 
       const tenant = await tx.tenant.update({
         where: { id: tenantId },

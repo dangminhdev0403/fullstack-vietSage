@@ -81,12 +81,34 @@ export const marketplaceSettlementStatusSchema = z.enum([
   "SETTLED",
 ]);
 
+const marketplacePageFields = {
+  page: z.coerce.number().int().min(1).max(1_000_000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+};
+
+export const marketplaceOrderListQuerySchema = z.object({
+  ...marketplacePageFields,
+  id: marketplaceOrderIdSchema.optional(),
+  q: z.string().trim().max(160).optional(),
+  roomNumber: z.string().trim().max(80).optional(),
+  status: z.enum(["PENDING", "ACKNOWLEDGED", "COMPLETED", "CANCELLED", "REJECTED", "CLOSED"]).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+  sortBy: z.enum(["created", "orderNumber", "service", "quantity", "amount", "status"]).default("created"),
+  sortDirection: z.enum(["asc", "desc"]).default("desc"),
+});
+
+export type MarketplaceOrderListQuery = z.infer<typeof marketplaceOrderListQuerySchema>;
+
 export const settlementIdSchema = z.string().trim().min(1).max(80);
 
 export const partnerSettlementQuerySchema = z.object({
+  ...marketplacePageFields,
   status: marketplaceSettlementStatusSchema.optional(),
   serviceTenantId: z.string().trim().min(1).max(80).optional(),
 });
+
+export type PartnerSettlementQuery = z.infer<typeof partnerSettlementQuerySchema>;
 
 export const batchSettleSchema = z.object({
   settlementIds: z.array(z.string().trim().min(1).max(80)).min(1).max(100),

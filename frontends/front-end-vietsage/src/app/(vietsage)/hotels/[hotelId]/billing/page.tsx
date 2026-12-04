@@ -3,6 +3,7 @@ import { DailyCashMovementsClient } from "@/features/billing/components/daily-ca
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { billingService } from "@/features/billing/service/billing-service-instance";
+import { FOLIO_STATUSES } from "@/features/billing/types/billing-contract";
 import { hotelOpsService } from "@/features/hotel-ops/service/hotel-ops-service-instance";
 import { formatMoney } from "@/features/billing/utils/money";
 import { assertCanAccessHotelOps, canUseHotelId, requireHotelOpsServerTokens } from "@/features/hotel-ops/utils/hotel-route-auth";
@@ -12,7 +13,22 @@ import { StaffBillingWorkspaceClient } from "./staff-billing-workspace-client";
 import { StaffSaasReminder } from "./staff-saas-reminder";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 
-type PageProps = { params: Promise<{ hotelId: string }>; searchParams: Promise<{ tab?: string }> };
+type PageProps = {
+  params: Promise<{ hotelId: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    folioPage?: string;
+    folioQuery?: string;
+    folioStatus?: string;
+    folioId?: string;
+    folio?: string;
+    stayId?: string;
+    stay?: string;
+    roomId?: string;
+    roomNumber?: string;
+    room?: string;
+  }>;
+};
 export const dynamic = "force-dynamic";
 
 export default async function StaffBillingPage({ params, searchParams }: PageProps) {
@@ -23,7 +39,8 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
   const tokens = await requireHotelOpsServerTokens(callbackUrl);
   const context = await loadServerWorkspaceContext(callbackUrl, tokens.accessToken);
   if (!canUseHotelId(context, hotelId) || !context.permissions.includes("hotel.billing.view")) notFound();
-  if ((await searchParams).tab === "cashbook") {
+  const filters = await searchParams;
+  if (filters.tab === "cashbook") {
     return (
       <div className="space-y-4">
         <Link href={callbackUrl} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--primary)]">
@@ -41,14 +58,32 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
       ).catch(() => null)
     : Promise.resolve(null);
 
-  const [folios, dashboard, analytics] = await Promise.all([
+  const pageNumber = Number(filters.folioPage);
+  const page = Number.isSafeInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
+  const q = filters.folioQuery?.trim().slice(0, 120) || undefined;
+  const exactStatus = FOLIO_STATUSES.find((status) => status === filters.folioStatus);
+  const folioId = filters.folioId || filters.folio;
+  const stayId = filters.stayId || filters.stay;
+  const roomNumber = filters.roomNumber || filters.room;
+  const target = folioId ? { folioId }
+    : stayId ? { stayId }
+    : filters.roomId ? { roomId: filters.roomId }
+    : roomNumber ? { roomNumber }
+    : null;
+
+  const [folios, dashboard, analytics, targetFolio] = await Promise.all([
     authorizedApi("list staff billing folios", (accessToken) =>
-      billingService.listFolios(hotelId, { query: { page: 1, limit: 100 }, accessToken }),
+      billingService.listFolios(hotelId, { query: { page, limit: 25, q, exactStatus, includeSummary: "false" }, accessToken }),
     ),
     authorizedApi("load staff billing metrics", (accessToken) =>
       hotelOpsService.getDashboard(hotelId, { accessToken }),
     ),
     analyticsPromise,
+    target
+      ? authorizedApi("load selected staff billing folio", (accessToken) =>
+          billingService.listFolios(hotelId, { query: { ...target, limit: 1, includeSummary: "false" }, accessToken }),
+        ).then(({ items }) => items[0] ?? null)
+      : Promise.resolve(null),
   ]);
 
   return (
@@ -62,7 +97,7 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-[#17201b] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm">
-            {folios.items.length} hóa đơn lưu trú
+            {folios.total} hóa đơn lưu trú
           </span>
         </div>
       </header>
@@ -112,7 +147,8 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
       <section>
         <StaffBillingWorkspaceClient
           hotelId={hotelId}
-          folios={folios.items}
+          foliosPage={folios}
+          targetFolio={targetFolio}
           canManage={
             context.permissions.includes("hotel.billing.manage") ||
             context.permissions.includes("hotel.billing.checkout") ||

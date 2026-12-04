@@ -124,6 +124,20 @@ export function CameraIntegrationTab({
     "ALL" | CameraOccupancyStatus
   >("ALL");
   const [searchQuery, setSearchQuery] = useState("");
+  const [journalSearch, setJournalSearch] = useState("");
+  const [eventPage, setEventPage] = useState(1);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setJournalSearch(searchQuery.trim());
+      setEventPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  function selectOccupancy(value: "ALL" | CameraOccupancyStatus) {
+    setFilterOccupancy(value);
+    setEventPage(1);
+  }
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [showTelegramModal, setShowTelegramModal] = useState(false);
 
@@ -155,7 +169,7 @@ export function CameraIntegrationTab({
   );
   useEffect(() => {
     const timer = setTimeout(
-      () => setDayReference(Date.now()),
+      () => { setDayReference(Date.now()); setEventPage(1); },
       Math.max(0, nextDayStart - Date.now()),
     );
     return () => clearTimeout(timer);
@@ -168,6 +182,7 @@ export function CameraIntegrationTab({
     cameras,
     rooms,
     isLoading,
+    isUpdatingJournal,
     isFetching,
     isError,
     error,
@@ -179,32 +194,25 @@ export function CameraIntegrationTab({
     assignRooms,
     isAssigning,
   } = useCameraIntegration(hotelId, {
-    query: queryRange,
+    query: {
+      ...queryRange,
+      page: eventPage,
+      limit: 20,
+      q: journalSearch,
+      eventOccupancy: filterOccupancy === "ALL" ? undefined : filterOccupancy,
+    },
     loadRooms: showConfigModal && canManage,
     pollCameras: showConfigModal && canManage,
   });
 
   const stats = summary?.stats ?? EMPTY_STATS;
   const events = summary?.events ?? EMPTY_EVENTS;
-  const normalizedNeedle = searchQuery.trim().toLocaleLowerCase("vi");
-
-  const filteredEvents = useMemo(() => {
-    return events.filter((e) => {
-      if (filterOccupancy !== "ALL" && e.occupancyAtEvent !== filterOccupancy) {
-        return false;
-      }
-      if (!normalizedNeedle) return true;
-      const roomLabel = e.roomNumber ? `phòng ${e.roomNumber}` : "khu vực chung";
-      return [
-        e.roomNumber,
-        roomLabel,
-        e.guestName,
-        e.reservationCode,
-        e.cameraName,
-        e.cameraId,
-      ].some((value) => value?.toLocaleLowerCase("vi").includes(normalizedNeedle));
-    });
-  }, [events, filterOccupancy, normalizedNeedle]);
+  const pageCount = Math.max(1, Math.ceil((summary?.total ?? 0) / (summary?.limit ?? 20)));
+  useEffect(() => {
+    if (summary && !isUpdatingJournal && eventPage > pageCount) {
+      setEventPage(pageCount);
+    }
+  }, [eventPage, isUpdatingJournal, pageCount, summary]);
 
   const connectionStatus = useMemo(() => {
     if (isError) {
@@ -339,7 +347,7 @@ export function CameraIntegrationTab({
                 key={option.value}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setPeriod(option.value)}
+                onClick={() => { setPeriod(option.value); setEventPage(1); }}
                 className={`inline-flex min-h-9 items-center justify-center rounded-lg px-3.5 py-1.5 text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${
                   active
                     ? "bg-white text-[#003B2A] shadow-2xs border border-slate-200/80"
@@ -543,7 +551,8 @@ export function CameraIntegrationTab({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setFilterOccupancy("ALL")}
+              aria-pressed={filterOccupancy === "ALL"}
+              onClick={() => selectOccupancy("ALL")}
               className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
                 filterOccupancy === "ALL"
                   ? "bg-[#123d2a] text-white"
@@ -554,7 +563,8 @@ export function CameraIntegrationTab({
             </button>
             <button
               type="button"
-              onClick={() => setFilterOccupancy("NOT_CHECKED_IN")}
+              aria-pressed={filterOccupancy === "NOT_CHECKED_IN"}
+              onClick={() => selectOccupancy("NOT_CHECKED_IN")}
               className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
                 filterOccupancy === "NOT_CHECKED_IN"
                   ? "bg-rose-700 text-white"
@@ -565,7 +575,8 @@ export function CameraIntegrationTab({
             </button>
             <button
               type="button"
-              onClick={() => setFilterOccupancy("CHECKED_IN")}
+              aria-pressed={filterOccupancy === "CHECKED_IN"}
+              onClick={() => selectOccupancy("CHECKED_IN")}
               className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
                 filterOccupancy === "CHECKED_IN"
                   ? "bg-[#123d2a] text-white"
@@ -576,7 +587,8 @@ export function CameraIntegrationTab({
             </button>
             <button
               type="button"
-              onClick={() => setFilterOccupancy("AREA")}
+              aria-pressed={filterOccupancy === "AREA"}
+              onClick={() => selectOccupancy("AREA")}
               className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
                 filterOccupancy === "AREA"
                   ? "bg-[#123d2a] text-white"
@@ -591,7 +603,8 @@ export function CameraIntegrationTab({
                 <VsIcon name="search" className="h-4 w-4" />
               </div>
               <input
-                type="text"
+                type="search"
+                maxLength={120}
                 aria-label="Tìm phòng, khách hoặc camera"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
@@ -615,7 +628,7 @@ export function CameraIntegrationTab({
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
-                  setFilterOccupancy("ALL");
+                  selectOccupancy("ALL");
                 }}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 text-sm font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -626,129 +639,81 @@ export function CameraIntegrationTab({
           </div>
         </div>
 
-        {/* Table Lean View */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs text-slate-600 uppercase tracking-wider font-semibold">
+        <table className="w-full table-fixed text-left text-sm" aria-busy={isUpdatingJournal}>
+          <thead className="border-b border-slate-200 bg-slate-50 text-sm font-semibold text-slate-700">
+            <tr>
+              <th scope="col" className="w-[26%] px-2 py-3 sm:w-[21%] sm:px-5">Thời gian</th>
+              <th scope="col" className="w-[32%] px-2 py-3 sm:w-[39%] sm:px-5">Vị trí</th>
+              <th scope="col" className="w-[17%] px-2 py-3 sm:px-5">Lượt</th>
+              <th scope="col" className="px-2 py-3 sm:px-5">Đối soát</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {isUpdatingJournal || events.length === 0 ? (
               <tr>
-                <th className="py-3 px-5">Thời gian</th>
-                <th className="py-3 px-5">Camera</th>
-                <th className="py-3 px-5">Hướng</th>
-                <th className="py-3 px-5">Vị trí / Phòng</th>
-                <th className="py-3 px-5">Đối soát lưu trú</th>
-                <th className="py-3 px-5">Khách lưu trú</th>
-                <th className="py-3 px-5 text-right">Ảnh / Chi tiết</th>
+                <td colSpan={4} className="py-9 text-center text-sm text-slate-600" role="status">
+                  {isUpdatingJournal
+                    ? "Đang tải sự kiện…"
+                    : journalSearch || filterOccupancy !== "ALL"
+                      ? "Không tìm thấy sự kiện phù hợp."
+                      : `Chưa có sự kiện ${activePeriodMeta.suffix}.`}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredEvents.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-sm text-slate-500">
-                    {normalizedNeedle || filterOccupancy !== "ALL"
-                      ? "Không tìm thấy lượt vào/ra nào khớp bộ lọc."
-                      : stats.workstationOnline
-                        ? `Chưa có lượt vào/ra nào trong ${activePeriodMeta.suffix}.`
-                        : "Chưa có sự kiện nào được đồng bộ từ trạm lễ tân."}
+            ) : events.map((item) => {
+              const location = item.roomNumber ? `Phòng ${item.roomNumber}` : "Khu vực chung";
+              const eventTime = formatEventTime(item.occurredAt, period !== "today", timeZone);
+              const direction = { IN: "Vào", OUT: "Ra", APPEARANCE: "Xuất hiện", UNKNOWN: "Chưa rõ" }[item.direction];
+              const occupancy = {
+                NOT_CHECKED_IN: "Chưa check-in",
+                CHECKED_IN: "Đang lưu trú",
+                AREA: "Khu vực chung",
+              }[item.occupancyAtEvent];
+              return (
+                <tr key={item.id} className="align-middle hover:bg-slate-50/70">
+                  <td className="px-2 py-2 font-medium tabular-nums text-slate-900 sm:px-5">{eventTime}</td>
+                  <td className="px-2 py-2 sm:px-5">
+                    <button
+                      type="button"
+                      aria-label={`Xem sự kiện ${location}, ${eventTime}`}
+                      onClick={() => setSelectedDetailEvent(item)}
+                      className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-[#003B2A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                      <span className="break-words">{location}</span>
+                      <span className="break-words font-normal text-slate-600">{item.cameraName}</span>
+                    </button>
+                  </td>
+                  <td className="px-2 py-2 tabular-nums sm:px-5">{direction} ({item.delta})</td>
+                  <td className={`px-2 py-2 sm:px-5 ${item.occupancyAtEvent === "NOT_CHECKED_IN" ? "font-semibold text-rose-800" : "text-slate-700"}`}>
+                    {occupancy}
                   </td>
                 </tr>
-              ) : (
-                filteredEvents.map((item) => {
-                  const timeFormatted = formatEventTime(
-                    item.occurredAt,
-                    period !== "today",
-                    timeZone,
-                  );
-
-                  return (
-                    <tr
-                      key={item.id}
-                      onClick={() => setSelectedDetailEvent(item)}
-                      className="hover:bg-slate-50/70 transition cursor-pointer"
-                    >
-                      <td className="py-3 px-5 font-mono text-sm font-medium tabular-nums text-slate-900 whitespace-nowrap">
-                        {timeFormatted}
-                      </td>
-                      <td className="py-3 px-5 whitespace-nowrap">
-                        <span className="font-semibold text-slate-900">
-                          {item.cameraName}
-                        </span>
-                      </td>
-                      <td className="py-3 px-5 whitespace-nowrap">
-                        {item.direction === "IN" ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 whitespace-nowrap">
-                            <VsIcon name="arrow_downward" className="text-xs" />
-                            <span>Vào ({item.delta})</span>
-                          </span>
-                        ) : item.direction === "OUT" ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 px-2.5 py-0.5 text-xs font-bold text-sky-700 whitespace-nowrap">
-                            <VsIcon name="arrow_upward" className="text-xs" />
-                            <span>Ra ({item.delta})</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 whitespace-nowrap">
-                            <span>Xuất hiện ({item.delta})</span>
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-5 whitespace-nowrap">
-                        {item.roomNumber ? (
-                          <span className="font-semibold text-slate-900">
-                            Phòng {item.roomNumber}
-                          </span>
-                        ) : (
-                          <span className="text-slate-600">Khu vực chung</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-5 whitespace-nowrap">
-                        {item.occupancyAtEvent === "NOT_CHECKED_IN" ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap">
-                            <VsIcon name="warning" className="text-xs" />
-                            <span>Phòng chưa check-in</span>
-                          </span>
-                        ) : item.occupancyAtEvent === "CHECKED_IN" ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
-                            <span>Đang lưu trú</span>
-                          </span>
-                        ) : (
-                          <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
-                            Sảnh / Lối đi
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-5 whitespace-nowrap">
-                        {item.guestName ? (
-                          <span className="font-medium text-slate-900">
-                            {item.guestName}
-                            {item.reservationCode && (
-                              <span className="ml-1.5 text-slate-500">
-                                ({item.reservationCode})
-                              </span>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedDetailEvent(item);
-                          }}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#003B2A] shadow-2xs hover:bg-slate-50 transition cursor-pointer whitespace-nowrap"
-                        >
-                          <VsIcon name="image" className="h-3.5 w-3.5" />
-                          <span>Xem ảnh</span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+              );
+            })}
+          </tbody>
+        </table>
+        {pageCount > 1 || eventPage > 1 ? (
+          <nav aria-label="Phân trang nhật ký camera" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-3 py-2 text-sm sm:px-5">
+            <span aria-live="polite">Trang {eventPage}/{pageCount} · {summary?.total ?? 0} sự kiện</span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="min-h-11 rounded-lg border border-slate-200 px-3 font-semibold disabled:opacity-50"
+                disabled={isUpdatingJournal || eventPage <= 1}
+                onClick={() => setEventPage(eventPage - 1)}
+              >
+                Trang trước
+              </button>
+              <button
+                type="button"
+                className="min-h-11 rounded-lg border border-slate-200 px-3 font-semibold disabled:opacity-50"
+                disabled={isUpdatingJournal || eventPage >= pageCount}
+                onClick={() => setEventPage(eventPage + 1)}
+              >
+                Trang sau
+              </button>
+            </div>
+          </nav>
+        ) : null}
       </div>
 
       {showConfigModal && canManage && (

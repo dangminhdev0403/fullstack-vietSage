@@ -1,6 +1,7 @@
 import { createResource, defineMutation, defineQuery } from "@dangminhdev04032005/query-resource";
 import { localPartnersRepository } from "../repositories/local-partners-repository";
 import type { LocalPartnerInput, LocalPartnerStatus } from "../types/local-partners-contract";
+import type { MarketplaceOrderPageQuery } from "@/features/marketplace/types/marketplace-contract";
 
 const invalidates = [{ type: "query", operation: "list" }] as const;
 export const localPartnersResource = createResource<{ hotelId: string }>()({
@@ -8,6 +9,10 @@ export const localPartnersResource = createResource<{ hotelId: string }>()({
   queries: {
     providers: defineQuery({ inputKey: () => [], queryFn: ({ scope, signal }) => localPartnersRepository.providers(scope.hotelId, signal) }),
     marketplaceOrders: defineQuery({ inputKey: () => [], queryFn: ({ scope, signal }) => localPartnersRepository.marketplaceOrders(scope.hotelId, signal) }),
+    marketplaceOrderPage: defineQuery({
+      inputKey: (input: MarketplaceOrderPageQuery) => [input],
+      queryFn: ({ scope, input, signal }) => localPartnersRepository.marketplaceOrderPage(scope.hotelId, input, signal),
+    }),
     list: defineQuery({ inputKey: () => [], queryFn: ({ scope, signal }) => localPartnersRepository.list(scope.hotelId, signal) }),
     categories: defineQuery({ inputKey: () => [], queryFn: ({ scope, signal }) => localPartnersRepository.categories(scope.hotelId, signal) }),
   },

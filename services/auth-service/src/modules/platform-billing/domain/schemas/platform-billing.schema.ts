@@ -66,7 +66,13 @@ export const updateContractStatusBodySchema = z.object({
 export const contractIdParamSchema = z.string().trim().min(1);
 export const periodIdParamSchema = z.string().trim().min(1);
 
+const pageSchema = z.coerce.number().int().positive().max(100_000).optional();
+const adminListLimitSchema = z.coerce.number().int().positive().max(100).optional();
+
 export const listContractsQuerySchema = z.object({
+  page: pageSchema,
+  limit: adminListLimitSchema,
+  periodStart: z.iso.date().optional(),
   status: z.nativeEnum(PlatformBillingContractStatus).optional(),
   search: z.string().trim().optional(),
 });
@@ -87,6 +93,8 @@ export const ownerAnalyticsQuerySchema = z.object({
 });
 
 export const listAllPeriodsQuerySchema = z.object({
+  page: pageSchema,
+  unpaidOnly: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
   status: z.enum(["DRAFT", "FINALIZED", "VOID"]).optional(),
   paymentState: z.enum(["UNPAID", "PARTIALLY_PAID", "PAID"]).optional(),
   isOverdue: z.preprocess((val) => val === "true" || val === true, z.boolean()).optional(),

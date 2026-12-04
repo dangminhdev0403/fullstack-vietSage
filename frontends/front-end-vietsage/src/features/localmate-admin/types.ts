@@ -1,5 +1,18 @@
 export type LocalMateStatus = "PENDING" | "QUALIFIED" | "SUSPENDED";
 
+export type LocalMateDirectoryPage<T> = { items: T[]; total: number; page: number; limit: number };
+export type LocalMateDirectoryQuery = { page: number; limit: number; search?: string };
+export type LocalMateGuideDirectoryQuery = LocalMateDirectoryQuery & { status?: LocalMateStatus; position?: string };
+export type LocalMateTourDirectoryQuery = LocalMateDirectoryQuery & {
+  provinceCodes?: string;
+  scope?: LocalMateTourScope;
+  duration?: string;
+};
+export type LocalMateGuideDirectoryStats = { total: number; qualified: number; pending: number; telegramConnected: number };
+export type LocalMateTourDirectoryStats = { total: number; provinceCounts: Record<string, number>; durations: string[]; withCoordinates: number };
+export type LocalMateGuideSummary = Pick<LocalMateGuide, "id" | "fullName" | "status" | "languages" | "operatingRegions" | "dailyRateVnd">;
+export type LocalMateTourSummary = Pick<LocalMateTourKnowledge, "id" | "title" | "provinceCode" | "province" | "tourScope" | "duration">;
+
 export type LocalMatePosition = "GUIDE" | "COORDINATOR" | "LEADER";
 
 export type LocalMateTelegramBindingInfo = {

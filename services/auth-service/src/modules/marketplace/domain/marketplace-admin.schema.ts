@@ -87,3 +87,10 @@ export type ServiceTenantBody = z.infer<typeof serviceTenantBodySchema>;
 export type ServiceTenantUpdateBody = z.infer<typeof serviceTenantUpdateSchema>;
 export type HotelServiceLinkBody = z.infer<typeof hotelServiceLinkBodySchema>;
 export type MarketplacePricingConfigBody = z.infer<typeof marketplacePricingConfigSchema>;
+
+export const serviceTenantListQuerySchema = z.object({
+  page: z.coerce.number().int().positive().max(100_000).optional(),
+  limit: z.coerce.number().int().positive().max(100).default(25),
+  search: z.string().trim().max(160).optional(),
+  status: z.enum(["all", "active", "pending"]).default("all"),
+});

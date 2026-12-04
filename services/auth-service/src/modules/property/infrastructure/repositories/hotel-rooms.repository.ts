@@ -51,6 +51,17 @@ function emitHousekeepingTaskRealtime(emit: () => void): void {
   }
 }
 
+type ActiveOccupantQuery = {
+      cursor?: string;
+      take?: number;
+      offset?: number;
+      stayIds?: string[];
+      roomIds?: string[];
+      arrivalStart?: Date;
+      arrivalEnd?: Date;
+      kbttFilter?: "UNSYNCHRONIZED" | "UNKNOWN_ONLY";
+    };
+
 @Injectable()
 export class HotelRoomsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -473,11 +484,34 @@ export class HotelRoomsRepository {
     }
   }
 
+  async findRoomIdsByLatestQrStatus(hotelId: string, status: "ACTIVE" | "INACTIVE" | "EXPIRED") {
+    const rooms = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT r.id
+      FROM "Room" r
+      LEFT JOIN LATERAL (
+        SELECT qr.status
+        FROM "RoomQRCode" qr
+        WHERE qr."roomId" = r.id AND qr."hotelId" = r."hotelId"
+        ORDER BY qr.version DESC
+        LIMIT 1
+      ) latest ON true
+      WHERE r."hotelId" = ${hotelId}
+        AND COALESCE(latest.status, 'INACTIVE'::"RoomQRCodeStatus") = ${status}::"RoomQRCodeStatus"
+    `;
+    return rooms.map((room) => room.id);
+  }
+
   async listRooms(
     where: Prisma.RoomWhereInput,
     skip: number,
     take: number,
-    projectionOptions?: { businessDate?: string; timezone?: string; filterStatus?: string },
+    projectionOptions?: {
+      businessDate?: string;
+      timezone?: string;
+      filterStatus?: string;
+      sortBy?: "roomNumber" | "type" | "price";
+      sortDirection?: Prisma.SortOrder;
+    },
   ) {
     const hotelId = where.hotelId as string;
     const scopedBaseWhere: Prisma.RoomWhereInput = where.id
@@ -1026,12 +1060,17 @@ export class HotelRoomsRepository {
       };
     }
 
+    const sortBy = projectionOptions?.sortBy ?? "roomNumber";
+    const sortDirection = projectionOptions?.sortDirection ?? "asc";
+    const orderBy = sortBy === "roomNumber"
+      ? [{ roomNumber: sortDirection }]
+      : [{ [sortBy]: sortDirection }, { roomNumber: "asc" as const }];
     const [total, rows, allFloors, allTypes, availableCount, statusRows] = await Promise.all([
       this.prisma.room.count({ where }),
       this.prisma.room.findMany({
         where,
         include: roomListInclude,
-        orderBy: [{ roomNumber: "asc" }],
+        orderBy,
         skip,
         take,
       }),
@@ -3046,23 +3085,11 @@ export class HotelRoomsRepository {
     return existingQr;
   }
 
-  async findActiveStayOccupantsByHotel(
-    hotelId: string,
-    options?: {
-      cursor?: string;
-      take?: number;
-      stayIds?: string[];
-      roomIds?: string[];
-      arrivalStart?: Date;
-      arrivalEnd?: Date;
-      kbttFilter?: "UNSYNCHRONIZED" | "UNKNOWN_ONLY";
-    },
-  ) {
-    // Allow up to 501 rows so paged readers can request MAX_PAGE_SIZE (500) + 1 sentinel row for hasMore detection
-    const take =
-      options?.take !== undefined && Number.isFinite(options.take)
-        ? Math.min(Math.max(Math.trunc(options.take), 1), 501)
-        : undefined;
+  countActiveStayOccupantsByHotel(hotelId: string, options?: Pick<ActiveOccupantQuery, "roomIds" | "stayIds" | "arrivalStart" | "arrivalEnd">) {
+    return this.prisma.guestStayOccupant.count({ where: this.activeStayOccupantWhere(hotelId, options) });
+  }
+
+  private activeStayOccupantWhere(hotelId: string, options?: ActiveOccupantQuery): Prisma.GuestStayOccupantWhereInput {
     const cursor = options?.cursor?.trim() ? options.cursor.trim() : undefined;
     const hasArrivalBounds = options?.arrivalStart !== undefined || options?.arrivalEnd !== undefined;
     const arrivalBounds = hasArrivalBounds
@@ -3072,8 +3099,7 @@ export class HotelRoomsRepository {
         }
       : undefined;
 
-    return this.prisma.guestStayOccupant.findMany({
-      where: {
+    return {
         hotelId,
         ...(cursor ? { id: { gt: cursor } } : {}),
         ...(options?.stayIds ? { stayId: { in: options.stayIds } } : {}),
@@ -3122,7 +3148,18 @@ export class HotelRoomsRepository {
               }
             : {}),
         },
-      },
+    };
+  }
+
+  async findActiveStayOccupantsByHotel(hotelId: string, options?: ActiveOccupantQuery) {
+    // Cursor-based scans keep ID order; offset pages use the operational room order.
+    const take = options?.take !== undefined && Number.isFinite(options.take)
+      ? Math.min(Math.max(Math.trunc(options.take), 1), 501)
+      : undefined;
+    const skip = options?.offset;
+    return this.prisma.guestStayOccupant.findMany({
+      where: this.activeStayOccupantWhere(hotelId, options),
+      ...(skip === undefined ? {} : { skip }),
       take,
       include: {
         stay: {
@@ -3146,7 +3183,7 @@ export class HotelRoomsRepository {
         },
       },
       orderBy:
-        cursor || options?.take
+        options?.cursor || (options?.take && skip === undefined)
           ? [{ id: "asc" }]
           : [
               { stay: { room: { roomNumber: "asc" } } },
@@ -3166,6 +3203,9 @@ export class HotelRoomsRepository {
       end: Date;
       q?: string;
       allowedRoomId?: string | null;
+      allowedRoomIds?: string[] | null;
+      departureStatus?: "due_today" | "overdue" | "checked_out";
+      includeOverdue?: boolean;
       page: number;
       limit: number;
     },
@@ -3191,7 +3231,7 @@ export class HotelRoomsRepository {
     }>;
     total: number;
   }> {
-    const { kind, start, end, q, allowedRoomId, page, limit } = params;
+    const { kind, start, end, q, allowedRoomId, allowedRoomIds, page, limit } = params;
     const skip = (page - 1) * limit;
 
     if (kind === "ARRIVAL") {
@@ -3332,21 +3372,17 @@ export class HotelRoomsRepository {
     }
 
     // DEPARTURE
-    const departureConditions: Prisma.GuestStayWhereInput[] = [
-      {
-        plannedCheckOutAt: { gte: start, lt: end },
-        status: {
-          in: [
-            GuestStayStatus.ACTIVE,
-            GuestStayStatus.CHECKED_IN,
-            GuestStayStatus.CHECKOUT_PENDING,
-          ],
-        },
-      },
-      {
-        checkedOutAt: { gte: start, lt: end },
-      },
-    ];
+    const openStay: Prisma.GuestStayWhereInput = {
+      checkedOutAt: null,
+      status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+    };
+    const dueToday: Prisma.GuestStayWhereInput = { ...openStay, plannedCheckOutAt: { gte: start, lt: end } };
+    const overdue: Prisma.GuestStayWhereInput = { ...openStay, plannedCheckOutAt: { lt: start } };
+    const checkedOut: Prisma.GuestStayWhereInput = { checkedOutAt: { gte: start, lt: end } };
+    const conditionsByStatus = { due_today: dueToday, overdue, checked_out: checkedOut };
+    const departureConditions = params.departureStatus
+      ? [conditionsByStatus[params.departureStatus]]
+      : [dueToday, checkedOut, ...(params.includeOverdue ? [overdue] : [])];
 
     const searchConditions: Prisma.GuestStayWhereInput[] = q
       ? [
@@ -3378,6 +3414,7 @@ export class HotelRoomsRepository {
       AND: [
         { hotelId },
         ...(allowedRoomId ? [{ roomId: allowedRoomId }] : []),
+        ...(allowedRoomIds ? [{ roomId: { in: allowedRoomIds } }] : []),
         { OR: departureConditions },
         ...(searchConditions.length > 0 ? [{ OR: searchConditions }] : []),
       ],
@@ -3405,11 +3442,7 @@ export class HotelRoomsRepository {
               roomNumber: true,
             },
           },
-          occupants: {
-            select: {
-              id: true,
-            },
-          },
+          _count: { select: { occupants: true } },
         },
         orderBy: [{ plannedCheckOutAt: "asc" }, { reservationCode: "asc" }, { id: "asc" }],
         skip,
@@ -3439,7 +3472,7 @@ export class HotelRoomsRepository {
         plannedCheckOutAt: stay.plannedCheckOutAt ?? null,
         checkedInAt: stay.checkedInAt ?? null,
         checkedOutAt: stay.checkedOutAt ?? null,
-        occupantCount: stay.occupants && stay.occupants.length > 0 ? stay.occupants.length : 1,
+        occupantCount: stay._count?.occupants || 1,
         canCheckIn: false,
         canCheckOut: Boolean(isOperationallyActive),
       };

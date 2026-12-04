@@ -19,6 +19,7 @@ import {
   ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
 } from "@nestjs/swagger";
@@ -169,6 +170,10 @@ export class CameraController {
   @ApiBearerAuth()
   @RequirePermission(["hotel.stays.view", "hotel.stays.manage"])
   @ApiOperation({ summary: "Thống kê lượt camera và danh sách sự kiện" })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "eventOccupancy", required: false, enum: ["CHECKED_IN", "NOT_CHECKED_IN", "AREA"] })
   @ApiDescript("Xem số lượt vào/ra, đếm phòng trống và phòng có khách, trạng thái camera")
   @Get("hotels/:hotelId/camera/events")
   async getSummary(

@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { servicePortalResource } from "../resource";
 import { toast } from "sonner";
 import { SwalVietSage } from "@/libs/swal";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -16,7 +18,7 @@ import {
   isTerminalOrderStatus,
 } from "@/features/marketplace/utils/marketplace-unit";
 import { useServicePortal } from "../use-service-portal";
-import type { MarketplaceOrder, ServicePortalData } from "../types";
+import type { MarketplaceOrder, ServiceProfile } from "../types";
 
 function getStatusBadge(status: string): { label: string; className: string } {
   switch (status) {
@@ -102,8 +104,8 @@ function getVoucherStatusLabel(status?: string | null): string {
   }
 }
 
-export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }>) {
-  const { transition, verifyVoucher, data: dataQuery } = useServicePortal({ queries: ["data"] });
+export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfile }>) {
+  const { transition, verifyVoucher } = useServicePortal({ queries: [] });
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedOrder, setSelectedOrder] = useState<MarketplaceOrder | null>(null);
@@ -112,71 +114,31 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
     direction: DataTableSortDirection;
   }>({ key: "created", direction: "desc" });
 
-  const ordersList = dataQuery.data?.orders ?? data.orders;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [queryText, setQueryText] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQueryText(searchQuery.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+  const queries = servicePortalResource.bind({}).queries;
+  const ordersQuery = useQuery(queries.ordersPage.options({
+    page,
+    limit: pageSize,
+    q: queryText,
+    status: statusFilter === "ALL" ? undefined : statusFilter === "CANCELLED" ? "CLOSED" : statusFilter,
+    sortBy: sortState.key,
+    sortDirection: sortState.direction,
+  }));
+  const orderDetail = useQuery({
+    ...queries.orderDetail.options(selectedOrder?.id ?? ""),
+    enabled: Boolean(selectedOrder),
+  });
+  const visibleOrderDetail = orderDetail.data?.id === selectedOrder?.id ? orderDetail.data ?? selectedOrder : selectedOrder;
 
-  const filteredOrders = useMemo(() => {
-    return ordersList.filter((order) => {
-      if (statusFilter === "PENDING" && order.status !== "PENDING") return false;
-      if (statusFilter === "ACKNOWLEDGED" && order.status !== "ACKNOWLEDGED") {
-        return false;
-      }
-      if (statusFilter === "COMPLETED" && order.status !== "COMPLETED") return false;
-      if (
-        statusFilter === "CANCELLED" &&
-        order.status !== "CANCELLED" &&
-        order.status !== "REJECTED"
-      ) {
-        return false;
-      }
-
-      if (searchQuery.trim()) {
-        const query = searchQuery.trim().toLowerCase();
-        const matchNumber = order.orderNumber.toLowerCase().includes(query);
-        const matchService = order.serviceNameSnapshot.toLowerCase().includes(query);
-        const matchGuest = order.stay?.guestDisplayName?.toLowerCase().includes(query) ?? false;
-        const matchHotel = order.hotel?.name?.toLowerCase().includes(query) ?? false;
-        const matchRoom = order.stay?.room?.roomNumber?.toLowerCase().includes(query) ?? false;
-        if (!matchNumber && !matchService && !matchGuest && !matchHotel && !matchRoom) {
-          return false;
-        }
-      }
-
-      return true;
-    }).sort((left, right) => {
-      const multiplier = sortState.direction === "asc" ? 1 : -1;
-      let leftVal: string | number = left.createdAt;
-      let rightVal: string | number = right.createdAt;
-
-      if (sortState.key === "orderNumber") {
-        leftVal = left.orderNumber;
-        rightVal = right.orderNumber;
-      } else if (sortState.key === "service") {
-        leftVal = left.serviceNameSnapshot;
-        rightVal = right.serviceNameSnapshot;
-      } else if (sortState.key === "guest") {
-        leftVal = left.stay?.guestDisplayName ?? "";
-        rightVal = right.stay?.guestDisplayName ?? "";
-      } else if (sortState.key === "quantity") {
-        return (left.quantity - right.quantity) * multiplier;
-      } else if (sortState.key === "amount") {
-        const leftAuth = getPartnerAuthorizedOrderItems(left, data.profile);
-        const rightAuth = getPartnerAuthorizedOrderItems(right, data.profile);
-        leftVal = calculateOrderFinancials(left, leftAuth).partnerSubtotal;
-        rightVal = calculateOrderFinancials(right, rightAuth).partnerSubtotal;
-      } else if (sortState.key === "status") {
-        leftVal = left.status;
-        rightVal = right.status;
-      } else {
-        leftVal = new Date(left.createdAt).getTime();
-        rightVal = new Date(right.createdAt).getTime();
-      }
-
-      if (typeof leftVal === "number" && typeof rightVal === "number") {
-        return (leftVal - rightVal) * multiplier;
-      }
-      return String(leftVal).localeCompare(String(rightVal), undefined, { numeric: true }) * multiplier;
-    });
-  }, [ordersList, searchQuery, sortState, statusFilter, data.profile]);
 
   const handleTransition = async (
     order: MarketplaceOrder,
@@ -211,7 +173,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
           if (selectedOrder?.id === order.id) {
             setSelectedOrder((prev) => (prev ? { ...prev, status: next.status } : null));
           }
-          void dataQuery.refetch();
+          void ordersQuery.refetch();
         },
         onError: () => {
           toast.error("Không thể cập nhật trạng thái đơn hàng.");
@@ -251,7 +213,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       header: "Dịch vụ / Khách",
       sortable: true,
       cell: (order) => {
-        const authorizedItems = getPartnerAuthorizedOrderItems(order, data.profile);
+        const authorizedItems = getPartnerAuthorizedOrderItems(order, profile);
         const firstItem = authorizedItems[0] ?? { serviceName: order.serviceNameSnapshot };
         return (
           <div className="min-w-0 max-w-[260px] space-y-1 py-1">
@@ -281,7 +243,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       sortable: true,
       className: "text-right whitespace-nowrap",
       cell: (order) => {
-        const authorizedItems = getPartnerAuthorizedOrderItems(order, data.profile);
+        const authorizedItems = getPartnerAuthorizedOrderItems(order, profile);
         const totalQty = authorizedItems.reduce((s, it) => s + (Number(it.quantity) || 1), 0);
         const firstItem = authorizedItems[0];
         const unit = firstItem?.pricingUnit || getServicePricingUnit(order);
@@ -298,7 +260,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       sortable: true,
       className: "text-right whitespace-nowrap",
       cell: (order) => {
-        const authorizedItems = getPartnerAuthorizedOrderItems(order, data.profile);
+        const authorizedItems = getPartnerAuthorizedOrderItems(order, profile);
         const financials = calculateOrderFinancials(order, authorizedItems);
         return (
           <div className="text-right py-1 space-y-0.5">
@@ -375,10 +337,6 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
     },
   ];
 
-  const pendingCount = ordersList.filter((o) => o.status === "PENDING").length;
-  const acknowledgedCount = ordersList.filter((o) => o.status === "ACKNOWLEDGED").length;
-  const completedCount = ordersList.filter((o) => o.status === "COMPLETED").length;
-  const cancelledCount = ordersList.filter((o) => o.status === "CANCELLED" || o.status === "REJECTED").length;
 
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto p-2 sm:p-4">
@@ -453,16 +411,17 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
         <div className="flex flex-wrap items-center gap-2">
           {[
-            { key: "ALL", label: "Tất cả", count: ordersList.length },
-            { key: "PENDING", label: "Chờ tiếp nhận", count: pendingCount },
-            { key: "ACKNOWLEDGED", label: "Đã tiếp nhận", count: acknowledgedCount },
-            { key: "COMPLETED", label: "Hoàn tất", count: completedCount },
-            { key: "CANCELLED", label: "Từ chối / Đã hủy", count: cancelledCount },
+            { key: "ALL", label: "Tất cả" },
+            { key: "PENDING", label: "Chờ tiếp nhận" },
+            { key: "ACKNOWLEDGED", label: "Đã tiếp nhận" },
+            { key: "COMPLETED", label: "Hoàn tất" },
+            { key: "CANCELLED", label: "Từ chối / Đã hủy" },
           ].map((tab) => (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setStatusFilter(tab.key)}
+              aria-pressed={statusFilter === tab.key}
+              onClick={() => { setStatusFilter(tab.key); setPage(1); }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                 statusFilter === tab.key
                   ? "bg-primary text-on-primary shadow-2xs"
@@ -470,20 +429,16 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
               }`}
             >
               <span>{tab.label}</span>
-              <span
-                className={`rounded-full px-2 py-0.2 text-xs font-bold ${
-                  statusFilter === tab.key ? "bg-white/20 text-white" : "bg-slate-200 text-slate-800"
-                }`}
-              >
-                {tab.count}
-              </span>
+
             </button>
           ))}
         </div>
 
         <div className="relative w-full sm:w-64">
           <input
-            type="text"
+            type="search"
+            aria-label="Tìm đơn dịch vụ"
+            maxLength={160}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Tìm theo mã đơn, dịch vụ, phòng..."
@@ -504,21 +459,29 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       {/* Main DataTable View */}
       <div className="rounded-xl border border-slate-200 shadow-2xs overflow-x-auto bg-white">
         <DataTable
-          minWidth="960px"
+          minWidth="620px"
           columns={columns}
-          data={filteredOrders}
+          data={ordersQuery.data?.items ?? []}
+          loading={ordersQuery.isPending}
+          error={ordersQuery.error}
+          onRetry={() => void ordersQuery.refetch()}
+          pagination={{
+            page, pageSize, totalItems: ordersQuery.data?.total ?? 0, serverSide: true,
+            onPageChange: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+          }}
           getRowKey={(order) => order.id}
           emptyMessage="Không tìm thấy đơn dịch vụ nào phù hợp với bộ lọc hiện tại."
           onRowClick={(order) => setSelectedOrder(order)}
           sort={{
             key: sortState.key,
             direction: sortState.direction,
-            onSortChange: (key, direction) => setSortState({ key, direction }),
+            onSortChange: (key, direction) => { setSortState({ key, direction }); setPage(1); },
           }}
           header={
             <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5 bg-slate-50">
               <p className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Danh sách đơn dịch vụ ({filteredOrders.length} / {ordersList.length})
+                Danh sách đơn dịch vụ ({ordersQuery.data?.total ?? 0})
               </p>
             </div>
           }
@@ -526,24 +489,24 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
       </div>
 
       {/* Detail Modal / Drawer */}
-      {selectedOrder ? (
+      {visibleOrderDetail ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in">
           <div className="relative max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-5">
             {/* Modal Header */}
             <div className="flex items-start justify-between border-b border-slate-200 pb-3.5">
               <div>
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="font-mono text-base font-bold text-[#00003c]">{selectedOrder.orderNumber}</span>
+                  <span className="font-mono text-base font-bold text-[#00003c]">{visibleOrderDetail.orderNumber}</span>
                   <span
                     className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-bold border ${
-                      getStatusBadge(selectedOrder.status).className
+                      getStatusBadge(visibleOrderDetail.status).className
                     }`}
                   >
-                    {getStatusBadge(selectedOrder.status).label}
+                    {getStatusBadge(visibleOrderDetail.status).label}
                   </span>
                 </div>
                 <p className="mt-1 text-xs font-medium text-slate-500">
-                  Thời gian đặt: {formatOrderDateTime(selectedOrder.createdAt)}
+                  Thời gian đặt: {formatOrderDateTime(visibleOrderDetail.createdAt)}
                 </p>
               </div>
               <button
@@ -559,8 +522,8 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
 
             {/* HERO MAIN CARD: Dịch vụ & Doanh thu đối tác */}
             {(() => {
-              const authorizedItems = getPartnerAuthorizedOrderItems(selectedOrder, data.profile);
-              const financials = calculateOrderFinancials(selectedOrder, authorizedItems);
+              const authorizedItems = getPartnerAuthorizedOrderItems(visibleOrderDetail, profile);
+              const financials = calculateOrderFinancials(visibleOrderDetail, authorizedItems);
 
               return (
                 <div className="rounded-2xl border-2 border-emerald-600/30 bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/30 p-5 shadow-xs space-y-4">
@@ -570,7 +533,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                       <span>DỊCH VỤ THUỘC QUYỀN ĐỐI TÁC</span>
                     </span>
                     <span className="font-mono text-xs font-bold text-slate-500">
-                      Mã đơn: #{selectedOrder.orderNumber}
+                      Mã đơn: #{visibleOrderDetail.orderNumber}
                     </span>
                   </div>
 
@@ -614,7 +577,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Trạng thái quyết toán</p>
                       <div className="mt-1">
-                        {selectedOrder.settlement?.status === "SETTLED" ? (
+                        {visibleOrderDetail.settlement?.status === "SETTLED" ? (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                             ✓ Đã nhận quyết toán
                           </span>
@@ -629,13 +592,13 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                   </div>
 
                   {/* Guest Note block */}
-                  {selectedOrder.guestNote ? (
+                  {visibleOrderDetail.guestNote ? (
                     <div className="rounded-xl bg-amber-100/60 p-3.5 border border-amber-300/80 space-y-1">
                       <p className="text-xs font-extrabold uppercase tracking-wider text-amber-900 flex items-center gap-1">
                         <VsIcon name="edit_note" className="text-sm" />
                         <span>Ghi chú từ khách hàng</span>
                       </p>
-                      <p className="text-xs font-semibold italic text-amber-950">&quot;{selectedOrder.guestNote}&quot;</p>
+                      <p className="text-xs font-semibold italic text-amber-950">&quot;{visibleOrderDetail.guestNote}&quot;</p>
                     </div>
                   ) : null}
                 </div>
@@ -650,7 +613,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                 <div>
                   <span className="text-slate-500 font-medium">Khách hàng:</span>
                   <p className="text-sm font-bold text-slate-900 mt-0.5">
-                    {selectedOrder.stay?.guestDisplayName ?? "Khách lưu trú"}
+                    {visibleOrderDetail.stay?.guestDisplayName ?? "Khách lưu trú"}
                   </p>
                 </div>
 
@@ -658,11 +621,11 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                   <span className="text-slate-500 font-medium">Địa điểm phục vụ:</span>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="font-bold text-[#00003c] bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 text-xs">
-                      {selectedOrder.stay?.room?.roomNumber ? `Phòng ${selectedOrder.stay.room.roomNumber}` : "Phòng -"}
+                      {visibleOrderDetail.stay?.room?.roomNumber ? `Phòng ${visibleOrderDetail.stay.room.roomNumber}` : "Phòng -"}
                     </span>
-                    {selectedOrder.hotel?.name ? (
+                    {visibleOrderDetail.hotel?.name ? (
                       <span className="text-slate-600 font-medium truncate">
-                        {selectedOrder.hotel.name}
+                        {visibleOrderDetail.hotel.name}
                       </span>
                     ) : null}
                   </div>
@@ -671,17 +634,17 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
             </div>
 
             {/* Hotel Coordination & Voucher Details */}
-            {selectedOrder.hotelCoordinationStatus === "ACKNOWLEDGED" || selectedOrder.hotelCoordinationStatus === "VOUCHER_ISSUED" || selectedOrder.voucher ? (
+            {visibleOrderDetail.hotelCoordinationStatus === "ACKNOWLEDGED" || visibleOrderDetail.hotelCoordinationStatus === "VOUCHER_ISSUED" || visibleOrderDetail.voucher ? (
               <div className="rounded-xl bg-teal-50 p-4 border border-teal-200 space-y-1">
                 <p className="text-xs font-bold uppercase tracking-wider text-teal-900">🤝 Phối hợp từ Khách sạn</p>
                 <div className="text-xs text-teal-950 font-medium space-y-0.5">
                   <p>
                     Trạng thái tiếp nhận: <span className="font-bold text-teal-950">✓ Khách sạn đã tiếp nhận thông tin đơn hàng</span>
                   </p>
-                  {selectedOrder.voucher ? (
+                  {visibleOrderDetail.voucher ? (
                     <p>
-                      Mã phiếu dịch vụ: <span className="font-bold text-indigo-950 font-mono">{selectedOrder.voucher.voucherNumber}</span>
-                      {selectedOrder.voucher.status ? ` (${getVoucherStatusLabel(selectedOrder.voucher.status)})` : ""}
+                      Mã phiếu dịch vụ: <span className="font-bold text-indigo-950 font-mono">{visibleOrderDetail.voucher.voucherNumber}</span>
+                      {visibleOrderDetail.voucher.status ? ` (${getVoucherStatusLabel(visibleOrderDetail.voucher.status)})` : ""}
                     </p>
                   ) : null}
                 </div>
@@ -692,31 +655,31 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
             <div className="rounded-xl bg-slate-50 p-4 border border-slate-200 space-y-1.5">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-600">Tiến độ đơn hàng</p>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                <span className={`px-2.5 py-1 rounded-lg border ${selectedOrder.status === "PENDING" ? "bg-amber-100 text-amber-900 border-amber-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
+                <span className={`px-2.5 py-1 rounded-lg border ${visibleOrderDetail.status === "PENDING" ? "bg-amber-100 text-amber-900 border-amber-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
                   1. Chờ tiếp nhận
                 </span>
                 <span className="text-slate-400 font-bold">→</span>
-                <span className={`px-2.5 py-1 rounded-lg border ${selectedOrder.status === "ACKNOWLEDGED" ? "bg-blue-100 text-blue-900 border-blue-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
+                <span className={`px-2.5 py-1 rounded-lg border ${visibleOrderDetail.status === "ACKNOWLEDGED" ? "bg-blue-100 text-blue-900 border-blue-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
                   2. Đã tiếp nhận
                 </span>
                 <span className="text-slate-400 font-bold">→</span>
-                <span className={`px-2.5 py-1 rounded-lg border ${selectedOrder.status === "COMPLETED" ? "bg-emerald-100 text-emerald-900 border-emerald-300 font-bold" : selectedOrder.status === "CANCELLED" || selectedOrder.status === "REJECTED" ? "bg-rose-100 text-rose-900 border-rose-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
-                  {selectedOrder.status === "REJECTED" ? "3. Từ chối" : selectedOrder.status === "CANCELLED" ? "3. Đã hủy" : "3. Hoàn tất"}
+                <span className={`px-2.5 py-1 rounded-lg border ${visibleOrderDetail.status === "COMPLETED" ? "bg-emerald-100 text-emerald-900 border-emerald-300 font-bold" : visibleOrderDetail.status === "CANCELLED" || visibleOrderDetail.status === "REJECTED" ? "bg-rose-100 text-rose-900 border-rose-300 font-bold" : "bg-white text-slate-500 border-slate-200"}`}>
+                  {visibleOrderDetail.status === "REJECTED" ? "3. Từ chối" : visibleOrderDetail.status === "CANCELLED" ? "3. Đã hủy" : "3. Hoàn tất"}
                 </span>
               </div>
             </div>
 
             {/* Action Buttons in Modal */}
-            {!isTerminalOrderStatus(selectedOrder.status) ? (
+            {!isTerminalOrderStatus(visibleOrderDetail.status) ? (
               <div className="space-y-2.5 rounded-xl border border-slate-300 bg-slate-50 p-4">
                 <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">Cập nhật tiến độ thực hiện</p>
                 <div className="flex flex-wrap items-center gap-2">
-                  {selectedOrder.status === "PENDING" ? (
+                  {visibleOrderDetail.status === "PENDING" ? (
                     <>
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "ACKNOWLEDGED", "Tiếp nhận")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "ACKNOWLEDGED", "Tiếp nhận")}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50 shadow-2xs"
                       >
                         <VsIcon name="check" className="text-xs" />
@@ -726,7 +689,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "REJECTED", "Từ chối")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "REJECTED", "Từ chối")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                       >
                         <VsIcon name="block" className="text-xs" />
@@ -736,7 +699,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "CANCELLED", "Hủy")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "CANCELLED", "Hủy")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
                       >
                         <VsIcon name="close" className="text-xs" />
@@ -745,12 +708,12 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                     </>
                   ) : null}
 
-                  {selectedOrder.status === "ACKNOWLEDGED" ? (
+                  {visibleOrderDetail.status === "ACKNOWLEDGED" ? (
                     <>
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "COMPLETED", "Hoàn thành")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "COMPLETED", "Hoàn thành")}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50 shadow-2xs"
                       >
                         <VsIcon name="task_alt" className="text-xs" />
@@ -760,7 +723,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "REJECTED", "Từ chối")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "REJECTED", "Từ chối")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
                       >
                         <VsIcon name="block" className="text-xs" />
@@ -770,7 +733,7 @@ export function ServiceOrdersView({ data }: Readonly<{ data: ServicePortalData }
                       <button
                         type="button"
                         disabled={transition.isPending}
-                        onClick={() => void handleTransition(selectedOrder, "CANCELLED", "Hủy")}
+                        onClick={() => void handleTransition(visibleOrderDetail, "CANCELLED", "Hủy")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-zinc-50 px-4 py-2 text-xs font-bold text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
                       >
                         <VsIcon name="close" className="text-xs" />

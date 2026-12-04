@@ -3,17 +3,10 @@ import type {
   CreateHotelRoomInput,
   HotelOpsPage,
   HotelRoomSummary,
+  ListHotelRoomsQuery,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 
-export type OwnerRoomsListInput = Readonly<{
-  page?: number;
-  limit?: number;
-  q?: string;
-  status?: string;
-  floor?: string;
-  type?: string;
-  vipOnly?: boolean;
-}>;
+export type OwnerRoomsListInput = Readonly<ListHotelRoomsQuery>;
 
 export const ownerRoomsRepository = {
   async list(
@@ -32,6 +25,10 @@ export const ownerRoomsRepository = {
     if (input?.type && input.type !== "all")
       params.set("type", input.type.trim());
     if (input?.vipOnly) params.set("vipOnly", "true");
+    if (input?.roomTypeId) params.set("roomTypeId", input.roomTypeId);
+    if (input?.qrStatus) params.set("qrStatus", input.qrStatus);
+    if (input?.sortBy) params.set("sortBy", input.sortBy);
+    if (input?.sortDirection) params.set("sortDirection", input.sortDirection);
 
     const qs = params.toString();
     const response = await requestInternalApiEnvelope<
@@ -41,6 +38,18 @@ export const ownerRoomsRepository = {
       { method: "GET", signal },
     );
     return response.data;
+  },
+
+  async listAll(hotelId: string, input?: OwnerRoomsListInput, signal?: AbortSignal) {
+    const limit = 100;
+    const first = await ownerRoomsRepository.list(hotelId, { ...input, page: 1, limit }, signal);
+    const rooms = new Map(first.items.map((room) => [room.id, room]));
+    const totalPages = Math.ceil(first.total / limit);
+    for (let page = 2; page <= totalPages; page++) {
+      const next = await ownerRoomsRepository.list(hotelId, { ...input, page, limit }, signal);
+      for (const room of next.items) rooms.set(room.id, room);
+    }
+    return [...rooms.values()];
   },
 
   async create(

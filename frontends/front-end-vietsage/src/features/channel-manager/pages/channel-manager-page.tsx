@@ -12,7 +12,6 @@ import { AriPushCard } from "../components/ari-push-card";
 import { InventoryGrid } from "../components/inventory-grid";
 import { OtaBookingsTab } from "../components/ota-bookings-tab";
 import { ChannexHubTab } from "../components/channex-hub-tab";
-import { useChannex } from "../hooks/use-channel-manager";
 import {
   resolveChannelManagerAccess,
   type ChannelManagerTabId,
@@ -111,19 +110,6 @@ function ChannelManagerContent({
     validUrlTab ??
     (visibleTabs.includes(userSelectedTab) ? userSelectedTab : defaultTab);
 
-  // Load bookings count for badge
-  const { simulatedBookings } = useChannex(hotelId, roleScope, {
-    loadMappings: false,
-    loadConfig: false,
-    loadSimulatedBookings: visibleTabs.includes("BOOKINGS"),
-  });
-
-  const activeBookingsCount = useMemo(() => {
-    return simulatedBookings.filter(
-      (b) => (b.status || "").toUpperCase() === "CONFIRMED",
-    ).length;
-  }, [simulatedBookings]);
-
   const handleTabChange = (tab: ChannelManagerTabId) => {
     if (!visibleTabs.includes(tab)) return;
     setUserSelectedTab(tab);
@@ -135,25 +121,11 @@ function ChannelManagerContent({
     }
   };
 
-  const tabs: TabDefinition[] = useMemo(() => {
-    const bookingsBadge =
-      simulatedBookings.length > 0
-        ? activeBookingsCount > 0
-          ? `${simulatedBookings.length} đơn (${activeBookingsCount} giữ)`
-          : `${simulatedBookings.length} đơn`
-        : undefined;
-
-    return visibleTabs.map((tabId) => ({
-      id: tabId,
-      label: TAB_CONFIG[tabId].label,
-      icon: TAB_CONFIG[tabId].icon,
-      badge: tabId === "BOOKINGS" ? bookingsBadge : undefined,
-      badgeColor:
-        tabId === "BOOKINGS"
-          ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-          : undefined,
-    }));
-  }, [visibleTabs, simulatedBookings.length, activeBookingsCount]);
+  const tabs: TabDefinition[] = useMemo(() => visibleTabs.map((tabId) => ({
+    id: tabId,
+    label: TAB_CONFIG[tabId].label,
+    icon: TAB_CONFIG[tabId].icon,
+  })), [visibleTabs]);
 
   if (!isFeatureEnabled) {
     return (
@@ -280,26 +252,6 @@ function ChannelManagerContent({
       >
         {activeTab === "ARI" && visibleTabs.includes("ARI") && (
           <div className="space-y-6">
-            {/* Quick banner notice about incoming bookings */}
-            {simulatedBookings.length > 0 && visibleTabs.includes("BOOKINGS") && (
-              <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/80 via-white to-blue-50/40 p-4 text-xs sm:flex-row sm:items-center sm:justify-between shadow-2xs">
-                <div className="flex items-center gap-2.5 text-blue-900">
-                  <VsIcon name="concierge" className="text-lg text-blue-800" />
-                  <span>
-                    Khách sạn có <strong>{simulatedBookings.length} đơn đặt phòng OTA</strong>.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleTabChange("BOOKINGS")}
-                  className="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-blue-700 px-3.5 py-1.5 font-bold text-white shadow-2xs hover:bg-blue-800 transition text-xs cursor-pointer"
-                >
-                  <span>Xem danh sách đơn OTA</span>
-                  <VsIcon name="arrow_forward" className="text-sm" />
-                </button>
-              </div>
-            )}
-
             {/* Quick banner notice about OTA channels & room mapping */}
             {visibleTabs.includes("CHANNELS") && (
               <div className="flex flex-col gap-3 rounded-2xl border border-amber-200/90 bg-gradient-to-r from-amber-50/90 via-white to-amber-50/40 p-4 text-xs sm:flex-row sm:items-center sm:justify-between shadow-2xs">

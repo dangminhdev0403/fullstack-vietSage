@@ -28,6 +28,8 @@ export const hotelExpensesResource = createResource<Scope>()({
         input.category ?? "",
         input.paymentStatus ?? "",
         input.includeVoided ? "1" : "0",
+        input.page ?? 0,
+        input.limit ?? 0,
       ],
       queryFn: ({ scope, input, signal }: ResourceQueryContext<Scope, HotelExpensesQuery>) =>
         hotelExpensesRepository.list(scope.hotelId, input, signal),

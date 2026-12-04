@@ -29,6 +29,7 @@ import {
 import { HttpError } from "@/core/http/http-error";
 import { VsIcon } from "../../../../../_components/vs-icon";
 import type { HotelRoomSummary } from "@/features/hotel-ops/types/hotel-ops-contract";
+import { ownerRoomsRepository } from "@/features/hotel-ops/repositories/owner-rooms-repository";
 import { ownerRoomsResource } from "@/features/hotel-ops/resources/owner-rooms-resource";
 import { ownerRoomTypesResource } from "@/features/hotel-ops/resources/owner-room-types-resource";
 import {
@@ -50,16 +51,13 @@ import { RoomTypesCatalogModal } from "@/features/hotel-ops/components/room-type
 type Props = {
   hotelId: string;
   initialRooms: HotelRoomSummary[];
+  initialTotal: number;
   initialTypes?: string[];
   initialFloors?: string[];
   surfaceMode?: "operations" | "settings";
 };
-type RoomSortKey =
-  | "roomNumber"
-  | "type"
-  | "floor"
-  | "price"
-  | "qr";
+type RoomSortKey = "roomNumber" | "type" | "price";
+type QrStatusFilter = "" | "ACTIVE" | "INACTIVE" | "EXPIRED";
 
 type RoomFormState = {
   id?: string;
@@ -182,19 +180,6 @@ function getBusinessErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function roomSearchText(room: HotelRoomSummary): string {
-  return [
-    room.roomNumber,
-    room.floor,
-    room.type,
-    room.status,
-    getQrStatus(room),
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-}
-
 function getQrMeta(room: HotelRoomSummary) {
   const status = getQrStatus(room);
   return (
@@ -213,21 +198,6 @@ function canActivateQr(room: HotelRoomSummary): boolean {
   const qrStatus = getQrStatus(room);
 
   return qrStatus !== "ACTIVE" && qrStatus !== "REVOKED";
-}
-
-function getRoomPrice(room: HotelRoomSummary): number | null {
-  if (typeof room.price === "number")
-    return Number.isFinite(room.price) ? room.price : null;
-  if (typeof room.price === "string" && room.price.trim()) {
-    const trimmed = room.price.trim();
-    const directNum = Number(trimmed);
-    if (Number.isFinite(directNum)) return Math.round(directNum);
-    const normalizedPrice = trimmed.replace(/\D/g, "");
-    const parsed = Number(normalizedPrice);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  return null;
 }
 
 function getRoomStatusMeta(room: HotelRoomSummary) {
@@ -293,36 +263,6 @@ function getRoomFormErrors(form: RoomFormState): RoomFormErrors {
   };
 }
 
-function compareRooms(
-  left: HotelRoomSummary,
-  right: HotelRoomSummary,
-  key: RoomSortKey,
-  direction: DataTableSortDirection,
-): number {
-  let result = 0;
-
-  if (key === "price") {
-    result = (getRoomPrice(left) ?? 0) - (getRoomPrice(right) ?? 0);
-  } else if (key === "qr") {
-    result = getQrStatus(left).localeCompare(getQrStatus(right), "vi", {
-      sensitivity: "base",
-    });
-  } else if (key === "roomNumber") {
-    result = getRoomNumber(left).localeCompare(getRoomNumber(right), "vi", {
-      numeric: true,
-      sensitivity: "base",
-    });
-  } else {
-    result = String(left[key] ?? "").localeCompare(
-      String(right[key] ?? ""),
-      "vi",
-      { numeric: true, sensitivity: "base" },
-    );
-  }
-
-  return direction === "asc" ? result : -result;
-}
-
 function roomInputClass(hasError: boolean): string {
   return `min-h-12 w-full rounded-xl border bg-white px-4 text-base outline-none transition focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 ${
     hasError
@@ -370,6 +310,7 @@ function groupRoomsByFloor(sortedRooms: HotelRoomSummary[]) {
 export function OwnerRoomsClient({
   hotelId,
   initialRooms,
+  initialTotal,
   initialTypes = [],
   initialFloors = [],
   surfaceMode = "operations",
@@ -400,7 +341,7 @@ export function OwnerRoomsClient({
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [query, setQuery] = useState("");
   const [floorFilter, setFloorFilter] = useState("");
-  const [qrStatusFilter, setQrStatusFilter] = useState("");
+  const [qrStatusFilter, setQrStatusFilter] = useState<QrStatusFilter>("");
   const [roomStatusFilter, setRoomStatusFilter] = useState("");
   const [roomTypeFilter, setRoomTypeFilter] = useState("");
   const [expandedFloors, setExpandedFloors] = useState<Set<string>>(new Set());
@@ -470,25 +411,33 @@ export function OwnerRoomsClient({
     return () => window.clearTimeout(timer);
   }, [query]);
 
+  const listLimit = viewMode === "grid" ? 100 : pageSize;
   const queryInput = useMemo(
     () => ({
       q: debouncedQuery || undefined,
       status: roomStatusFilter || undefined,
       type: roomTypeFilter || undefined,
       floor: floorFilter || undefined,
-      page: 1,
-      limit: 100,
+      qrStatus: qrStatusFilter || undefined,
+      sortBy: sortKey,
+      sortDirection,
+      page,
+      limit: listLimit,
     }),
-    [debouncedQuery, roomStatusFilter, roomTypeFilter, floorFilter],
+    [debouncedQuery, roomStatusFilter, roomTypeFilter, floorFilter, qrStatusFilter, sortKey, sortDirection, page, listLimit],
   );
 
   const isDefaultQuery =
-    !debouncedQuery && !roomStatusFilter && !roomTypeFilter && !floorFilter;
+    page === 1 && listLimit === 100 && sortKey === "roomNumber" &&
+    sortDirection === "asc" && !debouncedQuery && !roomStatusFilter &&
+    !roomTypeFilter && !floorFilter && !qrStatusFilter;
 
   const {
     data: roomsPage,
     refetch: refetchRooms,
     isFetching,
+    isPlaceholderData,
+    error: roomsError,
   } = useQuery({
     ...ownerRoomsResource.bind({ hotelId }).queries.list.options(queryInput),
     placeholderData: keepPreviousData,
@@ -496,7 +445,7 @@ export function OwnerRoomsClient({
       ? {
           page: 1,
           limit: 100,
-          total: initialRooms.length,
+          total: initialTotal,
           items: initialRooms,
           types: initialTypes,
           floors: initialFloors,
@@ -567,52 +516,18 @@ export function OwnerRoomsClient({
     return Array.from(map.values()).toSorted((a, b) => a.localeCompare(b));
   }, [roomsPage, initialTypes, rooms]);
 
-  const filteredRooms = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    const normalizedFloor = floorFilter.trim().toLowerCase();
-    const normalizedQrStatus = qrStatusFilter.trim().toUpperCase();
-    const normalizedRoomStatus = roomStatusFilter.trim().toUpperCase();
-    const normalizedRoomType = roomTypeFilter.trim().toLowerCase();
-
-    return rooms.filter((room) => {
-      const matchesQuery =
-        !normalizedQuery || roomSearchText(room).includes(normalizedQuery);
-      const matchesFloor =
-        !normalizedFloor || (room.floor ?? "").trim().toLowerCase() === normalizedFloor;
-      const matchesQrStatus =
-        !normalizedQrStatus || getQrStatus(room) === normalizedQrStatus;
-      const currentRoomStatus = room.status?.trim().toUpperCase() || "AVAILABLE";
-      const matchesRoomStatus =
-        !normalizedRoomStatus || currentRoomStatus === normalizedRoomStatus;
-      const matchesRoomType =
-        !normalizedRoomType || (room.type ?? "").trim().toLowerCase() === normalizedRoomType;
-
-      return (
-        matchesQuery &&
-        matchesFloor &&
-        matchesQrStatus &&
-        matchesRoomStatus &&
-        matchesRoomType
-      );
-    });
-  }, [query, floorFilter, qrStatusFilter, roomStatusFilter, roomTypeFilter, rooms]);
-
-  const sortedRooms = useMemo(
-    () =>
-      [...filteredRooms].toSorted((left, right) =>
-        compareRooms(left, right, sortKey, sortDirection),
-      ),
-    [filteredRooms, sortDirection, sortKey],
-  );
-
+  const sortedRooms = rooms;
+  const roomTotal = roomsPage?.total ?? 0;
+  const roomPageCount = Math.max(1, Math.ceil(roomTotal / listLimit));
+  useEffect(() => {
+    if (roomsPage && !isPlaceholderData && page > roomPageCount) setPage(roomPageCount);
+  }, [roomsPage, isPlaceholderData, page, roomPageCount]);
   const roomsByFloor = useMemo(() => groupRoomsByFloor(sortedRooms), [sortedRooms]);
   const expandAllFloors = (allFloorTitles?: string[]) => {
     setExpandedFloors(new Set(allFloorTitles ?? roomsByFloor.map(([f]) => f)));
   };
 
   const stats = useMemo(() => {
-    const activeQr = rooms.filter(isQrActive).length;
-    const inactiveQr = rooms.length - activeQr;
     const floors =
       existingFloors.length ||
       new Set(rooms.map((room) => room.floor?.trim()).filter(Boolean)).size;
@@ -623,18 +538,6 @@ export function OwnerRoomsClient({
         value: String(roomsPage?.total ?? rooms.length),
         icon: "hotel",
         className: "text-[var(--primary)]",
-      },
-      {
-        label: "QR hoạt động",
-        value: String(activeQr),
-        icon: "qr_code",
-        className: "text-green-700",
-      },
-      {
-        label: "QR tạm tắt",
-        value: String(inactiveQr),
-        icon: "block",
-        className: "text-[var(--error)]",
       },
       {
         label: "Số tầng",
@@ -655,13 +558,14 @@ export function OwnerRoomsClient({
     setPage(1);
   }
 
-  function updateQrStatusFilter(value: string) {
+  function updateQrStatusFilter(value: QrStatusFilter) {
     setQrStatusFilter(value);
     setPage(1);
   }
 
   function updateSort(nextKey: string, nextDirection: DataTableSortDirection) {
-    setSortKey(nextKey as RoomSortKey);
+    if (nextKey !== "roomNumber" && nextKey !== "type" && nextKey !== "price") return;
+    setSortKey(nextKey);
     setSortDirection(nextDirection);
     setPage(1);
   }
@@ -870,8 +774,17 @@ export function OwnerRoomsClient({
     }
   }
 
-  function getRoomsWithQr(): HotelRoomSummary[] {
-    return rooms.filter((room) => Boolean(getQrValue(room)));
+  async function loadRoomsForBulkAction() {
+    if (isBulkQrBusy) return null;
+    setIsBulkQrBusy(true);
+    try {
+      return await ownerRoomsRepository.listAll(hotelId);
+    } catch (error) {
+      await showErrorAlert("Không thể tải toàn bộ phòng", getBusinessErrorMessage(error, "Vui lòng thử lại."));
+      return null;
+    } finally {
+      setIsBulkQrBusy(false);
+    }
   }
 
   function downloadSelectedQrRoom(): void {
@@ -969,7 +882,9 @@ export function OwnerRoomsClient({
   }
 
   async function exportAllQrCodes() {
-    const qrRooms = getRoomsWithQr();
+    const allRooms = await loadRoomsForBulkAction();
+    if (!allRooms) return;
+    const qrRooms = allRooms.filter((room) => Boolean(getQrValue(room)));
 
     if (!qrRooms.length) {
       await showWarningAlert(
@@ -996,7 +911,9 @@ export function OwnerRoomsClient({
     }
   }
   async function rotateAllQrCodes() {
-    const qrRooms = getRoomsWithQr();
+    const allRooms = await loadRoomsForBulkAction();
+    if (!allRooms) return;
+    const qrRooms = allRooms.filter((room) => Boolean(getQrValue(room)));
     if (!qrRooms.length) {
       await showWarningAlert(
         "Chưa có mã QR",
@@ -1036,7 +953,9 @@ export function OwnerRoomsClient({
   }
 
   async function activateAllQrCodes() {
-    const targetRooms = rooms.filter(canActivateQr);
+    const allRooms = await loadRoomsForBulkAction();
+    if (!allRooms) return;
+    const targetRooms = allRooms.filter(canActivateQr);
     if (!targetRooms.length) {
       await showSuccessAlert(
         "QR đã hoạt động",
@@ -1079,7 +998,9 @@ export function OwnerRoomsClient({
   }
 
   async function deactivateAllQrCodes() {
-    const activeRooms = rooms.filter(isQrActive);
+    const allRooms = await loadRoomsForBulkAction();
+    if (!allRooms) return;
+    const activeRooms = allRooms.filter(isQrActive);
     if (!activeRooms.length) {
       await showWarningAlert(
         "Không có QR hoạt động",
@@ -1182,153 +1103,43 @@ export function OwnerRoomsClient({
     {
       key: "roomNumber",
       sortable: true,
-      header: "Số phòng",
-      className: "px-8 py-5 font-bold text-[var(--primary)]",
-      headerClassName: "px-8 py-5",
+      header: "Phòng",
       cell: (room) => (
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
-          <span>#{getRoomNumber(room)}</span>
-          {room.floor ? (
-            <span className="text-xs font-normal text-[var(--on-surface-variant)]">
-              · T{room.floor}
-            </span>
-          ) : null}
-        </div>
+        <button
+          type="button"
+          onClick={() => setSelectedDetailRoom(room)}
+          className="flex min-h-11 w-full flex-col items-start justify-center rounded text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          <span className="break-words">{getRoomNumber(room)}</span>
+          {room.floor ? <span className="text-sm font-normal text-slate-600">Tầng {room.floor}</span> : null}
+        </button>
       ),
     },
     {
       key: "type",
       sortable: true,
-      header: "Loại phòng",
-      className: "px-6 py-5 text-[var(--on-surface)]",
-      headerClassName: "px-6 py-5",
-      cell: (room) => room.type ?? "--",
+      header: "Hạng phòng",
+      cell: (room) => room.type ?? "—",
     },
     {
       key: "price",
       sortable: true,
-      header: "Giá phòng",
-      className: "px-6 py-5 font-semibold text-[var(--on-surface)]",
-      headerClassName: "px-6 py-5",
+      header: "Giá",
+      align: "right",
+      headerClassName: "hidden sm:table-cell",
+      cellClassName: "hidden tabular-nums sm:table-cell",
       cell: (room) => formatVnd(room.price),
     },
     {
       key: "status",
       header: "Trạng thái",
-      className: "px-4 py-5",
-      headerClassName: "px-4 py-5",
       cell: (room) => {
-        const statusMeta = getRoomStatusMeta(room);
+        const status = getRoomStatusMeta(room);
         return (
-          <span
-            className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.03em] whitespace-nowrap ${statusMeta.className}`}
-          >
-            {statusMeta.label}
-          </span>
-        );
-      },
-    },
-    {
-      key: "qr",
-      sortable: true,
-      header: "QR",
-      className: "px-4 py-5",
-      headerClassName: "px-4 py-5",
-      cell: (room) => {
-        const qrMeta = getQrMeta(room);
-        return (
-          <span
-            className={[
-              "inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.03em] whitespace-nowrap",
-              qrMeta.className,
-            ].join(" ")}
-          >
-            {qrMeta.label}
-          </span>
-        );
-      },
-    },
-    {
-      key: "actions",
-      header: "Thao tác",
-      className: "whitespace-nowrap px-4 py-5 text-right",
-      headerClassName: "px-4 py-5 text-right",
-      cell: (room) => {
-        const qrIsActive = isQrActive(room);
-        const showActivate = canActivateQr(room);
-
-        return (
-          <div
-            className="flex items-center justify-end gap-1.5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {qrIsActive ? (
-              <>
-                <button
-                  type="button"
-                  title="Quản lý QR"
-                  aria-label="Quản lý QR"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedQrRoom(room);
-                  }}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--primary)] transition hover:bg-[var(--primary-fixed)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
-                >
-                  <VsIcon name="qr_code" className="text-lg" />
-                </button>
-                <button
-                  type="button"
-                  title="Lịch sử / Đổi mã QR"
-                  aria-label="Lịch sử hoặc đổi mã QR"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void updateRoomFromQrAction(room, "rotate");
-                  }}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-blue-700 transition hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
-                >
-                  <VsIcon name="history" className="text-lg" />
-                </button>
-                <button
-                  type="button"
-                  title="Tạm tắt QR"
-                  aria-label="Tạm tắt QR (Vô hiệu hóa nhanh)"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void updateRoomFromQrAction(room, "deactivate");
-                  }}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-amber-700 transition hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
-                >
-                  <VsIcon name="visibility_off" className="text-lg" />
-                </button>
-              </>
-            ) : showActivate ? (
-              <button
-                type="button"
-                title="Kích hoạt QR"
-                aria-label="Kích hoạt nhanh mã QR"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void updateRoomFromQrAction(room, "activate");
-                }}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
-              >
-                <VsIcon name="verified" className="text-lg" />
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              title="Chỉnh sửa phòng"
-              aria-label="Chỉnh sửa phòng"
-              onClick={(e) => {
-                e.stopPropagation();
-                openEditRoom(room);
-              }}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--primary)] transition hover:bg-[var(--primary-fixed)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
-            >
-              <VsIcon name="edit" className="text-lg" />
-            </button>
-          </div>
+          <>
+            <span className={`rounded-md px-1.5 py-0.5 font-medium ${status.className}`}>{status.label}</span>
+            {qrStatusFilter ? <p className="mt-1 text-sm text-slate-600">QR {getQrMeta(room).label.toLowerCase()}</p> : null}
+          </>
         );
       },
     },
@@ -1347,7 +1158,7 @@ export function OwnerRoomsClient({
             type="search"
             value={query}
             onChange={(event) => updateQuery(event.target.value)}
-            placeholder="Tìm số phòng, loại phòng hoặc tầng..."
+            placeholder="Tìm số phòng hoặc tên khách…"
             className="min-h-12 w-full rounded-xl border-0 bg-[var(--surface-container-low)] pl-10 pr-4 text-sm outline-none ring-1 ring-transparent transition focus:ring-[var(--primary)]"
           />
         </label>
@@ -1407,7 +1218,7 @@ export function OwnerRoomsClient({
           value={qrStatusFilter}
           onChange={(e) => {
             e.stopPropagation();
-            updateQrStatusFilter(e.target.value);
+            updateQrStatusFilter(e.target.value as QrStatusFilter);
           }}
           className="min-h-12 min-w-[160px] shrink-0 rounded-xl border-0 bg-[var(--surface-container-low)] px-4 text-sm outline-none ring-1 ring-transparent transition focus:ring-[var(--primary)]"
         >
@@ -1421,7 +1232,7 @@ export function OwnerRoomsClient({
       <div className="flex items-center gap-1.5 rounded-2xl border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-1 shrink-0">
         <button
           type="button"
-          onClick={() => setViewMode("grid")}
+          onClick={() => { setPage(1); setViewMode("grid"); }}
           className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
             viewMode === "grid"
               ? "bg-[var(--primary)] text-white shadow-sm"
@@ -1434,7 +1245,7 @@ export function OwnerRoomsClient({
         </button>
         <button
           type="button"
-          onClick={() => setViewMode("table")}
+          onClick={() => { setPage(1); setViewMode("table"); }}
           className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
             viewMode === "table"
               ? "bg-[var(--primary)] text-white shadow-sm"
@@ -1604,7 +1415,12 @@ export function OwnerRoomsClient({
         <div className="rounded-3xl border border-[var(--outline-variant)] bg-white shadow-xs overflow-hidden">
           {tableHeader}
           <div className="p-5 sm:p-6 space-y-8">
-            {isFetching && rooms.length === 0 ? (
+            {roomsError ? (
+              <p role="alert" className="py-6 text-center text-sm text-rose-700">
+                Không tải được danh sách phòng.
+                <button type="button" onClick={() => void refetchRooms()} className="ml-2 min-h-11 rounded font-semibold underline">Thử lại</button>
+              </p>
+            ) : isFetching && (rooms.length === 0 || isPlaceholderData) ? (
               <div className="flex flex-col items-center justify-center py-16 text-center">
                 <span className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--primary)] border-t-transparent mb-3" />
                 <p className="text-base font-semibold text-[var(--on-surface)]">
@@ -1657,7 +1473,7 @@ export function OwnerRoomsClient({
                               : "bg-slate-100 text-slate-700"
                           }`}
                         >
-                          {sortedRooms.length}
+                          {roomTotal}
                         </span>
                       </button>
 
@@ -1994,6 +1810,13 @@ export function OwnerRoomsClient({
           </>
         )}
           </div>
+          {roomPageCount > 1 ? (
+            <nav aria-label="Phân trang sơ đồ phòng" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 p-3 text-sm">
+              <button type="button" disabled={isFetching || page <= 1} onClick={() => setPage(page - 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50">Trang trước</button>
+              <span>Trang {page}/{roomPageCount} · {roomTotal} phòng</span>
+              <button type="button" disabled={isFetching || page >= roomPageCount} onClick={() => setPage(page + 1)} className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50">Trang sau</button>
+            </nav>
+          ) : null}
         </div>
       ) : (
         <DataTable
@@ -2001,13 +1824,15 @@ export function OwnerRoomsClient({
           data={sortedRooms}
           getRowKey={(room) => room.id}
           emptyMessage="Chưa có phòng phù hợp với bộ lọc hiện tại."
-          minWidth="980px"
+          density="compact"
+          loading={isFetching && (isPlaceholderData || !roomsPage)}
+          error={roomsError ? "Không tải được danh sách phòng." : undefined}
+          onRetry={() => void refetchRooms()}
           rowClassName={(room) =>
             selectedDetailRoom?.id === room.id
               ? "bg-[#f8f1e6]/90 font-medium shadow-xs"
               : "group"
           }
-          onRowClick={(room) => setSelectedDetailRoom(room)}
           header={tableHeader}
           sort={{
             key: sortKey,
@@ -2018,7 +1843,8 @@ export function OwnerRoomsClient({
             page,
             pageSize,
             pageSizeOptions: roomPageSizeOptions,
-            totalItems: sortedRooms.length,
+            totalItems: roomTotal,
+            serverSide: true,
             onPageChange: setPage,
             onPageSizeChange: updatePageSize,
           }}

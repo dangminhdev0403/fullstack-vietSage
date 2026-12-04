@@ -255,6 +255,8 @@ describe("PlatformBillingService Period & Settlement Invariants", () => {
       revisions: [],
     });
 
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ duePeriodIds: ["period-1"] }]);
+
     const [list, single, dashboard, analytics] = await Promise.all([
       service.listPeriods("c-1"),
       service.getPeriod("period-1"),

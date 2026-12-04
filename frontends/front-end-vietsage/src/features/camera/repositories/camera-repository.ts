@@ -22,6 +22,9 @@ export const cameraRepository = {
     if (query?.to) params.set("to", query.to);
     if (query?.roomId) params.set("roomId", query.roomId);
     if (query?.occupancyAtEvent) params.set("occupancyAtEvent", query.occupancyAtEvent);
+    if (query?.eventOccupancy) params.set("eventOccupancy", query.eventOccupancy);
+    if (query?.q) params.set("q", query.q);
+    if (query?.page) params.set("page", String(query.page));
     if (query?.limit) params.set("limit", String(query.limit));
 
     const qs = params.toString();

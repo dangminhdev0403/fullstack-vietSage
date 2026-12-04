@@ -13,6 +13,7 @@ import type {
   UpdateLocalMateGuideDto,
   UpdateQualificationStatusDto,
   ListLocalMateGuidesQueryDto,
+  ListAdminLocalMateToursQueryDto,
   MatchLocalMateRequestDto,
   CreateLocalMateTourDto,
   UpdateLocalMateTourDto,
@@ -141,6 +142,24 @@ export class LocalMateService {
 
   async listGuides(query: ListLocalMateGuidesQueryDto) {
     return this.repository.listGuides(query);
+  }
+
+  getGuideDirectoryStats() {
+    return this.repository.getGuideDirectoryStats();
+  }
+
+  listAdminTours(query: ListAdminLocalMateToursQueryDto) {
+    return this.repository.listAdminTours(query);
+  }
+
+  getTourDirectoryStats() {
+    return this.repository.getTourDirectoryStats();
+  }
+
+  async getTourById(id: string) {
+    const tour = await this.repository.findTourById(id);
+    if (!tour) throw new NotFoundException("Không tìm thấy lịch trình LocalMate.");
+    return tour;
   }
 
   async listTours(queryOrDestination?: string | Partial<ListLocalMateToursQueryDto>) {

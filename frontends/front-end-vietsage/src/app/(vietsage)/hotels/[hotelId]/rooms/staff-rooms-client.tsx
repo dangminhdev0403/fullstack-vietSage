@@ -1320,6 +1320,7 @@ export function StaffRoomsClient({
   const [isArrivalsOpen, setIsArrivalsOpen] = useState(
     initialFlow === "arrivals",
   );
+  const [arrivalsPage, setArrivalsPage] = useState(1);
   const [arrivalsRange, setArrivalsRange] = useState<
     "today" | "tomorrow" | "week"
   >(initialRange);
@@ -1731,17 +1732,23 @@ export function StaffRoomsClient({
     ...staffRoomsResource.bind({ hotelId }).queries.arrivals.options({
       from: scopedArrivalsRangeInput.from,
       to: scopedArrivalsRangeInput.to,
-      limit: 100,
+      page: arrivalsPage,
+      limit: 20,
     }),
-    enabled: Boolean(!isHousekeeping && isArrivalsOpen && arrivalsRange !== "week"),
+    enabled: Boolean(!isHousekeeping && isArrivalsOpen),
     staleTime: 15_000,
   });
-  const arrivalsLoading = scopedArrivalsQuery.isFetching;
+  const arrivalsLoading = scopedArrivalsQuery.isFetching || scopedArrivalsQuery.isPending;
+  const modalArrivals = scopedArrivalsQuery.data?.items ?? [];
+  const arrivalsPageCount = Math.max(1, Math.ceil((scopedArrivalsQuery.data?.total ?? 0) / 20));
+  useEffect(() => {
+    if (scopedArrivalsQuery.data && arrivalsPage > arrivalsPageCount) setArrivalsPage(arrivalsPageCount);
+  }, [arrivalsPage, arrivalsPageCount, scopedArrivalsQuery.data]);
 
   async function loadArrivals(range: "today" | "tomorrow" | "week") {
     try {
       await staffRoomsResource.bind({ hotelId }).queries.arrivals.invalidateAll(queryClient);
-      if (range !== "week" && isArrivalsOpen && range === arrivalsRange) {
+      if (isArrivalsOpen && range === arrivalsRange) {
         await scopedArrivalsQuery.refetch();
       }
     } catch (err) {
@@ -1780,13 +1787,7 @@ export function StaffRoomsClient({
       }),
     [operationalArrivalsList, todayYmd],
   );
-  const arrivalsList = useMemo(
-    () =>
-      isArrivalsOpen && arrivalsRange !== "week"
-        ? (scopedArrivalsQuery.data?.items ?? groupArrivalsList)
-        : groupArrivalsList,
-    [isArrivalsOpen, arrivalsRange, scopedArrivalsQuery.data?.items, groupArrivalsList],
-  );
+  const arrivalsList = groupArrivalsList;
 
   async function handleAssignRoom(arrival: HotelArrival) {
     if (!canManageReservations) return;
@@ -4742,21 +4743,30 @@ export function StaffRoomsClient({
     listedInventoryTotal <= 70 &&
     (hasFullRoomScope || listedInventoryTotal > 1);
 
-  function printActiveStayList() {
-    const printedAt = new Date();
-    const midnight = new Date(printedAt);
-    midnight.setHours(0, 0, 0, 0);
-    const activeStays = rooms
-      .map((room) => ({ room, stay: room.activeStay }))
-      .filter(({ stay }) => {
-        if (!stay || stay.checkedOutAt) return false;
-        const checkedInAt = new Date(
-          stay.checkedInAt ?? stay.plannedCheckInAt ?? stay.createdAt ?? 0,
-        );
-        return checkedInAt >= midnight && checkedInAt <= printedAt;
-      });
+  async function printActiveStayList() {
     const popup = window.open("", "vietsage-stay-list");
     if (!popup) return;
+    popup.document.body.textContent = "Đang tải danh sách khách đang lưu trú…";
+
+    const printedAt = new Date();
+    const limit = 100;
+    const roomsToPrint = new Map<string, HotelRoomSummary>();
+    try {
+      const first = await staffRoomsRepository.list(hotelId, { page: 1, limit, status: "IN_HOUSE" });
+      for (const room of first.items) roomsToPrint.set(room.id, room);
+      for (let page = 2; page <= Math.ceil(first.total / limit); page++) {
+        const next = await staffRoomsRepository.list(hotelId, { page, limit, status: "IN_HOUSE" });
+        for (const room of next.items) roomsToPrint.set(room.id, room);
+      }
+    } catch (error) {
+      popup.close();
+      await showErrorAlert("Không thể tải danh sách lưu trú", formatFriendlyHotelOpsError(error));
+      return;
+    }
+    if (popup.closed) return;
+    const activeStays = [...roomsToPrint.values()]
+      .map((room) => ({ room, stay: room.activeStay }))
+      .filter(({ stay }) => stay && !stay.checkedOutAt && stay.checkedInAt);
     const rows = activeStays
       .flatMap(({ room, stay }) => {
         const cccd = stay?.guestIdentityNumber || "chưa có";
@@ -4769,7 +4779,7 @@ export function StaffRoomsClient({
           stay?.checkedInAt ?? stay?.plannedCheckInAt,
         );
 
-        const primaryRow = `<tr><td><strong>${getRoomNumber(room)}</strong></td><td><strong>${stay?.guestDisplayName ?? "chưa có"}</strong> <span style="font-size:12px;color:#0284c7;font-weight:600">(Đại diện)</span></td><td>${cccd}</td><td>${dob}</td><td>${gender}</td><td>${nationality}</td><td>${address}</td><td>${phone}</td><td>${checkIn}</td></tr>`;
+        const primaryRow = `<tr><td><strong>${escapeHtml(String(getRoomNumber(room)))}</strong></td><td><strong>${escapeHtml(String(stay?.guestDisplayName ?? "chưa có"))}</strong> <span style="font-size:12px;color:#0284c7;font-weight:600">(Đại diện)</span></td><td>${escapeHtml(String(cccd))}</td><td>${escapeHtml(String(dob))}</td><td>${escapeHtml(String(gender))}</td><td>${escapeHtml(String(nationality))}</td><td>${escapeHtml(String(address))}</td><td>${escapeHtml(String(phone))}</td><td>${escapeHtml(String(checkIn))}</td></tr>`;
 
         const extraOccupants = filterExtraOccupants(stay?.occupants, stay);
         const occupantRows = extraOccupants.map((occ) => {
@@ -4779,14 +4789,14 @@ export function StaffRoomsClient({
           const occNationality = occ.nationality || "chưa có";
           const occAddress = occ.residencePlace || "chưa có";
           const occPhone = occ.phone || "chưa có";
-          return `<tr><td style="color:#64748b;font-size:12px">↳ ${getRoomNumber(room)}</td><td>${occ.fullName} <span style="font-size:12px;color:#475569">(Ở cùng)</span></td><td>${occCccd}</td><td>${occDob}</td><td>${occGender}</td><td>${occNationality}</td><td>${occAddress}</td><td>${occPhone}</td><td>${checkIn}</td></tr>`;
+          return `<tr><td style="color:#64748b;font-size:12px">↳ ${escapeHtml(String(getRoomNumber(room)))}</td><td>${escapeHtml(String(occ.fullName))} <span style="font-size:12px;color:#475569">(Ở cùng)</span></td><td>${escapeHtml(String(occCccd))}</td><td>${escapeHtml(String(occDob))}</td><td>${escapeHtml(String(occGender))}</td><td>${escapeHtml(String(occNationality))}</td><td>${escapeHtml(String(occAddress))}</td><td>${escapeHtml(String(occPhone))}</td><td>${escapeHtml(String(checkIn))}</td></tr>`;
         });
 
         return [primaryRow, ...occupantRows];
       })
       .join("");
     popup.document.write(
-      `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Danh sách lưu trú</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#17201b}h1{margin:0 0 8px}p{color:#5d6a61}table{border-collapse:collapse;width:100%;margin-top:24px}th,td{border:1px solid #cbd5ce;padding:9px;text-align:left;font-size:13px}th{background:#eef3ee}</style></head><body><h1>Danh sách khách đang lưu trú</h1><p>Khách sạn ${hotelId} · In lúc ${formatDateTime(printedAt.toISOString())}</p><table><thead><tr><th>Phòng</th><th>Họ tên</th><th>Số CCCD</th><th>Ngày sinh</th><th>Giới tính</th><th>Quốc tịch</th><th>Địa chỉ</th><th>Số điện thoại</th><th>Nhận phòng</th></tr></thead><tbody>${rows || '<tr><td colspan="9">Không có khách lưu trú từ 0h hôm nay đến thời điểm in.</td></tr>'}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`,
+      `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Danh sách lưu trú</title><style>body{font-family:Arial,sans-serif;padding:32px;color:#17201b}h1{margin:0 0 8px}p{color:#5d6a61}table{border-collapse:collapse;width:100%;margin-top:24px}th,td{border:1px solid #cbd5ce;padding:9px;text-align:left;font-size:13px}th{background:#eef3ee}</style></head><body><h1>Danh sách khách đang lưu trú</h1><p>Khách sạn ${escapeHtml(String(hotelId))} · In lúc ${escapeHtml(String(formatDateTime(printedAt.toISOString())))}</p><table><thead><tr><th>Phòng</th><th>Họ tên</th><th>Số CCCD</th><th>Ngày sinh</th><th>Giới tính</th><th>Quốc tịch</th><th>Địa chỉ</th><th>Số điện thoại</th><th>Nhận phòng</th></tr></thead><tbody>${rows || '<tr><td colspan="9">Không có khách đang lưu trú.</td></tr>'}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}</script></body></html>`,
     );
     popup.document.close();
   }
@@ -8149,6 +8159,7 @@ export function StaffRoomsClient({
                     type="button"
                     onClick={() => {
                       setArrivalsRange("today");
+                      setArrivalsPage(1);
                       void loadArrivals("today");
                     }}
                     className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] cursor-pointer ${
@@ -8163,6 +8174,7 @@ export function StaffRoomsClient({
                     type="button"
                     onClick={() => {
                       setArrivalsRange("tomorrow");
+                      setArrivalsPage(1);
                       void loadArrivals("tomorrow");
                     }}
                     className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] cursor-pointer ${
@@ -8177,6 +8189,7 @@ export function StaffRoomsClient({
                     type="button"
                     onClick={() => {
                       setArrivalsRange("week");
+                      setArrivalsPage(1);
                       void loadArrivals("week");
                     }}
                     className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] cursor-pointer ${
@@ -8195,7 +8208,12 @@ export function StaffRoomsClient({
                     <div className="flex items-center justify-center py-12">
                       <div className="h-8 w-8 animate-spin rounded-full border-4 border-sky-700 border-t-transparent" />
                     </div>
-                  ) : arrivalsList.length === 0 ? (
+                  ) : scopedArrivalsQuery.isError ? (
+                    <div className="p-6 text-center text-sm text-rose-700" role="alert">
+                      Không tải được danh sách đặt phòng.
+                      <button type="button" className="ml-2 min-h-11 rounded font-semibold underline" onClick={() => void scopedArrivalsQuery.refetch()}>Thử lại</button>
+                    </div>
+                  ) : modalArrivals.length === 0 ? (
                     <div className="p-10 text-center text-sm text-slate-500 bg-slate-50/50">
                       Không có khách đặt trước trong khoảng thời gian đã chọn.
                     </div>
@@ -8224,31 +8242,23 @@ export function StaffRoomsClient({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 bg-white">
-                        {arrivalsList.map((arrival) => {
+                        {modalArrivals.map((arrival) => {
                           const isToday =
                             toVietnamYmd(arrival.plannedCheckInAt) === todayYmd;
                           return (
                             <tr
                               key={arrival.id}
-                              tabIndex={0}
-                              role="button"
-                              aria-label={`Xem chi tiết đặt phòng của ${arrival.guestDisplayName}`}
-                              onClick={() => {
-                                setSelectedArrivalForDetail(arrival);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  e.currentTarget.click();
-                                }
-                              }}
-                              className="group cursor-pointer transition-colors hover:bg-blue-50/70 focus-visible:bg-blue-50/80 focus-visible:outline-none"
+                              className="transition-colors hover:bg-blue-50/70"
                             >
                               {/* Khách hàng */}
                               <td className="px-4 py-3 align-middle">
-                                <div className="font-bold text-slate-900 text-sm leading-tight group-hover:text-blue-900 transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedArrivalForDetail(arrival)}
+                                  className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2"
+                                >
                                   {arrival.guestDisplayName}
-                                </div>
+                                </button>
                               </td>
 
                               {/* Phòng */}
@@ -8324,6 +8334,13 @@ export function StaffRoomsClient({
                     </table>
                   )}
                 </div>
+                {arrivalsPageCount > 1 ? (
+                  <nav aria-label="Phân trang khách đặt trước" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <button type="button" className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50" disabled={arrivalsLoading || arrivalsPage <= 1} onClick={() => setArrivalsPage(arrivalsPage - 1)}>Trang trước</button>
+                    <span>Trang {arrivalsPage}/{arrivalsPageCount} · {scopedArrivalsQuery.data?.total ?? 0} đặt phòng</span>
+                    <button type="button" className="min-h-11 rounded-lg border border-slate-200 px-3 disabled:opacity-50" disabled={arrivalsLoading || arrivalsPage >= arrivalsPageCount} onClick={() => setArrivalsPage(arrivalsPage + 1)}>Trang sau</button>
+                  </nav>
+                ) : null}
               </div>
             </div>,
             document.body,

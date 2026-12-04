@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiParam, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import {
   createServiceItemBodySchema as createServiceItemBodyOpenApiSchema,
@@ -143,6 +143,10 @@ export class HotelServicesController {
   @ApiDescript("Xem danh mục và dịch vụ")
   @ApiParam({ name: "hotelId", type: String })
   @ApiOkResponse({ description: "Đã lấy danh mục dịch vụ" })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["ACTIVE", "DISABLED", "ALL"] })
   @Get(":hotelId/service-categories")
   @RequirePermission("hotel.services.view")
   async listServiceCategories(
@@ -214,6 +218,11 @@ export class HotelServicesController {
   @ApiDescript("Xem danh mục và dịch vụ")
   @ApiParam({ name: "hotelId", type: String })
   @ApiOkResponse({ description: "Đã lấy danh sách dịch vụ" })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "categoryId", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["ACTIVE", "DISABLED", "ALL"] })
   @Get(":hotelId/service-items")
   @RequirePermission("hotel.services.view")
   @ApiOkResponse({

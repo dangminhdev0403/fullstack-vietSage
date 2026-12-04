@@ -118,6 +118,7 @@ export const listLocalMateGuidesQuerySchema = z.object({
   position: z.string().trim().optional(),
   tenantId: z.string().trim().optional(),
   search: z.string().trim().optional(),
+  summary: z.enum(["true", "false"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -240,6 +241,16 @@ export const listLocalMateToursQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 export type ListLocalMateToursQueryDto = z.infer<typeof listLocalMateToursQuerySchema>;
+
+export const listAdminLocalMateToursQuerySchema = z.object({
+  search: z.string().trim().max(160).optional(),
+  provinceCodes: z.string().max(450).transform((value) => value.split(",")).pipe(z.array(z.string().trim().min(1).max(40)).max(40)).optional(),
+  scope: tourScopeEnumSchema.optional(),
+  duration: z.string().trim().max(80).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+export type ListAdminLocalMateToursQueryDto = z.infer<typeof listAdminLocalMateToursQuerySchema>;
 
 export const resolveBookingCandidateSchema = z
   .object({

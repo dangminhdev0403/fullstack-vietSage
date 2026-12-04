@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   showConfirmDialog,
   showErrorAlert,
@@ -19,19 +19,29 @@ import {
 } from "@/components/ui/data-table";
 import { getCanonicalOrderItems } from "@/features/marketplace/utils/marketplace-unit";
 
+function formatSettlementTotals(amounts: Iterable<readonly [string, number]>) {
+  const totals = new Map<string, number>();
+  for (const [currency, amount] of amounts) {
+    totals.set(currency, (totals.get(currency) ?? 0) + amount);
+  }
+  return [...totals].map(([currency, amount]) => `${amount.toLocaleString("vi-VN")} ${currency}`).join(" · ") || "—";
+}
+
 export function HotelPartnerSettlementsTab({
   hotelId,
   canManage = true,
 }: Readonly<{ hotelId: string; canManage?: boolean }>) {
-  const queries = useHotelPartnerSettlements(hotelId);
-  const settlements = queries.list.data ?? [];
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "UNSETTLED" | "SETTLED">("UNSETTLED");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const queries = useHotelPartnerSettlements(hotelId, {
+    page, limit: pageSize, status: statusFilter === "ALL" ? undefined : statusFilter,
+  });
+  const settlements = queries.list.data?.items ?? [];
   const revenue = queries.revenue.isError ? null : (queries.revenue.data ?? null);
   const revenueLoading = queries.revenue.isFetching;
   const revenueError = queries.revenue.error?.message ?? null;
-  const loading = queries.list.isFetching;
-  const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "UNSETTLED" | "SETTLED"
-  >("UNSETTLED");
+  const loading = queries.list.isPending;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionHotelId, setSelectionHotelId] = useState(hotelId);
   const [submitting, setSubmitting] = useState(false);
@@ -41,42 +51,36 @@ export function HotelPartnerSettlementsTab({
     setSelectedIds([]);
   }
 
-  const handleStatusFilterChange = (
-    filter: "ALL" | "UNSETTLED" | "SETTLED",
-  ) => {
+  function changePage(next: number) {
+    setSelectedIds([]);
+    setPage(next);
+  }
+
+  const lastPage = Math.max(1, Math.ceil((queries.list.data?.total ?? 0) / pageSize));
+  useEffect(() => {
+    if (queries.list.data && page > lastPage) {
+      setSelectedIds([]);
+      setPage(lastPage);
+    }
+  }, [lastPage, page, queries.list.data]);
+
+  const handleStatusFilterChange = (filter: "ALL" | "UNSETTLED" | "SETTLED") => {
     setStatusFilter(filter);
+    changePage(1);
   };
 
-  const totalCollected = settlements.reduce((sum, s) => {
-    if (
-      s.order?.customerTotalAmount !== undefined &&
-      s.order?.customerTotalAmount !== null
-    ) {
-      return sum + Number(s.order.customerTotalAmount || 0);
-    }
-    if (
-      s.order?.hotelServiceFeeAmount !== undefined &&
-      s.order?.hotelServiceFeeAmount !== null
-    ) {
-      return (
-        sum +
-        Number(s.grossAmount || 0) +
-        Number(s.order.hotelServiceFeeAmount || 0)
-      );
-    }
-    return sum + Number(s.grossAmount || 0);
-  }, 0);
-  const totalNetPayable = settlements.reduce(
-    (sum, s) => sum + Number(s.netAmount || 0),
-    0,
+  const byStatus = queries.list.data?.byStatus ?? [];
+  const collected = formatSettlementTotals(
+    (queries.list.data?.collected ?? []).map((item) => [item.currency, Number(item._sum.customerTotalAmount ?? 0)] as const),
   );
-
-  const unsettledItems = settlements.filter((s) => s.status === "UNSETTLED");
-  const settledItems = settlements.filter((s) => s.status === "SETTLED");
-  const displayedSettlements =
-    statusFilter === "ALL"
-      ? settlements
-      : settlements.filter((s) => s.status === statusFilter);
+  const netPayable = formatSettlementTotals(
+    byStatus.filter((item) => item.status !== "SETTLED").map((item) => [item.currency, Number(item._sum.netAmount ?? 0)] as const),
+  );
+  const countByStatus = (status?: string) => queries.list.data
+    ? byStatus.reduce((count, item) => count + (!status || item.status === status ? item._count._all : 0), 0)
+    : "—";
+  const unsettledItems = settlements.filter((item) => item.status === "UNSETTLED");
+  const displayedSettlements = settlements;
 
   const handleToggleSelect = (id: string) => {
     setSelectedIds((prev) =>
@@ -133,16 +137,14 @@ export function HotelPartnerSettlementsTab({
     const selectedSettlements = settlements.filter((s) =>
       selectedIds.includes(s.id),
     );
-    const totalBatchNet = selectedSettlements.reduce(
-      (sum, s) => sum + Number(s.netAmount),
-      0,
+    const totalBatchStr = formatSettlementTotals(
+      selectedSettlements.map((item) => [item.currency, Number(item.netAmount ?? 0)] as const),
     );
-    const totalBatchStr = totalBatchNet.toLocaleString("vi-VN");
 
     const confirm = await showConfirmDialog({
       icon: "warning",
       title: `Quyết toán ${count} đơn hàng chọn?`,
-      text: `Tổng tiền thanh toán cho đối tác: ${totalBatchStr} VND (${count} giao dịch). Xác nhận khách sạn đã đối soát và chi trả toàn bộ số tiền này.`,
+      text: `Tổng tiền thanh toán cho đối tác: ${totalBatchStr} (${count} giao dịch). Xác nhận khách sạn đã đối soát và chi trả toàn bộ số tiền này.`,
       confirmText: `Quyết toán ${count} đơn`,
       cancelText: "Quay lại",
     });
@@ -320,10 +322,7 @@ export function HotelPartnerSettlementsTab({
             Khách sạn đã thu hộ
           </span>
           <div className="text-3xl font-black text-slate-900 tracking-tight">
-            {totalCollected.toLocaleString("vi-VN")}{" "}
-            <span className="text-base font-extrabold text-slate-500">
-              VND
-            </span>
+            {collected}
           </div>
           <p className="text-xs font-medium text-slate-500">
             Tổng tiền dịch vụ thu qua hóa đơn phòng
@@ -335,10 +334,7 @@ export function HotelPartnerSettlementsTab({
             Phải trả cho đối tác
           </span>
           <div className="text-3xl font-black text-amber-900 tracking-tight">
-            {totalNetPayable.toLocaleString("vi-VN")}{" "}
-            <span className="text-base font-extrabold text-amber-700">
-              VND
-            </span>
+            {netPayable}
           </div>
           <p className="text-xs font-medium text-amber-800/80">
             Giá trị thực nhận của nhà cung cấp
@@ -350,7 +346,7 @@ export function HotelPartnerSettlementsTab({
             <span>⌛</span> Chờ quyết toán
           </span>
           <div className="text-3xl font-black text-amber-900 tracking-tight">
-            {unsettledItems.length}{" "}
+            {countByStatus("UNSETTLED")}{" "}
             <span className="text-base font-semibold text-amber-800">đơn</span>
           </div>
           <p className="text-xs font-semibold text-amber-800/90">
@@ -363,7 +359,7 @@ export function HotelPartnerSettlementsTab({
             <span>✓</span> Đã quyết toán
           </span>
           <div className="text-3xl font-black text-emerald-900 tracking-tight">
-            {settledItems.length}{" "}
+            {countByStatus("SETTLED")}{" "}
             <span className="text-base font-extrabold text-emerald-800">
               đơn
             </span>
@@ -376,13 +372,22 @@ export function HotelPartnerSettlementsTab({
 
       {/* Filter Toolbar & Datatable */}
       <DataTable
-        minWidth="840px"
+        minWidth="650px"
         density="compact"
         title="Đối soát công nợ đối tác"
         columns={columns}
         data={displayedSettlements}
         getRowKey={(item) => item.id}
         loading={loading}
+        error={queries.list.error}
+        onRetry={() => void queries.list.refetch()}
+        pagination={{
+          page, pageSize, pageSizeOptions: [10, 20, 50],
+          totalItems: queries.list.data?.total ?? 0,
+          serverSide: true,
+          onPageChange: changePage,
+          onPageSizeChange: (size) => { setPageSize(size); changePage(1); },
+        }}
         toolbar={
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-2.5">
@@ -395,7 +400,7 @@ export function HotelPartnerSettlementsTab({
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:scale-[1.01]"
                 }`}
               >
-                <span>⌛</span> Chờ quyết toán ({unsettledItems.length})
+                <span>⌛</span> Chờ quyết toán ({countByStatus("UNSETTLED")})
               </button>
               <button
                 type="button"
@@ -406,7 +411,7 @@ export function HotelPartnerSettlementsTab({
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:scale-[1.01]"
                 }`}
               >
-                <span>✓</span> Đã quyết toán ({settledItems.length})
+                <span>✓</span> Đã quyết toán ({countByStatus("SETTLED")})
               </button>
               <button
                 type="button"
@@ -417,7 +422,7 @@ export function HotelPartnerSettlementsTab({
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:scale-[1.01]"
                 }`}
               >
-                Tất cả ({settlements.length})
+                Tất cả ({countByStatus()})
               </button>
             </div>
           </div>

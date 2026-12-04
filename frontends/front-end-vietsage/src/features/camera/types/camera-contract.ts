@@ -44,6 +44,9 @@ export type CameraEventRow = {
 export type CameraSummaryResponse = {
   stats: CameraStats;
   events: CameraEventRow[];
+  total: number;
+  page: number;
+  limit: number;
 };
 
 export type ConfiguredCamera = {
@@ -82,6 +85,9 @@ export type CameraEventsQuery = {
   to?: string;
   roomId?: string;
   occupancyAtEvent?: CameraOccupancyStatus;
+  eventOccupancy?: CameraOccupancyStatus;
+  q?: string;
+  page?: number;
   limit?: number;
 };
 

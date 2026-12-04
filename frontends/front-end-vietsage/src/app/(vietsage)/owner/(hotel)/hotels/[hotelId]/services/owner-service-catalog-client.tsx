@@ -1,10 +1,12 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { HttpError } from "@/core/http/http-error";
 import { useServiceCatalog } from "@/features/hotel-ops/hooks/use-service-catalog";
+import { serviceCatalogResource } from "@/features/hotel-ops/resources/service-catalog-resource";
 import type {
   HotelServiceCategory,
   HotelServiceItem,
@@ -550,112 +552,111 @@ export function OwnerServiceCatalogClient({
   const [sheetPreview, setSheetPreview] = useState<ServiceCatalogPreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
+  const catalogResource = useMemo(
+    () => serviceCatalogResource.bind({ hotelId, surface: "owner" }),
+    [hotelId],
+  );
+  const trimmedQuery = query.trim();
+  const categoriesPageQuery = useQuery({
+    ...catalogResource.queries.categoriesPage.options({
+      page: categoryPage,
+      limit: categoryPageSize,
+      status: "ALL",
+      q: trimmedQuery || undefined,
+    }),
+    placeholderData: keepPreviousData,
+  });
+  const itemsPageQuery = useQuery({
+    ...catalogResource.queries.itemsPage.options({
+      page: itemPage,
+      limit: itemPageSize,
+      status: "ALL",
+      q: trimmedQuery || undefined,
+    }),
+    placeholderData: keepPreviousData,
+  });
 
+  const serverCategoriesTotal = categoriesPageQuery.data?.total ?? categories.length;
+  const serverItemsTotal = itemsPageQuery.data?.total ?? items.length;
+  const categoryPageCount = getPageCount(serverCategoriesTotal, categoryPageSize);
+  const itemPageCount = getPageCount(serverItemsTotal, itemPageSize);
+  const activeCategoryPage = Math.min(categoryPage, categoryPageCount);
+  const activeItemPage = Math.min(itemPage, itemPageCount);
+
+  useEffect(() => {
+    if (categoriesPageQuery.data && !categoriesPageQuery.isFetching && categoryPage > categoryPageCount) {
+      setCategoryPage(categoryPageCount);
+    }
+  }, [categoriesPageQuery.data, categoriesPageQuery.isFetching, categoryPage, categoryPageCount]);
+
+  useEffect(() => {
+    if (itemsPageQuery.data && !itemsPageQuery.isFetching && itemPage > itemPageCount) {
+      setItemPage(itemPageCount);
+    }
+  }, [itemsPageQuery.data, itemsPageQuery.isFetching, itemPage, itemPageCount]);
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
   );
-  const normalizedQuery = query.trim().toLowerCase();
-  const filteredCategories = useMemo(
-    () =>
-      categories.filter(
-        (category) =>
-          !normalizedQuery ||
-          `${category.name} ${category.description ?? ""}`
-            .toLowerCase()
-            .includes(normalizedQuery),
-      ),
-    [categories, normalizedQuery],
-  );
-  const filteredItems = useMemo(
-    () =>
-      items.filter((item) => {
-        const category = getItemCategory(item, categoryById);
-        return (
-          !normalizedQuery ||
-          `${item.name} ${item.description ?? ""} ${category?.name ?? ""}`
-            .toLowerCase()
-            .includes(normalizedQuery)
+  const paginatedCategories = useMemo(() => {
+    const source = categoriesPageQuery.data?.items ?? getPageItems(categories, activeCategoryPage, categoryPageSize);
+    return [...source].sort((left, right) => {
+      let result = 0;
+
+      if (categorySort.key === "name") {
+        result = left.name.localeCompare(right.name, "vi", {
+          sensitivity: "base",
+        });
+      } else if (categorySort.key === "price") {
+        result =
+          toComparablePrice(left.defaultPrice) -
+          toComparablePrice(right.defaultPrice);
+      } else if (categorySort.key === "sortOrder") {
+        result = left.sortOrder - right.sortOrder;
+      } else {
+        result = serviceStatusLabelMap[left.status].localeCompare(
+          serviceStatusLabelMap[right.status],
+          "vi",
+          { sensitivity: "base" },
         );
-      }),
-    [categoryById, items, normalizedQuery],
-  );
-  const sortedCategories = useMemo(
-    () =>
-      [...filteredCategories].sort((left, right) => {
-        let result = 0;
+      }
 
-        if (categorySort.key === "name") {
-          result = left.name.localeCompare(right.name, "vi", {
-            sensitivity: "base",
-          });
-        } else if (categorySort.key === "price") {
-          result =
-            toComparablePrice(left.defaultPrice) -
-            toComparablePrice(right.defaultPrice);
-        } else if (categorySort.key === "sortOrder") {
-          result = left.sortOrder - right.sortOrder;
-        } else {
-          result = serviceStatusLabelMap[left.status].localeCompare(
-            serviceStatusLabelMap[right.status],
-            "vi",
-            { sensitivity: "base" },
-          );
-        }
+      return categorySort.direction === "asc" ? result : -result;
+    });
+  }, [activeCategoryPage, categories, categoriesPageQuery.data?.items, categoryPageSize, categorySort]);
+  const paginatedItems = useMemo(() => {
+    const source = itemsPageQuery.data?.items ?? getPageItems(items, activeItemPage, itemPageSize);
+    return [...source].sort((left, right) => {
+      const leftCategory = getItemCategory(left, categoryById);
+      const rightCategory = getItemCategory(right, categoryById);
+      const leftPrice = getItemEffectivePrice(left, leftCategory);
+      const rightPrice = getItemEffectivePrice(right, rightCategory);
+      let result = 0;
 
-        return categorySort.direction === "asc" ? result : -result;
-      }),
-    [categorySort, filteredCategories],
-  );
-  const sortedItems = useMemo(
-    () =>
-      [...filteredItems].sort((left, right) => {
-        const leftCategory = getItemCategory(left, categoryById);
-        const rightCategory = getItemCategory(right, categoryById);
-        const leftPrice = getItemEffectivePrice(left, leftCategory);
-        const rightPrice = getItemEffectivePrice(right, rightCategory);
-        let result = 0;
+      if (itemSort.key === "name") {
+        result = left.name.localeCompare(right.name, "vi", {
+          sensitivity: "base",
+        });
+      } else if (itemSort.key === "category") {
+        result = (leftCategory?.name ?? left.categoryId).localeCompare(
+          rightCategory?.name ?? right.categoryId,
+          "vi",
+          { sensitivity: "base" },
+        );
+      } else if (itemSort.key === "price") {
+        result = toComparablePrice(leftPrice) - toComparablePrice(rightPrice);
+      } else {
+        result = serviceStatusLabelMap[left.status].localeCompare(
+          serviceStatusLabelMap[right.status],
+          "vi",
+          { sensitivity: "base" },
+        );
+      }
 
-        if (itemSort.key === "name") {
-          result = left.name.localeCompare(right.name, "vi", {
-            sensitivity: "base",
-          });
-        } else if (itemSort.key === "category") {
-          result = (leftCategory?.name ?? left.categoryId).localeCompare(
-            rightCategory?.name ?? right.categoryId,
-            "vi",
-            { sensitivity: "base" },
-          );
-        } else if (itemSort.key === "price") {
-          result = toComparablePrice(leftPrice) - toComparablePrice(rightPrice);
-        } else {
-          result = serviceStatusLabelMap[left.status].localeCompare(
-            serviceStatusLabelMap[right.status],
-            "vi",
-            { sensitivity: "base" },
-          );
-        }
-
-        return itemSort.direction === "asc" ? result : -result;
-      }),
-    [categoryById, filteredItems, itemSort],
-  );
-  const categoryPageCount = getPageCount(
-    sortedCategories.length,
-    categoryPageSize,
-  );
-  const itemPageCount = getPageCount(sortedItems.length, itemPageSize);
-  const activeCategoryPage = Math.min(categoryPage, categoryPageCount);
-  const activeItemPage = Math.min(itemPage, itemPageCount);
-  const paginatedCategories = useMemo(
-    () => getPageItems(sortedCategories, activeCategoryPage, categoryPageSize),
-    [activeCategoryPage, categoryPageSize, sortedCategories],
-  );
-  const paginatedItems = useMemo(
-    () => getPageItems(sortedItems, activeItemPage, itemPageSize),
-    [activeItemPage, itemPageSize, sortedItems],
-  );
+      return itemSort.direction === "asc" ? result : -result;
+    });
+  }, [activeItemPage, categoryById, itemPageSize, itemSort, items, itemsPageQuery.data?.items]);
 
   const categoryColumns = useMemo<DataTableColumn<HotelServiceCategory>[]>(
     () => [
@@ -675,30 +676,12 @@ export function OwnerServiceCatalogClient({
             </span>
           </button>
         ),
-        cell: (category) => (
-          <div>
-            <p className="font-semibold text-[var(--primary)]">
-              {category.name}
-            </p>
-            <p className="text-sm text-[var(--on-surface-variant)]">
-              {category.description ?? "--"}
-            </p>
-          </div>
-        ),
-      },
-      {
-        key: "telegram",
-        header: "Telegram",
-        cell: (category) =>
-          category.id_group ? (
-            <span className="rounded-full bg-[var(--primary-fixed)] px-2.5 py-1 text-sm font-bold text-[var(--on-primary-fixed-variant)]">
-              {category.id_group}
-            </span>
-          ) : (
-            <span className="text-sm text-[var(--on-surface-variant)]">
-              Tùy chọn
-            </span>
-          ),
+        cell: (category) => canManage ? (
+          <button type="button" onClick={() => setCategoryForm(categoryToForm(category))}
+            className="min-h-11 break-words rounded-md text-left font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2">
+            {category.name}
+          </button>
+        ) : category.name,
       },
       {
         key: "price",
@@ -721,24 +704,6 @@ export function OwnerServiceCatalogClient({
             {formatVnd(category.defaultPrice, category.currency)}
           </span>
         ),
-      },
-      {
-        key: "sortOrder",
-        header: (
-          <button
-            type="button"
-            onClick={() =>
-              setCategorySort((current) => toggleSort(current, "sortOrder"))
-            }
-            className={sortableHeaderClass(categorySort.key === "sortOrder")}
-          >
-            Thứ tự{" "}
-            <span className="text-sm normal-case tracking-normal">
-              {sortIndicator(categorySort, "sortOrder")}
-            </span>
-          </button>
-        ),
-        cell: (category) => category.sortOrder,
       },
       {
         key: "status",
@@ -764,25 +729,6 @@ export function OwnerServiceCatalogClient({
           </span>
         ),
       },
-      ...(canManage
-        ? [
-            {
-              key: "actions",
-              header: "Thao tác",
-              headerClassName: "text-right",
-              className: "text-right",
-              cell: (category: HotelServiceCategory) => (
-                <button
-                  type="button"
-                  onClick={() => setCategoryForm(categoryToForm(category))}
-                  className="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--surface-container-low)]"
-                >
-                  Sửa
-                </button>
-              ),
-            },
-          ]
-        : []),
     ],
     [canManage, categorySort],
   );
@@ -805,14 +751,12 @@ export function OwnerServiceCatalogClient({
             </span>
           </button>
         ),
-        cell: (item) => (
-          <div>
-            <p className="font-semibold text-[var(--primary)]">{item.name}</p>
-            <p className="text-sm text-[var(--on-surface-variant)]">
-              {item.description ?? "--"}
-            </p>
-          </div>
-        ),
+        cell: (item) => canManage ? (
+          <button type="button" onClick={() => setItemForm(itemToForm(item))}
+            className="min-h-11 break-words rounded-md text-left font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2">
+            {item.name}
+          </button>
+        ) : item.name,
       },
       {
         key: "category",
@@ -853,29 +797,13 @@ export function OwnerServiceCatalogClient({
         ),
         cell: (item) => {
           const category = getItemCategory(item, categoryById);
-          const hasOverride =
-            item.priceOverride !== null &&
-            item.priceOverride !== undefined &&
-            item.priceOverride !== "";
           return (
-            <div>
-              <p className="font-semibold">
-                {formatVnd(
-                  getItemEffectivePrice(item, category),
-                  getItemCurrency(item, category),
-                )}
-              </p>
-              <div className="mt-1 flex flex-wrap gap-1">
-                <span
-                  className={`inline-flex rounded-full px-2.5 py-1 text-sm font-bold ${hasOverride ? "bg-[var(--primary-fixed)] text-[var(--on-primary-fixed-variant)]" : "bg-[var(--surface-container-high)] text-[var(--on-surface-variant)]"}`}
-                >
-                  {hasOverride ? "Giá riêng" : "Theo nhóm"}
-                </span>
-                <span className="inline-flex rounded-full bg-[var(--surface-container-high)] px-2.5 py-1 text-sm font-bold text-[var(--on-surface-variant)]">
-                  {formatQuantityRule(item)}
-                </span>
-              </div>
-            </div>
+            <span className="font-semibold tabular-nums whitespace-nowrap">
+              {formatVnd(
+                getItemEffectivePrice(item, category),
+                getItemCurrency(item, category),
+              )}
+            </span>
           );
         },
       },
@@ -902,22 +830,6 @@ export function OwnerServiceCatalogClient({
             {serviceStatusLabelMap[item.status]}
           </span>
         ),
-      },
-      {
-        key: "actions",
-        header: "Thao tác",
-        headerClassName: "text-right",
-        className: "text-right",
-        cell: (item) => canManage ? (
-          <button
-            type="button"
-            disabled={!canManage}
-            onClick={() => setItemForm(itemToForm(item))}
-            className="cursor-pointer rounded-lg px-3 py-2 text-sm font-semibold text-[var(--primary)] transition-colors hover:bg-[var(--surface-container-low)]"
-          >
-            Sửa
-          </button>
-        ) : null,
       },
     ],
     [canManage, categoryById, itemSort],
@@ -1459,13 +1371,12 @@ export function OwnerServiceCatalogClient({
           data={paginatedCategories}
           getRowKey={(category) => category.id}
           emptyMessage="Chưa có nhóm dịch vụ phù hợp."
-          minWidth="900px"
-          onRowClick={canManage ? (category) => setCategoryForm(categoryToForm(category)) : undefined}
+          minWidth="320px"
           footer={
             <PaginationControls
               page={activeCategoryPage}
               pageSize={categoryPageSize}
-              totalItems={sortedCategories.length}
+              totalItems={serverCategoriesTotal}
               onPageChange={setCategoryPage}
               onPageSizeChange={(nextPageSize) => {
                 setCategoryPageSize(nextPageSize);
@@ -1480,13 +1391,12 @@ export function OwnerServiceCatalogClient({
           data={paginatedItems}
           getRowKey={(item) => item.id}
           emptyMessage="Chưa có dịch vụ phù hợp."
-          minWidth="860px"
-          onRowClick={canManage ? (item) => setItemForm(itemToForm(item)) : undefined}
+          minWidth="390px"
           footer={
             <PaginationControls
               page={activeItemPage}
               pageSize={itemPageSize}
-              totalItems={sortedItems.length}
+              totalItems={serverItemsTotal}
               onPageChange={setItemPage}
               onPageSizeChange={(nextPageSize) => {
                 setItemPageSize(nextPageSize);
@@ -1507,7 +1417,7 @@ export function OwnerServiceCatalogClient({
             <h2 className="mb-5 text-2xl font-semibold text-[var(--primary)] text-balance">
               {categoryForm.id ? "Sửa nhóm dịch vụ" : "Tạo nhóm dịch vụ"}
             </h2>
-            
+
             {/* Core Fields */}
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-1.5 md:col-span-2">
@@ -1803,7 +1713,7 @@ export function OwnerServiceCatalogClient({
             <h2 className="mb-5 text-2xl font-semibold text-[var(--primary)] text-balance">
               {itemForm.id ? "Sửa dịch vụ" : "Tạo dịch vụ"}
             </h2>
-            
+
             {/* Core Fields */}
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-1.5">

@@ -38,6 +38,7 @@ import type {
   CreateRoomBodyInput,
   CreateRoomsBodyInput,
   CreateStayBodyInput,
+  HotelDeparturesQueryInput,
   ListRoomsQueryInput,
   QrReasonBodyInput,
   UpdateRoomBodyInput,
@@ -349,6 +350,13 @@ export class HotelRoomsService {
     if (query.type) {
       where.type = { equals: query.type.trim(), mode: "insensitive" };
     }
+    if (query.roomTypeId) {
+      where.roomTypeId = query.roomTypeId;
+    }
+    if (query.qrStatus) {
+      const roomIds = await this.hotelRoomsRepository.findRoomIdsByLatestQrStatus(hotelId, query.qrStatus);
+      conditions.push({ id: { in: roomIds } });
+    }
 
     if (query.vipOnly) {
       conditions.push({
@@ -519,7 +527,12 @@ export class HotelRoomsService {
           timezone: scope.hotel?.timezone,
           ...(query.status ? { filterStatus: query.status } : {}),
         })
-      : await this.hotelRoomsRepository.listRooms(where, (page - 1) * limit, limit);
+      : query.sortBy
+        ? await this.hotelRoomsRepository.listRooms(where, (page - 1) * limit, limit, {
+            sortBy: query.sortBy,
+            sortDirection: query.sortDirection,
+          })
+        : await this.hotelRoomsRepository.listRooms(where, (page - 1) * limit, limit);
     const actor = await this.hotelAccessService.loadActorContext(actorUserId, activeRoleId);
     const permissions = actor.permissions ?? new Set<string>();
     const canViewStayContext = [
@@ -1061,6 +1074,44 @@ export class HotelRoomsService {
     });
 
     return this.toStayData(stay);
+  }
+
+  async listDepartures(actorUserId: string, activeRoleId: string, hotelId: string, query: HotelDeparturesQueryInput) {
+    await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const allowedRoomIds = scope.allowedRoomId
+      ? [scope.allowedRoomId]
+      : scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE" ? [] : null);
+    const { start, end } = getDayBounds(query.date);
+    const { total, items } = await this.hotelRoomsRepository.findDailyMovementsByHotel(hotelId, {
+      kind: "DEPARTURE", start, end, allowedRoomIds,
+      page: query.page, limit: query.limit, q: query.q, includeOverdue: true, departureStatus: query.status,
+    });
+    return {
+      total, page: query.page, limit: query.limit,
+      items: items.map((item) => ({
+        id: item.stayId,
+        roomId: item.roomId,
+        roomNumber: item.roomNumber,
+        guestDisplayName: item.guestDisplayName,
+        plannedCheckOutAt: item.plannedCheckOutAt,
+        checkedOutAt: item.checkedOutAt,
+        status: item.checkedOutAt ? "CHECKED_OUT" : item.plannedCheckOutAt && item.plannedCheckOutAt < start ? "OVERDUE" : "DUE_TODAY",
+      })),
+    };
+  }
+
+  async getDepartureRoom(actorUserId: string, activeRoleId: string, hotelId: string, stayId: string) {
+    await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    const stay = await this.hotelRoomsRepository.findStayInHotel(hotelId, stayId);
+    if (!stay) throw new NotFoundException("Không tìm thấy lượt lưu trú");
+    await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, stay.roomId);
+    const room = await this.hotelRoomsRepository.findRoomInHotel(hotelId, stay.roomId);
+    if (!room) throw new NotFoundException("Không tìm thấy phòng");
+    return {
+      id: room.id, roomNumber: room.roomNumber, type: room.type, floor: room.floor,
+      status: room.status, price: room.price, activeStay: this.toStayData(stay),
+    };
   }
 
   async checkInStay(actorUserId: string, activeRoleId: string, hotelId: string, stayId: string) {

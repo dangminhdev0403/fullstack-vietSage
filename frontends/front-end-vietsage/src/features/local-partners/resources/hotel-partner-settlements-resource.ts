@@ -1,4 +1,5 @@
 import { createResource, defineMutation, defineQuery } from "@dangminhdev04032005/query-resource";
+import type { MarketplaceSettlementPageQuery } from "@/features/marketplace/types/marketplace-contract";
 import { hotelPartnerSettlementsRepository as repository } from "../repositories/hotel-partner-settlements-repository";
 
 type Scope = { hotelId: string };
@@ -14,8 +15,8 @@ export const hotelPartnerSettlementsResource = createResource<Scope>()({
   scopeKey: ({ hotelId }) => ["hotel", hotelId],
   queries: {
     list: defineQuery({
-      inputKey: (_input: undefined) => [],
-      queryFn: ({ scope, signal }) => repository.list(scope.hotelId, signal),
+      inputKey: (input: MarketplaceSettlementPageQuery) => [input],
+      queryFn: ({ scope, input, signal }) => repository.list(scope.hotelId, input, signal),
       defaults,
     }),
     revenue: defineQuery({

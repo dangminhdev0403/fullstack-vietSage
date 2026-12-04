@@ -1019,6 +1019,113 @@ export class ReservationsRepository {
     });
   }
 
+  async listArrivalGroups(input: {
+    hotelId: string;
+    roomId?: string;
+    roomIds?: string[];
+    from?: Date;
+    to?: Date;
+    q?: string;
+    groupStatus?: "ready" | "partial" | "completed";
+    skip: number;
+    take: number;
+  }) {
+    const unrestricted = input.roomId === undefined && input.roomIds === undefined;
+    const q = input.q?.trim().toLowerCase();
+    const scopedRoom = input.roomId ? Prisma.sql`AND r."roomId" = ${input.roomId}` : Prisma.empty;
+    const scopedRooms = input.roomIds === undefined ? Prisma.empty : input.roomIds.length
+      ? Prisma.sql`AND r."roomId" IN (${Prisma.join(input.roomIds)})`
+      : Prisma.sql`AND FALSE`;
+    const from = input.from ? Prisma.sql`AND r."plannedCheckInAt" >= ${input.from}` : Prisma.empty;
+    const to = input.to ? Prisma.sql`AND r."plannedCheckInAt" < ${input.to}` : Prisma.empty;
+    const searchRoom = q
+      ? Prisma.sql`LEFT JOIN "Room" room ON room.id = r."roomId" AND room."hotelId" = r."hotelId"`
+      : Prisma.empty;
+    const search = q ? Prisma.sql`AND (
+      strpos(lower(r."groupCode"), ${q}) > 0 OR
+      strpos(lower(r."guestDisplayName"), ${q}) > 0 OR
+      strpos(lower(r."reservationCode"), ${q}) > 0 OR
+      strpos(lower(coalesce(r."guestPhone", '')), ${q}) > 0 OR
+      strpos(lower(coalesce(room."roomNumber", '')), ${q}) > 0 OR
+      strpos(lower(coalesce(g."leadGuestName", '')), ${q}) > 0
+    )` : Prisma.empty;
+    const checkedInFilter = Prisma.sql`r.status = 'CHECKED_IN' AND (s.id IS NULL OR s."checkedOutAt" IS NULL)`;
+    const groupStatusHaving =
+      input.groupStatus === "completed"
+        ? Prisma.sql`count(*) = count(*) FILTER (WHERE ${checkedInFilter})`
+        : input.groupStatus === "partial"
+          ? Prisma.sql`count(*) FILTER (WHERE ${checkedInFilter}) BETWEEN 1 AND count(*) - 1`
+          : Prisma.sql`count(*) FILTER (WHERE ${checkedInFilter}) = 0 AND count(*) FILTER (WHERE r.status IN ('CONFIRMED', 'ARRIVAL_READY')) > 0`;
+    const eligibilityCte = input.groupStatus
+      ? Prisma.sql`,
+      eligible_groups AS (
+        SELECT r."groupCode"
+        FROM visible_reservations r
+        JOIN matching_groups m ON m."groupCode" = r."groupCode"
+        LEFT JOIN "GuestStay" s ON s."reservationId" = r.id AND s."hotelId" = r."hotelId"
+        GROUP BY r."groupCode"
+        HAVING ${groupStatusHaving}
+      )`
+      : Prisma.empty;
+    const eligibleWhere = input.groupStatus
+      ? Prisma.sql`WHERE "groupCode" IN (SELECT "groupCode" FROM eligible_groups)`
+      : Prisma.empty;
+
+    return this.prisma.$queryRaw<Array<{
+      total: number;
+      groupCode: string | null;
+      leadGuestName: string;
+      totalRooms: number;
+      arrivingRooms: number;
+      checkedInRooms: number;
+      unassignedRoomCount: number;
+      earliestCheckInAt: Date;
+      latestCheckOutAt: Date;
+    }>>`
+      WITH visible_reservations AS (
+        SELECT r.id, r."groupCode", r."reservationCode", r."guestDisplayName", r."guestPhone",
+               r."plannedCheckInAt", r."plannedCheckOutAt", r."roomId", r.status, r."hotelId"
+        FROM "Reservation" r
+        WHERE r."hotelId" = ${input.hotelId} AND r."groupCode" IS NOT NULL
+          AND r."groupCode" <> '' ${scopedRoom} ${scopedRooms}
+      ),
+      matching_groups AS (
+        SELECT r."groupCode", min(r."plannedCheckInAt") AS "matchDate"
+        FROM visible_reservations r
+        LEFT JOIN "ReservationGroup" g ON ${unrestricted}
+          AND g."hotelId" = r."hotelId" AND g."groupCode" = r."groupCode"
+        ${searchRoom}
+        WHERE TRUE ${from} ${to} ${search}
+        GROUP BY r."groupCode"
+      )${eligibilityCte},
+      group_page AS (
+        SELECT "groupCode", "matchDate" FROM matching_groups
+        ${eligibleWhere}
+        ORDER BY "matchDate", "groupCode" OFFSET ${input.skip} LIMIT ${input.take}
+      ),
+      summaries AS (
+        SELECT p."groupCode", p."matchDate",
+               coalesce(max(g."leadGuestName"), (array_agg(r."guestDisplayName"
+                 ORDER BY r."plannedCheckInAt", r."reservationCode", r.id))[1]) AS "leadGuestName",
+               count(*)::int AS "totalRooms",
+               (count(*) FILTER (WHERE r.status IN ('CONFIRMED', 'ARRIVAL_READY')))::int AS "arrivingRooms",
+               (count(*) FILTER (WHERE r.status = 'CHECKED_IN'
+                 AND (s.id IS NULL OR s."checkedOutAt" IS NULL)))::int AS "checkedInRooms",
+               (count(*) FILTER (WHERE r."roomId" IS NULL AND r.status IN ('CONFIRMED', 'ARRIVAL_READY')))::int AS "unassignedRoomCount",
+               min(r."plannedCheckInAt") AS "earliestCheckInAt",
+               max(r."plannedCheckOutAt") AS "latestCheckOutAt"
+        FROM group_page p
+        JOIN visible_reservations r ON r."groupCode" = p."groupCode"
+        LEFT JOIN "ReservationGroup" g ON ${unrestricted}
+          AND g."hotelId" = r."hotelId" AND g."groupCode" = r."groupCode"
+        LEFT JOIN "GuestStay" s ON s."reservationId" = r.id AND s."hotelId" = r."hotelId"
+        GROUP BY p."groupCode", p."matchDate"
+      )
+      SELECT counts.total, summaries.* FROM (SELECT count(*)::int AS total FROM matching_groups ${eligibleWhere}) counts
+      LEFT JOIN summaries ON TRUE ORDER BY summaries."matchDate", summaries."groupCode"
+    `;
+  }
+
   async listArrivals(input: {
     hotelId: string;
     from?: Date;
@@ -1029,11 +1136,22 @@ export class ReservationsRepository {
     roomIds?: string[];
     q?: string;
     view?: "bookings" | "individual-bookings" | "group-bookings";
+    arrivalStatus?: "assigned" | "unassigned" | "checked_in";
   }) {
     const q = input.q?.trim();
+    const reservationStatusFilter: Prisma.ReservationWhereInput =
+      input.arrivalStatus === "checked_in"
+        ? { status: ReservationStatus.CHECKED_IN }
+        : input.arrivalStatus === "assigned" || input.arrivalStatus === "unassigned"
+          ? { status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY] } }
+          : input.view
+            ? {}
+            : { status: { in: ACTIVE_RESERVATION_STATUSES } };
     const where: Prisma.ReservationWhereInput = {
       hotelId: input.hotelId,
-      ...(input.view ? {} : { status: { in: ACTIVE_RESERVATION_STATUSES } }),
+      ...reservationStatusFilter,
+      ...(input.arrivalStatus === "assigned" ? { AND: [{ roomId: { not: null } }] } : {}),
+      ...(input.arrivalStatus === "unassigned" ? { AND: [{ roomId: null }] } : {}),
       ...(input.view === "group-bookings"
         ? { groupCode: { not: null } }
         : input.view === "individual-bookings"

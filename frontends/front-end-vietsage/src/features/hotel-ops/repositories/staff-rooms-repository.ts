@@ -4,6 +4,7 @@ import type {
   BulkReservationResult,
   GroupConfirmationData,
   HotelArrival,
+  HotelArrivalGroup,
   HotelOpsPage,
   HotelRoomSummary,
   HotelStaySummary,
@@ -20,6 +21,7 @@ import type {
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 import type {
   BillingPage,
+  CashMovementsQuery,
   CashMovementsResponse,
   FolioItem,
   FolioListItem,
@@ -29,6 +31,7 @@ import type {
 import { generateReceivableCollectionIdempotencyKey } from "@/features/billing/utils/idempotency";
 
 export type StaffRoomsListInput = Readonly<{
+  roomTypeId?: string;
   page?: number;
   limit?: number;
   q?: string;
@@ -206,6 +209,11 @@ export type ListReceivablesQuery = {
   groupCode?: string;
   page?: number;
   limit?: number;
+  includeCollections?: boolean;
+};
+
+export type ReceivablesPage = HotelOpsPage<ReceivableItem> & {
+  summary?: { original: number; paid: number; outstanding: number; openCount: number };
 };
 
 export type TransferStayToReceivableInput = {
@@ -357,6 +365,7 @@ export const staffRoomsRepository = {
       params.set("zone", input.zone.trim());
     if (input?.type && input.type !== "all")
       params.set("type", input.type.trim());
+    if (input?.roomTypeId) params.set("roomTypeId", input.roomTypeId);
     if (input?.vipOnly) params.set("vipOnly", "true");
     if (input?.businessDate) params.set("businessDate", input.businessDate);
 
@@ -752,12 +761,34 @@ export const staffRoomsRepository = {
     return response.data;
   },
 
+  async listDepartures(
+    hotelId: string,
+    input: import("../types/hotel-ops-contract").ListStayDeparturesQuery,
+    signal?: AbortSignal,
+  ) {
+    const params = new URLSearchParams({
+      date: input.date, page: String(input.page ?? 1), limit: String(input.limit ?? 20),
+      ...(input.q?.trim() ? { q: input.q.trim() } : {}),
+      ...(input.status ? { status: input.status } : {}),
+    });
+    return (await requestInternalApiEnvelope<HotelOpsPage<import("../types/hotel-ops-contract").StayDeparture>>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/stay-departures?${params}`, { method: "GET", signal },
+    )).data;
+  },
+
+  async getDepartureRoom(hotelId: string, stayId: string, signal?: AbortSignal) {
+    return (await requestInternalApiEnvelope<HotelRoomSummary>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/stay-departures/${encodeURIComponent(stayId)}/room`, { method: "GET", signal },
+    )).data;
+  },
+
   async listArrivals(
     hotelId: string,
     input: {
       from?: string;
       to?: string;
       includeOverdue?: boolean;
+      arrivalStatus?: "assigned" | "unassigned" | "checked_in";
       q?: string;
       limit?: number;
       page?: number;
@@ -770,10 +801,38 @@ export const staffRoomsRepository = {
       ...(input.to ? { to: input.to } : {}),
       ...(input.from ? { from: input.from } : {}),
       ...(input.includeOverdue ? { includeOverdue: "true" } : {}),
+      ...(input.arrivalStatus ? { arrivalStatus: input.arrivalStatus } : {}),
       ...(input.q?.trim() ? { q: input.q.trim() } : {}),
     });
     const response = await requestInternalApiEnvelope<HotelOpsPage<HotelArrival>>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/arrivals?${params}`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async listArrivalGroups(
+    hotelId: string,
+    input: {
+      from?: string;
+      to?: string;
+      groupStatus?: "ready" | "partial" | "completed";
+      q?: string;
+      limit?: number;
+      page?: number;
+    },
+    signal?: AbortSignal,
+  ): Promise<HotelOpsPage<HotelArrivalGroup>> {
+    const params = new URLSearchParams({
+      limit: String(input.limit ?? 20),
+      ...(input.page ? { page: String(input.page) } : {}),
+      ...(input.to ? { to: input.to } : {}),
+      ...(input.from ? { from: input.from } : {}),
+      ...(input.groupStatus ? { groupStatus: input.groupStatus } : {}),
+      ...(input.q?.trim() ? { q: input.q.trim() } : {}),
+    });
+    const response = await requestInternalApiEnvelope<HotelOpsPage<HotelArrivalGroup>>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/arrival-groups?${params}`,
       { method: "GET", signal },
     );
     return response.data;
@@ -888,7 +947,7 @@ export const staffRoomsRepository = {
     hotelId: string,
     query?: ListReceivablesQuery,
     signal?: AbortSignal,
-  ): Promise<HotelOpsPage<ReceivableItem>> {
+  ): Promise<ReceivablesPage> {
     const params = new URLSearchParams();
     if (query?.status) params.set("status", query.status);
     if (query?.debtorType) params.set("debtorType", query.debtorType);
@@ -896,12 +955,13 @@ export const staffRoomsRepository = {
     if (query?.stayId) params.set("stayId", query.stayId);
     if (query?.reservationId) params.set("reservationId", query.reservationId);
     if (query?.groupCode) params.set("groupCode", query.groupCode);
+    if (query?.includeCollections === false) params.set("includeCollections", "false");
     if (query?.page) params.set("page", String(query.page));
     if (query?.limit) params.set("limit", String(query.limit));
 
     const qs = params.toString();
     const response = await requestInternalApiEnvelope<
-      HotelOpsPage<ReceivableItem> | ReceivableItem[]
+      ReceivablesPage | ReceivableItem[]
     >(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/receivables${qs ? `?${qs}` : ""}`,
       { method: "GET", signal },
@@ -914,6 +974,14 @@ export const staffRoomsRepository = {
         limit: response.data.length || 50,
       };
     }
+    return response.data;
+  },
+
+  async getReceivable(hotelId: string, id: string, signal?: AbortSignal): Promise<ReceivableItem> {
+    const response = await requestInternalApiEnvelope<ReceivableItem>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/receivables/${encodeURIComponent(id)}`,
+      { method: "GET", signal },
+    );
     return response.data;
   },
 
@@ -1018,7 +1086,7 @@ export const staffRoomsRepository = {
 
   async getCashMovements(
     hotelId: string,
-    query?: { from?: string; to?: string; paymentMethod?: string; destinationAccount?: string; movementType?: string; q?: string },
+    query?: CashMovementsQuery,
     signal?: AbortSignal,
   ): Promise<CashMovementsResponse> {
     const params = new URLSearchParams();
@@ -1027,6 +1095,8 @@ export const staffRoomsRepository = {
     if (query?.paymentMethod) params.set("paymentMethod", query.paymentMethod);
     if (query?.destinationAccount) params.set("destinationAccount", query.destinationAccount);
     if (query?.movementType) params.set("movementType", query.movementType);
+    if (query?.page) params.set("page", String(query.page));
+    if (query?.pageSize) params.set("pageSize", String(query.pageSize));
     if (query?.q?.trim()) params.set("q", query.q.trim());
 
     const queryStr = params.toString() ? `?${params.toString()}` : "";

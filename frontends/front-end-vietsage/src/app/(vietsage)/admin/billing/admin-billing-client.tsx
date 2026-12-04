@@ -1,76 +1,32 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert, showWarningAlert } from "@/libs/swal";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
-import { runtimeConsole } from "@/core/logging/runtime-console";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { DebtStatementModal } from "@/app/(vietsage)/_components/debt-statement-modal";
 import { localMateAdminRepository } from "@/features/localmate-admin/repository";
+import { localMateAdminResource } from "@/features/localmate-admin/resource";
 
-type Period = {
-  id: string;
-  contractId?: string;
-  periodStart: string;
-  periodEnd: string;
-  status: "DRAFT" | "FINALIZED" | "VOID";
-  total: number;
-  dueAt?: string;
-  settledAmount?: number;
-  outstandingAmount?: number;
-  paymentState?: "UNPAID" | "PARTIALLY_PAID" | "PAID";
-  isOverdue?: boolean;
-  debtNoticeCount?: number;
-  debtNoticeSentAt?: string | null;
-  contract?: {
-    id: string;
-    hotelId: string;
-    hotel?: { id: string; name: string; code: string };
-    revisions?: Array<{
-      pricingModel: "FIXED" | "PERCENTAGE";
-      roomDayUnitPrice: number;
-      currency: string;
-    }>;
-  };
-  billableDaysCount?: number;
-};
+import { ADMIN_BILLING_PAGE_SIZE, type Contract, type Period } from "@/features/billing/repositories/admin-saas-billing-repository";
+import { adminSaasBillingResource } from "@/features/billing/resources/admin-saas-billing-resource";
+import { useQuery } from "@tanstack/react-query";
 
-type Contract = {
-  id: string;
-  hotelId: string;
-  status: "ACTIVE" | "SUSPENDED" | "TERMINATED";
-  onboardedAt: string;
-  billingStartedAt: string;
-  hotel: { id: string; name: string; code: string };
-  revisions: Array<{
-    id: string;
-    roomDayUnitPrice: number;
-    pricingModel: "FIXED" | "PERCENTAGE";
-    currency: string;
-    starTierSnapshot: number;
-    effectiveFrom?: string;
-  }>;
-  periods: Period[];
-};
+const billing = adminSaasBillingResource.bind({});
+const localMatePricing = localMateAdminResource.bind({}).queries.pricingConfig;
 
-type Summary = {
-  activeContracts: number;
-  finalizedPeriods: number;
-  finalizedAmount: number;
-  collectedAmount: number;
-  outstandingAmount: number;
-  unpaidPeriodCount: number;
-  overduePeriodCount: number;
-  overdueAmount: number;
-  duePeriods: Period[];
-};
-
-type HotelOption = {
-  id: string;
-  name: string;
-  code?: string;
-};
+function BillingPager({ page, total, setPage }: { page: number; total: number; setPage: (page: number) => void }) {
+  const pages = Math.max(1, Math.ceil(total / ADMIN_BILLING_PAGE_SIZE));
+  if (pages === 1 && page === 1) return null;
+  return (
+    <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-end gap-2 border-t px-3 py-2 text-sm">
+      <span>{total} kết quả · Trang {page}/{pages}</span>
+      <button type="button" className="min-h-11 rounded-lg border px-3 disabled:opacity-40" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</button>
+      <button type="button" className="min-h-11 rounded-lg border px-3 disabled:opacity-40" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sau</button>
+    </nav>
+  );
+}
 
 function getMonthString(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -95,12 +51,9 @@ export function AdminBillingClient({
 }: {
   activeView?: "invoices" | "finalize" | "contracts" | "localmate";
 } = {}) {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [contracts, setContracts] = useState<Contract[]>([]);
-  const [allPeriods, setAllPeriods] = useState<Period[]>([]);
-  const [hotels, setHotels] = useState<HotelOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [finalizePage, setFinalizePage] = useState(1);
+  const [contractPage, setContractPage] = useState(1);
 
   const searchParams = useSearchParams();
   const rawTabParam = searchParams?.get("tab");
@@ -123,8 +76,13 @@ export function AdminBillingClient({
   }
 
   // LocalMate Platform Fee Configuration State
-  const [localMateFeeRate, setLocalMateFeeRate] = useState<number>(15);
-  const [localMateFeeInput, setLocalMateFeeInput] = useState<number>(15);
+  const [localMateFeeDraft, setLocalMateFeeInput] = useState<number | null>(null);
+  const localMatePricingQuery = useQuery({
+    ...localMatePricing.options(undefined as never),
+    enabled: activeTab === "localmate",
+  });
+  const localMateFeeRate = Number(localMatePricingQuery.data?.localMatePlatformFeeRate ?? 15);
+  const localMateFeeInput = localMateFeeDraft ?? localMateFeeRate;
   const [isSavingLocalMateFee, setIsSavingLocalMateFee] = useState<boolean>(false);
   const [simTourPrice, setSimTourPrice] = useState<number>(1000000);
 
@@ -182,13 +140,12 @@ export function AdminBillingClient({
 
     setIsSavingLocalMateFee(true);
     try {
-      const res = await localMateAdminRepository.updatePricingConfig(localMateFeeInput);
-      const updatedRate = Number(res?.localMatePlatformFeeRate ?? localMateFeeInput);
-      setLocalMateFeeRate(updatedRate);
-      setLocalMateFeeInput(updatedRate);
+      const updated = await localMateAdminRepository.updatePricingConfig(localMateFeeInput);
+      await localMatePricingQuery.refetch();
+      setLocalMateFeeInput(null);
       await showSuccessAlert(
         "Cập nhật thành công",
-        `Đã lưu mức phí VietSage thu LocalMate là ${updatedRate}%. Tỷ lệ mới sẽ tự động áp dụng cho các tour và booking tiếp theo.`,
+        `Đã lưu mức phí VietSage thu LocalMate là ${updated.localMatePlatformFeeRate}%.`,
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể cập nhật biểu phí LocalMate.";
@@ -255,185 +212,69 @@ export function AdminBillingClient({
 
   // Modal: Debt Statement & Detail Period
   const [statementPeriodId, setStatementPeriodId] = useState<string | null>(null);
-  const [selectedDetailPeriod, setSelectedDetailPeriod] = useState<Period | null>(null);
+  const [selectedDetailId, setSelectedDetailId] = useState<string | null>(null);
   const [issuingNoticeId, setIssuingNoticeId] = useState<string | null>(null);
 
-  const refreshData = async () => {
-    setLoadError(null);
-    try {
-      const [sumRes, contractsRes, hotelsRes, periodsRes, localMatePricingRes] = await Promise.all([
-        requestInternalApiEnvelope<Summary>(
-          "/api/admin/platform-billing/dashboard/summary",
-          { method: "GET" },
-        ),
-        requestInternalApiEnvelope<Contract[]>(
-          "/api/admin/platform-billing/contracts",
-          { method: "GET" },
-        ),
-        requestInternalApiEnvelope<{ items?: HotelOption[] }>(
-          "/api/admin/hotels?limit=100",
-          { method: "GET" },
-        ),
-        requestInternalApiEnvelope<Period[]>(
-          "/api/admin/platform-billing/periods?limit=100",
-          { method: "GET" },
-        ).catch(() => ({ data: [] as Period[] })),
-        localMateAdminRepository
-          .pricingConfig()
-          .catch(() => ({ localMatePlatformFeeRate: 15 })),
-      ]);
-
-      if (sumRes.data) setSummary(sumRes.data);
-      if (contractsRes.data) setContracts(contractsRes.data);
-      if (hotelsRes.data?.items) setHotels(hotelsRes.data.items);
-      if (localMatePricingRes?.localMatePlatformFeeRate != null) {
-        const rate = Number(localMatePricingRes.localMatePlatformFeeRate);
-        setLocalMateFeeRate(rate);
-        setLocalMateFeeInput(rate);
-      }
-
-      if (periodsRes?.data && Array.isArray(periodsRes.data) && periodsRes.data.length > 0) {
-        setAllPeriods(periodsRes.data);
-      } else if (contractsRes.data) {
-        const aggregated: Period[] = [];
-        for (const c of contractsRes.data) {
-          if (c.periods && c.periods.length > 0) {
-            for (const p of c.periods) {
-              aggregated.push({
-                ...p,
-                contract: {
-                  id: c.id,
-                  hotelId: c.hotelId,
-                  hotel: c.hotel,
-                  revisions: c.revisions,
-                },
-              });
-            }
-          }
-        }
-        aggregated.sort((a, b) => new Date(b.periodStart).getTime() - new Date(a.periodStart).getTime());
-        setAllPeriods(aggregated);
-      }
-    } catch (err) {
-      runtimeConsole.error(err);
-      setLoadError("Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại.");
-    }
-  };
-
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   useEffect(() => {
-    let ignore = false;
-    async function loadData() {
-      setLoading(true);
-      setLoadError(null);
-      try {
-        const [sumRes, contractsRes, hotelsRes, periodsRes] = await Promise.all([
-          requestInternalApiEnvelope<Summary>(
-            "/api/admin/platform-billing/dashboard/summary",
-            { method: "GET" },
-          ),
-          requestInternalApiEnvelope<Contract[]>(
-            "/api/admin/platform-billing/contracts",
-            { method: "GET" },
-          ),
-          requestInternalApiEnvelope<{ items?: HotelOption[] }>(
-            "/api/admin/hotels?limit=100",
-            { method: "GET" },
-          ),
-          requestInternalApiEnvelope<Period[]>(
-            "/api/admin/platform-billing/periods?limit=100",
-            { method: "GET" },
-          ).catch(() => ({ data: [] as Period[] })),
-        ]);
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-        if (!ignore) {
-          if (sumRes.data) setSummary(sumRes.data);
-          if (contractsRes.data) setContracts(contractsRes.data);
-          if (hotelsRes.data?.items) setHotels(hotelsRes.data.items);
+  const summaryQuery = useQuery(billing.queries.summary.options(undefined as never));
+  const periodsQuery = useQuery({
+    ...billing.queries.periods.options({
+      page: invoicePage,
+      search: debouncedSearch || undefined,
+      ...(monthFilter === "ALL" ? {} : getMonthRange(monthFilter)),
+      unpaidOnly: statusFilter === "UNPAID" || undefined,
+      isOverdue: statusFilter === "OVERDUE" || undefined,
+      paymentState: statusFilter === "PAID" ? "PAID" : undefined,
+    }),
+    enabled: activeTab === "invoices",
+  });
+  const contractListQuery = useQuery({
+    ...billing.queries.contracts.options(
+      activeTab === "finalize"
+        ? { page: finalizePage, status: "ACTIVE", periodStart: finalizeMonth + "-01" }
+        : { page: contractPage },
+    ),
+    enabled: activeTab === "contracts" || activeTab === "finalize",
+  });
+  const periodDetailQuery = useQuery({
+    ...billing.queries.period.options(selectedDetailId ?? ""),
+    enabled: selectedDetailId !== null,
+  });
+  const hotelsQuery = useQuery({
+    ...billing.queries.hotels.options(undefined as never),
+    enabled: showCreateModal,
+  });
+  const contractHotelsQuery = useQuery({
+    ...billing.queries.contractHotels.options(undefined as never),
+    enabled: showCreateModal,
+  });
 
-          if (periodsRes?.data && Array.isArray(periodsRes.data) && periodsRes.data.length > 0) {
-            setAllPeriods(periodsRes.data);
-          } else if (contractsRes.data) {
-            const aggregated: Period[] = [];
-            for (const c of contractsRes.data) {
-              if (c.periods && c.periods.length > 0) {
-                for (const p of c.periods) {
-                  aggregated.push({
-                    ...p,
-                    contract: {
-                      id: c.id,
-                      hotelId: c.hotelId,
-                      hotel: c.hotel,
-                      revisions: c.revisions,
-                    },
-                  });
-                }
-              }
-            }
-            aggregated.sort((a, b) => new Date(b.periodStart).getTime() - new Date(a.periodStart).getTime());
-            setAllPeriods(aggregated);
-          }
-        }
-      } catch (err) {
-        runtimeConsole.error(err);
-        if (!ignore) {
-          setLoadError("Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại.");
-        }
-      } finally {
-        if (!ignore) setLoading(false);
-      }
-    }
-    void loadData();
-    return () => {
-      ignore = true;
-    };
-  }, []);
+  const summary = summaryQuery.data ?? null;
+  const filteredPeriods = periodsQuery.data?.items ?? [];
+  const contracts = contractListQuery.data?.items ?? [];
+  const activeContractCount = summary?.activeContracts ?? 0;
+  const selectedDetailPeriod = periodDetailQuery.data ?? null;
+  const hotels = hotelsQuery.data?.items ?? [];
+  const activeHotelIds = new Set((contractHotelsQuery.data ?? []).map(({ hotelId }) => hotelId));
+  const tableQuery = activeTab === "invoices" ? periodsQuery : contractListQuery;
+  const listError = activeTab !== "localmate" && tableQuery.isError;
+  const loadError = summaryQuery.isError || listError || (activeTab === "localmate" && localMatePricingQuery.isError)
+    ? "Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại."
+    : null;
 
-  // Filtered periods for Tab 1 (Actionable Invoices List)
-  const filteredPeriods = useMemo(() => {
-    return allPeriods.filter((p) => {
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const hotelName = p.contract?.hotel?.name?.toLowerCase() || "";
-        const hotelCode = p.contract?.hotel?.code?.toLowerCase() || "";
-        if (!hotelName.includes(query) && !hotelCode.includes(query)) {
-          return false;
-        }
-      }
-
-      if (statusFilter === "UNPAID") {
-        if (p.paymentState === "PAID") return false;
-      } else if (statusFilter === "OVERDUE") {
-        if (!p.isOverdue) return false;
-      } else if (statusFilter === "PAID") {
-        if (p.paymentState !== "PAID") return false;
-      }
-
-      if (monthFilter !== "ALL") {
-        const pMonth = p.periodStart.substring(0, 7);
-        if (pMonth !== monthFilter) return false;
-      }
-
-      return true;
-    });
-  }, [allPeriods, searchQuery, statusFilter, monthFilter]);
-
-  const availableMonths = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of allPeriods) {
-      if (p.periodStart) {
-        set.add(p.periodStart.substring(0, 7));
-      }
-    }
-    return Array.from(set).sort().reverse();
-  }, [allPeriods]);
-
-  const activeContracts = useMemo(() => {
-    return contracts.filter((c) => c.status === "ACTIVE");
-  }, [contracts]);
-
-  const activeHotelIds = useMemo(() => {
-    return new Set(activeContracts.map((c) => c.hotelId));
-  }, [activeContracts]);
+  async function refreshData() {
+    await Promise.all([
+      summaryQuery.refetch(),
+      ...(activeTab === "localmate" ? [localMatePricingQuery.refetch()] : [tableQuery.refetch()]),
+      ...(selectedDetailId ? [periodDetailQuery.refetch()] : []),
+      ...(showCreateModal ? [hotelsQuery.refetch(), contractHotelsQuery.refetch()] : []),
+    ]);
+  }
 
   // Settlement Handlers
   const openSettlementModal = (period: Period) => {
@@ -546,7 +387,7 @@ export function AdminBillingClient({
 
     const result = await showConfirmDialog({
       title: `Chốt kỳ Tháng ${m}/${y}?`,
-      text: `Hệ thống sẽ chốt doanh thu và tạo hóa đơn cho tất cả ${activeContracts.length} khách sạn đang hoạt động trong kỳ từ ${periodStart} đến ${periodEnd}.`,
+      text: `Hệ thống sẽ chốt doanh thu và tạo hóa đơn cho tất cả ${activeContractCount} khách sạn đang hoạt động trong kỳ từ ${periodStart} đến ${periodEnd}.`,
       icon: "question",
       confirmText: "Xác nhận chốt kỳ",
       cancelText: "Hủy",
@@ -563,7 +404,7 @@ export function AdminBillingClient({
         body: { periodStart, periodEnd },
       });
 
-      const count = res.data?.finalizedCount ?? activeContracts.length;
+      const count = res.data?.finalizedCount ?? 0;
       await showSuccessAlert(
         "Chốt kỳ thành công",
         `Đã chốt hóa đơn kỳ Tháng ${m}/${y} cho ${count} khách sạn đối tác.`,
@@ -1019,7 +860,7 @@ export function AdminBillingClient({
                   : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
               }`}
             >
-              {allPeriods.length}
+              {summary?.finalizedPeriods ?? "—"}
             </span>
           </button>
 
@@ -1099,14 +940,14 @@ export function AdminBillingClient({
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => { setInvoicePage(1); setSearchQuery(e.target.value); }}
                 placeholder="Tìm khách sạn theo tên hoặc mã..."
                 className="w-full rounded-xl border border-slate-300 pl-10 pr-4 py-2.5 text-sm font-medium text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => { setInvoicePage(1); setSearchQuery(""); }}
                   className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
                 >
                   <VsIcon name="cancel" className="text-base" />
@@ -1117,81 +958,71 @@ export function AdminBillingClient({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setStatusFilter("ALL")}
+                onClick={() => { setInvoicePage(1); setStatusFilter("ALL"); }}
                 className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
                   statusFilter === "ALL"
                     ? "bg-primary text-on-primary"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
                 }`}
               >
-                Tất cả ({allPeriods.length})
+                Tất cả
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("UNPAID")}
+                onClick={() => { setInvoicePage(1); setStatusFilter("UNPAID"); }}
                 className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
                   statusFilter === "UNPAID"
                     ? "bg-amber-600 text-white shadow-sm"
                     : "bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300"
                 }`}
               >
-                Chưa thanh toán ({allPeriods.filter((p) => p.paymentState !== "PAID").length})
+                Chưa thanh toán
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("OVERDUE")}
+                onClick={() => { setInvoicePage(1); setStatusFilter("OVERDUE"); }}
                 className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
                   statusFilter === "OVERDUE"
                     ? "bg-red-600 text-white shadow-sm"
                     : "bg-red-50 text-red-800 hover:bg-red-100 dark:bg-red-950/60 dark:text-red-300"
                 }`}
               >
-                Quá hạn ({allPeriods.filter((p) => p.isOverdue).length})
+                Quá hạn
               </button>
 
               <button
                 type="button"
-                onClick={() => setStatusFilter("PAID")}
+                onClick={() => { setInvoicePage(1); setStatusFilter("PAID"); }}
                 className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
                   statusFilter === "PAID"
                     ? "bg-emerald-600 text-white shadow-sm"
                     : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                 }`}
               >
-                Đã thu ({allPeriods.filter((p) => p.paymentState === "PAID").length})
+                Đã thu
               </button>
 
-              {availableMonths.length > 0 && (
-                <select
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                >
-                  <option value="ALL">Tất cả kỳ cước</option>
-                  {availableMonths.map((m) => {
-                    const [y, mm] = m.split("-");
-                    return (
-                      <option key={m} value={m}>
-                        Tháng {mm}/{y}
-                      </option>
-                    );
-                  })}
-                </select>
-              )}
+              <input
+                type="month"
+                aria-label="Kỳ cước"
+                value={monthFilter === "ALL" ? "" : monthFilter}
+                onChange={(e) => { setInvoicePage(1); setMonthFilter(e.target.value || "ALL"); }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800"
+              />
             </div>
           </div>
 
           {/* Full-width Spacious Actionable Table */}
-          {loading ? (
+          {periodsQuery.isPending ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="inline-flex h-12 w-12 animate-spin items-center justify-center rounded-full border-4 border-emerald-500 border-t-transparent text-emerald-500"></div>
               <p className="mt-4 text-base font-semibold text-slate-600 dark:text-slate-400">
                 Đang tải danh sách kỳ hóa đơn &amp; công nợ...
               </p>
             </div>
-          ) : filteredPeriods.length === 0 ? (
+          ) : listError ? null : filteredPeriods.length === 0 && invoicePage === 1 ? (
             <div className="rounded-2xl border-2 border-dashed border-slate-300 p-12 text-center dark:border-slate-800 bg-white dark:bg-slate-900">
               <VsIcon name="search_off" className="mx-auto text-4xl text-slate-400" />
               <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
@@ -1206,6 +1037,7 @@ export function AdminBillingClient({
                 <button
                   type="button"
                   onClick={() => {
+                    setInvoicePage(1);
                     setSearchQuery("");
                     setStatusFilter("ALL");
                     setMonthFilter("ALL");
@@ -1239,7 +1071,7 @@ export function AdminBillingClient({
                       return (
                         <tr
                           key={p.id}
-                          onClick={() => setSelectedDetailPeriod(p)}
+                          onClick={() => setSelectedDetailId(p.id)}
                           className="cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                         >
                           <td className="px-3.5 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
@@ -1304,7 +1136,7 @@ export function AdminBillingClient({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setSelectedDetailPeriod(p);
+                                    setSelectedDetailId(p.id);
                                   }}
                                   className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 transition-all whitespace-nowrap cursor-pointer"
                                 >
@@ -1320,6 +1152,7 @@ export function AdminBillingClient({
                   </tbody>
                 </table>
               </div>
+              <BillingPager page={invoicePage} total={periodsQuery.data?.total ?? 0} setPage={setInvoicePage} />
             </div>
           )}
         </div>
@@ -1354,7 +1187,7 @@ export function AdminBillingClient({
                     id="finalize-month-input"
                     type="month"
                     value={finalizeMonth}
-                    onChange={(e) => setFinalizeMonth(e.target.value)}
+                    onChange={(e) => { if (e.target.value) { setFinalizePage(1); setFinalizeMonth(e.target.value); } }}
                     className="border-0 bg-transparent text-sm font-bold text-slate-900 outline-none dark:text-white cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-75 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
                   />
                 </div>
@@ -1362,7 +1195,7 @@ export function AdminBillingClient({
                 <button
                   type="button"
                   onClick={handleBatchFinalize}
-                  disabled={isBatchFinalizing || activeContracts.length === 0}
+                  disabled={isBatchFinalizing || activeContractCount === 0}
                   className="inline-flex h-11 items-center justify-center gap-2.5 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-500 hover:shadow-lg hover:shadow-indigo-600/30 disabled:opacity-50 transition-all active:scale-[0.98] shrink-0 whitespace-nowrap"
                 >
                   {isBatchFinalizing ? (
@@ -1375,7 +1208,7 @@ export function AdminBillingClient({
                       <VsIcon name="bolt" className="text-base text-amber-300" />
                       <span>Chốt tất cả khách sạn</span>
                       <span className="inline-flex items-center justify-center rounded-lg bg-white/20 px-2 py-0.5 text-xs font-bold leading-none text-white">
-                        {activeContracts.length}
+                        {activeContractCount}
                       </span>
                     </>
                   )}
@@ -1396,7 +1229,9 @@ export function AdminBillingClient({
               </div>
             </div>
 
-            {activeContracts.length === 0 ? (
+            {contractListQuery.isPending ? (
+              <p role="status">Đang tải hợp đồng…</p>
+            ) : listError ? null : contracts.length === 0 && finalizePage === 1 ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm italic text-slate-400">
                 Không có hợp đồng nào đang ở trạng thái Đang hoạt động. Hãy vào tab &quot;Hợp đồng &amp; Biểu phí&quot; để onboard khách sạn.
               </div>
@@ -1412,11 +1247,9 @@ export function AdminBillingClient({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {activeContracts.map((c) => {
+                    {contracts.map((c) => {
                       const latestRev = c.revisions[0];
-                      const existingPeriodForMonth = c.periods?.find(
-                        (p) => p.periodStart && p.periodStart.startsWith(finalizeMonth),
-                      );
+                      const existingPeriodForMonth = c.selectedPeriodId;
 
                       return (
                         <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
@@ -1450,8 +1283,7 @@ export function AdminBillingClient({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  handleTabChange("invoices");
-                                  setSearchQuery(c.hotel?.name || "");
+                                  setSelectedDetailId(existingPeriodForMonth);
                                 }}
                                 className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                               >
@@ -1489,6 +1321,7 @@ export function AdminBillingClient({
                 </table>
               </div>
             )}
+            {!listError && <BillingPager page={finalizePage} total={contractListQuery.data?.total ?? 0} setPage={setFinalizePage} />}
           </div>
         </div>
       )}
@@ -1538,6 +1371,7 @@ export function AdminBillingClient({
           </div>
 
           <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            {contractListQuery.isPending ? <p className="p-4" role="status">Đang tải hợp đồng…</p> : listError ? null : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 border-b border-slate-200/80 text-xs font-bold uppercase tracking-wider text-slate-600 dark:bg-slate-800 dark:border-slate-800 dark:text-slate-400">
@@ -1594,7 +1428,7 @@ export function AdminBillingClient({
                         </td>
 
                         <td className="px-5 py-4 text-center font-bold text-slate-700 dark:text-slate-300">
-                          {c.periods?.length ?? 0}
+                          {c.finalizedPeriodCount}
                         </td>
 
                         <td className="px-5 py-4 text-right">
@@ -1634,6 +1468,8 @@ export function AdminBillingClient({
                 </tbody>
               </table>
             </div>
+            )}
+            {!listError && <BillingPager page={contractPage} total={contractListQuery.data?.total ?? 0} setPage={setContractPage} />}
           </div>
         </div>
       )}
@@ -1800,7 +1636,7 @@ export function AdminBillingClient({
                   </span>
                   <button
                     type="submit"
-                    disabled={isSavingLocalMateFee || localMateFeeInput === localMateFeeRate}
+                    disabled={isSavingLocalMateFee || !localMatePricingQuery.data || localMateFeeInput === localMateFeeRate}
                     className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-teal-700/20 hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                   >
                     {isSavingLocalMateFee ? (
@@ -2568,6 +2404,14 @@ export function AdminBillingClient({
       {/* ========================================================================= */}
       {/* MODAL: DETAIL PERIOD (BOX NGANG STANDARD) */}
       {/* ========================================================================= */}
+      {selectedDetailId && !selectedDetailPeriod && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+          <div role="dialog" aria-modal="true" aria-label="Chi tiết kỳ cước" className="rounded-xl bg-white p-5 text-slate-900">
+            <p role="status">{periodDetailQuery.isError ? "Không tải được chi tiết kỳ cước." : "Đang tải chi tiết kỳ cước…"}</p>
+            <button type="button" className="mt-2 min-h-11 rounded-lg border px-3" onClick={() => setSelectedDetailId(null)}>Đóng</button>
+          </div>
+        </div>
+      )}
       {selectedDetailPeriod && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 sm:p-6 backdrop-blur-sm overflow-y-auto"
@@ -2614,7 +2458,7 @@ export function AdminBillingClient({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDetailPeriod(null)}
+                onClick={() => setSelectedDetailId(null)}
                 aria-label="Đóng chi tiết kỳ cước"
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 transition-colors"
               >
@@ -2730,7 +2574,7 @@ export function AdminBillingClient({
                 type="button"
                 onClick={() => {
                   const p = selectedDetailPeriod;
-                  setSelectedDetailPeriod(null);
+                  setSelectedDetailId(null);
                   setStatementPeriodId(p.id);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 transition-all cursor-pointer"
@@ -2758,7 +2602,7 @@ export function AdminBillingClient({
                   type="button"
                   onClick={() => {
                     const p = selectedDetailPeriod;
-                    setSelectedDetailPeriod(null);
+                    setSelectedDetailId(null);
                     openSettlementModal(p);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500 transition-all cursor-pointer"
@@ -2770,7 +2614,7 @@ export function AdminBillingClient({
 
               <button
                 type="button"
-                onClick={() => setSelectedDetailPeriod(null)}
+                onClick={() => setSelectedDetailId(null)}
                 className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 transition cursor-pointer"
               >
                 Đóng

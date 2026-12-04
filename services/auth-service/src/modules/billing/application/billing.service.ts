@@ -60,6 +60,7 @@ import {
   CollectReceivableInput,
   CreateBookingPaymentInput,
   ListCashMovementsQuery,
+  ListFoliosQueryInput,
   TransferToReceivableInput,
 } from "../domain/schemas/billing.schema";
 
@@ -293,19 +294,19 @@ export class BillingService {
     actorUserId: string,
     activeRoleId: string,
     hotelId: string,
-    query: { status?: FolioStatus; page?: number; limit?: number },
+    query: ListFoliosQueryInput,
   ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
     const scope = (await this.hotelAccessService.resolveRoomScope?.(
       actorUserId,
       activeRoleId,
       hotelId,
-    )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
+    )) ?? { allowedRoomId: null, allowedRoomIds: null };
     const pagination = toPagination(query.page, query.limit);
     const result = await this.billingRepository.listFolios({
       hotelId,
-      status: query.status,
-      roomId: scope.allowedRoomId,
+      ...query,
+      allowedRoomIds: scope.allowedRoomId ? [scope.allowedRoomId] : scope.allowedRoomIds,
       skip: pagination.skip,
       take: pagination.take,
     });
@@ -399,7 +400,7 @@ export class BillingService {
       page: pagination.page,
       limit: pagination.limit,
       total: result.total,
-      summary,
+      ...(query.includeSummary !== false ? { summary } : {}),
       items: result.rows.map((folio) => {
         const fin = resolveFolioFinancials(folio);
         const primaryReceivable = (folio as any).hotelReceivables?.[0] ?? null;
@@ -4148,8 +4149,12 @@ export class BillingService {
       status?: ReceivableStatus;
       debtorType?: ReceivableDebtorType;
       q?: string;
+      stayId?: string;
+      reservationId?: string;
+      groupCode?: string;
       page?: number;
       limit?: number;
+      includeCollections?: boolean;
     },
   ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
@@ -4166,33 +4171,41 @@ export class BillingService {
     const page = Math.max(1, Number(query?.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query?.limit) || 20));
     const skip = (page - 1) * limit;
+    const includeCollections = query?.includeCollections !== false;
 
     if (scopedIds !== null && scopedIds.length === 0) {
-      return { items: [], total: 0, page, limit, totalPages: 1 };
+      return {
+        items: [], total: 0, page, limit, totalPages: 1,
+        ...(!includeCollections ? { summary: { original: 0, paid: 0, outstanding: 0, openCount: 0 } } : {}),
+      };
     }
 
     const where: Prisma.HotelReceivableWhereInput = {
       hotelId,
+      ...(query?.stayId ? { stayId: query.stayId } : {}),
       ...(query?.status ? { status: query.status } : {}),
       ...(query?.debtorType ? { debtorType: query.debtorType } : {}),
-      ...(scopedIds !== null
-        ? {
-            stay: {
-              roomId: { in: scopedIds },
-            },
-          }
-        : {}),
+      stay: {
+        ...(scopedIds !== null ? { roomId: { in: scopedIds } } : {}),
+        ...(query?.groupCode ? {
+          reservation: { OR: [{ groupCode: query.groupCode }, { group: { groupCode: query.groupCode } }] },
+        } : query?.reservationId ? { reservationId: query.reservationId } : {}),
+      },
       ...(query?.q?.trim()
         ? {
             OR: [
               { debtorName: { contains: query.q.trim(), mode: "insensitive" } },
               { notes: { contains: query.q.trim(), mode: "insensitive" } },
+              { stay: { guestDisplayName: { contains: query.q.trim(), mode: "insensitive" } } },
+              { stay: { reservationCode: { contains: query.q.trim(), mode: "insensitive" } } },
+              { stay: { room: { roomNumber: { contains: query.q.trim(), mode: "insensitive" } } } },
+              { invoice: { invoiceNumber: { contains: query.q.trim(), mode: "insensitive" } } },
             ],
           }
         : {}),
     };
 
-    const [rows, total] = await Promise.all([
+    const [rows, totals] = await Promise.all([
       this.prisma.hotelReceivable.findMany({
         where,
         include: {
@@ -4226,17 +4239,34 @@ export class BillingService {
           debtorPartner: {
             select: { id: true, name: true, code: true },
           },
-          collections: {
-            where: { isVoided: false },
-            orderBy: { collectedAt: "desc" },
-          },
+          collections: includeCollections
+            ? { where: { isVoided: false }, orderBy: { collectedAt: "desc" } }
+            : false,
         },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip,
         take: limit,
       }),
-      this.prisma.hotelReceivable.count({ where }),
+      includeCollections
+        ? this.prisma.hotelReceivable.count({ where })
+        : this.prisma.hotelReceivable.groupBy({
+            by: ["status"],
+            where,
+            _sum: { originalAmount: true, paidAmount: true, outstandingAmount: true },
+            _count: { _all: true },
+          }),
     ]);
+
+    const summary = typeof totals === "number" ? undefined : totals.reduce(
+      (current, row) => ({
+        original: current.original.add(row._sum.originalAmount ?? 0),
+        paid: current.paid.add(row._sum.paidAmount ?? 0),
+        outstanding: current.outstanding.add(row._sum.outstandingAmount ?? 0),
+        openCount: current.openCount + (row.status === ReceivableStatus.OPEN || row.status === ReceivableStatus.PARTIALLY_COLLECTED ? row._count._all : 0),
+      }),
+      { original: new Prisma.Decimal(0), paid: new Prisma.Decimal(0), outstanding: new Prisma.Decimal(0), openCount: 0 },
+    );
+    const total = typeof totals === "number" ? totals : totals.reduce((sum, row) => sum + row._count._all, 0);
 
     const items = rows.map((rec) => {
       const stay = rec.stay;
@@ -4275,6 +4305,14 @@ export class BillingService {
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
+      ...(summary ? {
+        summary: {
+          original: summary.original.toNumber(),
+          paid: summary.paid.toNumber(),
+          outstanding: summary.outstanding.toNumber(),
+          openCount: summary.openCount,
+        }
+      } : {}),
     };
   }
 
@@ -4303,6 +4341,8 @@ export class BillingService {
             status: true,
             checkedInAt: true,
             checkedOutAt: true,
+            plannedCheckInAt: true,
+            plannedCheckOutAt: true,
             room: { select: { id: true, roomNumber: true } },
           },
         },
@@ -4327,7 +4367,22 @@ export class BillingService {
       this.hotelAccessService.assertRoomAccess?.(scope, rec.stay?.roomId ?? null);
     }
 
-    return rec;
+    return {
+      ...rec,
+      bookingCode: rec.stay?.reservationCode ?? null,
+      roomNumber: rec.stay?.room?.roomNumber ?? null,
+      stayDates: {
+        checkIn: (rec.stay?.checkedInAt ?? rec.stay?.plannedCheckInAt)?.toISOString() ?? null,
+        checkOut: (rec.stay?.checkedOutAt ?? rec.stay?.plannedCheckOutAt)?.toISOString() ?? null,
+      },
+      invoiceNumber: rec.invoice?.invoiceNumber ?? null,
+      folioNumber: rec.folio?.folioNumber ?? null,
+      debtorPartnerName: rec.debtorPartner?.name ?? null,
+      collections: rec.collections.map((collection) => ({
+        ...collection,
+        collectedAmount: Number(collection.collectedAmount),
+      })),
+    };
   }
 
   async getCashMovements(

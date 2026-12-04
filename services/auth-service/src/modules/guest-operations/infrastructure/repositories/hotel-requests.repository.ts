@@ -16,6 +16,21 @@ import {
 import { PrismaService } from "../../../../prisma/prisma.service";
 import { getDayBounds, toYmd, VIETNAM_TIME_ZONE } from "../../../../common/time/vietnam-temporal";
 import { requestDetailInclude, requestListInclude } from "./guest-request-repository.types";
+import type { ListStaffRequestsQueryInput } from "../../domain/schemas/requests.schema";
+
+function requestOrder(
+  field: NonNullable<ListStaffRequestsQueryInput["sortBy"]>,
+  direction: Prisma.SortOrder,
+): Prisma.GuestRequestOrderByWithRelationInput[] {
+  switch (field) {
+    case "room": return [{ room: { roomNumber: direction } }];
+    case "guest": return [{ stay: { guestDisplayName: direction } }];
+    case "service": return [{ serviceItem: { name: direction } }, { title: direction }];
+    case "priority": return [{ priority: direction === "asc" ? "desc" : "asc" }];
+    case "status": return [{ status: direction }];
+    case "created": return [{ createdAt: direction }];
+  }
+}
 
 interface BillingPriceSnapshot {
   unitPrice: Prisma.Decimal;
@@ -66,13 +81,21 @@ function extractBillingPriceSnapshot(metadata: unknown): BillingPriceSnapshot | 
 @Injectable()
 export class HotelRequestsRepository {
   constructor(private readonly prisma: PrismaService) {}
-  async listRequests(where: Prisma.GuestRequestWhereInput, skip: number, take: number) {
+  async listRequests(
+    where: Prisma.GuestRequestWhereInput,
+    skip: number,
+    take: number,
+    sort?: Pick<ListStaffRequestsQueryInput, "sortBy" | "sortDirection">,
+  ) {
+    const orderBy: Prisma.GuestRequestOrderByWithRelationInput[] = sort?.sortBy
+      ? [...requestOrder(sort.sortBy, sort.sortDirection ?? "asc"), { id: "asc" }]
+      : [{ status: "asc" }, { priority: "desc" }, { createdAt: "asc" }, { id: "asc" }];
     const [total, rows] = await Promise.all([
       this.prisma.guestRequest.count({ where }),
       this.prisma.guestRequest.findMany({
         where,
         include: requestListInclude,
-        orderBy: [{ status: "asc" }, { priority: "desc" }, { createdAt: "asc" }],
+        orderBy,
         skip,
         take,
       }),

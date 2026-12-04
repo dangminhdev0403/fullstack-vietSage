@@ -77,6 +77,8 @@ export const createReservationBodySchema = z
 export const listArrivalsQuerySchema = z
   .object({
     view: z.enum(["bookings", "individual-bookings", "group-bookings"]).optional(),
+    arrivalStatus: z.enum(["assigned", "unassigned", "checked_in"]).optional(),
+    groupStatus: z.enum(["ready", "partial", "completed"]).optional(),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),
     includeOverdue: z.coerce.boolean().optional(),

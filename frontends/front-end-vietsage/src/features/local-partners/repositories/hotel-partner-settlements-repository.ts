@@ -1,13 +1,16 @@
 import { requestInternalApi } from "@/core/http/internal-api-client";
-import type { MarketplaceOrder, MarketplaceSettlement } from "@/features/marketplace/types/marketplace-contract";
+import type { MarketplaceOrder, MarketplaceSettlement, MarketplaceSettlementPage, MarketplaceSettlementPageQuery } from "@/features/marketplace/types/marketplace-contract";
 
 export type HotelPartnerSettlement = MarketplaceSettlement & { order: MarketplaceOrder };
 export type HotelPartnerRevenue = { grossAmount: string | number; orderCount: number };
 const basePath = (hotelId: string) => `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/marketplace`;
 
 export const hotelPartnerSettlementsRepository = {
-  list: (hotelId: string, signal?: AbortSignal) =>
-    requestInternalApi<HotelPartnerSettlement[]>(`${basePath(hotelId)}/settlements`, { method: "GET", signal }),
+  list: (hotelId: string, query: MarketplaceSettlementPageQuery, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ page: String(query.page), limit: String(query.limit) });
+    if (query.status) params.set("status", query.status);
+    return requestInternalApi<MarketplaceSettlementPage>(`${basePath(hotelId)}/settlements?${params}`, { method: "GET", signal });
+  },
   revenue: (hotelId: string, signal?: AbortSignal) =>
     requestInternalApi<HotelPartnerRevenue>(`${basePath(hotelId)}/revenue`, { method: "GET", signal }),
   settle: (hotelId: string, settlementId: string) =>

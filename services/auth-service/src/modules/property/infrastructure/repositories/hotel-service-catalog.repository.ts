@@ -16,7 +16,7 @@ export class HotelServiceCatalogRepository {
       this.prisma.hotelServiceCategory.findMany({
         where,
         include: { translations: true },
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         skip,
         take,
       }),
@@ -192,7 +192,7 @@ export class HotelServiceCatalogRepository {
       this.prisma.hotelServiceItem.findMany({
         where,
         include: serviceItemInclude,
-        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         skip,
         take,
       }),

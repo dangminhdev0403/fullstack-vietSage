@@ -8,8 +8,8 @@ export const folioPreviewResource = createResource<{ hotelId: string }>()({
   queries: {
     detail: defineQuery({
       inputKey: (folioId: string) => [folioId],
-      queryFn: ({ scope, input }: ResourceQueryContext<{ hotelId: string }, string>) =>
-        folioPreviewRepository.load(scope.hotelId, input),
+      queryFn: ({ scope, input, signal }: ResourceQueryContext<{ hotelId: string }, string>) =>
+        folioPreviewRepository.load(scope.hotelId, input, signal),
     }),
   },
 });

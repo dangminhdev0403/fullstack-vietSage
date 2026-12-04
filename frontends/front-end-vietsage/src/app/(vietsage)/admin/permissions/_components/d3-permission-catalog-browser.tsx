@@ -25,6 +25,7 @@ export function D3PermissionCatalogBrowser({
   const [selectedRisk, setSelectedRisk] = useState<BusinessPermissionRisk | "ALL">("ALL");
   const [viewMode, setViewMode] = useState<ViewMode>("GRID");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [tablePage, setTablePage] = useState(1);
 
   const permissions = useMemo(() => {
     return customCatalog && customCatalog.length > 0
@@ -89,6 +90,10 @@ export function D3PermissionCatalogBrowser({
       return true;
     });
   }, [permissions, searchQuery, selectedContext, selectedRisk]);
+  const tablePageCount = Math.max(1, Math.ceil(filteredPermissions.length / 25));
+  const activeTablePage = Math.min(tablePage, tablePageCount);
+  const tableEntries = filteredPermissions.slice((activeTablePage - 1) * 25, activeTablePage * 25);
+
 
   const groupedByContext = useMemo(() => {
     const groups: {
@@ -549,9 +554,6 @@ export function D3PermissionCatalogBrowser({
                     Tên quyền hệ thống
                   </th>
                   <th scope="col" className="px-4 py-3.5">
-                    Mô tả nghiệp vụ
-                  </th>
-                  <th scope="col" className="px-4 py-3.5">
                     Phân hệ nghiệp vụ
                   </th>
                   <th scope="col" className="px-4 py-3.5">
@@ -563,7 +565,7 @@ export function D3PermissionCatalogBrowser({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filteredPermissions.map((perm) => {
+                {tableEntries.map((perm) => {
                   const ctx = D3_BOUNDED_CONTEXTS[perm.bounded_context];
                   const riskCfg = RISK_LEVEL_CONFIG[perm.risk];
                   const isCopied = copiedKey === perm.key;
@@ -581,14 +583,12 @@ export function D3PermissionCatalogBrowser({
                         </code>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-bold text-gray-900 text-balance">
-                          {perm.label}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 max-w-sm">
-                        <div className="text-xs text-gray-600 text-pretty">
-                          {perm.description}
-                        </div>
+                        <details>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-1 rounded-md font-semibold text-gray-900 focus-visible:outline-2">
+                            {perm.label}
+                          </summary>
+                          <p className="max-w-sm text-sm text-gray-700">{perm.description}</p>
+                        </details>
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -631,6 +631,17 @@ export function D3PermissionCatalogBrowser({
               </tbody>
             </table>
           </div>
+          {tablePageCount > 1 ? (
+            <nav aria-label="Phân trang danh mục quyền" className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-2 text-sm">
+              <span>Trang {activeTablePage}/{tablePageCount}</span>
+              <div className="flex gap-2">
+                <button type="button" disabled={activeTablePage === 1} onClick={() => setTablePage(activeTablePage - 1)}
+                  className="min-h-11 rounded-lg border border-gray-200 px-3 font-semibold disabled:opacity-40">Trang trước</button>
+                <button type="button" disabled={activeTablePage >= tablePageCount} onClick={() => setTablePage(activeTablePage + 1)}
+                  className="min-h-11 rounded-lg border border-gray-200 px-3 font-semibold disabled:opacity-40">Trang sau</button>
+              </div>
+            </nav>
+          ) : null}
         </div>
       )}
     </div>

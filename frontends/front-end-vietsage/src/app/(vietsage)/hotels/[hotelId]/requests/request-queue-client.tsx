@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/data-table";
 import { HttpError } from "@/core/http/http-error";
 import { useRequestQueueActions } from "@/features/hotel-ops/hooks/use-request-queue-actions";
+import { normalizeDayFilter, parseRequestSort } from "@/features/hotel-ops/utils/request-date-filter";
 import type { GuestRequestStatus } from "@/features/guest-os/types/guest-os-contract";
 import type {
   HotelGuestRequest,
@@ -37,7 +38,6 @@ import { hotelRequestStatuses } from "@/features/hotel-ops/types/hotel-ops-contr
 import {
   formatOpsDateTime,
   getRequestTitle,
-  priorityTone,
   requestPriorityLabelMap,
   requestStatusLabelMap,
   statusTone,
@@ -53,6 +53,7 @@ import {
 import { printMarketplaceVoucherTicket } from "@/features/marketplace/utils/print-voucher";
 import {
   SwalVietSage,
+  escapeHtml,
   showConfirmDialog,
 } from "@/libs/swal";
 
@@ -286,66 +287,7 @@ function getHttpErrorMessage(error: unknown, fallback: string): string {
   return error.message;
 }
 
-type RequestSortKey =
-  | "room"
-  | "guest"
-  | "service"
-  | "category"
-  | "quantity"
-  | "priority"
-  | "status"
-  | "assigned"
-  | "created";
-
-const prioritySortWeight: Record<StaffRequestListItem["priority"], number> = {
-  URGENT: 1,
-  NORMAL: 2,
-};
-
-const statusSortWeight: Record<GuestRequestStatus, number> = {
-  PENDING: 1,
-  ACKNOWLEDGED: 2,
-  COMPLETED: 3,
-  CANCELLED: 4,
-  REJECTED: 5,
-};
-
-function compareValues(left: string | number, right: string | number): number {
-  if (typeof left === "number" && typeof right === "number") {
-    return left - right;
-  }
-
-  return String(left).localeCompare(String(right), undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
-}
-
-function getSortableRequestValue(
-  request: StaffRequestListItem,
-  key: RequestSortKey,
-): string | number {
-  switch (key) {
-    case "room":
-      return request.roomNumber;
-    case "guest":
-      return request.guestName ?? "";
-    case "service":
-      return request.displayName;
-    case "category":
-      return request.categoryName ?? "";
-    case "quantity":
-      return request.quantity;
-    case "priority":
-      return prioritySortWeight[request.priority];
-    case "status":
-      return statusSortWeight[request.status];
-    case "assigned":
-      return request.assignedToName ?? "";
-    case "created":
-      return new Date(request.createdAt).getTime();
-  }
-}
+type RequestSortKey = ReturnType<typeof parseRequestSort>["sortBy"];
 
 function isCheckedOutRequest(
   request: Partial<Pick<StaffRequestListItem, "checkedOutAt" | "stayStatus">>,
@@ -410,10 +352,7 @@ export function RequestQueueClient({
         initialFilters.to,
     ),
   );
-  const [sortState, setSortState] = useState<{
-    key: RequestSortKey;
-    direction: DataTableSortDirection;
-  }>({ key: "created", direction: "desc" });
+  const sortState = parseRequestSort(filters.sortBy, filters.sortDirection);
   const [liveRequestChanges, setLiveRequestChanges] = useState<
     Record<string, Partial<StaffRequestListItem> & { id: string }>
   >({});
@@ -433,8 +372,15 @@ export function RequestQueueClient({
   >(() => normalizeInitialTab(initialFilters.tab));
   const [externalPage, setExternalPage] = useState(1);
   const [externalPageSize, setExternalPageSize] = useState(10);
-  const [hotelPage, setHotelPage] = useState(1);
-  const [hotelPageSize, setHotelPageSize] = useState(10);
+  const [externalSearch, setExternalSearch] = useState(initialFilters.q ?? "");
+  const [externalTargetId, setExternalTargetId] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setExternalSearch(filters.q?.trim() ?? "");
+      setExternalPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [filters.q]);
   const [activeDetailRequestId, setActiveDetailRequestId] = useState<string | null>(
     initialDetailRequestId ?? null,
   );
@@ -450,13 +396,15 @@ export function RequestQueueClient({
       params.delete("tab");
     } else if (nextTab === "EXTERNAL_ORDERS") {
       params.set("tab", "external");
-      void externalOrdersQuery.refetch();
     } else {
       params.set("tab", "all");
-      void externalOrdersQuery.refetch();
     }
     const nextUrl = `${basePath}${params.size ? `?${params.toString()}` : ""}`;
-    window.history.pushState({}, "", nextUrl);
+    if (nextTab === "EXTERNAL_ORDERS") {
+      window.history.pushState({}, "", nextUrl);
+    } else {
+      router.push(nextUrl, { scroll: false });
+    }
   }
 
   useEffect(() => {
@@ -464,9 +412,7 @@ export function RequestQueueClient({
       const params = new URLSearchParams(window.location.search);
       setActiveDetailRequestId(params.get("requestId"));
       const tabParam = params.get("tab");
-      if (tabParam) {
-        setInboxTab(normalizeInitialTab(tabParam));
-      }
+      setInboxTab(normalizeInitialTab(tabParam ?? undefined));
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -517,21 +463,25 @@ export function RequestQueueClient({
     return () => window.removeEventListener("vietsage:open-request", handleOpenRequest);
   }, []);
 
+  const partnerQueries = localPartnersResource.bind({ hotelId }).queries;
   const externalOrdersQuery = useQuery({
-    ...localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.options(undefined as never),
+    ...partnerQueries.marketplaceOrderPage.options({
+      page: externalPage,
+      limit: externalPageSize,
+      q: externalSearch,
+      status: filters.status || undefined,
+      roomNumber: filters.roomNumber?.trim() || undefined,
+      from: normalizeDayFilter(filters.from, "start"),
+      to: normalizeDayFilter(filters.to, "end"),
+    }),
     enabled: inboxTab !== "HOTEL_REQUESTS",
-    refetchOnWindowFocus: true,
   });
-  const externalOrders = useMemo(
-    () => externalOrdersQuery.data ?? [],
-    [externalOrdersQuery.data],
-  );
-
-  const externalOrdersById = useMemo(() => {
-    return new Map<string, HotelMarketplaceOrder>(
-      externalOrders.map((order) => [order.id, order]),
-    );
-  }, [externalOrders]);
+  const externalOrders = useMemo(() => externalOrdersQuery.data?.items ?? [], [externalOrdersQuery.data]);
+  const externalTotal = externalOrdersQuery.data?.total;
+  const externalTarget = useQuery({
+    ...partnerQueries.marketplaceOrderPage.options({ id: externalTargetId ?? "", page: 1, limit: 1 }),
+    enabled: Boolean(externalTargetId),
+  });
 
   useEffect(() => {
     function handleOpenExternalOrder(event: Event) {
@@ -543,19 +493,19 @@ export function RequestQueueClient({
         roomNumber: "",
         q: "",
       }));
-      void localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.invalidateAll(queryClient);
-      void externalOrdersQuery.refetch();
-      const targetOrderId = customEvent.detail?.orderId;
-      if (targetOrderId) {
-        const found = externalOrdersById.get(targetOrderId);
-        if (found) {
-          openExternalOrderDetailModal(found);
-        }
-      }
+      if (customEvent.detail?.orderId) setExternalTargetId(customEvent.detail.orderId);
     }
     window.addEventListener("vietsage:open-external-order", handleOpenExternalOrder);
     return () => window.removeEventListener("vietsage:open-external-order", handleOpenExternalOrder);
-  }, [externalOrdersById, externalOrdersQuery, hotelId, queryClient]);
+  }, [hotelId]);
+
+  useEffect(() => {
+    if (!externalTargetId || (!externalTarget.isSuccess && !externalTarget.isError)) return;
+    const order = externalTarget.data?.items[0];
+    setExternalTargetId(null);
+    if (order) openExternalOrderDetailModal(order);
+    else toast.error("Không mở được đơn dịch vụ.");
+  }, [externalTarget.data, externalTarget.isError, externalTarget.isSuccess, externalTargetId]);
 
   const {
     data: detailRequest,
@@ -569,9 +519,7 @@ export function RequestQueueClient({
   useEffect(() => {
     startTransition(() => {
       setFilters(toFilterState(initialFilters));
-      if (initialFilters.tab) {
-        setInboxTab(normalizeInitialTab(initialFilters.tab));
-      }
+      setInboxTab(normalizeInitialTab(initialFilters.tab));
     });
   }, [initialFilters]);
 
@@ -616,22 +564,22 @@ export function RequestQueueClient({
         router.refresh();
       },
       onExternalOrderCreated: () => {
-        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.invalidateAll(queryClient);
+        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrderPage.invalidateAll(queryClient);
         void externalOrdersQuery.refetch();
         router.refresh();
       },
       onExternalOrderStatusChanged: () => {
-        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.invalidateAll(queryClient);
+        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrderPage.invalidateAll(queryClient);
         void externalOrdersQuery.refetch();
         router.refresh();
       },
       onExternalOrderHotelAcknowledged: () => {
-        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.invalidateAll(queryClient);
+        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrderPage.invalidateAll(queryClient);
         void externalOrdersQuery.refetch();
         router.refresh();
       },
       onExternalOrderVoucherIssued: () => {
-        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrders.invalidateAll(queryClient);
+        void localPartnersResource.bind({ hotelId }).queries.marketplaceOrderPage.invalidateAll(queryClient);
         void externalOrdersQuery.refetch();
         router.refresh();
       },
@@ -646,245 +594,16 @@ export function RequestQueueClient({
 
   useOwnerRequestRealtime(hotelId, realtimeHandlers);
 
-  const convertedExternalOrders = useMemo<StaffRequestListItem[]>(() => {
-    return externalOrders.map((order) => {
-      const statusMap: Record<string, GuestRequestStatus> = {
-        PENDING: "PENDING",
-        ACKNOWLEDGED: "ACKNOWLEDGED",
-        CONFIRMED: "ACKNOWLEDGED",
-        PROCESSING: "ACKNOWLEDGED",
-        ACCEPTED: "ACKNOWLEDGED",
-        PREPARING: "ACKNOWLEDGED",
-        DELIVERING: "ACKNOWLEDGED",
-        READY: "ACKNOWLEDGED",
-        COMPLETED: "COMPLETED",
-        CANCELLED: "CANCELLED",
-        REJECTED: "REJECTED",
-      };
-      const status: GuestRequestStatus = statusMap[order.status] ?? "PENDING";
-      const actions = statusActions[status] ?? [];
+  const displayedRequests = useMemo(() => requests.map((request) => {
+    const updated = liveRequestChanges[request.id];
+    if (!updated) return request;
+    const status = updated.status ?? request.status;
+    return { ...request, ...updated, actions: statusActions[status] ?? [] };
+  }), [requests, liveRequestChanges]);
 
-      return {
-        id: order.id,
-        displayName: `${order.serviceNameSnapshot} (${order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác"})`,
-        status,
-        priority: "NORMAL",
-        quantity: order.quantity,
-        description: order.guestNote ?? null,
-        latestNote: `Mã đơn: ${order.orderNumber} · Tổng tiền: ${Number(order.totalAmount).toLocaleString("vi-VN")} ${order.currency}`,
-        createdAt: order.createdAt,
-        roomNumber: order.stay?.room?.roomNumber ?? "-",
-        guestName: order.stay?.guestDisplayName ?? "Khách lưu trú",
-        categoryName: "Dịch vụ ngoài khách sạn",
-        assignedToName: "Đối tác ngoài",
-        stayStatus: undefined,
-        checkedOutAt: undefined,
-        actions,
-      };
-    });
-  }, [externalOrders]);
-
-  const displayedRequests = useMemo(() => {
-    const byId = new Map<string, StaffRequestListItem>(
-      requests.map((request) => [request.id, request]),
-    );
-
-    for (const request of Object.values(liveRequestChanges)) {
-      const existing = byId.get(request.id);
-      const nextStatus = request.status ?? existing?.status;
-      const nextActions = nextStatus
-        ? (statusActions[nextStatus] ?? [])
-        : (existing?.actions ?? []);
-      byId.set(
-        request.id,
-        existing
-          ? { ...existing, ...request, actions: nextActions }
-          : { ...(request as StaffRequestListItem), actions: nextActions },
-      );
-    }
-
-    const allItems = [...byId.values()];
-
-    return allItems.sort((leftRequest, rightRequest) => {
-      const directionMultiplier = sortState.direction === "asc" ? 1 : -1;
-      const result = compareValues(
-        getSortableRequestValue(leftRequest, sortState.key),
-        getSortableRequestValue(rightRequest, sortState.key),
-      );
-
-      return result * directionMultiplier;
-    });
-  }, [liveRequestChanges, requests, sortState]);
-
-  const activeTabRequests = useMemo(() => {
-    let list: StaffRequestListItem[] = [];
-    if (inboxTab === "HOTEL_REQUESTS") {
-      list = displayedRequests;
-    } else if (inboxTab === "EXTERNAL_ORDERS") {
-      list = convertedExternalOrders;
-    } else {
-      list = [...displayedRequests, ...convertedExternalOrders];
-    }
-
-    if (filters.status) {
-      list = list.filter((item) => item.status === filters.status);
-    }
-    if (filters.serviceItemId) {
-      const selectedItem = serviceItems.find(
-        (item) => item.id === filters.serviceItemId,
-      );
-      if (selectedItem) {
-        const targetName = selectedItem.name.toLowerCase();
-        list = list.filter((item) =>
-          item.displayName.toLowerCase().includes(targetName),
-        );
-      }
-    }
-    if (filters.roomNumber) {
-      const q = filters.roomNumber.toLowerCase();
-      list = list.filter((item) => item.roomNumber.toLowerCase().includes(q));
-    }
-    if (filters.priority) {
-      list = list.filter((item) => item.priority === filters.priority);
-    }
-    if (filters.q) {
-      const q = filters.q.toLowerCase();
-      list = list.filter(
-        (item) =>
-          item.roomNumber.toLowerCase().includes(q) ||
-          (item.guestName ?? "").toLowerCase().includes(q) ||
-          item.displayName.toLowerCase().includes(q) ||
-          (item.latestNote ?? "").toLowerCase().includes(q),
-      );
-    }
-    const parseFilterDateMs = (raw: string, isEndOfDay: boolean): number | null => {
-      const trimmed = raw.trim();
-      const dmyMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
-      const ymd = dmyMatch ? `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` : trimmed;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
-      const ms = new Date(
-        `${ymd}T${isEndOfDay ? "23:59:59.999" : "00:00:00"}+07:00`,
-      ).getTime();
-      return Number.isNaN(ms) ? null : ms;
-    };
-    if (filters.from) {
-      const fromTimestamp = parseFilterDateMs(filters.from, false);
-      if (fromTimestamp !== null) {
-        list = list.filter((item) => new Date(item.createdAt).getTime() >= fromTimestamp);
-      }
-    }
-    if (filters.to) {
-      const toTimestamp = parseFilterDateMs(filters.to, true);
-      if (toTimestamp !== null) {
-        list = list.filter((item) => new Date(item.createdAt).getTime() <= toTimestamp);
-      }
-    }
-
-    return list.sort((a, b) => {
-      const directionMultiplier = sortState.direction === "asc" ? 1 : -1;
-      const result = compareValues(
-        getSortableRequestValue(a, sortState.key),
-        getSortableRequestValue(b, sortState.key),
-      );
-      return result * directionMultiplier;
-    });
-  }, [
-    inboxTab,
-    displayedRequests,
-    convertedExternalOrders,
-    filters,
-    serviceItems,
-    sortState,
-  ]);
-
-  const filteredExternalOrders = useMemo(() => {
-    let list = externalOrders;
-    if (filters.status) {
-      const statusMap: Record<string, GuestRequestStatus> = {
-        PENDING: "PENDING",
-        ACKNOWLEDGED: "ACKNOWLEDGED",
-        CONFIRMED: "ACKNOWLEDGED",
-        PROCESSING: "ACKNOWLEDGED",
-        ACCEPTED: "ACKNOWLEDGED",
-        PREPARING: "ACKNOWLEDGED",
-        DELIVERING: "ACKNOWLEDGED",
-        READY: "ACKNOWLEDGED",
-        COMPLETED: "COMPLETED",
-        CANCELLED: "CANCELLED",
-        REJECTED: "REJECTED",
-      };
-      list = list.filter((order) => {
-        const canonical = statusMap[order.status] ?? "PENDING";
-        return canonical === filters.status;
-      });
-    }
-    if (filters.roomNumber) {
-      const q = filters.roomNumber.toLowerCase();
-      list = list.filter((order) =>
-        (order.stay?.room?.roomNumber ?? "").toLowerCase().includes(q),
-      );
-    }
-    if (filters.q) {
-      const q = filters.q.toLowerCase();
-      list = list.filter(
-        (order) =>
-          (order.orderNumber ?? "").toLowerCase().includes(q) ||
-          (order.stay?.room?.roomNumber ?? "").toLowerCase().includes(q) ||
-          (order.stay?.guestDisplayName ?? "").toLowerCase().includes(q) ||
-          (order.serviceNameSnapshot ?? "").toLowerCase().includes(q) ||
-          (order.serviceTenant?.serviceProfile?.displayName ?? "")
-            .toLowerCase()
-            .includes(q) ||
-          (order.guestNote ?? "").toLowerCase().includes(q),
-      );
-    }
-    const parseFilterDateMs = (raw: string, isEndOfDay: boolean): number | null => {
-      const trimmed = raw.trim();
-      const dmyMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
-      const ymd = dmyMatch ? `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}` : trimmed;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
-      const ms = new Date(
-        `${ymd}T${isEndOfDay ? "23:59:59.999" : "00:00:00"}+07:00`,
-      ).getTime();
-      return Number.isNaN(ms) ? null : ms;
-    };
-    if (filters.from) {
-      const fromTimestamp = parseFilterDateMs(filters.from, false);
-      if (fromTimestamp !== null) {
-        list = list.filter((order) => new Date(order.createdAt).getTime() >= fromTimestamp);
-      }
-    }
-    if (filters.to) {
-      const toTimestamp = parseFilterDateMs(filters.to, true);
-      if (toTimestamp !== null) {
-        list = list.filter((order) => new Date(order.createdAt).getTime() <= toTimestamp);
-      }
-    }
-    return list;
-  }, [externalOrders, filters.status, filters.roomNumber, filters.q, filters.from, filters.to]);
-
-  const activeSummaryCounts = useMemo(() => {
-    const counts: Record<GuestRequestStatus, number> = {
-      PENDING: 0,
-      ACKNOWLEDGED: 0,
-      COMPLETED: 0,
-      CANCELLED: 0,
-      REJECTED: 0,
-    };
-    const list =
-      inboxTab === "HOTEL_REQUESTS"
-        ? displayedRequests
-        : inboxTab === "EXTERNAL_ORDERS"
-          ? convertedExternalOrders
-          : [...displayedRequests, ...convertedExternalOrders];
-
-    list.forEach((item) => {
-      if (item.status && counts[item.status] !== undefined) {
-        counts[item.status] += 1;
-      }
-    });
-    return counts;
-  }, [inboxTab, displayedRequests, convertedExternalOrders]);
+  useEffect(() => {
+    setLiveRequestChanges({});
+  }, [requests]);
 
   function openRequestRow(request: StaffRequestListItem) {
     if (detailMode === "modal") {
@@ -943,23 +662,24 @@ export function RequestQueueClient({
   }
 
   function pushFilters(nextFilters: Record<string, string>) {
+    setExternalPage(1);
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(nextFilters)) {
       if (value.trim()) {
         params.set(key, value.trim());
       }
     }
-    if (inboxTab === "EXTERNAL_ORDERS" && !params.has("tab")) {
-      params.set("tab", "external");
-    } else if (inboxTab === "ALL" && !params.has("tab")) {
-      params.set("tab", "all");
-    }
     if (pageSize) {
       params.set("limit", String(pageSize));
     }
     if (typeof window !== "undefined") {
       const nextQuery = params.size ? `?${params.toString()}` : "";
-      window.history.replaceState(null, "", `${basePath}${nextQuery}`);
+      const href = `${basePath}${nextQuery}`;
+      if (inboxTab === "EXTERNAL_ORDERS") {
+        window.history.replaceState(null, "", href);
+      } else {
+        router.replace(href, { scroll: false });
+      }
     }
   }
 
@@ -1039,124 +759,41 @@ export function RequestQueueClient({
     {
       key: "room",
       sortable: true,
-      header: mergedLabels.room,
+      header: "Phòng / Khách",
+      width: "flexible",
       cell: (request) => (
-        <div className="font-bold text-[var(--primary)]">
-          Phòng {request.roomNumber}
-        </div>
-      ),
-    },
-    {
-      key: "guest",
-      sortable: true,
-      header: mergedLabels.guest,
-      cell: (request) => (
-        <div>
-          <div className="font-semibold text-[var(--on-surface)]">
-            {request.guestName || "Khách lưu trú"}
-          </div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--on-surface-variant)]">
-            {isCheckedOutRequest(request) ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold text-amber-800">
-                Đã checkout - không thể phục vụ
-              </span>
-            ) : null}
-            <span className="max-w-xs truncate">
-              {request.latestNote ?? request.description ?? "-"}
-            </span>
-          </div>
-        </div>
+        <button
+          type="button"
+          className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+          onClick={() => openRequestRow(request)}
+        >
+          <span className="break-words">Phòng {request.roomNumber}</span>
+          <span className="break-words font-normal text-slate-600">{request.guestName || "Khách lưu trú"}</span>
+        </button>
       ),
     },
     {
       key: "service",
       sortable: true,
       header: mergedLabels.service,
-      cell: (request) => {
-        const isExternal = externalOrdersById.has(request.id);
-        if (isExternal) {
-          return (
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 border border-amber-200">
-                  <VsIcon name="public" className="text-xs shrink-0" />
-                  Dịch vụ ngoài
-                </span>
-                <span className="font-semibold text-slate-900">{request.displayName}</span>
-              </div>
-            </div>
-          );
-        }
-        return request.displayName;
-      },
-    },
-    {
-      key: "priority",
-      sortable: true,
-      header: mergedLabels.priority,
-      className: "whitespace-nowrap",
-      cell: (request) => (
-        <span
-          className={`inline-flex items-center justify-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold shrink-0 ${priorityTone(request.priority)}`}
-        >
-          {requestPriorityLabelMap[request.priority]}
-        </span>
-      ),
+      cell: (request) => request.displayName,
     },
     {
       key: "status",
       sortable: true,
       header: mergedLabels.status,
-      className: "whitespace-nowrap",
-      cell: (request) => {
-        const externalOrder = externalOrdersById.get(request.id);
-        if (externalOrder) {
-          const isHotelAcknowledged =
-            externalOrder.hotelCoordinationStatus === "ACKNOWLEDGED" ||
-            externalOrder.hotelCoordinationStatus === "VOUCHER_ISSUED";
-
-          if (externalOrder.status === "CANCELLED" || externalOrder.status === "REJECTED") {
-            return (
-              <span className="inline-flex items-center rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 border border-rose-200">
-                Đã hủy
-              </span>
-            );
-          }
-
-          if (externalOrder.status === "COMPLETED") {
-            return (
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-                Hoàn thành
-              </span>
-            );
-          }
-
-          if (!isHotelAcknowledged) {
-            return (
-              <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 border border-amber-200">
-                Chờ tiếp nhận
-              </span>
-            );
-          }
-
-          const partnerMeta = getExternalOrderStatusLabel(externalOrder.status);
-          return (
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold border ${partnerMeta.className}`}
-            >
-              {partnerMeta.label}
-            </span>
-          );
-        }
-
-        return (
-          <span
-            className={`inline-flex items-center justify-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold shrink-0 ${statusTone(request.status)}`}
-          >
+      cell: (request) => (
+        <div className="space-y-1">
+          <span className={`inline-flex items-center rounded-full px-2 py-1 text-sm font-semibold ${statusTone(request.status)}`}>
             {requestStatusLabelMap[request.status]}
           </span>
-        );
-      },
+          {isCheckedOutRequest(request) ? (
+            <p className="text-sm font-medium text-amber-800">Khách đã trả phòng</p>
+          ) : request.priority === "URGENT" ? (
+            <p className="text-sm font-semibold text-rose-700">{requestPriorityLabelMap.URGENT}</p>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "created",
@@ -1170,80 +807,6 @@ export function RequestQueueClient({
       header: mergedLabels.statusActions,
       className: "whitespace-nowrap min-w-[210px]",
       cell: (request) => {
-        const externalOrder = externalOrdersById.get(request.id);
-        if (externalOrder) {
-          if (readOnly) {
-            return <span className="text-xs font-semibold text-slate-500">Chỉ xem</span>;
-          }
-          const isFinished = isTerminalOrderStatus(externalOrder.status);
-          if (isFinished) {
-            return <span className="text-xs font-medium text-slate-400">-</span>;
-          }
-          const isHotelAcknowledged =
-            externalOrder.hotelCoordinationStatus === "ACKNOWLEDGED" ||
-            externalOrder.hotelCoordinationStatus === "VOUCHER_ISSUED";
-          const isVoucherIssued = Boolean(
-            externalOrder.voucher?.voucherNumber ||
-            externalOrder.hotelCoordinationStatus === "VOUCHER_ISSUED",
-          );
-
-          return (
-            <div
-              className="flex items-center gap-1.5 whitespace-nowrap"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {!isHotelAcknowledged ? (
-                <>
-                  <button
-                    type="button"
-                    disabled={isMutating || isTerminalOrderStatus(externalOrder.status)}
-                    onClick={() => {
-                      void acknowledgeExternalOrder(externalOrder);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 active:scale-[0.97] transition-all disabled:opacity-50 cursor-pointer"
-                    title="Tiếp nhận đơn hàng và khởi tạo mã dịch vụ"
-                  >
-                    <VsIcon name="check_circle" className="text-xs" />
-                    <span>Tiếp nhận</span>
-                  </button>
-
-                  {externalOrder.status === "PENDING" ? (
-                    <button
-                      type="button"
-                      disabled={isMutating || isTerminalOrderStatus(externalOrder.status)}
-                      onClick={() => {
-                        void cancelExternalOrder(externalOrder);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 hover:border-rose-400 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50 cursor-pointer"
-                      title="Hủy đơn hàng"
-                    >
-                      <VsIcon name="close" className="text-xs" />
-                      <span>Hủy</span>
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  {isVoucherIssued ? (
-                    <button
-                      type="button"
-                      disabled={isMutating}
-                      onClick={() => openVoucherModal(externalOrder)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50 cursor-pointer"
-                      title="Xem mã phiếu dịch vụ"
-                    >
-                      <VsIcon name="confirmation_number" className="text-xs" />
-                      <span>Xem phiếu</span>
-                    </button>
-                  ) : (
-                    <span className="text-xs font-bold text-emerald-700">Đã tiếp nhận</span>
-                  )}
-                </>
-              )}
-            </div>
-          );
-        }
-
         const available =
           request.actions && request.actions.length > 0
             ? request.actions
@@ -1410,10 +973,10 @@ export function RequestQueueClient({
                 (it) => `
               <tr style="border-bottom:1px solid #f1f5f9">
                 <td style="padding:8px 10px">
-                  <div style="font-weight:700;color:#0f172a">${it.serviceName}</div>
-                  <div style="font-size:12px;color:#64748b">${it.serviceTenantName ?? order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác"}</div>
+                  <div style="font-weight:700;color:#0f172a">${escapeHtml(it.serviceName)}</div>
+                  <div style="font-size:12px;color:#64748b">${escapeHtml(it.serviceTenantName ?? order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác")}</div>
                 </td>
-                <td style="padding:8px 10px;text-align:center;font-weight:700;color:#334155">${it.quantity} ${it.pricingUnit ?? ""}</td>
+                <td style="padding:8px 10px;text-align:center;font-weight:700;color:#334155">${it.quantity} ${escapeHtml(it.pricingUnit ?? "")}</td>
                 <td style="padding:8px 10px;text-align:right;color:#475569;font-family:monospace">${Number(it.unitPrice).toLocaleString("vi-VN")} ${financials.currency}</td>
                 <td style="padding:8px 10px;text-align:right;font-weight:700;color:#0f172a;font-family:monospace">${(Number(it.unitPrice) * Number(it.quantity)).toLocaleString("vi-VN")} ${financials.currency}</td>
               </tr>
@@ -1426,7 +989,7 @@ export function RequestQueueClient({
     `;
 
     void SwalVietSage.fire({
-      title: `<span style="font-size:18px;font-weight:800;color:#0f172a">Đơn Dịch Vụ Bên Ngoài #${order.orderNumber}</span>`,
+      titleText: `Đơn dịch vụ #${order.orderNumber}`,
       html: `
         <div style="text-align:left;font-size:13px;color:#334155;line-height:1.6;display:grid;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
@@ -1437,11 +1000,11 @@ export function RequestQueueClient({
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f8fafc;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;font-size:12px">
             <div>
               <span style="color:#64748b">Khách hàng / Phòng:</span><br/>
-              <b>${order.stay?.guestDisplayName ?? "Khách lưu trú"}</b> · <span style="background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:4px;font-weight:700">Phòng ${order.stay?.room?.roomNumber ?? "-"}</span>
+              <b>${escapeHtml(order.stay?.guestDisplayName ?? "Khách lưu trú")}</b> · <span style="background:#e0e7ff;color:#3730a3;padding:1px 6px;border-radius:4px;font-weight:700">Phòng ${escapeHtml(order.stay?.room?.roomNumber ?? "-")}</span>
             </div>
             <div>
               <span style="color:#64748b">Đối tác thực hiện:</span><br/>
-              <b>${order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác dịch vụ"}</b>
+              <b>${escapeHtml(order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác dịch vụ")}</b>
             </div>
           </div>
 
@@ -1457,7 +1020,7 @@ export function RequestQueueClient({
               <span style="font-weight:700;font-family:monospace;color:#1e293b">${financials.partnerSubtotal.toLocaleString("vi-VN")} ${financials.currency}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;color:#0284c7">
-              <span>Phí dịch vụ khách sạn (10%):</span>
+              <span>Phí dịch vụ khách sạn:</span>
               <span style="font-weight:700;font-family:monospace">+${financials.hotelFee.toLocaleString("vi-VN")} ${financials.currency}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;border-top:1.5px solid #86efac;padding-top:6px;margin-top:2px;font-size:14px">
@@ -1474,8 +1037,8 @@ export function RequestQueueClient({
             <div><b>Tiếp nhận khách sạn:</b> <span style="color:${isHotelAcknowledged ? "#047857" : "#b45309"};font-weight:700">${isHotelAcknowledged ? "Đã tiếp nhận" : "Chờ tiếp nhận"}</span></div>
           </div>
 
-          ${order.guestNote ? `<p style="margin:2px 0 0;padding:8px 10px;background:#fffbeb;border-radius:8px;font-style:italic;border:1px solid #fef3c7;font-size:12px;color:#92400e">Ghi chú của khách: &quot;${order.guestNote}&quot;</p>` : ""}
-          ${order.voucher?.voucherNumber ? `<p style="margin:2px 0 0;padding:8px 10px;background:#eef2ff;border-radius:8px;font-weight:bold;color:#312e81;border:1px solid #c7d2fe;font-size:12px">🎟️ Mã phiếu dịch vụ: <span style="font-family:monospace;letter-spacing:0.05em">${order.voucher.voucherNumber}</span></p>` : ""}
+          ${order.guestNote ? `<p style="margin:2px 0 0;padding:8px 10px;background:#fffbeb;border-radius:8px;font-style:italic;border:1px solid #fef3c7;font-size:12px;color:#92400e">Ghi chú của khách: &quot;${escapeHtml(order.guestNote)}&quot;</p>` : ""}
+          ${order.voucher?.voucherNumber ? `<p style="margin:2px 0 0;padding:8px 10px;background:#eef2ff;border-radius:8px;font-weight:bold;color:#312e81;border:1px solid #c7d2fe;font-size:12px">Mã phiếu dịch vụ: <span style="font-family:monospace;letter-spacing:0.05em">${escapeHtml(order.voucher.voucherNumber)}</span></p>` : ""}
         </div>
       `,
       confirmButtonText: "Đóng",
@@ -1485,75 +1048,18 @@ export function RequestQueueClient({
   const externalOrderColumns: DataTableColumn<HotelMarketplaceOrder>[] = [
     {
       key: "orderNumber",
-      sortable: true,
-      header: "Mã đơn",
-      cell: (order) => {
-        const shortCode =
-          order.orderNumber.length > 12
-            ? `${order.orderNumber.slice(0, 4)}...${order.orderNumber.slice(-6)}`
-            : order.orderNumber;
-        return (
-          <div title={order.orderNumber} className="py-1">
-            <div className="font-mono font-extrabold text-slate-900 text-sm tracking-tight">
-              #{shortCode}
-            </div>
-            <div className="text-xs text-slate-500 font-medium mt-0.5">
-              {formatOpsDateTime(order.createdAt)}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      key: "partner",
-      sortable: true,
-      header: "Đối tác",
+      header: "Đơn dịch vụ",
+      width: "flexible",
       cell: (order) => (
-        <div
-          className="font-bold text-slate-800 text-sm max-w-35 truncate py-1"
-          title={order.serviceTenant?.serviceProfile?.displayName ?? "Đối tác"}
+        <button
+          type="button"
+          onClick={() => openExternalOrderDetailModal(order)}
+          className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          {order.serviceTenant?.serviceProfile?.displayName ??
-            "Đối tác dịch vụ"}
-        </div>
+          <span className="break-words">{order.serviceNameSnapshot}</span>
+          <span className="break-words font-normal text-slate-600">#{order.orderNumber}</span>
+        </button>
       ),
-    },
-    {
-      key: "service",
-      sortable: true,
-      header: "Dịch vụ",
-      cell: (order) => {
-        const items = getCanonicalOrderItems(order);
-        const totalQty = items.reduce(
-          (s, it) => s + (Number(it.quantity) || 1),
-          0,
-        );
-        if (items.length > 1) {
-          return (
-            <div className="space-y-0.5 py-1">
-              <div className="text-sm font-bold text-slate-900 leading-snug">
-                {items[0].serviceName}
-                <span className="ml-1.5 inline-flex items-center rounded-md bg-indigo-50 px-1.5 py-0.5 text-xs font-black text-indigo-900 border border-indigo-200">
-                  +{items.length - 1} mục khác
-                </span>
-              </div>
-              <div className="text-xs text-slate-500 font-medium">
-                Tổng cộng {totalQty} dịch vụ
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div className="text-sm font-bold text-slate-900 py-1 leading-snug">
-            {order.serviceNameSnapshot}
-            {order.quantity > 1 ? (
-              <span className="ml-1.5 inline-flex items-center rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-black text-amber-900">
-                ×{order.quantity}
-              </span>
-            ) : null}
-          </div>
-        );
-      },
     },
     {
       key: "guestRoom",
@@ -1581,10 +1087,6 @@ export function RequestQueueClient({
             <div className="font-black text-emerald-700 text-sm">
               {financials.customerTotal.toLocaleString("vi-VN")}{" "}
               {financials.currency}
-            </div>
-            <div className="text-xs text-slate-500 font-medium whitespace-nowrap">
-              ĐT: {financials.partnerSubtotal.toLocaleString("vi-VN")} · Phí KS:{" "}
-              {financials.hotelFee.toLocaleString("vi-VN")}
             </div>
           </div>
         );
@@ -1712,62 +1214,21 @@ export function RequestQueueClient({
     },
   ];
 
-  const currentTableTotal = useMemo(() => {
-    if (inboxTab === "EXTERNAL_ORDERS") {
-      return filteredExternalOrders.length;
-    }
-    const hasClientFilter = Boolean(
-      filters.status ||
-      filters.roomNumber ||
-      filters.serviceItemId ||
-      filters.priority ||
-      filters.q ||
-      filters.from ||
-      filters.to,
+  function requestTableHeader(external: boolean) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <p className="text-sm font-semibold text-slate-600">
+          {external ? `${externalTotal ?? 0} đơn đối tác` : `${total} yêu cầu nội bộ`}
+        </p>
+        <Link
+          href={external ? `/hotels/${hotelId}/partners` : serviceCatalogPath}
+          className="text-sm font-semibold text-primary hover:underline"
+        >
+          {external ? "Quản lý đối tác" : mergedLabels.manageCatalog}
+        </Link>
+      </div>
     );
-    if (
-      inboxTab === "HOTEL_REQUESTS" &&
-      page &&
-      pageSize &&
-      !hasClientFilter &&
-      Object.keys(liveRequestChanges).length === 0
-    ) {
-      return total;
-    }
-    return activeTabRequests.length;
-  }, [
-    inboxTab,
-    filteredExternalOrders.length,
-    activeTabRequests.length,
-    filters,
-    page,
-    pageSize,
-    total,
-    liveRequestChanges,
-  ]);
-
-  const requestTableHeader = (
-    <div className="flex items-center justify-between border-b border-[color:rgba(198,197,213,0.18)] px-4 py-3">
-      <p className="text-sm font-semibold text-[var(--on-surface-variant)]">
-        {currentTableTotal} {mergedLabels.requestCountSuffix}
-      </p>
-      {inboxTab === "EXTERNAL_ORDERS" ? (
-        <Link
-          href={`/hotels/${hotelId}/partners`}
-          className="text-sm font-semibold text-[var(--primary)] hover:underline"
-        >
-          Quản lý đối tác
-        </Link>
-      ) : (
-        <Link
-          href={serviceCatalogPath}
-          className="text-sm font-semibold text-[var(--primary)] hover:underline"
-        >
-          {mergedLabels.manageCatalog}
-        </Link>
-      )}
-    </div>
-  );
+  }
 
   return (
     <div className="space-y-6">
@@ -1786,7 +1247,7 @@ export function RequestQueueClient({
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-black ${inboxTab === "HOTEL_REQUESTS" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-800"}`}
           >
-            {displayedRequests.length}
+            {total}
           </span>
         </button>
 
@@ -1803,7 +1264,7 @@ export function RequestQueueClient({
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-black ${inboxTab === "EXTERNAL_ORDERS" ? "bg-white/20 text-white" : "bg-amber-200 text-amber-900"}`}
           >
-            {externalOrders.length}
+            {externalTotal ?? "—"}
           </span>
         </button>
 
@@ -1820,7 +1281,7 @@ export function RequestQueueClient({
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-black ${inboxTab === "ALL" ? "bg-white/20 text-white" : "bg-slate-200 text-slate-800"}`}
           >
-            {displayedRequests.length + externalOrders.length}
+            {externalTotal === undefined ? "—" : total + externalTotal}
           </span>
         </button>
       </div>
@@ -2080,19 +1541,22 @@ export function RequestQueueClient({
         ) : null}
       </div>
 
-      {inboxTab === "EXTERNAL_ORDERS" ? (
+      {inboxTab !== "HOTEL_REQUESTS" ? (
         <DataTable<HotelMarketplaceOrder>
           columns={externalOrderColumns}
-          data={filteredExternalOrders}
+          data={externalOrders}
+          loading={externalOrdersQuery.isPending}
+          error={externalOrdersQuery.error}
+          onRetry={() => void externalOrdersQuery.refetch()}
           getRowKey={(order) => order.id}
           emptyMessage="Hiện chưa có đơn hàng dịch vụ ngoài khách sạn nào phù hợp."
-          minWidth="1000px"
-          header={requestTableHeader}
-          onRowClick={(order) => openExternalOrderDetailModal(order)}
+          minWidth="690px"
+          header={requestTableHeader(true)}
           pagination={{
             page: externalPage,
             pageSize: externalPageSize,
-            totalItems: filteredExternalOrders.length,
+            totalItems: externalTotal ?? 0,
+            serverSide: true,
             pageSizeOptions: [10, 20, 50],
             onPageChange: (newPage) => setExternalPage(newPage),
             onPageSizeChange: (newPageSize) => {
@@ -2101,54 +1565,36 @@ export function RequestQueueClient({
             },
           }}
         />
-      ) : (
+      ) : null}
+
+      {inboxTab !== "EXTERNAL_ORDERS" ? (
         <DataTable
           columns={requestColumns}
-          data={activeTabRequests}
+          data={displayedRequests}
           getRowKey={(request) => request.id}
           emptyMessage={mergedLabels.emptyState}
-          minWidth="1000px"
-          header={requestTableHeader}
-          onRowClick={(request) => {
-            const externalOrder = externalOrdersById.get(request.id);
-            if (externalOrder) {
-              openExternalOrderDetailModal(externalOrder);
-            } else {
-              openRequestRow(request);
-            }
-          }}
+          minWidth="690px"
+          header={requestTableHeader(false)}
           sort={{
-            key: sortState.key,
-            direction: sortState.direction,
-            onSortChange: (key, direction) =>
-              setSortState({ key: key as RequestSortKey, direction }),
+            key: sortState.sortBy,
+            direction: sortState.sortDirection,
+            onSortChange: (sortBy, sortDirection) => {
+              const nextFilters = { ...filters, sortBy, sortDirection };
+              setFilters(nextFilters);
+              pushFilters(nextFilters);
+            },
           }}
-          pagination={
-            inboxTab === "HOTEL_REQUESTS" && page && pageSize
-              ? {
-                  page,
-                  pageSize,
-                  pageSizeOptions,
-                  totalItems: total,
-                  serverSide: true,
-                  getPageHref: (nextPage) => getPaginationHref(nextPage),
-                  getPageSizeHref: (nextPageSize) =>
-                    getPaginationHref(1, nextPageSize),
-                }
-              : {
-                  page: hotelPage,
-                  pageSize: hotelPageSize,
-                  totalItems: activeTabRequests.length,
-                  pageSizeOptions: [10, 20, 50],
-                  onPageChange: (p) => setHotelPage(p),
-                  onPageSizeChange: (ps) => {
-                    setHotelPageSize(ps);
-                    setHotelPage(1);
-                  },
-                }
-          }
+          pagination={{
+            page: page ?? 1,
+            pageSize: pageSize ?? 20,
+            pageSizeOptions,
+            totalItems: total,
+            serverSide: true,
+            getPageHref: (nextPage) => getPaginationHref(nextPage),
+            getPageSizeHref: (nextPageSize) => getPaginationHref(1, nextPageSize),
+          }}
         />
-      )}
+      ) : null}
 
       {activeDetailRequestId ? (
         <div

@@ -212,6 +212,10 @@ export const listRoomsQuerySchema = z
     floor: z.string().max(40, "Tên tầng quá dài").optional(),
     zone: z.string().max(80, "Tên khu vực quá dài").optional(),
     type: z.string().max(80, "Loại phòng quá dài").optional(),
+    roomTypeId: z.string().trim().min(1).max(80).optional(),
+    qrStatus: z.enum(["ACTIVE", "INACTIVE", "EXPIRED"]).optional(),
+    sortBy: z.enum(["roomNumber", "type", "price"]).optional(),
+    sortDirection: z.enum(["asc", "desc"]).optional(),
     vipOnly: z.preprocess((val) => val === "true" || val === true, z.boolean()).optional(),
     unassignedOnly: z.preprocess((val) => val === "true" || val === true, z.boolean()).optional(),
     businessDate: z
@@ -221,6 +225,16 @@ export const listRoomsQuerySchema = z
       .optional(),
   })
   .strict();
+
+export const hotelDeparturesQuerySchema = z.object({
+  date: z.iso.date(),
+  q: z.string().trim().max(120).optional(),
+  status: z.enum(["due_today", "overdue", "checked_out"]).optional(),
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+}).strict();
+
+export type HotelDeparturesQueryInput = z.infer<typeof hotelDeparturesQuerySchema>;
 
 export const identityNumberSchema = z
   .string()

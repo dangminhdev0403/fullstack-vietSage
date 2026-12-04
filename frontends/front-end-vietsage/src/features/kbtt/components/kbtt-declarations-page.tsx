@@ -602,7 +602,6 @@ function SparklesIcon({ className = "h-4 w-4" }: { className?: string }) {
 function RowActionMenu({
   statusInfo,
   canEdit,
-  onView,
   onSave,
   onSubmit,
   onViewError,
@@ -613,7 +612,6 @@ function RowActionMenu({
 }: {
   statusInfo: { key: string; label: string };
   canEdit: boolean;
-  onView: () => void;
   onSave: () => void;
   onSubmit: () => void;
   onViewError: () => void;
@@ -623,7 +621,7 @@ function RowActionMenu({
   onDevResetSingle?: () => void;
 }) {
   return (
-    <div className="flex items-center justify-center gap-1.5 whitespace-nowrap">
+    <div className="flex flex-wrap items-center justify-center gap-1.5">
       {dirty && canEdit ? (
         <button
           type="button"
@@ -635,30 +633,6 @@ function RowActionMenu({
           Lưu
         </button>
       ) : null}
-
-      {/* Sửa chi tiết hoặc Xem hồ sơ */}
-      {!canEdit ? (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onView}
-          title="Xem hồ sơ"
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm font-semibold text-slate-700 shadow-2xs hover:border-[#064e3b] hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 transition-colors"
-        >
-          <span>Xem</span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onView}
-          title="Mở box chỉnh chi tiết hồ sơ (Tỉnh, Phường/Xã, địa chỉ...)"
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-sm font-semibold text-slate-700 shadow-2xs hover:border-[#064e3b] hover:bg-slate-50 hover:text-slate-900 disabled:opacity-40 transition-colors"
-        >
-          <PencilIcon className="h-3.5 w-3.5 text-slate-500" />
-          <span>Sửa</span>
-        </button>
-      )}
 
       {/* Gửi BCA */}
       {canEdit && (
@@ -1425,30 +1399,7 @@ export function KbttDeclarationsPage({
           <table className="w-full border-collapse text-left">
             <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs">
               <tr className="border-b border-slate-200 text-sm font-semibold text-slate-700">
-                <th
-                  scope="col"
-                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs w-14 px-3 py-3.5 text-center whitespace-nowrap"
-                >
-                  STT
-                </th>
-                <th
-                  scope="col"
-                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs w-28 px-3 py-3.5 whitespace-nowrap"
-                >
-                  Số phòng
-                </th>
-                <th
-                  scope="col"
-                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs px-3 py-3.5 whitespace-nowrap"
-                >
-                  Tên khách
-                </th>
-                <th
-                  scope="col"
-                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs w-44 px-3 py-3.5 whitespace-nowrap"
-                >
-                  Số giấy tờ
-                </th>
+                <th scope="col" className="px-2 py-3 sm:px-3">Khách</th>
                 <th
                   scope="col"
                   className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs w-36 px-3 py-3.5 text-center whitespace-nowrap"
@@ -1457,49 +1408,31 @@ export function KbttDeclarationsPage({
                 </th>
                 <th
                   scope="col"
-                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs w-48 min-w-[200px] px-3 py-3.5 text-center whitespace-nowrap"
+                  className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs px-2 py-3 text-center sm:px-3"
                 >
                   Thao tác
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-base">
-              {filteredRows.map((row, idx) => {
+              {filteredRows.map((row) => {
                 const statusInfo = getDeclarationStatus(row);
                 const isSelectable = canManage && isListReady && canSelectKbttDeclaration(row);
 
                 return (
                   <tr
                     key={row.occupantId}
-                    onClick={() => setSelectedOccupant(row)}
-                    className="cursor-pointer hover:bg-slate-50/80 transition-colors"
+                    className="align-middle hover:bg-slate-50/80"
                   >
-                    {/* STT */}
-                    <td className="px-3 py-3 text-center text-slate-500 font-medium whitespace-nowrap">
-                      {(page - 1) * limit + idx + 1}
-                    </td>
-
-                    {/* Số phòng */}
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      {row.roomNumber ? (
-                        <span className="inline-flex min-h-8 items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-sm font-bold text-slate-800">
-                          P.{row.roomNumber}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-normal italic text-sm">Chưa xếp phòng</span>
-                      )}
-                    </td>
-
-                    {/* Tên khách */}
-                    <td className="px-3 py-3">
-                      <div className="font-semibold text-slate-900">{row.fullName}</div>
-                    </td>
-
-                    {/* Số giấy tờ */}
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span className="font-mono text-sm font-medium text-slate-800">
-                        {row.identityNumber || "—"}
-                      </span>
+                    <td className="px-2 py-2 sm:px-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedOccupant(row)}
+                        className="flex min-h-11 w-full flex-col justify-center rounded-md text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      >
+                        <span className="break-words">{row.fullName}</span>
+                        {row.roomNumber ? <span className="font-normal text-slate-600">Phòng {row.roomNumber}</span> : null}
+                      </button>
                     </td>
 
                     {/* Trạng thái */}
@@ -1516,13 +1449,11 @@ export function KbttDeclarationsPage({
 
                     {/* Thao tác */}
                     <td
-                      className="px-3 py-3 text-center whitespace-nowrap"
-                      onClick={(e) => e.stopPropagation()}
+                      className="px-2 py-2 text-center sm:px-3"
                     >
                       <RowActionMenu
                         statusInfo={statusInfo}
                         canEdit={isSelectable}
-                        onView={() => setSelectedOccupant(row)}
                         onSave={() => void handleSaveInlineRow(row)}
                         onSubmit={() => handleSubmitSingle(row)}
                         onViewError={() => handleViewError(row)}

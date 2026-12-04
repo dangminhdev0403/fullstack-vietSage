@@ -65,6 +65,9 @@ const listResponseSchema = successEnvelopeSchema(
       timeZone: { type: "string" },
       from: { type: "string", format: "date" },
       to: { type: "string", format: "date" },
+      page: { type: "integer", minimum: 1 },
+      limit: { type: "integer", minimum: 1 },
+      total: { type: "integer", minimum: 0 },
       summary: {
         type: "object",
         required: ["totalExpense", "paidExpense", "unpaidExpense", "saasFeeInPeriod", "totalWithSaas", "entryCount", "unpaidCount"],
@@ -134,6 +137,8 @@ export class HotelExpenseController {
   @ApiQuery({ name: "category", enum: EXPENSE_CATEGORIES, required: false })
   @ApiQuery({ name: "paymentStatus", enum: EXPENSE_PAYMENT_STATUSES, required: false })
   @ApiQuery({ name: "includeVoided", schema: { type: "boolean", default: false }, required: false })
+  @ApiQuery({ name: "page", schema: { type: "integer", minimum: 1 }, required: false })
+  @ApiQuery({ name: "limit", schema: { type: "integer", minimum: 1, maximum: 100 }, required: false })
   @ApiOkResponse({ schema: listResponseSchema })
   @ApiServiceUnavailableResponse({ description: "Sổ chi phí tạm thời không khả dụng" })
   listExpenses(

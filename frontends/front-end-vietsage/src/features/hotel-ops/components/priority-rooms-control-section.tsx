@@ -401,8 +401,7 @@ export function PriorityRoomsControlSection({
                   return (
                     <tr
                       key={item.id}
-                      onClick={() => onInspectItem(item, null)}
-                      className="transition-colors hover:bg-slate-50/90 cursor-pointer"
+                      className="transition-colors hover:bg-slate-50/90"
                     >
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-col gap-0.5">
@@ -425,9 +424,9 @@ export function PriorityRoomsControlSection({
 
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-bold text-slate-900">
-                            {item.guestName}
-                          </span>
+                          <button type="button" onClick={(event) => onInspectItem(item, event.currentTarget)} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
+                            {item.guestName || item.roomNumber || "Chi tiết"}
+                          </button>
                           {item.groupCode ? (
                             <span className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 whitespace-nowrap">
                               Đoàn khách

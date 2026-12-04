@@ -2,7 +2,7 @@ import { requestInternalApi } from "@/core/http/internal-api-client";
 import { HttpError } from "@/core/http/http-error";
 import type { HttpMethod } from "@/core/http/http-client";
 import type { ServiceItemImportPreview, ServicePortalData, ServiceProfile } from "./types";
-import type { MarketplaceOrder, MarketplaceSettlement, PartnerFinancialSummary } from "@/features/marketplace/types/marketplace-contract";
+import type { MarketplaceOrder, MarketplaceOrderPageQuery, MarketplacePage, MarketplaceSettlement, MarketplaceSettlementPage, MarketplaceSettlementPageQuery, PartnerFinancialSummary } from "@/features/marketplace/types/marketplace-contract";
 
 export type VoucherVerification = {
   valid?: boolean;
@@ -18,7 +18,21 @@ const call = <T>(method: HttpMethod, body?: unknown, action?: string, status?: s
   return requestInternalApi<T>(`/api/service-portal${queryString}`, { method, body, signal });
 };
 
+function read<T>(action: string, query: Record<string, string | number | undefined>, signal?: AbortSignal) {
+  const params = new URLSearchParams({ action });
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return requestInternalApi<T>(`/api/service-portal?${params}`, { method: "GET", signal });
+}
+
 export const servicePortalRepository = {
+  profileDetails: (signal?: AbortSignal) => read<ServiceProfile>("profile", {}, signal),
+  ordersPage: (query: MarketplaceOrderPageQuery, signal?: AbortSignal) =>
+    read<MarketplacePage<MarketplaceOrder>>("orders", query, signal),
+  orderDetail: (id: string, signal?: AbortSignal) => read<MarketplaceOrder>("orderDetail", { id }, signal),
+  settlementsPage: (query: MarketplaceSettlementPageQuery, signal?: AbortSignal) =>
+    read<MarketplaceSettlementPage>("settlementsPage", query, signal),
   data: (signal?: AbortSignal) => call<ServicePortalData>("GET", undefined, undefined, undefined, signal),
   financialSummary: (signal?: AbortSignal) => call<PartnerFinancialSummary>("GET", undefined, "financialSummary", undefined, signal),
   settlements: (status?: string, signal?: AbortSignal) =>

@@ -40,6 +40,8 @@ export type HotelExpensesQuery = {
   category?: ExpenseCategory;
   paymentStatus?: ExpensePaymentStatus;
   includeVoided?: boolean;
+  page?: number;
+  limit?: number;
 };
 
 export type HotelExpenseItem = {
@@ -96,6 +98,9 @@ export type HotelExpensesResponse = {
   summary: HotelExpenseSummary;
   byCategory: ExpenseCategorySummaryItem[];
   items: HotelExpenseItem[];
+  page?: number;
+  limit?: number;
+  total?: number;
   rooms: Array<{ id: string; roomNumber: string }>;
 };
 

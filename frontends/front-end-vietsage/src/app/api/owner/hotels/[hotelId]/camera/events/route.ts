@@ -18,7 +18,7 @@ export async function GET(request: Request, context: Context) {
     const { hotelId } = await context.params;
     const { searchParams } = new URL(request.url);
     const query: Record<string, string> = {};
-    for (const key of ["from", "to", "roomId", "occupancyAtEvent", "limit"] as const) {
+    for (const key of ["from", "to", "roomId", "occupancyAtEvent", "limit", "page", "q", "eventOccupancy"] as const) {
       const value = searchParams.get(key)?.trim();
       if (value) query[key] = value;
     }

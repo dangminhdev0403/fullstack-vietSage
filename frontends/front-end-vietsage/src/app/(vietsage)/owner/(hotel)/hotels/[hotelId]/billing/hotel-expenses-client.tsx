@@ -1,15 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Temporal } from "@js-temporal/polyfill";
 import {
   flexRender,
   getCoreRowModel,
-  getSortedRowModel,
   useReactTable,
   type ColumnDef,
-  type SortingState,
 } from "@tanstack/react-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { formatMoney } from "@/features/billing/utils/money";
@@ -116,9 +114,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
   const [categoryFilter, setCategoryFilter] = useState<ExpenseCategory | "">("");
   const [statusFilter, setStatusFilter] = useState<ExpensePaymentStatus | "">("");
   const [includeVoided, setIncludeVoided] = useState(false);
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: "expenseDate", desc: true },
-  ]);
+  const [page, setPage] = useState(1);
 
   const queryInput: HotelExpensesQuery = useMemo(
     () => ({
@@ -127,13 +123,19 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
       category: categoryFilter || undefined,
       paymentStatus: statusFilter || undefined,
       includeVoided,
+      page,
+      limit: 25,
     }),
-    [from, to, categoryFilter, statusFilter, includeVoided],
+    [from, to, categoryFilter, statusFilter, includeVoided, page],
   );
 
   const { query, create, update, pay, voidExpense } = useHotelExpenses(hotelId, queryInput);
   const data = query.data;
   const currency = data?.currency || "VND";
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / 25));
+  useEffect(() => {
+    if (data && !query.isFetching && page > totalPages) setPage(totalPages);
+  }, [data, query.isFetching, page, totalPages]);
 
   const [editingItem, setEditingItem] = useState<HotelExpenseItem | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -399,32 +401,13 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
         cell: ({ row }) => {
           const item = row.original;
           return (
-            <div className="min-w-[180px] max-w-xs space-y-1">
-              <div className="font-bold text-slate-900 truncate dark:text-white">
-                {item.title}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap dark:bg-slate-800 dark:text-slate-300">
-                  {item.categoryLabel}
-                </span>
-                {item.roomNumber ? (
-                  <span className="inline-flex rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-700 whitespace-nowrap dark:bg-blue-950/60 dark:text-blue-300">
-                    P.{item.roomNumber}
-                  </span>
-                ) : null}
-              </div>
-            </div>
+            <button type="button" onClick={() => openEditModal(item)} className="flex min-h-11 flex-col justify-center text-left font-semibold text-primary wrap-anywhere hover:underline focus-visible:outline-2">
+              <span>{item.title}</span>
+              <span className="font-normal text-slate-600 dark:text-slate-300">{item.categoryLabel}</span>
+              <span className="font-normal tabular-nums text-slate-600 sm:hidden dark:text-slate-300">{formatYmdVi(item.expenseDate)}</span>
+            </button>
           );
         },
-      },
-      {
-        accessorKey: "vendorName",
-        header: () => <span className="whitespace-nowrap">Nhà cung cấp</span>,
-        cell: ({ row }) => (
-          <span className="text-sm font-medium text-slate-700 whitespace-nowrap dark:text-slate-300">
-            {row.original.vendorName || "—"}
-          </span>
-        ),
       },
       {
         accessorKey: "paymentStatus",
@@ -447,29 +430,6 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
           return (
             <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${badgeClass}`}>
               {EXPENSE_PAYMENT_STATUS_LABELS[item.paymentStatus]}
-            </span>
-          );
-        },
-      },
-      {
-        accessorKey: "paymentAccount",
-        header: () => <span className="whitespace-nowrap">Tài khoản chi</span>,
-        cell: ({ row }) => {
-          const item = row.original;
-          if (item.voidedAt || item.paymentStatus === "UNPAID") {
-            return <span className="text-xs text-slate-400 font-medium whitespace-nowrap">—</span>;
-          }
-          if (item.paymentAccount) {
-            return (
-              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-800 whitespace-nowrap dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200">
-                <VsIcon name="account_balance" className="text-xs text-slate-500" />
-                <span>{item.paymentAccount}</span>
-              </span>
-            );
-          }
-          return (
-            <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-medium text-amber-800 whitespace-nowrap dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-300">
-              Chưa phân bổ TK (Legacy)
             </span>
           );
         },
@@ -498,37 +458,10 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
         header: () => <div className="text-right whitespace-nowrap">Thao tác</div>,
         cell: ({ row }) => {
           const item = row.original;
-          if (item.voidedAt) {
-            return <div className="text-right text-xs text-slate-400 whitespace-nowrap">Đã lưu trữ</div>;
-          }
+          if (item.voidedAt || item.unpaidAmount <= 0) return null;
           return (
-            <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-              {item.unpaidAmount > 0 ? (
-                <button
-                  type="button"
-                  onClick={() => openPayModal(item)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 whitespace-nowrap cursor-pointer"
-                >
-                  Thanh toán
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => openEditModal(item)}
-                className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Chi tiết
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setVoidingItem(item);
-                  setVoidReason("");
-                }}
-                className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 whitespace-nowrap cursor-pointer dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-300"
-              >
-                Hủy
-              </button>
+            <div className="text-right">
+              <button type="button" onClick={() => openPayModal(item)} className="min-h-11 whitespace-nowrap rounded-lg bg-emerald-800 px-3 text-sm font-semibold text-white hover:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2">Thanh toán</button>
             </div>
           );
         },
@@ -540,10 +473,9 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
   const table = useReactTable({
     data: data?.items ?? [],
     columns,
-    state: { sorting },
-    onSortingChange: setSorting,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
+    manualPagination: true,
+    getRowId: (item) => item.id,
   });
 
   const summary = data?.summary;
@@ -656,6 +588,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                 const b = currentMonthBounds();
                 setFrom(b.from);
                 setTo(b.to);
+                setPage(1);
               }}
               className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -667,6 +600,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                 const b = previousMonthBounds();
                 setFrom(b.from);
                 setTo(b.to);
+                setPage(1);
               }}
               className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-100 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -675,7 +609,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
             <input
               type="date"
               value={from}
-              onChange={(e) => setFrom(e.target.value)}
+              onChange={(e) => { setFrom(e.target.value); setPage(1); }}
               aria-label="Từ ngày"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             />
@@ -683,7 +617,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
             <input
               type="date"
               value={to}
-              onChange={(e) => setTo(e.target.value)}
+              onChange={(e) => { setTo(e.target.value); setPage(1); }}
               aria-label="Đến ngày"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             />
@@ -692,7 +626,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as ExpenseCategory | "")}
+              onChange={(e) => { setCategoryFilter(e.target.value as ExpenseCategory | ""); setPage(1); }}
               aria-label="Lọc theo danh mục chi"
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -706,7 +640,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
 
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ExpensePaymentStatus | "")}
+              onChange={(e) => { setStatusFilter(e.target.value as ExpensePaymentStatus | ""); setPage(1); }}
               aria-label="Lọc theo trạng thái thanh toán"
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
@@ -720,7 +654,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
               <input
                 type="checkbox"
                 checked={includeVoided}
-                onChange={(e) => setIncludeVoided(e.target.checked)}
+                onChange={(e) => { setIncludeVoided(e.target.checked); setPage(1); }}
                 className="h-4 w-4 rounded border-slate-300 text-emerald-700"
               />
               <span className="whitespace-nowrap">Hiện phiếu đã hủy</span>
@@ -734,7 +668,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {headerGroup.headers.map((header) => (
-                    <th key={header.id} className="px-4 py-3.5 whitespace-nowrap">
+                    <th key={header.id} scope="col" className={`px-2 py-3 sm:px-4 ${header.id === "expenseDate" || header.id === "actions" ? "hidden sm:table-cell" : ""}`}>
                       {header.isPlaceholder
                         ? null
                         : flexRender(header.column.columnDef.header, header.getContext())}
@@ -766,11 +700,10 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                 table.getRowModel().rows.map((row) => (
                   <tr
                     key={row.id}
-                    onClick={() => openEditModal(row.original)}
-                    className="cursor-pointer transition-colors hover:bg-emerald-50/40 dark:hover:bg-slate-800/50"
+                    className="transition-colors hover:bg-emerald-50/40 dark:hover:bg-slate-800/50"
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} className="px-4 py-3.5 align-middle">
+                      <td key={cell.id} className={`px-2 py-2 align-middle sm:px-4 ${cell.column.id === "expenseDate" || cell.column.id === "actions" ? "hidden sm:table-cell" : ""}`}>
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}
@@ -780,6 +713,15 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
             </tbody>
           </table>
         </div>
+        {page > 1 || totalPages > 1 ? (
+          <nav aria-label="Phân trang chi phí" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2 text-sm">
+            <p>Trang {page}/{totalPages} · {data?.total ?? 0} khoản</p>
+            <div className="flex gap-3">
+              <button type="button" disabled={page <= 1 || query.isFetching} onClick={() => setPage(page - 1)} className="min-h-11 px-2 font-semibold text-primary disabled:text-slate-500">Trang trước</button>
+              <button type="button" disabled={page >= totalPages || query.isFetching} onClick={() => setPage(page + 1)} className="min-h-11 px-2 font-semibold text-primary disabled:text-slate-500">Trang sau</button>
+            </div>
+          </nav>
+        ) : null}
       </section>
 
       {/* Centered Horizontal Modal: Create / Edit Expense */}
@@ -809,7 +751,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
             </div>
 
             <form onSubmit={handleSaveExpense} className="mt-5 space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
+              <fieldset disabled={Boolean(editingItem?.voidedAt)} className="grid gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">
                     Ngày phát sinh *
@@ -1038,7 +980,9 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                     className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
-              </div>
+              </fieldset>
+
+              {editingItem?.voidedAt ? <p className="text-sm text-slate-600">Đã hủy{editingItem.voidReason ? `: ${editingItem.voidReason}` : ""}</p> : null}
 
               {/* Idempotency Key Indicator */}
               {!editingItem && (
@@ -1073,7 +1017,7 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                     <button
                       type="button"
                       onClick={() => handleSaveExpense()}
-                      disabled={create.isPending || update.isPending}
+                      disabled={Boolean(editingItem?.voidedAt) || create.isPending || update.isPending}
                       className="rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50"
                     >
                       Thử lại với cùng khóa chống trùng
@@ -1093,6 +1037,12 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
               )}
 
               <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                {editingItem && !editingItem.voidedAt ? (
+                  <>
+                    <button type="button" onClick={() => { setIsFormOpen(false); setVoidingItem(editingItem); setVoidReason(""); }} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50">Hủy khoản chi</button>
+                    {editingItem.unpaidAmount > 0 ? <button type="button" onClick={() => { setIsFormOpen(false); openPayModal(editingItem); }} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">Thanh toán</button> : null}
+                  </>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => setIsFormOpen(false)}

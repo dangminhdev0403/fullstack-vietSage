@@ -74,6 +74,10 @@ export async function GET(request: Request, context: Params) {
   const type = url.searchParams.get("type")?.trim() || undefined;
   const floor = url.searchParams.get("floor")?.trim() || undefined;
   const zone = url.searchParams.get("zone")?.trim() || undefined;
+  const roomTypeId = url.searchParams.get("roomTypeId")?.trim() || undefined;
+  const qrStatus = url.searchParams.get("qrStatus");
+  const sortBy = url.searchParams.get("sortBy");
+  const sortDirection = url.searchParams.get("sortDirection");
   const page = Number(url.searchParams.get("page")) || 1;
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 100));
 
@@ -88,6 +92,10 @@ export async function GET(request: Request, context: Params) {
           ...(type ? { type } : {}),
           ...(floor ? { floor } : {}),
           ...(zone ? { zone } : {}),
+          ...(roomTypeId ? { roomTypeId } : {}),
+          ...(qrStatus === "ACTIVE" || qrStatus === "INACTIVE" || qrStatus === "EXPIRED" ? { qrStatus } : {}),
+          ...(sortBy === "roomNumber" || sortBy === "type" || sortBy === "price" ? { sortBy } : {}),
+          ...(sortDirection === "asc" || sortDirection === "desc" ? { sortDirection } : {}),
         },
         accessToken,
       }),

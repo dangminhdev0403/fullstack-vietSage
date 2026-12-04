@@ -8,7 +8,6 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 
-import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { FrontDeskArrivalDetailPanel } from "@/features/hotel-ops/components/front-desk-arrival-detail-panel";
 import type { HotelArrival } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { getArrivalStatusDisplay } from "@/features/hotel-ops/utils/hotel-ops-display";
@@ -42,16 +41,6 @@ function formatDateTime(value?: string | null): string {
   }).format(date);
 }
 
-function formatMoney(value?: string | number | null): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "Giá linh hoạt";
-  return new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "VND",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 export function FrontDeskArrivalsTable({
   hotelId,
   arrivals,
@@ -72,22 +61,21 @@ export function FrontDeskArrivalsTable({
         id: "guestDisplayName",
         header: "Khách hàng",
         meta: {
-          headerClassName: "px-4 py-3",
-          cellClassName: "px-4 py-3 align-middle",
+          headerClassName: "px-2 py-3 sm:px-4",
+          cellClassName: "px-2 py-3 sm:px-4 align-middle",
         } satisfies ArrivalColumnMeta,
         cell: ({ row }) => {
           const arrival = row.original;
           return (
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-900 text-base leading-tight group-hover:text-blue-900 transition-colors">
+            <div>
+              <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+                onClick={(event) => {
+                  lastFocusedTriggerRef.current = event.currentTarget;
+                  setSelectedArrival(arrival);
+                }}>
                 {arrival.guestDisplayName}
-              </span>
-              {arrival.groupCode ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-xs font-bold text-purple-700 whitespace-nowrap shadow-2xs">
-                  <VsIcon name="groups" className="h-3.5 w-3.5 text-purple-600" />
-                  <span>Đoàn #{arrival.groupCode}</span>
-                </span>
-              ) : null}
+              </button>
+              <span className="block text-sm text-slate-600 sm:hidden">{formatDateTime(arrival.plannedCheckInAt)}</span>
             </div>
           );
         },
@@ -96,8 +84,8 @@ export function FrontDeskArrivalsTable({
         id: "room",
         header: "Phòng",
         meta: {
-          headerClassName: "px-4 py-3 whitespace-nowrap",
-          cellClassName: "px-4 py-3 align-middle whitespace-nowrap",
+          headerClassName: "px-2 py-3 sm:px-4 ",
+          cellClassName: "px-2 py-3 sm:px-4 align-middle ",
         } satisfies ArrivalColumnMeta,
         cell: ({ row }) => {
           const arrival = row.original;
@@ -106,7 +94,7 @@ export function FrontDeskArrivalsTable({
               Phòng {arrival.room.roomNumber}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
+            <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ">
               Chưa gán phòng
             </span>
           );
@@ -116,41 +104,23 @@ export function FrontDeskArrivalsTable({
         id: "plannedCheckInAt",
         header: "Dự kiến nhận",
         meta: {
-          headerClassName: "px-4 py-3 whitespace-nowrap",
-          cellClassName: "px-4 py-3 align-middle whitespace-nowrap text-sm font-medium text-slate-700",
+          headerClassName: "hidden px-2 py-3 sm:px-4 sm:table-cell",
+          cellClassName: "hidden px-2 py-3 sm:px-4 align-middle text-sm font-medium text-slate-700 sm:table-cell",
         } satisfies ArrivalColumnMeta,
         cell: ({ row }) => formatDateTime(row.original.plannedCheckInAt),
-      },
-      {
-        id: "plannedCheckOutAt",
-        header: "Dự kiến trả",
-        meta: {
-          headerClassName: "px-4 py-3 whitespace-nowrap",
-          cellClassName: "px-4 py-3 align-middle whitespace-nowrap text-sm font-medium text-slate-700",
-        } satisfies ArrivalColumnMeta,
-        cell: ({ row }) => formatDateTime(row.original.plannedCheckOutAt),
-      },
-      {
-        id: "rate",
-        header: "Giá phòng",
-        meta: {
-          headerClassName: "px-4 py-3 whitespace-nowrap",
-          cellClassName: "px-4 py-3 align-middle whitespace-nowrap text-sm font-bold text-amber-700",
-        } satisfies ArrivalColumnMeta,
-        cell: ({ row }) => formatMoney(row.original.rate ?? row.original.nightlyRateSnapshot),
       },
       {
         id: "status",
         header: "Trạng thái",
         meta: {
-          headerClassName: "px-4 py-3 whitespace-nowrap",
-          cellClassName: "px-4 py-3 align-middle whitespace-nowrap",
+          headerClassName: "px-2 py-3 sm:px-4 ",
+          cellClassName: "px-2 py-3 sm:px-4 align-middle ",
         } satisfies ArrivalColumnMeta,
         cell: ({ row }) => {
           const statusDisplay = getArrivalStatusDisplay(row.original, todayYmd);
           return (
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${statusDisplay.badgeClass}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold  ${statusDisplay.badgeClass}`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${statusDisplay.dotClass}`} />
               <span>{statusDisplay.label}</span>
@@ -174,7 +144,7 @@ export function FrontDeskArrivalsTable({
     <>
       <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 shadow-2xs">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] border-collapse text-left">
+          <table className="w-full border-collapse text-left">
             <thead>
               {table.getHeaderGroups().map((headerGroup) => (
                 <tr
@@ -187,7 +157,7 @@ export function FrontDeskArrivalsTable({
                       <th
                         key={header.id}
                         scope="col"
-                        className={meta?.headerClassName ?? "px-4 py-3"}
+                        className={meta?.headerClassName ?? "px-2 py-3 sm:px-4"}
                       >
                         {header.isPlaceholder
                           ? null
@@ -200,32 +170,14 @@ export function FrontDeskArrivalsTable({
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {table.getRowModel().rows.map((row) => {
-                const arrival = row.original;
                 return (
-                  <tr
-                    key={row.id}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={`Xem chi tiết khách đặt trước ${arrival.guestDisplayName}${arrival.room?.roomNumber ? ` - Phòng ${arrival.room.roomNumber}` : ""}`}
-                    onClick={(e) => {
-                      lastFocusedTriggerRef.current = e.currentTarget;
-                      setSelectedArrival(arrival);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        lastFocusedTriggerRef.current = e.currentTarget;
-                        setSelectedArrival(arrival);
-                      }
-                    }}
-                    className="group cursor-pointer transition-colors hover:bg-blue-50/70 focus-visible:bg-blue-50/80 focus-visible:outline-none"
-                  >
+                  <tr key={row.id}>
                     {row.getVisibleCells().map((cell) => {
                       const meta = cell.column.columnDef.meta as ArrivalColumnMeta | undefined;
                       return (
                         <td
                           key={cell.id}
-                          className={meta?.cellClassName ?? "px-4 py-3 align-middle"}
+                          className={meta?.cellClassName ?? "px-2 py-3 sm:px-4 align-middle"}
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>

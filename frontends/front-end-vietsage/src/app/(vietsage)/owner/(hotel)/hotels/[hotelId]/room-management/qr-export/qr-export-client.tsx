@@ -3,12 +3,9 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
-import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
+import { ownerRoomsRepository } from "@/features/hotel-ops/repositories/owner-rooms-repository";
 import { BrandedRoomQr } from "@/features/hotel-ops/components/branded-room-qr";
-import type {
-  HotelOpsPage,
-  HotelRoomSummary,
-} from "@/features/hotel-ops/types/hotel-ops-contract";
+import type { HotelRoomSummary } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { VsIcon } from "../../../../../../_components/vs-icon";
 import {
   getGuestQrUrl,
@@ -52,6 +49,7 @@ export function OwnerRoomsQrExportClient({ hotelId }: Props) {
   const roomsPath = `/owner/hotels/${hotelId}/room-management`;
 
   useEffect(() => {
+    const controller = new AbortController();
     let isActive = true;
 
     async function loadRooms() {
@@ -59,16 +57,8 @@ export function OwnerRoomsQrExportClient({ hotelId }: Props) {
       setError(null);
 
       try {
-        const roomsPage = (
-          await requestInternalApiEnvelope<HotelOpsPage<HotelRoomSummary>>(
-            `/api/owner/hotels/${encodeURIComponent(hotelId)}/rooms`,
-            { method: "GET" },
-          )
-        ).data;
-
-        if (isActive) {
-          setRooms(roomsPage.items);
-        }
+        const activeRooms = await ownerRoomsRepository.listAll(hotelId, { qrStatus: "ACTIVE" }, controller.signal);
+        if (isActive) setRooms(activeRooms);
       } catch {
         if (isActive) {
           setError("Không thể tải danh sách QR. Vui lòng quay lại và thử lại.");
@@ -84,6 +74,7 @@ export function OwnerRoomsQrExportClient({ hotelId }: Props) {
 
     return () => {
       isActive = false;
+      controller.abort();
     };
   }, [hotelId]);
 

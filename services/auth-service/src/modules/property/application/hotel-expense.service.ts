@@ -233,14 +233,46 @@ export class HotelExpenseService {
       ...roomWhere,
     };
 
-    const [rows, saasRows, rooms] = await Promise.all([
-      this.prisma.hotelExpense.findMany({
+    const limit = query.limit ?? 25;
+    const list = (db: Pick<Prisma.TransactionClient, "hotelExpense">) => db.hotelExpense.findMany({
         where,
         include: {
           room: { select: { roomNumber: true } },
         },
-        orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }],
-      }),
+        orderBy: [{ expenseDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        ...(query.page ? { skip: (query.page - 1) * limit, take: limit } : {}),
+      });
+    const [expenseData, saasRows, rooms] = await Promise.all([
+      query.page ? this.prisma.$transaction(async (db) => {
+        const scopedRooms = scope.allowedRoomIds ?? (scope.allowedRoomId ? [scope.allowedRoomId] : null);
+        const roomFilter = scopedRooms === null
+          ? Prisma.empty
+          : scopedRooms.length
+            ? Prisma.sql`AND "roomId" IN (${Prisma.join(scopedRooms)})`
+            : Prisma.sql`AND FALSE`;
+        const [rows, totals] = await Promise.all([
+          list(db),
+          db.$queryRaw<Array<{ category: string; total: bigint; active: bigint; unpaid: bigint; amount: Prisma.Decimal; paid: Prisma.Decimal; outstanding: Prisma.Decimal }>>(Prisma.sql`
+            WITH filtered AS (
+              SELECT category, "voidedAt", amount, LEAST(amount, GREATEST(0, "paidAmount")) AS paid
+              FROM "HotelExpense"
+              WHERE "hotelId" = ${hotelId} AND "expenseDate" BETWEEN ${fromDate}::date AND ${toDate}::date
+                ${query.category ? Prisma.sql`AND category = ${query.category}` : Prisma.empty}
+                ${query.paymentStatus ? Prisma.sql`AND "paymentStatus" = ${query.paymentStatus}` : Prisma.empty}
+                ${query.includeVoided ? Prisma.empty : Prisma.sql`AND "voidedAt" IS NULL`}
+                ${roomFilter}
+            )
+            SELECT category, COUNT(*) AS total, COUNT(*) FILTER (WHERE "voidedAt" IS NULL) AS active,
+              COUNT(*) FILTER (WHERE "voidedAt" IS NULL AND amount > paid) AS unpaid,
+              COALESCE(SUM(amount) FILTER (WHERE "voidedAt" IS NULL), 0) AS amount,
+              COALESCE(SUM(paid) FILTER (WHERE "voidedAt" IS NULL), 0) AS paid,
+              COALESCE(SUM(GREATEST(0, amount - paid)) FILTER (WHERE "voidedAt" IS NULL), 0) AS outstanding
+            FROM filtered GROUP BY category
+          `),
+        ]);
+        return { rows, totals };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+        : list(this.prisma).then((rows) => ({ rows, totals: null })),
       this.prisma.platformBillableDay.findMany({
         where: {
           hotelId,
@@ -277,6 +309,27 @@ export class HotelExpenseService {
     let unpaidExpense = 0;
     let activeCount = 0;
     let unpaidCount = 0;
+    let total = 0;
+
+    const { rows, totals } = expenseData;
+    for (const row of totals ?? []) {
+      const amount = num(row.amount);
+      const paid = num(row.paid);
+      const outstanding = num(row.outstanding);
+      const count = Number(row.active);
+      const cat = EXPENSE_CATEGORIES.includes(row.category as ExpenseCategory) ? row.category as ExpenseCategory : "OTHER";
+      const bucket = categoryMap.get(cat)!;
+      bucket.amount += amount;
+      bucket.paidAmount += paid;
+      bucket.unpaidAmount += outstanding;
+      bucket.count += count;
+      totalExpense += amount;
+      paidExpense += paid;
+      unpaidExpense += outstanding;
+      activeCount += count;
+      unpaidCount += Number(row.unpaid);
+      total += Number(row.total);
+    }
 
     const items = rows.map((row) => {
       const amount = num(row.amount);
@@ -287,7 +340,7 @@ export class HotelExpenseService {
         EXPENSE_CATEGORIES.includes(row.category as ExpenseCategory) ? row.category : "OTHER"
       ) as ExpenseCategory;
 
-      if (!isVoided) {
+      if (!totals && !isVoided) {
         activeCount += 1;
         totalExpense += amount;
         paidExpense += paidAmount;
@@ -361,6 +414,7 @@ export class HotelExpenseService {
       byCategory,
       items,
       rooms,
+      ...(query.page ? { page: query.page, limit, total } : {}),
     };
   }
 

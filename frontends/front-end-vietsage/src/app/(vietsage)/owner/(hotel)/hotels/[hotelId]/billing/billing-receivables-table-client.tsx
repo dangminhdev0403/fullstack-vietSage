@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { Temporal } from "@js-temporal/polyfill";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { staffRoomsRepository, type ReceivableItem } from "@/features/hotel-ops/repositories/staff-rooms-repository";
@@ -38,64 +39,49 @@ const debtorTypeLabels: Record<string, string> = {
   GROUP: "👥 Đoàn khách",
 };
 
+function outstanding(receivable: ReceivableItem) {
+  return Number(receivable.outstandingAmount ?? receivable.balanceAmount
+    ?? Number(receivable.originalAmount ?? receivable.amount ?? 0) - Number(receivable.paidAmount ?? 0));
+}
+
+function canCollect(receivable: ReceivableItem) {
+  return ["OPEN", "PARTIALLY_COLLECTED", "PARTIALLY_PAID"].includes(receivable.status) && outstanding(receivable) > 0;
+}
+
+const dateFormatter = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short" });
+function shortDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : dateFormatter.format(date);
+}
+
 export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTableClientProps) {
   const queryClient = useQueryClient();
-  const [nowTimestamp] = useState(() => Date.now());
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [debtorTypeFilter, setDebtorTypeFilter] = useState("ALL");
   const [query, setQuery] = useState("");
   const [collectingReceivable, setCollectingReceivable] = useState<ReceivableItem | null>(null);
 
-  // Query receivables list via feature hook
-  const { receivablesPage, isLoading, refetch } = useBillingReceivables({
+  const [page, setPage] = useState(1);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const { receivablesPage, isLoading, isFetching, isError, refetch } = useBillingReceivables({
     hotelId,
     query: {
       status: statusFilter !== "ALL" ? statusFilter : undefined,
       debtorType: debtorTypeFilter !== "ALL" ? debtorTypeFilter : undefined,
       q: query.trim() || undefined,
+      page,
+      limit: 20,
+      includeCollections: false,
     },
   });
 
-  const receivables: ReceivableItem[] = receivablesPage?.items ?? [];
+  const receivables = receivablesPage?.items ?? [];
+  const totals = receivablesPage?.summary;
+  const totalPages = Math.max(1, Math.ceil((receivablesPage?.total ?? 0) / 20));
+  useEffect(() => {
+    if (receivablesPage && !isFetching && page > totalPages) setPage(totalPages);
+  }, [receivablesPage, isFetching, page, totalPages]);
 
-  // Filtered receivables for client-side search
-  const filteredReceivables = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return receivables;
-    return receivables.filter((rec) => {
-      const matchText = [
-        rec.debtorName,
-        rec.debtorType,
-        rec.assigneeUserId,
-        rec.contactPhone,
-        rec.notes,
-        rec.id,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      return matchText.includes(q);
-    });
-  }, [receivables, query]);
-
-  // Overall financial totals
-  const totals = useMemo(() => {
-    return receivables.reduce(
-      (acc, rec) => {
-        const orig = Number(rec.originalAmount ?? rec.amount ?? 0);
-        const paid = Number(rec.paidAmount ?? 0);
-        const out = Number(rec.outstandingAmount ?? rec.balanceAmount ?? (orig - paid));
-        acc.original += orig;
-        acc.paid += paid;
-        acc.outstanding += out;
-        if (rec.status === "OPEN" || rec.status === "PARTIALLY_COLLECTED" || rec.status === "PARTIALLY_PAID") {
-          acc.openCount += 1;
-        }
-        return acc;
-      },
-      { original: 0, paid: 0, outstanding: 0, openCount: 0 },
-    );
-  }, [receivables]);
 
   return (
     <div className="space-y-6">
@@ -109,7 +95,7 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
             </span>
           </div>
           <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums tracking-tight">
-            {formatMoney(totals.original, "VND")}
+            {totals ? formatMoney(totals.original, "VND") : "—"}
           </div>
           <span className="mt-1 text-xs text-slate-500 font-medium block text-pretty">
             Từ các lượt khách &amp; đối tác
@@ -124,7 +110,7 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
             </span>
           </div>
           <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
-            {formatMoney(totals.paid, "VND")}
+            {totals ? formatMoney(totals.paid, "VND") : "—"}
           </div>
           <span className="mt-1 text-xs text-emerald-700 font-medium block text-pretty">
             Kế toán đã ghi nhận thu
@@ -139,10 +125,10 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
             </span>
           </div>
           <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-amber-800 tabular-nums tracking-tight">
-            {formatMoney(totals.outstanding, "VND")}
+            {totals ? formatMoney(totals.outstanding, "VND") : "—"}
           </div>
           <span className="mt-1 text-xs text-amber-800 font-semibold block text-pretty">
-            {totals.openCount} khoản đang theo dõi thu hồi
+            {totals?.openCount ?? "—"} khoản đang theo dõi thu hồi
           </span>
         </div>
 
@@ -154,7 +140,7 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
             </span>
           </div>
           <div className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-900 tabular-nums tracking-tight">
-            {totals.openCount} khoản
+            {totals?.openCount ?? "—"} khoản
           </div>
           <span className="mt-1 text-xs text-slate-500 font-medium block text-pretty">
             Chưa tất toán công nợ
@@ -171,20 +157,23 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
               <input
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm khách, đối tác, nhân viên đòi nợ..."
-                className="w-64 sm:w-72 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
+                onChange={(e) => { setQuery(e.target.value); setPage(1); }}
+                aria-label="Tìm công nợ"
+                maxLength={160}
+                placeholder="Tìm tên, phòng, mã chứng từ"
+                className="w-full sm:w-72 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
               />
             </div>
 
             <div>
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+                aria-label="Trạng thái công nợ"
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden cursor-pointer"
               >
                 <option value="ALL">Tất cả trạng thái</option>
-                <option value="OPEN">Chưa tất toán</option>
+                <option value="OPEN">Đang nợ</option>
                 <option value="PARTIALLY_COLLECTED">Thu một phần</option>
                 <option value="SETTLED">Đã tất toán</option>
               </select>
@@ -193,7 +182,8 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
             <div>
               <select
                 value={debtorTypeFilter}
-                onChange={(e) => setDebtorTypeFilter(e.target.value)}
+                onChange={(e) => { setDebtorTypeFilter(e.target.value); setPage(1); }}
+                aria-label="Đối tượng nợ"
                 className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-hidden cursor-pointer"
               >
                 <option value="ALL">Tất cả đối tượng</option>
@@ -216,136 +206,70 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-700">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold tracking-wider">
-              <tr>
-                <th className="px-5 py-3.5 whitespace-nowrap">Đối tượng nợ</th>
-                <th className="px-4 py-3.5 whitespace-nowrap">Đặt phòng &amp; Phòng</th>
-                <th className="px-4 py-3.5 whitespace-nowrap">Lưu trú</th>
-                <th className="px-4 py-3.5 whitespace-nowrap text-right">Nợ gốc</th>
-                <th className="px-4 py-3.5 whitespace-nowrap text-right">Còn phải thu</th>
-                <th className="px-4 py-3.5 whitespace-nowrap text-center">Trạng thái</th>
-                <th className="px-5 py-3.5 whitespace-nowrap text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {filteredReceivables.map((rec) => {
-                const orig = Number(rec.originalAmount ?? rec.amount ?? 0);
-                const paid = Number(rec.paidAmount ?? 0);
-                const out = Number(rec.outstandingAmount ?? rec.balanceAmount ?? (orig - paid));
-                const statusInfo = statusLabels[rec.status] || { label: rec.status, tone: "bg-slate-100 text-slate-700 border-slate-200" };
-                const checkInStr = rec.stayDates?.checkIn ? rec.stayDates.checkIn.slice(0, 10) : "";
-                const checkOutStr = rec.stayDates?.checkOut ? rec.stayDates.checkOut.slice(0, 10) : "";
-                const collectionsCount = rec.collections?.length ?? 0;
 
-                return (
-                  <tr key={rec.id} className="hover:bg-slate-50/70 transition-colors">
-                    {/* Debtor Name & Partner */}
-                    <td className="px-5 py-3.5">
-                      <div className="font-bold text-slate-900 text-sm text-balance">
-                        {rec.debtorName}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
-                          {debtorTypeLabels[rec.debtorType || "GUEST"] || rec.debtorType}
-                        </span>
-                        {rec.debtorPartnerName ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs font-semibold text-blue-800 whitespace-nowrap">
-                            <VsIcon name="corporate_fare" className="text-xs" />
-                            <span>{rec.debtorPartnerName}</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-
-                    {/* Booking Code & Room */}
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <div className="flex flex-col gap-1">
-                        {rec.bookingCode ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-xs font-bold text-indigo-700 whitespace-nowrap">
-                            <VsIcon name="confirmation_number" className="text-xs" />
-                            <span>{rec.bookingCode}</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400 font-medium">-</span>
-                        )}
-                        {rec.roomNumber ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
-                            <VsIcon name="meeting_room" className="text-xs text-slate-400" />
-                            <span>Phòng {rec.roomNumber}</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-
-                    {/* Stay Dates */}
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      {checkInStr || checkOutStr ? (
-                        <div className="text-xs text-slate-600 font-medium">
-                          <div>{checkInStr || "..."}</div>
-                          <div className="text-slate-400">đến {checkOutStr || "..."}</div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-slate-400 font-medium">-</span>
-                      )}
-                    </td>
-
-                    {/* Original Amount */}
-                    <td className="px-4 py-3.5 whitespace-nowrap text-right font-medium text-slate-600 tabular-nums">
-                      {formatMoney(orig, "VND")}
-                    </td>
-
-                    {/* Outstanding Amount */}
-                    <td className="px-4 py-3.5 whitespace-nowrap text-right font-black text-rose-700 tabular-nums text-sm">
-                      {formatMoney(out, "VND")}
-                    </td>
-
-                    {/* Status Badge & History count */}
-                    <td className="px-4 py-3.5 whitespace-nowrap text-center">
-                      <div className="flex flex-col items-center gap-1">
-                        <span className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${statusInfo.tone}`}>
-                          {statusInfo.label}
-                        </span>
-                        {collectionsCount > 0 ? (
-                          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 whitespace-nowrap">
-                            <VsIcon name="history" className="text-xs" />
-                            <span>Đã thu {collectionsCount} đợt</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-
-                    {/* Actions */}
-                    <td className="px-5 py-3.5 whitespace-nowrap text-right">
-                      {rec.status !== "SETTLED" && out > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => setCollectingReceivable(rec)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white px-3.5 py-1.5 text-xs font-bold transition shadow-2xs cursor-pointer whitespace-nowrap"
-                        >
-                          <VsIcon name="add_card" className="text-sm" />
-                          <span>Thu nợ</span>
-                        </button>
-                      ) : (
-                        <span className="text-xs font-bold text-emerald-700">Đã xong</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-
-          {filteredReceivables.length === 0 && (
-            <div className="p-12 text-center text-xs text-slate-500 space-y-2">
-              <VsIcon name="search_off" className="text-3xl text-slate-300" />
-              <div className="font-semibold text-slate-600">Không tìm thấy khoản công nợ nào phù hợp.</div>
+        <table className="w-full text-left text-sm text-slate-800">
+          <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+            <tr>
+              <th scope="col" className="px-3 py-3 sm:px-4">Đối tượng nợ</th>
+              <th scope="col" className="px-3 py-3 text-right sm:px-4">Còn phải thu</th>
+              <th scope="col" className="px-3 py-3 sm:px-4">Trạng thái</th>
+              <th scope="col" className="hidden px-4 py-3 text-right sm:table-cell"><span className="sr-only">Thao tác</span></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {receivables.map((rec) => {
+              const out = outstanding(rec);
+              const info = statusLabels[rec.status];
+              const booking = rec.roomNumber ? `Phòng ${rec.roomNumber}` : rec.bookingCode;
+              const collectable = canCollect(rec);
+              return (
+                <tr key={rec.id} className="align-middle hover:bg-slate-50">
+                  <td className="px-3 py-2 sm:px-4">
+                    <button type="button" onClick={() => setDetailId(rec.id)} className="min-h-11 text-left font-semibold text-emerald-900 wrap-anywhere hover:underline focus-visible:outline-2">
+                      <span className="block">{rec.debtorName}</span>
+                      {booking ? <span className="block font-normal text-slate-600">{booking}</span> : null}
+                    </button>
+                  </td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums sm:px-4">{formatMoney(out, "VND")}</td>
+                  <td className="px-3 py-2 sm:px-4">
+                    <span className={`inline-block rounded-md border px-1.5 py-0.5 ${info?.tone ?? "border-slate-200"}`}>{info?.label ?? rec.status}</span>
+                    {collectable && rec.dueDate ? (
+                      <span className="mt-1 block text-slate-600">Hạn {shortDate(rec.dueDate)}</span>
+                    ) : null}
+                  </td>
+                  <td className="hidden px-4 py-2 text-right sm:table-cell">
+                    {collectable ? <button type="button" onClick={() => setCollectingReceivable(rec)} className="min-h-11 whitespace-nowrap rounded-lg bg-emerald-900 px-3 font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2">Thu nợ</button> : null}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {isLoading || isError || receivables.length === 0 ? (
+          <p role={isError ? "alert" : "status"} className="p-6 text-center text-sm text-slate-600">
+            {isLoading ? "Đang tải công nợ…" : isError ? "Không tải được công nợ. Hãy thử làm mới." : "Không tìm thấy khoản công nợ phù hợp."}
+          </p>
+        ) : null}
+        {page > 1 || totalPages > 1 ? (
+          <nav aria-label="Phân trang công nợ" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2 text-sm">
+            <p>Trang {page}/{totalPages} · {receivablesPage?.total ?? 0} khoản</p>
+            <div className="flex gap-3">
+              <button type="button" disabled={page <= 1 || isFetching} onClick={() => setPage(page - 1)} className="min-h-11 px-2 font-semibold text-emerald-900 disabled:text-slate-500">Trang trước</button>
+              <button type="button" disabled={page >= totalPages || isFetching} onClick={() => setPage(page + 1)} className="min-h-11 px-2 font-semibold text-emerald-900 disabled:text-slate-500">Trang sau</button>
             </div>
-          )}
-        </div>
+          </nav>
+        ) : null}
       </section>
+
+      {detailId ? (
+        <ReceivableDetails
+          key={detailId}
+          hotelId={hotelId}
+          receivableId={detailId}
+          onClose={() => setDetailId(null)}
+          onCollect={(record) => { setDetailId(null); setCollectingReceivable(record); }}
+        />
+      ) : null}
 
       {/* Accountant Collect Receivable Modal */}
       {collectingReceivable && (
@@ -361,6 +285,71 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
         />
       )}
     </div>
+  );
+}
+
+
+function ReceivableDetails({ hotelId, receivableId, onClose, onCollect }: {
+  hotelId: string;
+  receivableId: string;
+  onClose: () => void;
+  onCollect: (receivable: ReceivableItem) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const detail = useQuery(staffRoomsResource.bind({ hotelId }).queries.receivable.options(receivableId));
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const rec = detail.data;
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="receivable-detail-title" className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-auto rounded-2xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/50">
+      <header className="flex items-start justify-between gap-3">
+        <h2 id="receivable-detail-title" className="text-lg font-semibold">{rec?.debtorName ?? "Chi tiết công nợ"}</h2>
+        <button autoFocus type="button" onClick={() => dialog.current?.close()} className="min-h-11 rounded-lg px-2 text-sm font-semibold hover:bg-slate-100">Đóng</button>
+      </header>
+      {detail.isPending ? <p role="status" className="py-4 text-sm">Đang tải hồ sơ…</p> : null}
+      {detail.isError ? (
+        <p role="alert" className="py-4 text-sm text-rose-800">Không tải được hồ sơ. <button type="button" className="min-h-11 font-semibold underline" onClick={() => void detail.refetch()}>Thử lại</button></p>
+      ) : null}
+      {rec ? (
+        <>
+          <dl className="grid gap-3 py-4 text-sm sm:grid-cols-2">
+            {([
+              ["Đối tượng", debtorTypeLabels[rec.debtorType ?? ""] ?? rec.debtorType],
+              ["Đối tác", rec.debtorPartnerName],
+              ["Phòng", rec.roomNumber],
+              ["Mã đặt phòng", rec.bookingCode],
+              ["Hóa đơn", rec.invoiceNumber ?? rec.folioNumber],
+              ["Nhận phòng", rec.stayDates?.checkIn ? formatDateTime(rec.stayDates.checkIn) : null],
+              ["Trả phòng", rec.stayDates?.checkOut ? formatDateTime(rec.stayDates.checkOut) : null],
+              ["Nợ gốc", formatMoney(Number(rec.originalAmount ?? rec.amount ?? 0), "VND")],
+              ["Đã thu", formatMoney(Number(rec.paidAmount ?? 0), "VND")],
+              ["Còn phải thu", formatMoney(outstanding(rec), "VND")],
+              ["Trạng thái", statusLabels[rec.status]?.label ?? rec.status],
+              ["Hạn thanh toán", rec.dueDate ? shortDate(rec.dueDate) : null],
+              ["Ghi chú", rec.notes],
+            ] as const).filter(([, value]) => Boolean(value)).map(([label, value]) => (
+              <div key={label} className="wrap-anywhere"><dt className="text-slate-600">{label}</dt><dd className="font-semibold">{value}</dd></div>
+            ))}
+          </dl>
+          {rec.collections?.length ? (
+            <section className="border-t border-slate-200 pt-3 text-sm">
+              <h3 className="font-semibold">Lịch sử thu nợ</h3>
+              <ul className="divide-y divide-slate-100">
+                {rec.collections.map((item) => (
+                  <li key={item.id} className="py-2">
+                    <div className="flex flex-wrap justify-between gap-x-3">
+                      <time dateTime={item.collectedAt}>{formatDateTime(item.collectedAt)}</time>
+                      <strong>{formatMoney(item.collectedAmount, "VND")}</strong>
+                    </div>
+                    {item.destinationAccount || item.reference || item.notes ? <p className="text-slate-600 wrap-anywhere">{[item.destinationAccount, item.reference, item.notes].filter(Boolean).join(" · ")}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {canCollect(rec) ? <button type="button" onClick={() => { dialog.current?.close(); onCollect(rec); }} className="mt-4 min-h-11 rounded-lg bg-emerald-900 px-4 text-sm font-semibold text-white">Thu nợ</button> : null}
+        </>
+      ) : null}
+    </dialog>
   );
 }
 

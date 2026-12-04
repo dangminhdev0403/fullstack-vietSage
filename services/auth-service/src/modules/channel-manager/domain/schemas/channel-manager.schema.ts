@@ -376,3 +376,13 @@ export interface AdminChannelOverviewResponse {
   limit: number;
   total: number;
 }
+
+export const otaBookingPageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  channel: z.string().trim().min(1).max(120).optional(),
+  q: z.string().trim().min(1).max(120).optional(),
+  status: z.enum(["TODAY_ARRIVALS", "TODAY_DEPARTURES", "UNASSIGNED", "CONFIRMED", "CHECKED_IN", "CANCELLED"]).optional(),
+}).strict();
+
+export type OtaBookingPageQuery = z.infer<typeof otaBookingPageQuerySchema>;

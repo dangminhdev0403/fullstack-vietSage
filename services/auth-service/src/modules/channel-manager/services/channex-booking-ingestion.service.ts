@@ -8,6 +8,7 @@ import {
   Inject,
 } from "@nestjs/common";
 import { Prisma, ReservationStatus, RoomStatus, type ChannexMapping } from "@prisma/client";
+import type { OtaBookingPageQuery } from "../domain/schemas/channel-manager.schema";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { ChannexApiClient, ChannexRevisionItem } from "./channex-api-client.service";
 import { ChannexAriSyncService } from "./channex-ari-sync.service";
@@ -1182,6 +1183,100 @@ export class ChannexBookingIngestionService {
   /**
    * Lấy danh sách các đơn đặt phòng OTA gần đây (dành cho Lễ tân và Quản trị)
    */
+  async listOtaBookings(hotelId: string, query: OtaBookingPageQuery) {
+    const needle = query.q?.toLowerCase();
+    const search = needle ? Prisma.sql`(
+      strpos(lower(coalesce(m.metadata->>'otaReservationCode', '')), ${needle}) > 0 OR
+      strpos(lower(concat_ws(' ', r."reservationCode", r."guestDisplayName", r."guestPhone",
+        room."roomNumber", coalesce(r."roomTypeSnapshot", room.type), r."groupCode", m.metadata->>'groupCode')), ${needle}) > 0
+    )` : Prisma.sql`true`;
+    const channel = query.channel ? Prisma.sql`AND channel = ${query.channel}` : Prisma.empty;
+    const statusFilter = {
+      TODAY_ARRIVALS: Prisma.sql`AND arrival`,
+      TODAY_DEPARTURES: Prisma.sql`AND departure`,
+      UNASSIGNED: Prisma.sql`AND unassigned`,
+      CONFIRMED: Prisma.sql`AND confirmed`,
+      CHECKED_IN: Prisma.sql`AND active`,
+      CANCELLED: Prisma.sql`AND cancelled`,
+    };
+    const status = query.status ? statusFilter[query.status] : Prisma.empty;
+    const skip = (query.page - 1) * query.limit;
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string | null;
+      total: number;
+      channels: string[];
+      stats: {
+        total: number; confirmed: number; checkedIn: number; cancelled: number;
+        arrivals: number; departures: number; unassigned: number; revenue: Record<string, number>;
+      };
+    }>>`
+      WITH facts AS (
+        SELECT m.id, m."createdAt",
+          coalesce(nullif(m.metadata->>'otaName', ''), 'OTA') AS channel,
+          upper(coalesce(nullif(m.metadata->>'currency', ''), 'VND')) AS currency,
+          CASE WHEN m.metadata->>'amount' ~ '^-?[0-9]+([.][0-9]+)?$'
+            THEN (m.metadata->>'amount')::numeric END AS amount,
+          coalesce(bool_and(r.status = 'CANCELLED'), false) AS cancelled,
+          coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY')), false) AS confirmed,
+          coalesce(bool_or(stay.status IN ('ACTIVE', 'CHECKED_IN', 'CHECKOUT_PENDING')), false) AS active,
+          coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY') AND r."roomId" IS NULL), false) AS unassigned,
+          coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY') AND r."plannedCheckInAt"::date <=
+            (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date), false) AS arrival,
+          coalesce(bool_or(stay.status IN ('ACTIVE', 'CHECKED_IN', 'CHECKOUT_PENDING') AND r."plannedCheckOutAt"::date <=
+            (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date), false) AS departure,
+          bool_or(${search}) AS matches_search
+        FROM "ChannexMapping" m
+        LEFT JOIN LATERAL (
+          SELECT ids.id FROM jsonb_array_elements_text(
+            CASE WHEN jsonb_typeof(m.metadata->'reservationIds') = 'array'
+                 THEN m.metadata->'reservationIds' ELSE '[]'::jsonb END
+          ) ids(id) WHERE ids.id <> ''
+          UNION ALL SELECT m."localId"
+        ) segment ON TRUE
+        LEFT JOIN "Reservation" r ON r.id = segment.id AND r."hotelId" = m."hotelId"
+        LEFT JOIN "GuestStay" stay ON stay."reservationId" = r.id AND stay."hotelId" = m."hotelId"
+        LEFT JOIN "Room" room ON room.id = r."roomId" AND room."hotelId" = m."hotelId"
+        WHERE m."hotelId" = ${hotelId} AND m.kind = 'booking'
+        GROUP BY m.id
+      ),
+      filtered AS (SELECT id, "createdAt" FROM facts WHERE matches_search ${channel} ${status}),
+      page AS (
+        SELECT id, "createdAt" FROM filtered ORDER BY "createdAt" DESC, id DESC OFFSET ${skip} LIMIT ${query.limit}
+      ),
+      revenue AS (
+        SELECT currency, sum(amount) AS total FROM facts WHERE NOT cancelled AND amount IS NOT NULL GROUP BY currency
+      )
+      SELECT page.id, (SELECT count(*)::int FROM filtered) AS total,
+        summary.channels,
+        summary.stats || jsonb_build_object('revenue', coalesce((SELECT jsonb_object_agg(currency, total) FROM revenue), '{}'::jsonb)) AS stats
+      FROM (
+        SELECT coalesce(array_agg(DISTINCT channel ORDER BY channel), ARRAY[]::text[]) AS channels,
+          jsonb_build_object(
+            'total', count(*), 'confirmed', count(*) FILTER (WHERE confirmed),
+            'checkedIn', count(*) FILTER (WHERE active), 'cancelled', count(*) FILTER (WHERE cancelled),
+            'arrivals', count(*) FILTER (WHERE arrival), 'departures', count(*) FILTER (WHERE departure),
+            'unassigned', count(*) FILTER (WHERE unassigned)
+          ) AS stats FROM facts
+      ) summary
+      LEFT JOIN page ON TRUE ORDER BY page."createdAt" DESC, page.id DESC
+    `;
+    const ids = rows.flatMap((row) => row.id === null ? [] : [row.id]);
+    const mappings = ids.length ? await this.prisma.channexMapping.findMany({
+      where: { hotelId, kind: "booking", id: { in: ids } },
+    }) : [];
+    const mappingsById = new Map(mappings.map((mapping) => [mapping.id, mapping]));
+    const items = await this.projectBookings(hotelId, ids.flatMap((id) => {
+      const mapping = mappingsById.get(id);
+      return mapping ? [mapping] : [];
+    }));
+    return {
+      page: query.page, limit: query.limit, total: rows[0]?.total ?? 0, items,
+      channels: rows[0]?.channels ?? [],
+      stats: rows[0]?.stats ?? { total: 0, confirmed: 0, checkedIn: 0, cancelled: 0,
+        arrivals: 0, departures: 0, unassigned: 0, revenue: {} },
+    };
+  }
+
   async getRecentSimulatedBookings(hotelId: string) {
     const mappings = await this.prisma.channexMapping.findMany({
       where: { hotelId, kind: "booking" },
@@ -1189,6 +1284,11 @@ export class ChannexBookingIngestionService {
       take: 100,
     });
 
+    return this.projectBookings(hotelId, mappings);
+  }
+
+  private async projectBookings(hotelId: string, mappings: ChannexMapping[]) {
+    if (mappings.length === 0) return [];
     const reservationIds = Array.from(
       new Set(mappings.flatMap((mapping) => this.mappedReservationIds(mapping))),
     );

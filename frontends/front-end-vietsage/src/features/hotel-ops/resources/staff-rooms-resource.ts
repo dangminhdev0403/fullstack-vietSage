@@ -14,12 +14,12 @@ import {
   type HotelArrivalReservationItem,
   type ListBookingPaymentsQuery,
   type ListReceivablesQuery,
-  type ReceivableItem,
+  type ReceivablesPage,
   type StaffRoomsListInput,
   type StayFolioContext,
   type TransferStayToReceivableInput,
 } from "@/features/hotel-ops/repositories/staff-rooms-repository";
-import type { CashMovementsResponse } from "@/features/billing/types/billing-contract";
+import type { CashMovementsQuery, CashMovementsResponse } from "@/features/billing/types/billing-contract";
 import type {
   BulkReservationInput,
   BulkReservationResult,
@@ -35,6 +35,7 @@ import type {
   BookingSourcePartnerItem,
   CreateBookingSourcePartnerInput,
   HotelStaffAssignmentItem,
+  ListStayDeparturesQuery,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 
 const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
@@ -42,6 +43,11 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
   name: "staff-rooms",
   scopeKey: ({ hotelId }) => ["hotel", hotelId],
   queries: {
+    departures: defineQuery({
+      inputKey: (input: ListStayDeparturesQuery) => [input.date, input.page, input.limit, input.q ?? "", input.status ?? ""],
+      queryFn: ({ scope, input, signal }: ResourceQueryContext<{ hotelId: string }, ListStayDeparturesQuery>) =>
+        staffRoomsRepository.listDepartures(scope.hotelId, input, signal),
+    }),
     priorityAlerts: defineQuery({
       inputKey: () => ["priority-alerts"],
       queryFn: ({
@@ -55,6 +61,7 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         from?: string;
         to?: string;
         includeOverdue?: boolean;
+        arrivalStatus?: "assigned" | "unassigned" | "checked_in";
         q?: string;
         limit?: number;
         page?: number;
@@ -62,6 +69,7 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         input.from ?? "",
         input.to ?? "",
         input.includeOverdue ?? false,
+        input.arrivalStatus ?? "",
         input.q ?? "",
         input.limit ?? 100,
         input.page ?? 1,
@@ -76,11 +84,44 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
           from?: string;
           to?: string;
           includeOverdue?: boolean;
+          arrivalStatus?: "assigned" | "unassigned" | "checked_in";
           q?: string;
           limit?: number;
           page?: number;
         }
       >) => staffRoomsRepository.listArrivals(scope.hotelId, input, signal),
+    }),
+    arrivalGroups: defineQuery({
+      inputKey: (input: {
+        from?: string;
+        to?: string;
+        groupStatus?: "ready" | "partial" | "completed";
+        q?: string;
+        limit?: number;
+        page?: number;
+      }) => [
+        input.from ?? "",
+        input.to ?? "",
+        input.groupStatus ?? "",
+        input.q ?? "",
+        input.limit ?? 20,
+        input.page ?? 1,
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        { hotelId: string },
+        {
+          from?: string;
+          to?: string;
+          groupStatus?: "ready" | "partial" | "completed";
+          q?: string;
+          limit?: number;
+          page?: number;
+        }
+      >) => staffRoomsRepository.listArrivalGroups(scope.hotelId, input, signal),
     }),
     allRooms: defineQuery({
       inputKey: () => [],
@@ -89,6 +130,7 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
     }),
     list: defineQuery({
       inputKey: (input?: StaffRoomsListInput) => [
+        input?.roomTypeId ?? "",
         input?.q ?? "",
         input?.status ?? "",
         input?.type ?? "",
@@ -205,7 +247,8 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         input?.reservationId ?? "",
         input?.groupCode ?? "",
         input?.page ?? 1,
-        input?.limit ?? 50,
+        input?.limit ?? 20,
+        input?.includeCollections ?? true,
       ],
       queryFn: ({
         scope,
@@ -214,17 +257,24 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
       }: ResourceQueryContext<
         { hotelId: string },
         ListReceivablesQuery | void
-      >): Promise<HotelOpsPage<ReceivableItem>> =>
+      >): Promise<ReceivablesPage> =>
         staffRoomsRepository.listReceivables(scope.hotelId, input || undefined, signal),
     }),
+    receivable: defineQuery({
+      inputKey: (receivableId: string) => [receivableId],
+      queryFn: ({ scope, input, signal }: ResourceQueryContext<{ hotelId: string }, string>) =>
+        staffRoomsRepository.getReceivable(scope.hotelId, input, signal),
+    }),
     cashMovements: defineQuery({
-      inputKey: (input?: { from?: string; to?: string; paymentMethod?: string; destinationAccount?: string; movementType?: string; q?: string }) => [
+      inputKey: (input?: CashMovementsQuery) => [
         input?.from ?? "",
         input?.to ?? "",
         input?.paymentMethod ?? "",
         input?.destinationAccount ?? "",
         input?.movementType ?? "",
         input?.q ?? "",
+        input?.page ?? 1,
+        input?.pageSize ?? 50,
       ],
       queryFn: ({
         scope,
@@ -232,7 +282,7 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         signal,
       }: ResourceQueryContext<
         { hotelId: string },
-        { from?: string; to?: string; paymentMethod?: string; destinationAccount?: string; movementType?: string; q?: string } | void
+        CashMovementsQuery | void
       >): Promise<CashMovementsResponse> =>
         staffRoomsRepository.getCashMovements(scope.hotelId, input || undefined, signal),
     }),
@@ -504,8 +554,8 @@ export const staffRoomsResource = Object.assign(baseStaffRoomsResource, {
     },
     cashMovements: {
       options: (
-        hotelIdOrInput: string | ({ hotelId: string } & { from?: string; to?: string; paymentMethod?: string; destinationAccount?: string; movementType?: string; q?: string }),
-        query?: { from?: string; to?: string; paymentMethod?: string; destinationAccount?: string; movementType?: string; q?: string },
+        hotelIdOrInput: string | ({ hotelId: string } & CashMovementsQuery),
+        query?: CashMovementsQuery,
       ) => {
         if (typeof hotelIdOrInput === "string") {
           return baseStaffRoomsResource

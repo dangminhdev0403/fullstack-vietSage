@@ -21,7 +21,7 @@ describe("HotelRequestsRepository staff request listing", () => {
     expect(prisma.guestRequest.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { hotelId: "hotel-1" },
-        orderBy: [{ status: "asc" }, { priority: "desc" }, { createdAt: "asc" }],
+        orderBy: [{ status: "asc" }, { priority: "desc" }, { createdAt: "asc" }, { id: "asc" }],
         skip: 0,
         take: 20,
       }),

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
@@ -18,6 +18,7 @@ import {
   marketplaceIdSchema,
   marketplacePricingConfigSchema,
   serviceTenantBodySchema,
+  serviceTenantListQuerySchema,
   serviceTenantUpdateSchema,
 } from "../domain/marketplace-admin.schema";
 
@@ -124,8 +125,17 @@ export class MarketplaceAdminController {
   @SuccessMessage("Lấy Service Tenant thành công")
   @ApiDescript("Xem Service Tenant Marketplace")
   @Get("service-tenants")
-  serviceTenants() {
-    return this.service.listServiceTenants();
+  serviceTenants(@Query() query: unknown) {
+    const parsed = parseWithZod(serviceTenantListQuerySchema, query ?? {});
+    return parsed.page ? this.service.listServiceTenantsPage({ ...parsed, page: parsed.page }) : this.service.listServiceTenants();
+  }
+
+  @RequirePermission("platform.marketplace.view")
+  @SuccessMessage("Lấy chi tiết đối tác Marketplace thành công")
+  @ApiDescript("Xem chi tiết đối tác Marketplace")
+  @Get("service-tenants/:tenantId")
+  serviceTenantDetail(@Param("tenantId") id: string) {
+    return this.service.getServiceTenantDetails(parseWithZod(marketplaceIdSchema, id));
   }
 
   @RequirePermission("platform.marketplace.manage")

@@ -913,7 +913,7 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
             data={skeletonRows}
             getRowKey={(item) => item.id}
             emptyMessage=""
-            minWidth="1100px"
+            minWidth="720px"
           />
         ) : data ? (
           <DataTable
@@ -925,8 +925,11 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
                 headerClassName: effectiveHotelId ? "w-[22%]" : "w-[28%]",
                 cell: (user) => (
                   <div className="min-w-0 py-1">
-                    <p className="font-semibold text-[var(--primary)]">{user.fullName}</p>
-                    <p className="mt-1 text-xs text-[var(--on-surface-variant)]">{user.email}</p>
+                    {canManage ? (
+                      <button type="button" onClick={() => openEditStaff(user)} className="min-h-11 rounded-md text-left font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2">
+                        {user.fullName}
+                      </button>
+                    ) : <span className="font-semibold">{user.fullName}</span>}
                   </div>
                 ),
               },
@@ -1009,64 +1012,19 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
                   ]
                 : []),
               {
-                key: "actions",
-                header: <div className="text-right">Thao tác</div>,
-                className: effectiveHotelId ? "w-[20%]" : "w-[22%]",
-                headerClassName: effectiveHotelId ? "w-[20%] text-right" : "w-[22%] text-right",
+                key: "status",
+                header: "Truy cập",
+                width: "compact",
                 cell: (user) => {
-                  if (!canManage) return <div className="text-right text-xs text-[var(--on-surface-variant)]">Chỉ xem</div>;
-                  const canResetPassword = (scope.surface === "owner" || scope.surface === "admin") && canResetFrontdeskPassword(user.roles.map((role) => role.code));
-                  return (
-                    <div className="flex min-h-10 items-center justify-end gap-1.5 flex-nowrap">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => openEditStaff(user)}
-                        className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-[var(--outline-variant)] px-2.5 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--surface-container-low)] disabled:opacity-40 flex items-center gap-1"
-                        title="Chỉnh sửa thông tin nhân viên"
-                      >
-                        <VsIcon name="edit" className="text-sm" />
-                        <span>Sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => toggleStaff(user)}
-                        className={`h-9 shrink-0 whitespace-nowrap rounded-lg border px-2.5 text-xs font-semibold disabled:opacity-40 flex items-center gap-1 transition-colors ${
-                          user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED"
-                            ? "border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary-fixed)]"
-                            : "border-[var(--error)] text-[var(--error)] hover:bg-[var(--error-container)]"
-                        }`}
-                        title={user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "Mở khóa tài khoản" : "Khóa tài khoản"}
-                      >
-                        <VsIcon
-                          name={user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "lock_open" : "lock"}
-                          className="text-sm"
-                        />
-                        <span>{user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "Mở khóa" : "Khóa"}</span>
-                      </button>
-                      {canResetPassword ? (
-                        <button
-                          type="button"
-                          disabled={isBusy || mutations.resetFrontdeskPassword.isPending}
-                          onClick={() => resetFrontdesk(user)}
-                          className="h-9 shrink-0 whitespace-nowrap rounded-lg border border-[var(--secondary)] bg-[var(--secondary-container)] px-2.5 text-xs font-semibold text-[var(--on-secondary-fixed)] hover:brightness-95 disabled:opacity-40 flex items-center gap-1"
-                          title="Cấp lại mật khẩu tạm thời cho lễ tân"
-                        >
-                          <VsIcon name="key" className="text-sm" />
-                          <span>Đổi MK</span>
-                        </button>
-                      ) : null}
-                    </div>
-                  );
+                  const locked = user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED";
+                  return <span className={locked ? "font-semibold text-[var(--error)]" : "text-[var(--on-surface)]"}>{locked ? "Đã khóa" : "Hoạt động"}</span>;
                 },
               },
             ]}
             data={displayedUsers}
             getRowKey={(user) => user.id}
-            onRowClick={canManage ? (user) => openEditStaff(user) : undefined}
             emptyMessage={hasMultipleHotels && effectiveHotelId ? "Không có nhân viên nào đang làm việc tại khách sạn này." : "Không có nhân viên phù hợp."}
-            minWidth="1200px"
+            minWidth="720px"
             pagination={{
               page,
               pageSize,
@@ -1107,13 +1065,18 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
           displayedUsers.map((user) => {
             const assigned = assignedUserIds.has(user.id);
             const assignedElsewhere = Boolean(user.assignedHotel && !assigned);
-            const canResetPassword = (scope.surface === "owner" || scope.surface === "admin") && canResetFrontdeskPassword(user.roles.map((role) => role.code));
             return (
               <article key={user.id} className="rounded-xl border border-[var(--outline-variant)] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="font-semibold text-base text-[var(--primary)]">{user.fullName}</p>
-                    <p className="text-xs text-[var(--on-surface-variant)]">{user.email}</p>
+                    {canManage ? (
+                      <button type="button" onClick={() => openEditStaff(user)} className="min-h-11 rounded-md text-left font-semibold text-[var(--primary)] hover:underline focus-visible:outline-2">
+                        {user.fullName}
+                      </button>
+                    ) : <p className="font-semibold">{user.fullName}</p>}
+                    <p className="text-sm text-[var(--on-surface-variant)]">
+                      {user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "Đã khóa" : "Hoạt động"}
+                    </p>
                   </div>
                   <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${assigned ? "bg-[var(--primary)] text-[var(--on-primary)]" : assignedElsewhere ? "bg-[var(--secondary)] text-[var(--on-secondary)]" : "bg-[var(--surface-container)] text-[var(--on-surface-variant)]"}`}>
                     {assigned
@@ -1164,46 +1127,6 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
                     </div>
                   ) : null}
 
-                  {canManage ? (
-                    <div className="pt-2 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => openEditStaff(user)}
-                        className="flex-1 min-h-9 rounded-lg border border-[var(--outline-variant)] px-3 text-xs font-semibold text-[var(--primary)] hover:bg-[var(--surface-container-low)] disabled:opacity-40 flex items-center justify-center gap-1"
-                      >
-                        <VsIcon name="edit" className="text-sm" />
-                        <span>Sửa</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => toggleStaff(user)}
-                        className={`flex-1 min-h-9 rounded-lg border px-3 text-xs font-semibold disabled:opacity-40 flex items-center justify-center gap-1 transition-colors ${
-                          user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED"
-                            ? "border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--primary-fixed)]"
-                            : "border-[var(--error)] text-[var(--error)] hover:bg-[var(--error-container)]"
-                        }`}
-                      >
-                        <VsIcon
-                          name={user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "lock_open" : "lock"}
-                          className="text-sm"
-                        />
-                        <span>{user.userStatus === "DISABLED" || user.tenantStatus === "DISABLED" ? "Mở khóa" : "Khóa"}</span>
-                      </button>
-                      {canResetPassword ? (
-                        <button
-                          type="button"
-                          disabled={isBusy || mutations.resetFrontdeskPassword.isPending}
-                          onClick={() => resetFrontdesk(user)}
-                          className="w-full min-h-9 rounded-lg border border-[var(--secondary)] bg-[var(--secondary-container)] text-xs font-semibold text-[var(--on-secondary-fixed)] disabled:opacity-40 flex items-center justify-center gap-1"
-                        >
-                          <VsIcon name="key" className="text-sm" />
-                          <span>Cấp lại mật khẩu</span>
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
               </article>
             );
@@ -1385,6 +1308,20 @@ export function StaffManagementClient({ scope, canManage, initialHotelId = null,
                 )
               ) : null}
 
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2 px-4 py-2">
+                <button type="button" disabled={isBusy || isSavingEdit}
+                  onClick={() => { setEditingUser(null); void toggleStaff(editingUser); }}
+                  className="min-h-11 rounded-xl border border-[var(--outline-variant)] px-3 text-sm font-semibold text-[var(--primary)] hover:underline disabled:opacity-50">
+                  {editingUser.userStatus === "DISABLED" || editingUser.tenantStatus === "DISABLED" ? "Mở khóa tài khoản" : "Khóa tài khoản"}
+                </button>
+                {(scope.surface === "owner" || scope.surface === "admin") && canResetFrontdeskPassword(editingUser.roles.map((role) => role.code)) ? (
+                  <button type="button" disabled={isBusy || isSavingEdit || mutations.resetFrontdeskPassword.isPending}
+                    onClick={() => { setEditingUser(null); void resetFrontdesk(editingUser); }}
+                    className="min-h-11 rounded-xl border border-[var(--outline-variant)] px-3 text-sm font-semibold text-[var(--primary)] hover:underline disabled:opacity-50">
+                    Cấp lại mật khẩu
+                  </button>
+                ) : null}
               </div>
               <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-[var(--outline-variant)] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                 <button

@@ -27,6 +27,8 @@ import type {
   RestrictionUpdateItem,
   SimulateBookingInput,
   SimulateBookingResult,
+  OtaBookingPage,
+  OtaBookingPageInput,
   SimulatedBookingItem,
   CancelSimulatedBookingInput,
   CancelSimulatedBookingResult,
@@ -542,6 +544,25 @@ export const channelManagerRepository = {
         },
       );
     return response.data;
+  },
+
+  async listOtaBookings(
+    hotelId: string,
+    input: OtaBookingPageInput,
+    scope: ChannelManagerRoleScope,
+    signal?: AbortSignal,
+  ): Promise<OtaBookingPage> {
+    const query = new URLSearchParams({ page: String(input.page), limit: String(input.limit) });
+    if (input.q) query.set("q", input.q);
+    if (input.channel) query.set("channel", input.channel);
+    if (input.status) query.set("status", input.status);
+    const { data } = await requestInternalApiEnvelope<Omit<OtaBookingPage, "items"> & {
+      items: BackendSimulatedBooking[];
+    }>(
+      basePath(hotelId, scope) + "/channex/ota-bookings?" + query.toString(),
+      { method: "GET", signal },
+    );
+    return { ...data, items: mapSimulatedBookings(data.items) };
   },
 
   async getSimulatedBookings(

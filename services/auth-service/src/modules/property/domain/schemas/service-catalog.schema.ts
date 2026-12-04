@@ -43,7 +43,7 @@ const serviceItemTranslationsSchema = z
 
 export const listServiceCategoriesQuerySchema = z
   .object({
-    status: z.nativeEnum(ServiceCatalogStatus).optional(),
+    status: z.enum(["ACTIVE", "DISABLED", "ALL"]).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
     q: z.string().trim().max(120).optional(),
@@ -89,7 +89,7 @@ export const updateServiceCategoryBodySchema = z
 export const listServiceItemsQuerySchema = z
   .object({
     categoryId: z.string().trim().min(1).optional(),
-    status: z.nativeEnum(ServiceCatalogStatus).optional(),
+    status: z.enum(["ACTIVE", "DISABLED", "ALL"]).optional(),
     page: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
     q: z.string().trim().max(160).optional(),

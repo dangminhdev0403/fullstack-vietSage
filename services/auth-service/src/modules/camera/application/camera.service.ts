@@ -210,6 +210,9 @@ export class CameraService {
         ? (query.occupancyAtEvent as CameraOccupancyStatus)
         : undefined,
       limit: query.limit,
+      page: query.page,
+      q: query.q,
+      eventOccupancy: query.eventOccupancy,
     });
   }
 

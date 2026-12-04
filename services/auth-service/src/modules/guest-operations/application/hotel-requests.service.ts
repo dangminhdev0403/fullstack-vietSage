@@ -180,6 +180,7 @@ export class HotelRequestsService {
       where,
       (page - 1) * limit,
       limit,
+      { sortBy: query.sortBy, sortDirection: query.sortDirection },
     );
     const completedTotal = await this.hotelRequestsRepository.countRequests({
       ...where,

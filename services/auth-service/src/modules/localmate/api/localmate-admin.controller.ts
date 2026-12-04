@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import { ApiBody, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
@@ -15,6 +15,7 @@ import {
   updateQualificationStatusSchema,
   listLocalMateGuidesQuerySchema,
   listLocalMateToursQuerySchema,
+  listAdminLocalMateToursQuerySchema,
   createLocalMateTourSchema,
   createLocalMateTourOpenApiSchema,
   updateLocalMateTourSchema,
@@ -45,10 +46,23 @@ export class LocalMateAdminController {
   @SuccessMessage("Lấy danh sách hướng dẫn viên LocalMate thành công")
   @RequirePermission("platform.localmate.view")
   @ApiDescript("Lấy danh sách hướng dẫn viên LocalMate")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "search", required: false, type: String })
+  @ApiQuery({ name: "position", required: false, type: String })
+  @ApiQuery({ name: "status", required: false, enum: ["PENDING", "QUALIFIED", "SUSPENDED"] })
+  @ApiQuery({ name: "summary", required: false, enum: ["true", "false"] })
   @Get("guides")
   async listGuides(@Query() query: unknown) {
     const filters = parseWithZod(listLocalMateGuidesQuerySchema, query ?? {});
     return this.service.listGuides(filters);
+  }
+
+  @RequirePermission("platform.localmate.view")
+  @ApiDescript("Thống kê danh sách hướng dẫn viên LocalMate")
+  @Get("guide-directory/stats")
+  getGuideDirectoryStats() {
+    return this.service.getGuideDirectoryStats();
   }
 
   @SuccessMessage("Lấy chi tiết hướng dẫn viên LocalMate thành công")
@@ -145,6 +159,33 @@ export class LocalMateAdminController {
   async listTours(@Query() query?: unknown) {
     const filters = parseWithZod(listLocalMateToursQuerySchema, query ?? {});
     return this.service.listTours(filters);
+  }
+
+  @RequirePermission("platform.localmate.view")
+  @ApiDescript("Phân trang kho tri thức tour trong quản trị")
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "limit", required: false, type: Number })
+  @ApiQuery({ name: "search", required: false, type: String })
+  @ApiQuery({ name: "provinceCodes", required: false, type: String })
+  @ApiQuery({ name: "duration", required: false, type: String })
+  @ApiQuery({ name: "scope", required: false, enum: ["LOCAL", "REGIONAL_DAYTRIP", "INTERPROVINCIAL"] })
+  @Get("knowledge/tour-directory")
+  listAdminTours(@Query() query?: unknown) {
+    return this.service.listAdminTours(parseWithZod(listAdminLocalMateToursQuerySchema, query ?? {}));
+  }
+
+  @RequirePermission("platform.localmate.view")
+  @ApiDescript("Thống kê kho tri thức tour trong quản trị")
+  @Get("knowledge/tour-directory/stats")
+  getTourDirectoryStats() {
+    return this.service.getTourDirectoryStats();
+  }
+
+  @RequirePermission("platform.localmate.view")
+  @ApiDescript("Xem chi tiết một lịch trình trong kho tri thức LocalMate")
+  @Get("knowledge/tour-directory/:id")
+  getTourById(@Param("id") idParam: string) {
+    return this.service.getTourById(parseWithZod(idParamSchema, idParam));
   }
 
   @SuccessMessage("Lấy cấu hình biểu phí LocalMate thành công")
