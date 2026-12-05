@@ -112,9 +112,41 @@ function parseMrz(lines: string[]): CccdQrData | null {
   };
 }
 
+function isVneidDynamicJwt(raw: string): boolean {
+  const parts = raw.split(".");
+  if (parts.length !== 3 || !parts[0].startsWith("eyJ") || !parts[1].startsWith("eyJ")) {
+    return false;
+  }
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const jsonText =
+      typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("utf8");
+    const payload = JSON.parse(jsonText) as Record<string, unknown>;
+    return typeof payload.sub === "string" && (typeof payload.exp === "number" || typeof payload.iat === "number");
+  } catch {
+    return false;
+  }
+}
+
+export class VneidDynamicQrError extends Error {
+  constructor() {
+    super(
+      "Bạn đang quét nhầm Mã QR Định danh điện tử. Vui lòng chọn Mã QR Thẻ CCCD trên VNeID hoặc quét mã QR trên thẻ CCCD gắn chip.",
+    );
+    this.name = "VneidDynamicQrError";
+  }
+}
+
 export function parseCccdQr(raw: string): CccdQrData {
   if (!raw || typeof raw !== "string") throw new Error("Mã QR rỗng");
   const trimmed = raw.trim();
+
+  if (isVneidDynamicJwt(trimmed)) {
+    throw new VneidDynamicQrError();
+  }
 
   const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length >= 2 && (lines[0].includes("<") || lines[1].includes("<"))) {

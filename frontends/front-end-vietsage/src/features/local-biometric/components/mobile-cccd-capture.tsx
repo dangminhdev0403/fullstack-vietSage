@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import QrScanner from "qr-scanner";
-import { parseCccdQr } from "../utils/cccd-qr-parser";
+import { parseCccdQr, VneidDynamicQrError } from "../utils/cccd-qr-parser";
 import { safeRandomUuid } from "../utils/safe-uuid";
 import type { PhoneCommand } from "../workstation/mobile-shift-security";
 import type { ShiftResult } from "../repositories/mobile-shift-repository";
@@ -29,8 +29,13 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
   const [data, setData] = useState<CaptureData | null>(null);
   const [status, setStatus] = useState<"idle" | "starting" | "scanning" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
+  const [errorTitle, setErrorTitle] = useState("");
   const [hasFlash, setHasFlash] = useState(false);
   const [flashOn, setFlashOn] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [hardwareZoomMax, setHardwareZoomMax] = useState<number | null>(null);
+  const zoomRef = useRef(1);
+  const hardwareZoomRef = useRef<number | null>(null);
 
 
   const stopCamera = useCallback(() => {
@@ -41,6 +46,10 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
       scannerRef.current = null;
     }
     setFlashOn(false);
+    setZoom(1);
+    zoomRef.current = 1;
+    setHardwareZoomMax(null);
+    hardwareZoomRef.current = null;
     const stream = videoRef.current?.srcObject;
     if (stream instanceof MediaStream) stream.getTracks().forEach((track) => track.stop());
     if (videoRef.current) videoRef.current.srcObject = null;
@@ -86,12 +95,19 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
       setRaw(value);
       transfer.current = safeRandomUuid();
       setError("");
+      setErrorTitle("");
       stopCamera();
       setStatus("idle");
       return true;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "QR không đúng cấu trúc CCCD";
-      setError(`Không nhận diện được QR hợp lệ: ${msg}`);
+      if (err instanceof VneidDynamicQrError) {
+        setErrorTitle("Quét sai loại mã QR");
+        setError(err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : "QR không đúng cấu trúc CCCD";
+        setErrorTitle("Không nhận diện được QR hợp lệ");
+        setError(msg);
+      }
       return false;
     }
   };
@@ -118,8 +134,26 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
         preferredCamera: "environment",
         highlightScanRegion: true,
         highlightCodeOutline: true,
-        maxScansPerSecond: 8,
+        maxScansPerSecond: 12,
         returnDetailedScanResult: true,
+        calculateScanRegion: (v) => {
+          const vw = v.videoWidth || 640;
+          const vh = v.videoHeight || 480;
+          const minDim = Math.min(vw, vh);
+          const digitalFactor = hardwareZoomRef.current ? 1 : zoomRef.current;
+          const regionSize = Math.max(180, Math.round((minDim * 0.72) / digitalFactor));
+          const x = Math.max(0, Math.round((vw - regionSize) / 2));
+          const y = Math.max(0, Math.round((vh - regionSize) / 2));
+          const targetSize = Math.min(960, Math.max(480, regionSize));
+          return {
+            x,
+            y,
+            width: regionSize,
+            height: regionSize,
+            downScaledWidth: targetSize,
+            downScaledHeight: targetSize,
+          };
+        },
       });
       await scanner.start();
       if (!mounted.current) {
@@ -128,6 +162,35 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
       }
       scannerRef.current = scanner;
       setStatus("scanning");
+
+      // Optimize camera track: continuous autofocus + detect hardware zoom
+      const activeStream = video.srcObject;
+      const track = activeStream instanceof MediaStream ? activeStream.getVideoTracks()[0] : null;
+      if (track && typeof track.getCapabilities === "function") {
+        try {
+          const caps = track.getCapabilities() as MediaTrackCapabilities & {
+            focusMode?: string[];
+            zoom?: { min?: number; max?: number; step?: number };
+          };
+          const advanced: Record<string, unknown>[] = [];
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes("continuous")) {
+            advanced.push({ focusMode: "continuous" });
+          }
+          if (caps.zoom && typeof caps.zoom.max === "number" && caps.zoom.max > 1) {
+            const maxZ = Math.min(4, caps.zoom.max);
+            setHardwareZoomMax(maxZ);
+            hardwareZoomRef.current = maxZ;
+            const defaultZ = Math.min(maxZ, 1.5);
+            setZoom(defaultZ);
+            zoomRef.current = defaultZ;
+            advanced.push({ zoom: defaultZ });
+          }
+          if (advanced.length > 0) {
+            await track.applyConstraints({ advanced } as unknown as MediaTrackConstraints);
+          }
+        } catch {}
+      }
+
       try {
         setHasFlash(await scanner.hasFlash());
       } catch {
@@ -151,12 +214,27 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
     } catch {}
   };
 
+  const applyZoom = async (nextZoom: number) => {
+    setZoom(nextZoom);
+    zoomRef.current = nextZoom;
+    if (!hardwareZoomRef.current) return;
+    const stream = videoRef.current?.srcObject;
+    const track = stream instanceof MediaStream ? stream.getVideoTracks()[0] : null;
+    if (!track) return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: Math.min(hardwareZoomRef.current, nextZoom) }],
+      } as unknown as MediaTrackConstraints);
+    } catch {}
+  };
+
   const resetScan = () => {
     stopCamera();
     setData(null);
     setRaw("");
     transfer.current = null;
     setError("");
+    setErrorTitle("");
     setStatus("idle");
   };
 
@@ -221,7 +299,8 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
           autoPlay
           playsInline
           muted
-          className="aspect-[3/4] w-full object-cover"
+          style={!hardwareZoomMax && zoom > 1 ? { transform: `scale(${zoom})`, transformOrigin: "center center" } : undefined}
+          className="aspect-[3/4] w-full object-cover transition-transform duration-150"
           aria-label="Camera quét QR căn cước"
         />
 
@@ -240,40 +319,60 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
               <div className="absolute inset-x-2 top-1/2 h-0.5 -translate-y-1/2 bg-gradient-to-r from-transparent via-[#fed65b] to-transparent shadow-[0_0_10px_#fed65b] opacity-80" />
             </div>
 
-            <p className="rounded-full bg-black/50 px-4 py-1.5 text-center text-sm font-medium text-white/95 backdrop-blur-sm">
-              Giữ máy song song, đủ sáng, không phản chiếu
+            <p className="rounded-full bg-black/55 px-4 py-1.5 text-center text-xs font-medium text-white/95 backdrop-blur-sm">
+              Giữ cách 15–20 cm, bật 2x nếu mã QR nhỏ
             </p>
           </div>
         )}
 
         {status === "scanning" && (
-          <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
-            {hasFlash && (
+          <div className="absolute bottom-3 inset-x-3 flex flex-col gap-2">
+            {/* Zoom presets for small QR codes */}
+            <div className="flex items-center justify-center gap-1.5">
+              {(hardwareZoomMax ? [1, 1.5, 2, 3].filter((z) => z <= hardwareZoomMax + 0.05) : [1, 1.5, 2]).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => void applyZoom(level)}
+                  className={`min-h-9 rounded-lg px-3 py-1 text-xs font-bold whitespace-nowrap transition-all backdrop-blur-md ${
+                    Math.abs(zoom - level) < 0.15
+                      ? "bg-[#fed65b] text-stone-900 shadow-md"
+                      : "bg-black/60 text-white hover:bg-black/80"
+                  }`}
+                >
+                  {level}x
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              {hasFlash && (
+                <button
+                  type="button"
+                  onClick={() => void toggleFlash()}
+                  className={`flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold whitespace-nowrap transition-all backdrop-blur-md ${
+                    flashOn
+                      ? "bg-[#fed65b] text-stone-900 shadow-lg"
+                      : "bg-black/60 text-white hover:bg-black/80"
+                  }`}
+                >
+                  <span>⚡</span>
+                  <span>{flashOn ? "Tắt Flash" : "Bật Flash"}</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => void toggleFlash()}
-                className={`flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all backdrop-blur-md ${
-                  flashOn
-                    ? "bg-[#fed65b] text-stone-900 shadow-lg"
-                    : "bg-black/60 text-white hover:bg-black/80"
-                }`}
+                onClick={() => {
+                  stopCamera();
+                  setStatus("idle");
+                }}
+                className="ml-auto flex min-h-11 items-center gap-1.5 rounded-xl bg-black/60 px-4 py-2 text-sm font-bold whitespace-nowrap text-white backdrop-blur-md hover:bg-black/80"
               >
-                <span>⚡</span>
-                <span>{flashOn ? "Tắt đèn Flash" : "Bật đèn Flash"}</span>
+                <span>✕</span>
+                <span>Dừng camera</span>
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                stopCamera();
-                setStatus("idle");
-              }}
-              className="ml-auto flex min-h-11 items-center gap-1.5 rounded-xl bg-black/60 px-4 py-2 text-sm font-bold text-white backdrop-blur-md hover:bg-black/80"
-            >
-              <span>✕</span>
-              <span>Dừng camera</span>
-            </button>
+            </div>
           </div>
         )}
       </div>
@@ -374,11 +473,16 @@ export function MobileCccdCapture({ requestId, expiresAt, send }: Props) {
 
       {/* 5. Error Feedback Banner */}
       {error && (
-        <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-xs">
+        <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 shadow-xs">
           <svg className="h-5 w-5 shrink-0 text-red-600 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
-          <div className="flex-1 font-medium leading-relaxed">{error}</div>
+          <div className="flex-1 space-y-1">
+            {errorTitle && (
+              <p className="font-bold text-red-950 text-balance">{errorTitle}</p>
+            )}
+            <p className="text-sm leading-relaxed text-red-800 text-pretty">{error}</p>
+          </div>
         </div>
       )}
     </div>

@@ -48,6 +48,12 @@ test("parses 3-line MRZ from card back", () => {
   assert.equal(res.gender, "Nam");
 });
 
+test("rejects VNeID dynamic JWT QR with an actionable Vietnamese message", () => {
+  const vneidJwt =
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJpZDRSaWRCMFVUanpHRWZQSWZuMWM0Yjh5ODRtWE5aQi9pMmFzMnFoeEp4bnlyYVF4VFJxbkVhZEZNakI3RHdMIiwiaWF0IjoxNzk2NDQyOTEzLCJleHAiOjE3OTY0NDI5NzN9.PCpHmG2qgClmZHDw6oQxATp_vSGmHQH5IHrUp_mZcxw";
+  assert.throws(() => parseCccdQr(vneidJwt), /Mã QR Định danh điện tử.*Mã QR Thẻ CCCD/);
+});
+
 test("rejects malformed or incomplete CCCD QR content", () => {
   assert.throws(() => parseCccdQr("https://example.com"));
   assert.throws(() => parseCccdQr("001203004567||A|32131990|Nam|Ha Noi|25042021"));
