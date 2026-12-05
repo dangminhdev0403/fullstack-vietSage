@@ -21,6 +21,7 @@ import {
   resolveScannedIdentityForInsert,
   shouldValidateAsCccd,
   validateCccdNumber,
+  validateVietnameseFullName,
 } from "@/features/local-biometric/utils/cccd-validator";
 import {
   FRONTDESK_HN2N_CCCD_SCANNER,
@@ -1344,6 +1345,26 @@ function GroupCheckInForm({
           (bcaCode !== "" ||
             (g.nationality && !["Việt Nam", "VN", "VNM"].includes(g.nationality.trim())) ||
             Boolean(g.identityNumber?.trim() && /^[A-Za-z]/.test(g.identityNumber.trim())));
+
+        const cleanFullName = g.fullName.trim().replace(/\s+/g, " ");
+        if (!isForeign) {
+          const nameCheck = validateVietnameseFullName(cleanFullName);
+          if (!nameCheck.valid) {
+            setActiveRoomIndex(i);
+            await showWarningAlert(
+              "Họ tên khách chưa đúng chuẩn BCA",
+              `${guestLabel} (Phòng ${r.roomNumber}): ${nameCheck.reason} (VD: NGUYỄN VĂN AN).`,
+            );
+            return;
+          }
+        } else if (!/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u.test(cleanFullName)) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Họ tên khách nước ngoài chưa hợp lệ",
+            `${guestLabel} (Phòng ${r.roomNumber}): Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối (VD: HAO JIAZHONG).`,
+          );
+          return;
+        }
 
         if (isForeign) {
           if (!g.identityNumber?.trim()) {

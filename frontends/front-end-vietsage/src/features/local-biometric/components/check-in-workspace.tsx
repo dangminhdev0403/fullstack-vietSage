@@ -19,6 +19,7 @@ import {
   resolveScannedIdentityForInsert,
   shouldValidateAsCccd,
   validateCccdNumber,
+  validateVietnameseFullName,
 } from "../utils/cccd-validator";
 import type {
   CheckInWorkspaceProps,
@@ -1226,15 +1227,32 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
               const errors: Record<string, string> = {};
               const validateGuest = (
+                fullName: string | undefined,
                 identity: string | undefined,
                 birthDate: string | undefined,
                 nationality: string | undefined,
                 gender: string | undefined,
+                nameId: string,
                 id: string,
                 dobId: string,
               ) => {
-                const number = identity?.trim();
-                if (number && !intakeGuestV2Schema.shape.identityNumber.safeParse(number).success) {
+                const natCode = matchBcaNationalityCode(nationality || "Việt Nam", nationalities);
+                const isForeign = Boolean(natCode && natCode !== "VNM");
+                const cleanName = (fullName ?? "").trim().replace(/\s+/g, " ");
+                if (cleanName) {
+                  if (!isForeign) {
+                    const nameCheck = validateVietnameseFullName(cleanName);
+                    if (!nameCheck.valid) {
+                      errors[nameId] = `${nameCheck.reason} (VD: NGUYỄN VĂN AN)`;
+                    }
+                  } else if (!/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u.test(cleanName)) {
+                    errors[nameId] = "Họ tên khách nước ngoài chỉ gồm chữ cái, khoảng trắng hoặc dấu gạch nối (VD: HAO JIAZHONG).";
+                  }
+                }
+                const number = identity?.trim().replace(/[\s-]+/g, "").toUpperCase();
+                if (isForeign && mode !== "draft" && !number) {
+                  errors[id] = "Khách nước ngoài bắt buộc nhập số hộ chiếu để khai báo BCA (VD: EG3688804).";
+                } else if (number && !intakeGuestV2Schema.shape.identityNumber.safeParse(number).success) {
                   errors[id] = "Số giấy tờ chỉ gồm chữ và số, tối đa 32 ký tự.";
                 } else if (number && shouldValidateAsCccd(number, nationality)) {
                   const cccdCheck = validateCccdNumber(number, {
@@ -1245,23 +1263,28 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                     errors[id] = cccdCheck.reason;
                   }
                 }
-                const dobError = checkInBirthDateError(birthDate || "", Boolean(number));
+                const requireDob = Boolean(number) || (isForeign && mode !== "draft");
+                const dobError = checkInBirthDateError(birthDate || "", requireDob);
                 if (dobError) errors[dobId] = dobError;
               };
               validateGuest(
+                fields.guestDisplayName,
                 fields.guestIdentityNumber,
                 fields.guestDateOfBirth,
                 fields.guestNationality,
                 fields.guestGender,
+                "ciw-name",
                 "ciw-id",
                 "ciw-dob",
               );
               occupants.forEach((occupant, index) =>
                 validateGuest(
+                  occupant.fullName,
                   occupant.identityNumber,
                   occupant.dateOfBirth,
                   occupant.nationality,
                   occupant.gender,
+                  `occ-name-${index + 1}`,
                   `occ-id-${index + 1}`,
                   `occ-dob-${index + 1}`,
                 ),
@@ -1277,7 +1300,8 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
               const guestNationality = matchBcaNationalityCode(fields.guestNationality, nationalities);
               const normalizedOccupants = filterExtraOccupants(occupants, fields).map((occupant) => ({
                 ...occupant,
-                identityNumber: occupant.identityNumber?.trim().toUpperCase() || undefined,
+                fullName: occupant.fullName.trim().replace(/\s+/g, " "),
+                identityNumber: occupant.identityNumber?.trim().replace(/[\s-]+/g, "").toUpperCase() || undefined,
                 dateOfBirth: normalizeCheckInBirthDate(occupant.dateOfBirth) || undefined,
                 nationality: matchBcaNationalityCode(occupant.nationality, nationalities),
               }));
@@ -1434,6 +1458,8 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                       <td className="px-2 py-2">
                         <input
                           id="ciw-name"
+                          aria-invalid={Boolean(validationErrors["ciw-name"])}
+                          aria-describedby={validationErrors["ciw-name"] ? "ciw-name-error" : undefined}
                           type="text"
                           required
                           value={fields.guestDisplayName}
@@ -1447,13 +1473,22 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                             if (fields.guestDisplayName.trim()) {
                               setFields((f) => ({
                                 ...f,
-                                guestDisplayName: f.guestDisplayName.trim().toUpperCase(),
+                                guestDisplayName: f.guestDisplayName.trim().replace(/\s+/g, " ").toUpperCase(),
                               }));
                             }
                           }}
-                          className={`${cellInputClass} uppercase`}
+                          className={`${cellInputClass} ${
+                            validationErrors["ciw-name"]
+                              ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
+                              : ""
+                          } uppercase`}
                           placeholder="NGUYỄN VĂN A"
                         />
+                        {validationErrors["ciw-name"] ? (
+                          <p id="ciw-name-error" role="alert" className="mt-1 text-xs font-medium text-red-700">
+                            {validationErrors["ciw-name"]}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-2 py-2">
                         <div className="flex flex-col sm:flex-row gap-1.5">
@@ -1649,6 +1684,8 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                         <td className="px-2 py-2">
                           <input
                             id={`occ-name-${slotIdx}`}
+                            aria-invalid={Boolean(validationErrors[`occ-name-${slotIdx}`])}
+                            aria-describedby={validationErrors[`occ-name-${slotIdx}`] ? `occ-name-${slotIdx}-error` : undefined}
                             type="text"
                             required
                             value={occ.fullName || ""}
@@ -1664,13 +1701,22 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                                 handleOccupantChange(
                                   occIdx,
                                   "fullName",
-                                  occ.fullName.trim().toUpperCase(),
+                                  occ.fullName.trim().replace(/\s+/g, " ").toUpperCase(),
                                 );
                               }
                             }}
-                            className={`${cellInputClass} uppercase`}
+                            className={`${cellInputClass} ${
+                              validationErrors[`occ-name-${slotIdx}`]
+                                ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
+                                : ""
+                            } uppercase`}
                             placeholder={`TRẦN THỊ ${String.fromCharCode(66 + (occIdx % 25))}`}
                           />
+                          {validationErrors[`occ-name-${slotIdx}`] ? (
+                            <p id={`occ-name-${slotIdx}-error`} role="alert" className="mt-1 text-xs font-medium text-red-700">
+                              {validationErrors[`occ-name-${slotIdx}`]}
+                            </p>
+                          ) : null}
                         </td>
                         <td className="px-2 py-2">
                           <div className="flex flex-col sm:flex-row gap-1.5">

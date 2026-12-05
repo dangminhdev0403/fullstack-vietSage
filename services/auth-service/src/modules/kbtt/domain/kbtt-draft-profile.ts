@@ -104,7 +104,8 @@ export function resolveKbttNationalityCode(raw: string | null | undefined): stri
   if (!raw) return null;
   const trimmed = raw.trim();
   const upper = trimmed.toUpperCase();
-  if (/^[A-Z0-9_-]{2,32}$/.test(upper)) return upper;
+  // Hỗ trợ cả mã 1 ký tự từ danh mục BCA API 6 (VD: "D" = Đức)
+  if (/^[A-Z0-9_-]{1,32}$/.test(upper)) return upper;
   const normalized = trimmed
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -144,6 +145,16 @@ export function composeKbttDraft(
     }
     if (plannedCheckOutAt) {
       draft.ngayDiDuKienStr = formatVietnamDateTime(plannedCheckOutAt);
+    } else if (
+      !draft.ngayDiDuKienStr &&
+      typeof draft.ngayDenCsltStr === "string" &&
+      isValidCalendarDateTime(draft.ngayDenCsltStr)
+    ) {
+      // Fallback ngày đi dự kiến = 12:00:00 ngày hôm sau cho khách walk-in chưa có plannedCheckOutAt
+      const [y, m, d] = draft.ngayDenCsltStr.slice(0, 10).split("-").map(Number);
+      const nextDay = new Date(Date.UTC(y, m - 1, d + 1));
+      const nextYmd = `${nextDay.getUTCFullYear()}-${String(nextDay.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDay.getUTCDate()).padStart(2, "0")}`;
+      draft.ngayDiDuKienStr = `${nextYmd} 12:00:00`;
     }
     const dates = data[DATE_OVERRIDES];
     if (dates && typeof dates === 'object' && !Array.isArray(dates)) {
@@ -195,6 +206,9 @@ export function composeKbttDraft(
           draft.loaiGiayTo = 4;
         }
       }
+      if (!draft.gioiTinh && typeof draft.soGiayTo === "string" && /^\d{12}$/.test(draft.soGiayTo)) {
+        draft.gioiTinh = Number(draft.soGiayTo[3]) % 2 === 0 ? "M" : "F";
+      }
       draft.lyDoCuTru = 1;
       if (draft.lyDoCuTru !== 20 && draft.lyDoChiTiet) {
         delete draft.lyDoChiTiet;
@@ -208,6 +222,14 @@ export function composeKbttDraft(
       }
       if (!draft.loaiNgayThangNamSinh && draft.ngayThangNamSinhStr) {
         draft.loaiNgayThangNamSinh = "D";
+      }
+      if (
+        draft.loaiNgayThangNamSinh === "Y" &&
+        typeof draft.ngayThangNamSinhStr === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(draft.ngayThangNamSinhStr) &&
+        !draft.ngayThangNamSinhStr.endsWith("-01-01")
+      ) {
+        draft.ngayThangNamSinhStr = `${draft.ngayThangNamSinhStr.slice(0, 4)}-01-01`;
       }
       if (
         (!draft.thoiHanTamTruStr ||
