@@ -706,6 +706,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             onFilterChange={setFilter}
             canManage={Boolean(book.canManage)}
             onSelectEntry={(id) => setSelectedId(id)}
+            onCollectEntry={(entry) => setEditor({ mode: "collect", entry })}
             onUpdateNote={handleUpdateNote}
           />
           <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[var(--on-surface-variant)]">

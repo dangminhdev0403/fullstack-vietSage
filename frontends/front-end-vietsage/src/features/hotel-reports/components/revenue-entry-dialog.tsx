@@ -67,7 +67,10 @@ export function RevenueEntryDialog({
   const [amount, setAmount] = useState(
     String(
       isCollection
-        ? Math.max(0, entry?.closingBalance ?? 0)
+        ? Math.max(
+            0,
+            entry?.carryForwardBalance ?? entry?.closingBalance ?? 0,
+          )
         : (entry?.amount ?? ""),
     ),
   );
@@ -127,8 +130,13 @@ export function RevenueEntryDialog({
                 ? { splits: splitCheck.splits }
                 : { method: splitCheck.method }),
               reference: reference.trim() || undefined,
-              receivedAt: Temporal.PlainDateTime.from(receivedAt)
-                .toZonedDateTime(book.timeZone, { disambiguation: "reject" })
+              receivedAt: (receivedAt
+                ? Temporal.PlainDateTime.from(receivedAt).toZonedDateTime(
+                    book.timeZone,
+                    { disambiguation: "reject" },
+                  )
+                : Temporal.Now.zonedDateTimeISO(book.timeZone)
+              )
                 .toInstant()
                 .toString(),
             }
@@ -290,7 +298,17 @@ export function RevenueEntryDialog({
             <input
               type="checkbox"
               checked={received}
-              onChange={(event) => setReceived(event.target.checked)}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setReceived(checked);
+                if (checked) {
+                  setReceivedAt(
+                    Temporal.Now.zonedDateTimeISO(book.timeZone)
+                      .toPlainDateTime()
+                      .toString({ smallestUnit: "minute" }),
+                  );
+                }
+              }}
               className="size-5 accent-[var(--primary)]"
             />
             Đã thu tiền

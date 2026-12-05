@@ -1,12 +1,16 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import Link from "next/link";
 import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 
-const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet"] as const;
+const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet", "unpaid"] as const;
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
-import type { RevenueBook } from "../types/revenue-book-contract";
+import type {
+  RevenueBook,
+  RevenueBookEntry,
+} from "../types/revenue-book-contract";
 import {
   addMoney,
   buildActivities,
@@ -38,6 +42,7 @@ interface RevenueBookSpreadsheetProps {
   onFilterChange?: (value: string) => void;
   canManage: boolean;
   onSelectEntry: (id: string) => void;
+  onCollectEntry?: (entry: RevenueBookEntry) => void;
   onUpdateNote?: (
     accountKey: string,
     notes: string,
@@ -133,6 +138,7 @@ export function RevenueBookSpreadsheet({
   onFilterChange,
   canManage,
   onSelectEntry,
+  onCollectEntry,
   onUpdateNote,
 }: RevenueBookSpreadsheetProps) {
   const showChannelRevenue = useRevenueBookCustomStore((state) =>
@@ -184,7 +190,7 @@ export function RevenueBookSpreadsheet({
     () => new Set(visibleServiceCategories.map((category) => category.id)),
     [visibleServiceCategories],
   );
-  const [view, setView] = useUrlTabState<"summary" | "spreadsheet">({
+  const [view, setView] = useUrlTabState<"summary" | "spreadsheet" | "unpaid">({
     param: "bookView",
     values: REVENUE_BOOK_VIEWS,
     defaultValue: "summary",
@@ -203,6 +209,35 @@ export function RevenueBookSpreadsheet({
   const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
+  const unpaidEntries = useMemo(() => {
+    const list = book.entries.filter(
+      (entry) =>
+        !entry.voidedAt &&
+        (entry.carryForwardBalance ?? entry.closingBalance) > 0,
+    );
+    const trimmed = filter.trim().toLocaleLowerCase("vi");
+    const filtered = trimmed
+      ? list.filter((entry) =>
+          `${entry.description} ${entry.roomNumber ?? ""} ${entry.documentNumber ?? ""} ${entry.notes ?? ""} ${entry.date}`
+            .toLocaleLowerCase("vi")
+            .includes(trimmed),
+        )
+      : list;
+    return [...filtered].sort(
+      (a, b) =>
+        (b.carryForwardBalance ?? b.closingBalance) -
+        (a.carryForwardBalance ?? a.closingBalance),
+    );
+  }, [book.entries, filter]);
+  const totalUnpaidAmount = useMemo(
+    () =>
+      unpaidEntries.reduce(
+        (sum, entry) =>
+          addMoney(sum, entry.carryForwardBalance ?? entry.closingBalance),
+        0,
+      ),
+    [unpaidEntries],
+  );
   const visibleBaseActivities = useMemo(
     () =>
       showCarryoverAccounts
@@ -579,9 +614,13 @@ export function RevenueBookSpreadsheet({
         ) : null}
 
         <div role="group" aria-label="Chế độ sổ doanh thu" className="flex flex-wrap gap-2">
-          {([["summary", "Tóm tắt"], ["spreadsheet", "Bảng tính"]] as const).map(([key, label]) => (
+          {([
+            ["summary", "Tóm tắt"],
+            ["spreadsheet", "Bảng tính"],
+            ["unpaid", `Khách chưa trả (${unpaidEntries.length})`],
+          ] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
-              className={`min-h-11 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 ${view === key ? "border-emerald-900 bg-emerald-900 text-white" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
+              className={`min-h-11 rounded-lg border px-3 text-sm font-semibold whitespace-nowrap focus-visible:outline-2 ${view === key ? "border-emerald-900 bg-emerald-900 text-white" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
               {label}
             </button>
           ))}
@@ -802,6 +841,132 @@ export function RevenueBookSpreadsheet({
               </div>
             </nav>
           ) : null}
+        </div>
+      ) : view === "unpaid" ? (
+        <div className="rounded-xl border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-rose-50/60 px-4 py-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 text-balance">
+                Danh sách khách chưa thanh toán đủ
+              </h2>
+              <p className="text-sm text-slate-600 text-pretty">
+                Tổng hợp các hồ sơ và khoản bổ sung còn phải thu để lễ tân theo dõi và đánh dấu đã thu.
+              </p>
+            </div>
+            <div className="text-right">
+              <span className="block text-xs font-medium text-slate-600">
+                Tổng còn phải thu ({unpaidEntries.length} khoản)
+              </span>
+              <span className="text-lg font-bold tabular-nums text-rose-700">
+                {money(totalUnpaidAmount, currency)}
+              </span>
+            </div>
+          </div>
+
+          {unpaidEntries.length === 0 ? (
+            <p className="p-8 text-center text-sm text-slate-600" role="status">
+              Không có khách chưa trả trong khoảng thời gian đã chọn.
+            </p>
+          ) : (
+            <ul className="divide-y divide-slate-200">
+              {unpaidEntries.map((entry) => {
+                const amountDue =
+                  entry.carryForwardBalance ?? entry.closingBalance;
+                const collectedInPeriod = entry.collections.reduce(
+                  (sum, col) => addMoney(sum, col.amount),
+                  0,
+                );
+                const canQuickCollect =
+                  canManage &&
+                  entry.source === "MANUAL" &&
+                  !entry.voidedAt &&
+                  Boolean(onCollectEntry);
+                return (
+                  <li
+                    key={entry.id}
+                    className="flex flex-col gap-3 px-4 py-3.5 hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800 whitespace-nowrap">
+                          {entry.roomNumber ? `P. ${entry.roomNumber}` : "Chưa gắn phòng"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onSelectEntry(entry.id)}
+                          className="text-left text-base font-semibold text-slate-900 hover:text-emerald-900 hover:underline focus-visible:outline-2"
+                        >
+                          {entry.description}
+                        </button>
+                        {entry.documentNumber ? (
+                          <span className="text-xs font-mono text-slate-500 whitespace-nowrap">
+                            {entry.documentNumber}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                        <span>Ngày: {dateLabel(entry.date)}</span>
+                        {(entry.openingBalance ?? 0) > 0 ? (
+                          <span className="font-medium text-amber-800">
+                            Nợ kỳ trước: {money(entry.openingBalance ?? 0, currency)}
+                          </span>
+                        ) : null}
+                        <span>
+                          Phát sinh kỳ này: {money(entry.revenueTotal, currency)}
+                        </span>
+                        <span>
+                          Đã thu kỳ này: {money(collectedInPeriod, currency)}
+                        </span>
+                      </div>
+                      {entry.notes ? (
+                        <p className="text-xs text-slate-500 text-pretty">
+                          Ghi chú: {entry.notes}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                      <div className="text-left sm:text-right">
+                        <span className="block text-xs text-slate-500">
+                          Còn phải thu
+                        </span>
+                        <span className="text-base font-bold tabular-nums text-rose-700">
+                          {money(amountDue, currency)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {canQuickCollect ? (
+                          <button
+                            type="button"
+                            onClick={() => onCollectEntry?.(entry)}
+                            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-emerald-800 px-3 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-900 focus-visible:outline-2"
+                          >
+                            Thu tiền ngay
+                          </button>
+                        ) : entry.source === "FOLIO" && canManage ? (
+                          <Link
+                            href={`/hotels/${book.hotelId}/billing`}
+                            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-700 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 whitespace-nowrap hover:bg-emerald-100 focus-visible:outline-2"
+                          >
+                            Thu tại Thu ngân
+                          </Link>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => onSelectEntry(entry.id)}
+                          className="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50 focus-visible:outline-2"
+                        >
+                          Chi tiết
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       ) : (
       <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs max-h-[75vh]">

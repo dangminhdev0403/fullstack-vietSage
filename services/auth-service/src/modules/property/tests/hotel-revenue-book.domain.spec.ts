@@ -35,11 +35,55 @@ describe("hotel revenue book monetary projection", () => {
     expect(result.revenueLines.map((line) => [line.date, line.revenueTotal])).toEqual([["2026-11-13", 30], ["2026-11-14", 40]]);
     expect(result.revenueTotal).toBe(70);
     expect(result.closingBalance).toBe(40);
+    expect(result.openingBalance).toBe(90);
+    expect(result.priorDebtCollected).toBe(30);
+    expect(result.carryForwardBalance).toBe(130);
     expect(result.collections.map((payment) => payment.id)).toEqual(["cash"]);
     expect(projectBookAccount(account({
       charges: [{ date: new Date("2026-11-12T16:59:59Z"), amount: 100, category: "ROOM" }],
-      collections: [{ id: "old", date: new Date("2026-11-10T00:00:00Z"), amount: 10, method: "CASH" }],
+      collections: [{ id: "old", date: new Date("2026-11-10T00:00:00Z"), amount: 100, method: "CASH" }],
     }), from, end, zone)).toBeNull();
+    expect(projectBookAccount(account({
+      charges: [{ date: new Date("2026-11-12T16:59:59Z"), amount: 100, category: "ROOM" }],
+      collections: [{ id: "old", date: new Date("2026-11-10T00:00:00Z"), amount: 10, method: "CASH" }],
+    }), from, end, zone)).toMatchObject({
+      openingBalance: 90,
+      revenueTotal: 0,
+      closingBalance: 0,
+      priorDebtCollected: 0,
+      carryForwardBalance: 90,
+    });
+  });
+
+  it("settles prior-month debt and carries forward remaining balances accurately", () => {
+    const settledPrior = projectBookAccount(account({
+      id: "prior-settled",
+      charges: [{ date: new Date("2026-11-05T00:00:00Z"), amount: 500, category: "ROOM" }],
+      collections: [{ id: "in-period", date: from, amount: 500, method: "BANK_TRANSFER" }],
+    }), from, end, zone)!;
+    expect(settledPrior).toMatchObject({
+      openingBalance: 500,
+      revenueTotal: 0,
+      closingBalance: -500,
+      priorDebtCollected: 500,
+      carryForwardBalance: 0,
+    });
+
+    const priorDeposit = projectBookAccount(account({
+      id: "prior-deposit",
+      source: "DEPOSIT",
+      charges: [],
+      collections: [{ id: "dep", date: new Date("2026-11-05T00:00:00Z"), amount: 45, method: "BANK_TRANSFER" }],
+      adjustments: [{ date: from, amount: 45 }],
+    }), from, end, zone)!;
+    expect(priorDeposit).toMatchObject({
+      openingBalance: -45,
+      revenueTotal: 0,
+      balanceAdjustment: 45,
+      closingBalance: 45,
+      priorDebtCollected: 0,
+      carryForwardBalance: 0,
+    });
   });
 
   it("keeps dated voids and refunds in their own period instead of rewriting the original receipt", () => {

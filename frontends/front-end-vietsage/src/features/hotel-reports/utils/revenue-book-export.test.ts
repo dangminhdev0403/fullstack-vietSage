@@ -144,7 +144,7 @@ test("declaration status uses Vietnamese labels with a safe unknown fallback and
   for (const [status, label] of [["SUBMITTED", "Đã khai báo"], ["READY", "Chờ gửi"], ["FUTURE_STATUS", "Chưa xác định"], [null, undefined]] as const) {
     const details = rowsOf(book([account({ declarationStatus: status })])).filter((row) => typeof row.A === "number");
     assert.ok(details.length > 0);
-    assert.ok(details.every((row) => row.Q === label), `Status ${status} should display ${label}`);
+    assert.ok(details.every((row) => row.S === label), `Status ${status} should display ${label}`);
   }
 });
 
@@ -420,7 +420,42 @@ test("reconciles in-period room charge, supplemental minibar, deposit, and later
 
   const details = rows.filter((row) => typeof row.A === "number");
   const folioRow = details.find((row) => row.C === "101" && row.D === "F-001")!;
-  assert.equal(folioRow.R, "Khách hẹn chuyển khoản nốt", "Authoritative note appears in Excel column R");
+  assert.equal(folioRow.T, "Khách hẹn chuyển khoản nốt", "Authoritative note appears in Excel column T");
+});
+
+test("exports Thu nợ tháng trước and + Cộng nợ tháng sau columns with carryover totals", () => {
+  const priorDebt = account({
+    id: "folio-prior-debt",
+    roomNumber: "105",
+    documentNumber: "F-105",
+    revenueTotal: 0,
+    revenueLines: [],
+    openingBalance: 500_000,
+    priorDebtCollected: 500_000,
+    closingBalance: -500_000,
+    carryForwardBalance: 0,
+    collections: [{ id: "col-105", receivedAt: "2026-10-05T03:00:00Z", amount: 500_000, method: "BANK_TRANSFER", reference: "CK-105" }],
+  });
+  const report = book([priorDebt]);
+  report.summary = {
+    ...report.summary,
+    roomRevenue: 0,
+    revenueTotal: 0,
+    collectedTotal: 500_000,
+    bankTransferTotal: 500_000,
+    closingBalance: -500_000,
+    openingBalance: 500_000,
+    priorDebtCollected: 500_000,
+    carryForwardBalance: 0,
+  };
+  const sheet = unzip(buildRevenueBookWorkbook(report)).get("xl/worksheets/sheet1.xml")!;
+  assert.match(sheet, /Thu nợ tháng trước/);
+  assert.match(sheet, /\+ Cộng nợ tháng sau/);
+  const rows = rowsOf(report);
+  const totalRow = rows.find((row) => row.A === "TỔNG KỲ")!;
+  assert.equal(totalRow.P, -500_000);
+  assert.equal(totalRow.Q, 500_000);
+  assert.equal(totalRow.R, 0);
 });
 
 test("folds channelRevenue into roomRevenue by default and separates Doanh thu Kênh bán when showChannelRevenue is enabled", () => {
@@ -479,11 +514,11 @@ test("folds channelRevenue into roomRevenue by default and separates Doanh thu K
   assert.equal(hiddenTotal.F, 2_000_000);
   assert.equal(hiddenTotal.I, 2_000_000);
 
-  // Enabled: 19 columns A..S, channelRevenue separated into column G
+  // Enabled: 21 columns A..U, channelRevenue separated into column G
   const shownSheet = unzip(buildRevenueBookWorkbook(report, { showChannelRevenue: true })).get("xl/worksheets/sheet1.xml")!;
   assert.match(shownSheet, /Doanh thu Kênh bán/);
   assert.match(shownSheet, /mergeCell ref="F5:J5"/);
-  assert.match(shownSheet, /dimension ref="A1:S/);
+  assert.match(shownSheet, /dimension ref="A1:U/);
   const shownRows = rowsOf(report, { showChannelRevenue: true });
   const shownDetails = shownRows.filter((row) => typeof row.A === "number");
   const otaRow = shownDetails.find((row) => row.C === "201")!;
@@ -566,10 +601,10 @@ test("renders dynamic active serviceCategories columns in Excel and folds hidden
     balanceAdjustment: 0,
   };
 
-  // All 6 active categories visible -> 23 columns (A..W):
+  // All 6 active categories visible -> 25 columns (A..Y):
   // F=Tiền phòng, G=Dịch vụ phòng, H=Giặt ủi, I=Dọn phòng, J=Bảo trì, K=Đồ uống, L=Concierge, M=Dịch vụ khác, N=Tổng doanh thu
   const fullSheet = unzip(buildRevenueBookWorkbook(report)).get("xl/worksheets/sheet1.xml")!;
-  assert.match(fullSheet, /dimension ref="A1:W/);
+  assert.match(fullSheet, /dimension ref="A1:Y/);
   assert.match(fullSheet, /Dịch vụ phòng/);
   assert.match(fullSheet, /Concierge/);
   const fullRows = rowsOf(report);
