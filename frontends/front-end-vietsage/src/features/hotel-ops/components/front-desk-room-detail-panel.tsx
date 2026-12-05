@@ -25,6 +25,7 @@ export type FrontDeskRoomDetailPanelProps = {
   room: HotelRoomSummary | null;
   businessDate?: string | null;
   isHousekeeping?: boolean;
+  onProcessingRoomAction?: (room: HotelRoomSummary) => void;
   canViewBilling?: boolean;
   canCheckoutBilling?: boolean;
   canManageStays?: boolean;
@@ -361,6 +362,7 @@ export function FrontDeskRoomDetailPanel({
   room,
   businessDate,
   isHousekeeping = false,
+  onProcessingRoomAction,
   canViewBilling = false,
   canCheckoutBilling = false,
   canManageStays = false,
@@ -1548,20 +1550,34 @@ export function FrontDeskRoomDetailPanel({
               </div>
             )}
 
-            {!isOccupiedMode && !isReservedMode && onOpenFutureReservation && room && (
-              <div className="flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenFutureReservation(room);
-                  }}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2 text-purple-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
-                  title="Tạo lịch đặt trước phòng này cho ngày khác"
-                >
-                  <VsIcon name="event" className="text-base text-purple-700 shrink-0" />
-                  <span>Đặt trước ngày khác</span>
-                </button>
+            {!isOccupiedMode && !isReservedMode && room && (
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
+                {roomStatusModel.operational.status === "processing" &&
+                  !isFutureDate &&
+                  onProcessingRoomAction && (
+                    <button
+                      type="button"
+                      onClick={() => onProcessingRoomAction(room)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-white font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                    >
+                      <VsIcon name="cleaning_services" className="text-base shrink-0" />
+                      <span>Đổi trạng thái chờ dọn</span>
+                    </button>
+                  )}
+                {onOpenFutureReservation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenFutureReservation(room);
+                    }}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2 text-purple-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                    title="Tạo lịch đặt trước phòng này cho ngày khác"
+                  >
+                    <VsIcon name="event" className="text-base text-purple-700 shrink-0" />
+                    <span>Đặt trước ngày khác</span>
+                  </button>
+                )}
               </div>
             )}
           </footer>
