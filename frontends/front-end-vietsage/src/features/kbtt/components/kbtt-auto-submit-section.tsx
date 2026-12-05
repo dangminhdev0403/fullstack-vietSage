@@ -1,10 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { escapeHtml, showConfirmDialog, showErrorAlert, showSuccessAlert, trustedAlertHtml } from "@/libs/swal";
+import {
+  escapeHtml,
+  showConfirmDialog,
+  showErrorAlert,
+  showInfoAlert,
+  showWarningAlert,
+  trustedAlertHtml,
+} from "@/libs/swal";
 import { useKbttAutoSubmit } from "../hooks/use-kbtt-auto-submit";
 import { KbttAutoSubmitSwitch } from "./kbtt-auto-submit-switch";
-import { computeNextVietnamDailySlot, KBTT_FIXED_SCHEDULE_SLOTS } from "../types/kbtt-contract";
+import {
+  computeNextVietnamDailySlot,
+  KBTT_FIXED_SCHEDULE_SLOTS,
+  type KbttAutoSubmitRunSummary,
+} from "../types/kbtt-contract";
 import { errorText, formatDateTime } from "./kbtt-connection-format";
 
 function showRunCompletionAlert(run: {
@@ -29,9 +40,15 @@ function showRunCompletionAlert(run: {
     ? "Đã hủy phiên gửi BCA"
     : isSkipped
     ? "Bỏ qua phiên gửi BCA"
-    : isFailed
-    ? (run.status === "FAILED" ? "Gửi BCA thất bại" : "Gửi BCA hoàn tất (có lỗi)")
-    : "Gửi BCA hoàn tất";
+    : run.status === "FAILED"
+    ? "Gửi BCA thất bại"
+    : failures > 0
+    ? "Đã gửi BCA (có lỗi)"
+    : unknown > 0
+    ? "Đã gửi BCA (chưa rõ kết quả)"
+    : run.dryRun
+    ? "Đã chạy thử gửi BCA"
+    : "Đã gửi BCA";
 
   const statusLabel = isCancelled
     ? "Đã hủy"
@@ -40,8 +57,12 @@ function showRunCompletionAlert(run: {
     : run.status === "FAILED"
     ? "Thất bại"
     : failures > 0
-    ? "Hoàn tất (Có lỗi)"
-    : "Hoàn tất";
+    ? "Đã gửi (Có lỗi)"
+    : unknown > 0
+    ? "Đã gửi (Chưa rõ)"
+    : run.dryRun
+    ? "Đã chạy thử"
+    : "Đã gửi";
 
   const html = `
     <div class="space-y-4 text-left pt-1">
@@ -90,7 +111,10 @@ function showRunCompletionAlert(run: {
   if (isFailed) {
     return showErrorAlert(title, trustedAlertHtml(html));
   }
-  return showSuccessAlert(title, trustedAlertHtml(html));
+  if (isSkipped || isCancelled || unknown > 0) {
+    return showWarningAlert(title, trustedAlertHtml(html), { timer: false });
+  }
+  return showInfoAlert(title, trustedAlertHtml(html), { timer: false });
 }
 
 export function KbttAutoSubmitSection({
@@ -117,18 +141,43 @@ export function KbttAutoSubmitSection({
   } = useKbttAutoSubmit(hotelId);
   const data = autoSubmit.data;
   const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
+  const [optimisticPending, setOptimisticPending] = useState<KbttAutoSubmitRunSummary | null>(null);
   const [waitingForRunResult, setWaitingForRunResult] = useState(false);
   const scheduledRunAtRef = useRef<number | null>(null);
+  const scheduledRunIdRef = useRef<string | null>(null);
   const lastAlertedRunIdRef = useRef<string | null>(null);
+  const refetchRef = useRef(autoSubmit.refetch);
+  refetchRef.current = autoSubmit.refetch;
+
+  const pendingSchedule = data?.pendingSchedule ?? optimisticPending ?? null;
+  const activeRun = data?.activeRun ?? null;
+  const hasRunningRecentRun = Boolean(
+    Array.isArray(data?.recentRuns) && data.recentRuns.some((r) => r.status === "RUNNING"),
+  );
+  const pendingSeconds = pendingSchedule
+    ? Math.max(0, Math.ceil((new Date(pendingSchedule.scheduledFor).getTime() - now) / 1000))
+    : 0;
+  const showCountdown = Boolean(pendingSchedule && pendingSeconds > 0 && !activeRun);
+  const isTransitioningToRun = Boolean(pendingSchedule && pendingSeconds === 0);
+  const isRunning = Boolean(
+    activeRun ||
+      hasRunningRecentRun ||
+      isTransitioningToRun ||
+      (waitingForRunResult && !pendingSchedule),
+  );
+  const hasOngoingAction = Boolean(showCountdown || isRunning);
+  const isSaving = updating || testing || autoSubmit.isLoading;
+
+  // Tick every 200ms during active 5s countdown so 5 -> 4 -> 3 -> 2 -> 1 never skips;
+  // otherwise tick every 30s for scheduled slot display without causing needless re-renders.
+  useEffect(() => {
+    const intervalMs = showCountdown ? 200 : 30_000;
+    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [showCountdown]);
 
   async function scheduleRun(mode: "dry-run" | "live") {
-    if (!canManage || isSaving || scheduling || Boolean(data?.pendingSchedule || data?.activeRun)) return;
+    if (!canManage || isSaving || scheduling || hasOngoingAction) return;
     if (mode === "live") {
       const confirmed = await showConfirmDialog({
         title: "Hẹn gửi BCA thật?",
@@ -142,12 +191,20 @@ export function KbttAutoSubmitSection({
     }
     try {
       scheduledRunAtRef.current = Date.now();
+      scheduledRunIdRef.current = null;
       setWaitingForRunResult(true);
-      await scheduleAutoSubmit(mode);
-      await autoSubmit.refetch();
+      const createdRun = await scheduleAutoSubmit(mode);
+      if (createdRun && typeof createdRun === "object" && "id" in createdRun) {
+        scheduledRunIdRef.current = createdRun.id;
+        setOptimisticPending(createdRun);
+        setNow(Date.now());
+      }
+      void refetchRef.current();
     } catch (error) {
       setWaitingForRunResult(false);
+      setOptimisticPending(null);
       scheduledRunAtRef.current = null;
+      scheduledRunIdRef.current = null;
       await showErrorAlert("Không thể hẹn gửi BCA", errorText(error));
     }
   }
@@ -156,52 +213,68 @@ export function KbttAutoSubmitSection({
     if (cancellingSchedule) return;
     try {
       setWaitingForRunResult(false);
+      setOptimisticPending(null);
       scheduledRunAtRef.current = null;
+      scheduledRunIdRef.current = null;
       await cancelScheduledAutoSubmit();
-      await autoSubmit.refetch();
+      await refetchRef.current();
     } catch (error) {
       await showErrorAlert("Không thể hủy phiên KBTT", errorText(error));
     }
   }
 
-  const pendingSchedule = data?.pendingSchedule ?? null;
-  const activeRun = data?.activeRun ?? null;
-  const isRunning = Boolean(activeRun);
-  const hasOngoingAction = Boolean(pendingSchedule || isRunning);
-  const pendingSeconds = pendingSchedule
-    ? Math.max(0, Math.ceil((new Date(pendingSchedule.scheduledFor).getTime() - now) / 1000))
-    : 0;
+  // Clear optimistic pending once server state catches up
+  useEffect(() => {
+    if (!optimisticPending) return;
+    if (data?.pendingSchedule || data?.activeRun) {
+      setOptimisticPending(null);
+      return;
+    }
+    const matched = data?.recentRuns?.find((r) => r.id === optimisticPending.id);
+    if (matched && matched.status !== "RUNNING") {
+      setOptimisticPending(null);
+    }
+  }, [optimisticPending, data?.pendingSchedule, data?.activeRun, data?.recentRuns]);
 
+  // Poll cleanly while waiting for run result (stable dependency on waitingForRunResult only)
   useEffect(() => {
     if (!waitingForRunResult) return;
-
     const interval = window.setInterval(() => {
-      void autoSubmit.refetch();
+      void refetchRef.current();
     }, 1500);
+    return () => window.clearInterval(interval);
+  }, [waitingForRunResult]);
 
-    if (!hasOngoingAction && data?.recentRuns?.[0] && scheduledRunAtRef.current) {
-      const latestRun = data.recentRuns[0];
-      const runTime = new Date(latestRun.scheduledFor).getTime();
-      if (runTime >= scheduledRunAtRef.current - 5000 && latestRun.status !== "RUNNING") {
-        setWaitingForRunResult(false);
-        scheduledRunAtRef.current = null;
-        if (latestRun.id !== lastAlertedRunIdRef.current) {
-          lastAlertedRunIdRef.current = latestRun.id;
-          void showRunCompletionAlert(latestRun);
-        }
+  // Detect run completion and show "Đã gửi BCA" alert
+  useEffect(() => {
+    if (!waitingForRunResult || activeRun || showCountdown) return;
+    const runs = data?.recentRuns ?? [];
+    const matchedRun = scheduledRunIdRef.current
+      ? runs.find((r) => r.id === scheduledRunIdRef.current)
+      : runs[0] && scheduledRunAtRef.current &&
+          new Date(runs[0].scheduledFor).getTime() >= scheduledRunAtRef.current - 60_000
+        ? runs[0]
+        : null;
+
+    if (matchedRun && matchedRun.status !== "RUNNING") {
+      setWaitingForRunResult(false);
+      setOptimisticPending(null);
+      scheduledRunAtRef.current = null;
+      scheduledRunIdRef.current = null;
+      if (matchedRun.id !== lastAlertedRunIdRef.current) {
+        lastAlertedRunIdRef.current = matchedRun.id;
+        void showRunCompletionAlert(matchedRun);
       }
     }
+  }, [waitingForRunResult, activeRun, showCountdown, data?.recentRuns]);
 
-    return () => window.clearInterval(interval);
-  }, [waitingForRunResult, hasOngoingAction, data?.recentRuns, autoSubmit]);
-
+  // Trigger an immediate refetch when countdown hits 0
   useEffect(() => {
     if (!pendingSchedule || pendingSeconds > 0) return;
-    const timer = window.setTimeout(() => void autoSubmit.refetch(), 1000);
+    const timer = window.setTimeout(() => void refetchRef.current(), 500);
     return () => window.clearTimeout(timer);
-  }, [pendingSchedule, pendingSeconds, autoSubmit]);
+  }, [pendingSchedule, pendingSeconds]);
 
-  const isSaving = updating || testing || autoSubmit.isFetching;
   const nextScheduledSlotAt =
     data?.nextScheduledSlotAt ?? computeNextVietnamDailySlot(new Date(now)).scheduledAt;
   const nextCatchUpAt = data?.nextCatchUpAt ?? connectionNextCatchUpAt ?? null;
@@ -264,18 +337,22 @@ export function KbttAutoSubmitSection({
               </p>
             </div>
           ) : null}
-          {pendingSchedule && !isRunning ? (
+          {showCountdown && pendingSchedule ? (
             <div className="rounded-xl border border-teal-200 bg-teal-50/90 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3" role="status">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-800 text-base" aria-hidden="true">
-                  ⏱
-                </span>
+              <div className="flex items-center gap-3">
+                <div
+                  className="flex h-12 min-w-12 shrink-0 items-center justify-center rounded-xl border border-teal-300 bg-white px-2.5 text-2xl font-black text-teal-800 tabular-nums shadow-2xs"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  {pendingSeconds}
+                </div>
                 <div>
-                  <p className="text-sm font-bold text-teal-950">
-                    {pendingSchedule.dryRun ? "Chạy thử" : "Gửi BCA"} sau {pendingSeconds} giây.
+                  <p className="text-sm sm:text-base font-bold text-teal-950">
+                    {pendingSchedule.dryRun ? "Đếm ngược chạy thử" : "Đếm ngược gửi BCA"}: còn {pendingSeconds} giây
                   </p>
-                  <p className="text-xs text-teal-800">
-                    Hệ thống sẽ tự động quét và gửi các hồ sơ đủ điều kiện lên BCA.
+                  <p className="text-xs text-teal-800 text-pretty">
+                    Hệ thống sẽ tự động quét và gửi các hồ sơ đủ điều kiện lên BCA khi hết thời gian đếm ngược.
                   </p>
                 </div>
               </div>
@@ -316,8 +393,12 @@ export function KbttAutoSubmitSection({
               : run.status === "FAILED"
               ? "Thất bại"
               : failures > 0
-              ? "Hoàn tất (có cảnh báo)"
-              : "Hoàn tất";
+              ? "Đã gửi (có lỗi)"
+              : unknown > 0
+              ? "Đã gửi (chưa rõ)"
+              : run.dryRun
+              ? "Đã chạy thử"
+              : "Đã gửi";
 
             return (
               <div
