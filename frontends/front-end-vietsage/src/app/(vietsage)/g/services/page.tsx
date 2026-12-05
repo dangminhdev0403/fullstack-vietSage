@@ -9,7 +9,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { toast } from "sonner";
 import { SwalVietSage } from "@/libs/swal";
 
@@ -52,6 +53,8 @@ import { GUEST_REQUEST_REALTIME_BROWSER_EVENT } from "@/features/request-realtim
 import { GuestMarketplace } from "@/features/marketplace/components/guest-marketplace";
 
 type GuestTranslator = ReturnType<typeof useGuestI18n>["t"];
+
+const GUEST_DISCOVERY_TAB_VALUES = ["hotel", "external"] as const satisfies readonly GuestDiscoveryTabKey[];
 
 function getServicePrice(
   service: GuestServiceItem,
@@ -155,16 +158,16 @@ function buildConfirmHtml(
 function GuestServicesContent() {
   const { intlLocale, locale, t } = useGuestI18n();
   const router = useRouter();
-  const searchParams = useSearchParams();
 
   const sessionToken = useGuestStore((state) => state.sessionToken);
   const room = useGuestStore((state) => state.room);
   const isHydrated = useGuestStoreHydrated();
 
-  // Active top-level tab: 'hotel' | 'external'
-  const initialTab =
-    searchParams.get("tab") === "external" ? "external" : "hotel";
-  const [activeTab, setActiveTab] = useState<GuestDiscoveryTabKey>(initialTab);
+  // Active top-level tab: 'hotel' | 'external' (giữ qua URL `?tab=` để reload không về tab đầu)
+  const [activeTab, setActiveTab] = useUrlTabState<GuestDiscoveryTabKey>({
+    values: GUEST_DISCOVERY_TAB_VALUES,
+    defaultValue: "hotel",
+  });
 
   // Search input query
   const [searchQuery, setSearchQuery] = useState("");

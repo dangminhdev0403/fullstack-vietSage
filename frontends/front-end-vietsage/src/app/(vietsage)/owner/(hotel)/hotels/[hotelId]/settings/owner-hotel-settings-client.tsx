@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import type { Hotel } from "@/features/admin/types/admin-contract";
@@ -88,6 +88,11 @@ const SETTINGS_TABS: Array<{
   },
 ];
 
+type IntegrationSubTab = "kbtt" | "channels" | "camera";
+const INTEGRATION_SUB_TABS: readonly IntegrationSubTab[] = ["kbtt", "channels", "camera"];
+// Query param của các tab con nhúng trong trang cài đặt (xem từng component con).
+const SETTINGS_SUB_TAB_PARAMS = ["integration", "catalogTab", "roomLayout", "partnerTab"] as const;
+
 export function OwnerHotelSettingsClient({
   availableTabs, activeTab, canManageTemplate, canManageServices, canViewKbtt, canViewChannels,
   hotelId,
@@ -106,13 +111,20 @@ export function OwnerHotelSettingsClient({
 }: Props) {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [integrationsSubTab, setIntegrationsSubTab] = useState<"kbtt" | "channels" | "camera">(
-    canViewKbtt ? "kbtt" : canViewChannels ? "channels" : "camera",
+  const integrationTabs = INTEGRATION_SUB_TABS.filter((tab) =>
+    tab === "kbtt" ? canViewKbtt : tab === "channels" ? canViewChannels : true,
   );
+  const [integrationsSubTab, setIntegrationsSubTab] = useUrlTabState<IntegrationSubTab>({
+    param: "integration",
+    values: integrationTabs,
+    defaultValue: integrationTabs[0] ?? "camera",
+  });
 
   const handleTabChange = (tab: OwnerSettingsTab) => {
     const query = new URLSearchParams(searchParams.toString());
     query.set("tab", tab);
+    // Tab con thuộc tab cũ không mang sang tab mới.
+    for (const subParam of SETTINGS_SUB_TAB_PARAMS) query.delete(subParam);
     router.replace(`/owner/hotels/${encodeURIComponent(hotelId)}/settings?${query.toString()}`, { scroll: false });
   };
 

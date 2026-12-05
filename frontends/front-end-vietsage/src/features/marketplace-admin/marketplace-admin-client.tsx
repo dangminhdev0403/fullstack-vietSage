@@ -1,7 +1,9 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const MARKETPLACE_ADMIN_TABS = ["partners", "categories"] as const;
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { DataTable } from "@/components/ui/data-table";
@@ -166,16 +168,10 @@ export function MarketplaceAdminClient() {
 
 
   );
-  const searchParams = useSearchParams();
-  const urlTab: "partners" | "categories" =
-    searchParams?.get("tab") === "categories" ? "categories" : "partners";
-
-  const [activeTab, setActiveTab] = useState<"partners" | "categories">(urlTab);
-  const [prevUrlTab, setPrevUrlTab] = useState<"partners" | "categories">(urlTab);
-  if (prevUrlTab !== urlTab) {
-    setPrevUrlTab(urlTab);
-    setActiveTab(urlTab);
-  }
+  const [activeTab, setActiveTab] = useUrlTabState<"partners" | "categories">({
+    values: MARKETPLACE_ADMIN_TABS,
+    defaultValue: "partners",
+  });
   const [isTenantModalOpen, setIsTenantModalOpen] = useState(false);
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isPricingModalOpen, setIsPricingModalOpen] = useState(false);

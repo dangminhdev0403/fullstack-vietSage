@@ -8,6 +8,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const OWNER_ROOM_LAYOUTS = ["grid", "table"] as const;
 import { toast } from "sonner";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -338,7 +341,11 @@ export function OwnerRoomsClient({
     }
   }, []);
 
-  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [viewMode, setViewMode] = useUrlTabState<"grid" | "table">({
+    param: "roomLayout",
+    values: OWNER_ROOM_LAYOUTS,
+    defaultValue: "grid",
+  });
   const [query, setQuery] = useState("");
   const [floorFilter, setFloorFilter] = useState("");
   const [qrStatusFilter, setQrStatusFilter] = useState<QrStatusFilter>("");

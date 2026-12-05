@@ -1,6 +1,9 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet"] as const;
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type { RevenueBook } from "../types/revenue-book-contract";
@@ -161,7 +164,11 @@ export function RevenueBookSpreadsheet({
     () => new Set(visibleServiceCategories.map((category) => category.id)),
     [visibleServiceCategories],
   );
-  const [view, setView] = useState<"summary" | "spreadsheet">("summary");
+  const [view, setView] = useUrlTabState<"summary" | "spreadsheet">({
+    param: "bookView",
+    values: REVENUE_BOOK_VIEWS,
+    defaultValue: "summary",
+  });
   const [page, setPage] = useState(1);
   const [visibleColumns, setVisibleColumns] = useState({
     docNumber: true,

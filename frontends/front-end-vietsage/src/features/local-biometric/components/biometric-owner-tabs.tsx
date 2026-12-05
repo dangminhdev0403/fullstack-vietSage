@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const BIOMETRIC_TABS = ["scanner", "mobile"] as const;
 import { WorkstationConnectionPanel } from "./workstation-connection-panel";
 import { WorkstationTestScanPanel } from "./workstation-test-scan-panel";
 import { MobileCccdConnectionPanel } from "./mobile-cccd-connection-panel";
@@ -10,7 +12,10 @@ import { useWorkstationScan } from "../hooks/use-workstation-scan";
 import { useMobileCccdScan } from "../hooks/use-mobile-cccd-scan";
 
 export function BiometricOwnerTabs({ hotelId }: { hotelId: string }) {
-  const [activeTab, setActiveTab] = useState<"scanner" | "mobile">("scanner");
+  const [activeTab, setActiveTab] = useUrlTabState<"scanner" | "mobile">({
+    values: BIOMETRIC_TABS,
+    defaultValue: "scanner",
+  });
 
   const { state: workstationState } = useWorkstationScan(hotelId);
   const { view: mobileView } = useMobileCccdScan({

@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -23,6 +24,8 @@ import {
 } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert, SwalVietSage } from "@/libs/swal";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+
+const SERVICE_CATALOG_TABS = ["categories", "items"] as const;
 
 type Props = {
   hotelId: string;
@@ -526,7 +529,12 @@ export function OwnerServiceCatalogClient({
 }: Props) {
   const previewMutation = useOwnerServiceCatalogPreview(hotelId);
   const commitMutation = useOwnerServiceCatalogCommit(hotelId);
-  const [tab, setTab] = useState<"categories" | "items">("categories");
+  // Dùng `catalogTab` vì component này còn được nhúng trong trang cài đặt (đã dùng `tab`).
+  const [tab, setTab] = useUrlTabState<"categories" | "items">({
+    param: "catalogTab",
+    values: SERVICE_CATALOG_TABS,
+    defaultValue: "categories",
+  });
   const catalog = useServiceCatalog({ hotelId, surface: "owner" }, initialCategories, initialItems);
   const { categories, items } = catalog;
   const [query, setQuery] = useState("");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { showConfirmDialog } from "@/libs/swal";
@@ -12,6 +12,7 @@ import { printMarketplaceVoucherTicket } from "@/features/marketplace/utils/prin
 import { GuestCurrentRequest } from "@/features/guest-os/components/requests/guest-current-request";
 import { GuestRequestCta } from "@/features/guest-os/components/requests/guest-request-cta";
 import { formatGuestMoney, getEstimatedTotal, getRequestTitle, getRequestTotalPrice, matchesRequestSearch, type GuestRequestTabStatus } from "@/features/guest-os/components/requests/guest-request-display";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { GuestRequestFilters } from "@/features/guest-os/components/requests/guest-request-filters";
 import { GuestRequestHero } from "@/features/guest-os/components/requests/guest-request-hero";
 import { GuestRequestList } from "@/features/guest-os/components/requests/guest-request-list";
@@ -35,6 +36,7 @@ import { GuestMarketplaceOrderDetail } from "@/features/marketplace/components/g
 import { getCanonicalOrderItems } from "@/features/marketplace/utils/marketplace-unit";
 
 type RequestSourceTab = "ALL" | "HOTEL" | "EXTERNAL";
+const REQUEST_SOURCE_TABS = ["ALL", "HOTEL", "EXTERNAL"] as const satisfies readonly RequestSourceTab[];
 
 const EXTERNAL_REQUESTS_COPY: Record<
   string,
@@ -163,6 +165,14 @@ function getExternalOrderStatusBadge(
 }
 
 export default function GuestRequestsPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <GuestRequestsContent />
+    </Suspense>
+  );
+}
+
+function GuestRequestsContent() {
   const { intlLocale, locale, t } = useGuestI18n();
   const sessionToken = useGuestStore((state) => state.sessionToken);
   const room = useGuestStore((state) => state.room);
@@ -183,7 +193,11 @@ export default function GuestRequestsPage() {
   const [externalOrders, setExternalOrders] = useState<MarketplaceOrder[]>([]);
   const [isExternalLoading, setIsExternalLoading] = useState(false);
   const [externalOrdersVersion, setExternalOrdersVersion] = useState(0);
-  const [sourceTab, setSourceTab] = useState<RequestSourceTab>("ALL");
+  const [sourceTab, setSourceTab] = useUrlTabState<RequestSourceTab>({
+    values: REQUEST_SOURCE_TABS,
+    defaultValue: "ALL",
+    normalize: (raw) => raw.toUpperCase(),
+  });
   const [selectedExternalOrder, setSelectedExternalOrder] = useState<MarketplaceOrder | null>(null);
 
   useEffect(() => {

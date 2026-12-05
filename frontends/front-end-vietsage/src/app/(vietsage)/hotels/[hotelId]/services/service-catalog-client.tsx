@@ -2,7 +2,9 @@
 
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const SERVICE_CATALOG_TABS = ["categories", "items"] as const;
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
@@ -58,15 +60,10 @@ export function ServiceCatalogClient({
   initialCategories,
   initialItems,
 }: ServiceCatalogClientProps) {
-  const searchParams = useSearchParams();
-  const urlTab: "categories" | "items" =
-    searchParams?.get("tab") === "items" ? "items" : "categories";
-  const [tab, setTab] = useState<"categories" | "items">(urlTab);
-  const [prevUrlTab, setPrevUrlTab] = useState<"categories" | "items">(urlTab);
-  if (prevUrlTab !== urlTab) {
-    setPrevUrlTab(urlTab);
-    setTab(urlTab);
-  }
+  const [tab, setTab] = useUrlTabState<"categories" | "items">({
+    values: SERVICE_CATALOG_TABS,
+    defaultValue: "categories",
+  });
   const catalog = useServiceCatalog({ hotelId, surface: "hotel-ops" }, initialCategories, initialItems);
   const { categories, items } = catalog;
   const saveCategoryMutation = catalog.saveCategory.mutateAsync;

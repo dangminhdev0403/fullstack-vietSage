@@ -1,6 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
+import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   SWAL_CANCEL_BTN_CLASS,
@@ -849,23 +850,29 @@ export function StaffRoomsClient({
   const [availableRoomChoice, setAvailableRoomChoice] =
     useState<HotelRoomSummary | null>(null);
 
-  // Operational View Mode: "grid" (Sơ đồ phòng) vs "tape-chart" (Kế hoạch phòng)
-  const storedViewMode = useRoomViewStore((s) => s.viewModeMap[hotelId]);
-  const setStoredViewMode = useRoomViewStore((s) => s.setViewMode);
+  // Operational View Mode: "grid" (Sơ đồ phòng) vs "tape-chart" (Kế hoạch phòng).
+  // Chế độ xem theo URL `?view=`: vào tab từ menu (không có param) luôn mở Sơ đồ phòng,
+  // còn reload giữ nguyên chế độ đang xem vì lựa chọn đã được ghi vào URL.
+  const searchParams = useSearchParams();
+  const urlViewParam = searchParams.get("view") || searchParams.get("tab");
+  const urlViewMode: "grid" | "tape-chart" | undefined =
+    urlViewParam === "tape-chart" || urlViewParam === "room-plan" || urlViewParam === "plan"
+      ? "tape-chart"
+      : urlViewParam === "grid" || urlViewParam === "rooms"
+        ? "grid"
+        : undefined;
 
   const roomViewHydrated = useSyncExternalStore(
     useRoomViewStore.persist.onFinishHydration,
     useRoomViewStore.persist.hasHydrated,
     () => false,
   );
-  const [requestedViewMode, setOperationalViewMode] = useState<"grid" | "tape-chart" | undefined>(initialView);
-  const operationalViewMode = requestedViewMode ?? storedViewMode ?? (isHousekeeping ? "grid" : "tape-chart");
+  const [operationalViewMode, setOperationalViewMode] = useState<"grid" | "tape-chart">(initialView ?? "grid");
   const [tapeRoomCount, setTapeRoomCount] = useState<number | null>(null);
 
   const handleOperationalViewModeChange = useCallback(
     (mode: "grid" | "tape-chart") => {
       setOperationalViewMode(mode);
-      setStoredViewMode(hotelId, mode);
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
         if (mode === "tape-chart") {
@@ -877,27 +884,15 @@ export function StaffRoomsClient({
         window.history.replaceState(null, "", url.toString());
       }
     },
-    [hotelId, setStoredViewMode],
+    [],
   );
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const syncFromUrl = () => {
-      const sp = new URLSearchParams(window.location.search);
-      const urlView = sp.get("view") || sp.get("tab");
-      if (
-        urlView === "tape-chart" ||
-        urlView === "room-plan" ||
-        urlView === "plan"
-      ) {
-        setOperationalViewMode("tape-chart");
-      } else if (urlView === "grid" || urlView === "rooms") {
-        setOperationalViewMode("grid");
-      }
-    };
-    window.addEventListener("popstate", syncFromUrl);
-    return () => window.removeEventListener("popstate", syncFromUrl);
-  }, []);
+  // Đồng bộ theo URL (menu cùng route, back/forward): không có `view` => Sơ đồ phòng.
+  const [syncedUrlViewMode, setSyncedUrlViewMode] = useState(urlViewMode);
+  if (syncedUrlViewMode !== urlViewMode) {
+    setSyncedUrlViewMode(urlViewMode);
+    setOperationalViewMode(urlViewMode ?? "grid");
+  }
 
   // Future Reservation State
   const [isReservationOpen, setIsReservationOpen] = useState(

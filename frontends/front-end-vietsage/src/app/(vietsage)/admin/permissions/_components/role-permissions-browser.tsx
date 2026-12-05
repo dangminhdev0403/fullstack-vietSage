@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { HttpError } from "@/core/http/http-error";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { useRolePermissions } from "@/features/rbac/queries/use-role-permissions";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { VsIcon } from "../../../_components/vs-icon";
@@ -69,11 +70,14 @@ function formatDate(value: string): string {
 /* ────────────── URL sync helper ────────────── */
 
 function replaceUrlParams(roleId: string | null): void {
-  const params = new URLSearchParams();
-  if (roleId) params.set("roleId", roleId);
-  const url = `${window.location.pathname}?${params.toString()}`;
-  window.history.replaceState(null, "", url);
+  // Giữ các param khác (ví dụ tab chi tiết) để reload không tự quay về tab đầu.
+  const url = new URL(window.location.href);
+  if (roleId) url.searchParams.set("roleId", roleId);
+  else url.searchParams.delete("roleId");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
 }
+
+const DETAIL_TABS = ["PERMISSIONS", "INFO", "USERS"] as const satisfies readonly DetailTab[];
 
 type RoleTab = "DEFAULT" | "CUSTOM";
 
@@ -129,7 +133,12 @@ export function RolePermissionsBrowser({
     return (initialTab === "DEFAULT" ? defaultRoles[0]?.id : customRoles[0]?.id) ?? defaultRoles[0]?.id ?? null;
   });
 
-  const [detailTab, setDetailTab] = useState<DetailTab>("PERMISSIONS");
+  const [detailTab, setDetailTab] = useUrlTabState<DetailTab>({
+    param: "detail",
+    values: DETAIL_TABS,
+    defaultValue: "PERMISSIONS",
+    normalize: (raw) => raw.toUpperCase(),
+  });
 
   const rolePermissions = useRolePermissions(selectedRoleId, initialPermissionsByRoleId);
   const loadRolePermissions = rolePermissions.load;

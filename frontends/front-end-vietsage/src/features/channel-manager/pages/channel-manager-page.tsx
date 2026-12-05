@@ -16,7 +16,6 @@ import {
   resolveChannelManagerAccess,
   type ChannelManagerTabId,
 } from "../utils/channel-manager-access";
-import { useChannelManagerUIStore } from "../store/channel-manager-ui-store";
 
 interface ChannelManagerPageProps {
   hotelId: string;
@@ -95,16 +94,10 @@ function ChannelManagerContent({
     ? rawUrlTab
     : null;
 
-  const storedTab = useChannelManagerUIStore((state) => state.getActiveTab(hotelId));
-  const setStoredTab = useChannelManagerUIStore((state) => state.setActiveTab);
-
-  const [userSelectedTab, setUserSelectedTab] = useState<ChannelManagerTabId>(() => {
-    if (validUrlTab) return validUrlTab;
-    if (storedTab && visibleTabs.includes(storedTab)) {
-      return storedTab;
-    }
-    return defaultTab;
-  });
+  // Tab đang mở chỉ được giữ qua URL `?tab=` (reload giữ nguyên); vào từ menu luôn mở tab mặc định.
+  const [userSelectedTab, setUserSelectedTab] = useState<ChannelManagerTabId>(
+    () => validUrlTab ?? defaultTab,
+  );
 
   const activeTab: ChannelManagerTabId =
     validUrlTab ??
@@ -113,7 +106,6 @@ function ChannelManagerContent({
   const handleTabChange = (tab: ChannelManagerTabId) => {
     if (!visibleTabs.includes(tab)) return;
     setUserSelectedTab(tab);
-    setStoredTab(hotelId, tab);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("tab", tab);

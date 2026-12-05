@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const HOUSEKEEPING_TABS = ["rooms", "notifications"] as const;
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useHousekeepingStore } from "../store/housekeeping-store";
 import { useHousekeeping } from "../hooks/use-housekeeping";
@@ -18,7 +21,10 @@ type HousekeepingWorkspaceProps = {
 };
 
 export function HousekeepingWorkspace({ hotelId, initialRoomsPage, currentUser }: HousekeepingWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<"rooms" | "notifications">("rooms");
+  const [activeTab, setActiveTab] = useUrlTabState<"rooms" | "notifications">({
+    values: HOUSEKEEPING_TABS,
+    defaultValue: "rooms",
+  });
   useEffect(() => {
     void useHousekeepingStore.persist.rehydrate();
   }, []);

@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import { useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import {
   showConfirmDialog,
   showErrorAlert,
@@ -20,6 +21,9 @@ import type {
 import { PartnerFormModal } from "./partner-form-modal";
 import { HotelPartnerSettlementsTab } from "./hotel-partner-settlements-tab";
 
+const PARTNER_TABS_WITH_SETTLEMENTS = ["partners", "settlements"] as const;
+const PARTNER_TABS_BASIC = ["partners"] as const;
+
 export function OwnerNearbyProvidersClient({
   hotelId,
   canManage = false,
@@ -30,20 +34,13 @@ export function OwnerNearbyProvidersClient({
   canSettle?: boolean;
 }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const isStandalonePartnersPage = !pathname?.includes("/settings");
-  const urlTab: "partners" | "settlements" =
-    isStandalonePartnersPage &&
-    canManage &&
-    searchParams?.get("tab") === "settlements"
-      ? "settlements"
-      : "partners";
-  const [activeTab, setActiveTab] = useState<"partners" | "settlements">(urlTab);
-  const [prevUrlTab, setPrevUrlTab] = useState<"partners" | "settlements">(urlTab);
-  if (prevUrlTab !== urlTab) {
-    setPrevUrlTab(urlTab);
-    setActiveTab(urlTab);
-  }
+  // Trang cài đặt đã dùng `tab` cho tab chính nên tab con ở đó dùng `partnerTab`.
+  const [activeTab, setActiveTab] = useUrlTabState<"partners" | "settlements">({
+    param: isStandalonePartnersPage ? "tab" : "partnerTab",
+    values: canManage ? PARTNER_TABS_WITH_SETTLEMENTS : PARTNER_TABS_BASIC,
+    defaultValue: "partners",
+  });
   const { providers, orders, setProviderLink } =
     useNearbyServiceProviders(hotelId);
   const [searchTerm, setSearchTerm] = useState("");

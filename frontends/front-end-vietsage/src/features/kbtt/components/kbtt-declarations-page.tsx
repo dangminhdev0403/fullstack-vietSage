@@ -1,6 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
+
+const KBTT_SECTIONS = ["declarations", "arrivals", "departures"] as const;
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -768,9 +771,13 @@ export function KbttDeclarationsPage({
                 ? "Cần đăng nhập lại BCA."
                 : "Khách sạn chưa kết nối thành công với Cổng BCA. Vui lòng kết nối tài khoản trước khi gửi hồ sơ.";
 
-  const [activeSection, setActiveSection] = useState<
+  const [activeSection, setActiveSection] = useUrlTabState<
     "declarations" | "arrivals" | "departures"
-  >("declarations");
+  >({
+    param: "section",
+    values: KBTT_SECTIONS,
+    defaultValue: "declarations",
+  });
 
   const [page, setPage] = useState(1);
   const limit = useKbttPreferencesStore((state) => state.pageSize);
