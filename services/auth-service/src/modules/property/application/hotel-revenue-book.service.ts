@@ -72,6 +72,9 @@ export class HotelRevenueBookService {
                 { payments: { some: { transactions: { some: { status: "REFUNDED", OR: [{ processedAt: instantWindow }, { processedAt: null, createdAt: instantWindow }] } } } } },
                 { bookingPaymentAllocations: { some: { allocatedAt: instantWindow, bookingPayment: { status: { in: ["COMPLETED", "ALLOCATED"] } } } } },
                 { hotelReceivables: { some: { collections: { some: { OR: [{ collectedAt: instantWindow }, { isVoided: true, voidedAt: instantWindow }] } } } } },
+                { status: "OPEN" },
+                { closedAt: { gte: start } },
+                { hotelReceivables: { some: { outstandingAmount: { gt: 0 } } } },
               ],
             },
             take: 10001,
@@ -91,7 +94,7 @@ export class HotelRevenueBookService {
                 },
               },
               items: {
-                where: { OR: [{ postedAt: instantWindow }, { voidedAt: instantWindow }] },
+                where: { postedAt: { lt: end } },
                 include: {
                   serviceItem: {
                     select: {
@@ -111,15 +114,25 @@ export class HotelRevenueBookService {
                   },
                 },
               },
-              payments: { where: { confirmedAt: { lt: end }, status: { in: ["SUCCEEDED", "REFUNDED"] }, OR: [{ confirmedAt: instantWindow }, { transactions: { some: { status: "REFUNDED" } } }] }, include: { transactions: { where: { status: "REFUNDED" } } } },
-              bookingPaymentAllocations: { where: { allocatedAt: instantWindow, bookingPayment: { status: { in: ["COMPLETED", "ALLOCATED"] } } } },
-              hotelReceivables: { include: { collections: { where: { OR: [{ collectedAt: instantWindow }, { isVoided: true, voidedAt: instantWindow }] } } } },
+              payments: { where: { confirmedAt: { lt: end }, status: { in: ["SUCCEEDED", "REFUNDED"] } }, include: { transactions: { where: { status: "REFUNDED" } } } },
+              bookingPaymentAllocations: { where: { allocatedAt: { lt: end }, bookingPayment: { status: { in: ["COMPLETED", "ALLOCATED"] } } } },
+              hotelReceivables: { include: { collections: { where: { collectedAt: { lt: end } } } } },
             },
           }),
           tx.bookingPayment.findMany({
-            where: { hotelId, receivedAt: instantWindow, status: { in: ["COMPLETED", "ALLOCATED", "REFUNDED"] }, ...(roomIds === null ? {} : { reservation: { roomId: { in: roomIds } } }) },
+            where: {
+              hotelId,
+              receivedAt: { lt: end },
+              status: { in: ["COMPLETED", "ALLOCATED", "REFUNDED"] },
+              ...(roomIds === null ? {} : { reservation: { roomId: { in: roomIds } } }),
+              OR: [
+                { receivedAt: instantWindow },
+                { allocations: { some: { allocatedAt: instantWindow, folioId: { not: null } } } },
+                { status: "COMPLETED" },
+              ],
+            },
             take: 10001,
-            include: { allocations: { where: { folioId: { not: null }, allocatedAt: instantWindow } }, reservation: { select: { guestDisplayName: true, reservationCode: true, roomId: true, room: { select: { roomNumber: true } } } } },
+            include: { allocations: { where: { folioId: { not: null }, allocatedAt: { lt: end } } }, reservation: { select: { guestDisplayName: true, reservationCode: true, roomId: true, room: { select: { roomNumber: true } } } } },
           }),
           tx.hotelRevenueEntry.findMany({
             where: {
@@ -128,9 +141,10 @@ export class HotelRevenueBookService {
                 { date: { gte: plainDate(from), lt: plainDate(addDaysYmd(to, 1)) } },
                 { voidedAt: instantWindow },
                 { collections: { some: { receivedAt: instantWindow } } },
+                { date: { lt: plainDate(from) }, voidedAt: null },
               ],
             },
-            take: 10001, include: { collections: { where: { receivedAt: instantWindow }, orderBy: { receivedAt: "asc" } } },
+            take: 10001, include: { collections: { where: { receivedAt: { lt: end } }, orderBy: { receivedAt: "asc" } } },
           }),
           tx.room.findMany({ where: { hotelId, ...(roomIds === null ? {} : { id: { in: roomIds } }) }, select: { id: true, roomNumber: true }, orderBy: { roomNumber: "asc" }, take: 10001 }),
           tx.hotelRevenueNote.findMany({ where: { hotelId, ...roomFilter }, select: { accountKey: true, notes: true } }),
@@ -201,18 +215,30 @@ export class HotelRevenueBookService {
           if (jsonText(payment.metadataJson, "source") === "booking_deposit") continue;
           if (!payment.confirmedAt) continue;
           const paymentSplitGroupId = jsonText(payment.metadataJson, "splitGroupId");
-          collections.push({
-            id: payment.id,
-            date: payment.confirmedAt,
-            amount: payment.paidAmount,
-            method: payment.method,
-            reference: payment.paymentNumber,
-            ...(paymentSplitGroupId ? { splitGroupId: `folio:${folio.id}:${paymentSplitGroupId}` } : {}),
-          });
+          if (payment.paidAmount.gt(0)) {
+            collections.push({
+              id: payment.id,
+              date: payment.confirmedAt,
+              amount: payment.paidAmount,
+              method: payment.method,
+              reference: payment.paymentNumber,
+              ...(paymentSplitGroupId ? { splitGroupId: `folio:${folio.id}:${paymentSplitGroupId}` } : {}),
+            });
+          }
           if (payment.refundedAmount.gt(0)) {
             const refundTotal = payment.transactions.reduce((sum, event) => sum.add(event.amount), new Prisma.Decimal(0));
             if (!refundTotal.equals(payment.refundedAmount)) throw new BadRequestException(`Khoản hoàn tiền của thanh toán ${payment.paymentNumber ?? payment.id} (hồ sơ ${folio.folioNumber}) chưa có lịch sử giao dịch đầy đủ. Vui lòng đối soát khoản hoàn tiền trước khi xuất báo cáo.`);
-            for (const refund of payment.transactions) collections.push({ id: refund.id, date: refund.processedAt ?? refund.createdAt, amount: refund.amount.neg(), method: payment.method, reference: payment.paymentNumber });
+            for (const refund of payment.transactions) {
+              collections.push({
+                id: refund.id,
+                date: refund.processedAt ?? refund.createdAt,
+                amount: refund.amount.neg(),
+                method: payment.method,
+                reference: payment.paymentNumber,
+                isRefund: true,
+                ...(paymentSplitGroupId ? { splitGroupId: `folio:${folio.id}:${paymentSplitGroupId}` } : {}),
+              });
+            }
           }
         }
         for (const receivable of folio.hotelReceivables) {
@@ -240,11 +266,25 @@ export class HotelRevenueBookService {
             }
           }
         }
+        const openReceivable = folio.hotelReceivables.find(
+          (rec) =>
+            rec.outstandingAmount.gt(0) ||
+            rec.status === "OPEN" ||
+            rec.status === "PARTIALLY_COLLECTED" ||
+            rec.status === "WRITTEN_OFF",
+        );
         const folioAccountId = `folio:${folio.id}`;
         accounts.push({
           id: folioAccountId, source: "FOLIO", date: toYmd(folio.openedAt, timeZone), roomId: folio.roomId, roomNumber: folio.room.roomNumber,
           documentNumber: folio.folioNumber, description: folio.stay.guestDisplayName, category: null, amount: null, notes: resolveAccountNote(folioAccountId, null),
           declarationStatus: folio.stay.kbttGuestDeclarations[0]?.status ?? null, version: null, voidedAt: folio.voidedAt?.toISOString() ?? null,
+          ...(openReceivable
+            ? {
+                hasOpenReceivable: true,
+                receivableStatus: openReceivable.status,
+                receivableNotes: openReceivable.notes ?? null,
+              }
+            : {}),
           charges, collections, adjustments: folio.bookingPaymentAllocations.map((allocation) => ({ date: allocation.allocatedAt, amount: allocation.allocatedAmount.neg() })),
         });
       }

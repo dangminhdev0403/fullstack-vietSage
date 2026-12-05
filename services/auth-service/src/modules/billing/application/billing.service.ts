@@ -1411,6 +1411,299 @@ export class BillingService {
     return issuedInvoice;
   }
 
+  async refundAtCheckout(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    folioId: string,
+    input: {
+      amount: number;
+      method?: PaymentMethod;
+      splits?: Array<{ method: PaymentMethod; amount: number }>;
+      note?: string;
+      clientRequestId?: string;
+    },
+  ) {
+    await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    const scope = (await this.hotelAccessService.resolveRoomScope?.(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
+    await this.ensureFolioExists(hotelId, folioId, scope);
+
+    const legs =
+      input.splits && input.splits.length > 0
+        ? input.splits
+        : [{ method: input.method ?? PaymentMethod.CASH, amount: input.amount }];
+
+    if (new Set(legs.map((leg) => leg.method)).size !== legs.length) {
+      throw new BadRequestException("DUPLICATE_SPLIT_PAYMENT_METHOD");
+    }
+    for (const leg of legs) {
+      if (!Number.isFinite(leg.amount) || leg.amount <= 0) {
+        throw new BadRequestException("INVALID_PAYMENT_AMOUNT");
+      }
+    }
+    const legSum = legs.reduce((sum, leg) => sum + leg.amount, 0);
+    if (Math.abs(legSum - input.amount) >= 0.01) {
+      throw new BadRequestException("INVALID_PAYMENT_AMOUNT");
+    }
+
+    const resolveProvider = (method: PaymentMethod) =>
+      method === PaymentMethod.BANK_TRANSFER
+        ? PaymentProvider.BANK_TRANSFER
+        : PaymentProvider.MANUAL;
+
+    const clientRequestId = input.clientRequestId?.trim();
+    const now = new Date();
+    const createdHousekeepingTasks: HousekeepingTaskPayload[] = [];
+
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        if (clientRequestId && tx.paymentTransaction?.findMany) {
+          const eventIds = legs.map((_, idx) =>
+            legs.length === 1
+              ? `refund:${clientRequestId}`
+              : `refund:${clientRequestId}:${idx}`,
+          );
+          const existingTxs = await tx.paymentTransaction.findMany({
+            where: { hotelId, providerEventId: { in: eventIds } },
+            include: { payment: true, invoice: true },
+            orderBy: { providerEventId: "asc" },
+          });
+          if (existingTxs.length > 0) {
+            return {
+              payments: existingTxs.map((row) => row.payment),
+              invoice: existingTxs[0].invoice,
+              refundedAmount: input.amount,
+              roomId: null as string | null,
+            };
+          }
+        }
+
+        await tx.$queryRawUnsafe(
+          'SELECT id FROM "Folio" WHERE id = $1 AND "hotelId" = $2 FOR UPDATE',
+          folioId,
+          hotelId,
+        );
+
+        const folio = await tx.folio.findFirst({
+          where: { id: folioId, hotelId },
+          include: {
+            room: true,
+            stay: {
+              include: {
+                reservation: { select: { id: true, groupId: true } },
+              },
+            },
+          },
+        });
+        if (!folio) {
+          throw new NotFoundException("Không tìm thấy hóa đơn lưu trú");
+        }
+        if (folio.status === FolioStatus.VOID) {
+          throw new ConflictException("FOLIO_NOT_OPEN_FOR_CHECKOUT");
+        }
+
+        const invoice = await tx.invoice.findFirst({
+          where: { hotelId, folioId, voidedAt: null },
+          include: { stay: { select: { roomId: true, checkedInAt: true } } },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!invoice) {
+          throw new ConflictException("INVOICE_NOT_ISSUED_FOR_PAYMENT_SESSION");
+        }
+
+        // Allocate unapplied booking deposits to this folio (without invoiceId) so deposit
+        // overpayments net cleanly to 0 in the revenue book when refunded.
+        let refundToCoverFromDeposit = new Prisma.Decimal(input.amount);
+        const stayReservationId: string | null = folio.stay?.reservationId ?? null;
+        const stayGroupId: string | null = folio.stay?.reservation?.groupId ?? null;
+
+        if (tx.bookingPaymentAllocation && tx.bookingPayment && refundToCoverFromDeposit.gt(0)) {
+          const unconsumedAllocations = await tx.bookingPaymentAllocation.findMany({
+            where: {
+              hotelId,
+              invoiceId: null,
+              bookingPayment: {
+                hotelId,
+                status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
+              },
+              OR: [
+                { folioId: folio.id },
+                ...(stayReservationId ? [{ reservationId: stayReservationId, folioId: null }] : []),
+                ...(stayGroupId ? [{ groupId: stayGroupId, folioId: null, reservationId: null }] : []),
+              ],
+            },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          });
+
+          for (const alloc of unconsumedAllocations) {
+            if (refundToCoverFromDeposit.lte(0)) break;
+            const allocAmt = new Prisma.Decimal(alloc.allocatedAmount ?? 0);
+            if (allocAmt.lte(0)) continue;
+            const toUse = Prisma.Decimal.min(allocAmt, refundToCoverFromDeposit);
+
+            if (toUse.equals(allocAmt)) {
+              await tx.bookingPaymentAllocation.update({
+                where: { id: alloc.id },
+                data: { folioId: folio.id, allocatedAt: now },
+              });
+            } else {
+              await tx.bookingPaymentAllocation.update({
+                where: { id: alloc.id },
+                data: { allocatedAmount: toUse, folioId: folio.id, allocatedAt: now },
+              });
+              await tx.bookingPaymentAllocation.create({
+                data: {
+                  hotelId,
+                  bookingPaymentId: alloc.bookingPaymentId,
+                  reservationId: alloc.reservationId ?? null,
+                  groupId: alloc.groupId ?? null,
+                  folioId: null,
+                  invoiceId: null,
+                  allocatedAmount: allocAmt.sub(toUse),
+                  allocatedByUserId: actorUserId,
+                },
+              });
+            }
+            refundToCoverFromDeposit = refundToCoverFromDeposit.sub(toUse);
+          }
+
+          if (refundToCoverFromDeposit.gt(0) && (stayReservationId || stayGroupId)) {
+            const deposits = await tx.bookingPayment.findMany({
+              where: {
+                hotelId,
+                OR: [
+                  ...(stayReservationId ? [{ reservationId: stayReservationId }] : []),
+                  ...(stayGroupId ? [{ groupId: stayGroupId, reservationId: null }] : []),
+                ],
+                status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
+              },
+              include: { allocations: true },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            });
+
+            for (const p of deposits) {
+              if (refundToCoverFromDeposit.lte(0)) break;
+              const alreadyAllocated = (p.allocations || []).reduce(
+                (sum: Prisma.Decimal, a) => sum.add(new Prisma.Decimal(a.allocatedAmount ?? 0)),
+                new Prisma.Decimal(0),
+              );
+              const unallocated = new Prisma.Decimal(p.receivedAmount).sub(alreadyAllocated);
+              if (unallocated.lte(0)) continue;
+              const toUse = Prisma.Decimal.min(unallocated, refundToCoverFromDeposit);
+              await tx.bookingPaymentAllocation.create({
+                data: {
+                  hotelId,
+                  bookingPaymentId: p.id,
+                  reservationId: stayReservationId,
+                  groupId: p.groupId ?? stayGroupId,
+                  folioId: folio.id,
+                  invoiceId: null,
+                  allocatedAmount: toUse,
+                  allocatedAt: now,
+                  allocatedByUserId: actorUserId,
+                },
+              });
+              refundToCoverFromDeposit = refundToCoverFromDeposit.sub(toUse);
+            }
+          }
+        }
+
+        const splitGroupId = legs.length > 1 ? `refund-${folioId}-${now.getTime()}` : undefined;
+        const createdPayments: any[] = [];
+        for (let idx = 0; idx < legs.length; idx++) {
+          const leg = legs[idx];
+          const provider = resolveProvider(leg.method);
+          const paymentNumber = await this.codesService.generateEntityCode("PAYMENT", tx);
+          const payment = await tx.payment.create({
+            data: {
+              hotelId,
+              invoiceId: invoice.id,
+              folioId: folio.id,
+              stayId: folio.stayId,
+              paymentNumber,
+              status: PaymentStatus.REFUNDED,
+              provider,
+              method: leg.method,
+              currency: invoice.currency,
+              amount: new Prisma.Decimal(0),
+              paidAmount: new Prisma.Decimal(0),
+              refundedAmount: new Prisma.Decimal(leg.amount),
+              confirmedAt: now,
+              createdByUserId: actorUserId,
+              metadataJson: {
+                source: "checkout_refund",
+                note: input.note?.trim() || "Trả lại khách khi trả phòng",
+                ...(clientRequestId ? { clientRequestId } : {}),
+                ...(splitGroupId ? { splitGroupId } : {}),
+              },
+            },
+          });
+
+          await tx.paymentTransaction.create({
+            data: {
+              hotelId,
+              paymentId: payment.id,
+              invoiceId: invoice.id,
+              provider,
+              providerEventId: clientRequestId
+                ? legs.length === 1
+                  ? `refund:${clientRequestId}`
+                  : `refund:${clientRequestId}:${idx}`
+                : null,
+              eventType: "CHECKOUT_REFUND",
+              status: PaymentStatus.REFUNDED,
+              amount: new Prisma.Decimal(leg.amount),
+              currency: invoice.currency,
+              signatureVerified: true,
+              processedAt: now,
+              rawPayloadJson: {
+                method: leg.method,
+                note: input.note?.trim() || "Trả lại khách khi trả phòng",
+              },
+            },
+          });
+
+          createdPayments.push(payment);
+        }
+
+        if (
+          folio.status !== FolioStatus.CLOSED ||
+          folio.stay?.status !== GuestStayStatus.CHECKED_OUT
+        ) {
+          await this.closeCheckoutEntities(
+            tx,
+            hotelId,
+            invoice,
+            createdHousekeepingTasks,
+            actorUserId,
+          );
+        }
+
+        return {
+          payments: createdPayments,
+          invoice,
+          refundedAmount: input.amount,
+          roomId: folio.roomId,
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+
+    this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+    if (result.roomId) {
+      await this.emitRoomStatusUpdatedAfterCheckout(hotelId, result.roomId);
+    }
+    return {
+      payments: result.payments,
+      invoice: result.invoice,
+      refundedAmount: result.refundedAmount,
+    };
+  }
+
   private async applyBookingDepositsToInvoice(
     tx: Prisma.TransactionClient,
     hotelId: string,

@@ -21,6 +21,79 @@ export function checkoutRemainingBalance(input: {
   return Math.max(0, input.total - input.deposits);
 }
 
+export function checkoutRefundDue(input: {
+  invoice?: { totalAmount?: number | string; paidAmount?: number | string; balanceAmount?: number | string } | null;
+  total: number;
+  deposits: number;
+}): number {
+  if (input.invoice) {
+    const invoiceTotal = Number(input.invoice.totalAmount ?? input.total);
+    const invoicePaid = Number(input.invoice.paidAmount ?? 0);
+    const effectivePaid = Math.max(invoicePaid, input.deposits);
+    return Math.max(0, effectivePaid - invoiceTotal);
+  }
+  return Math.max(0, input.deposits - input.total);
+}
+
+export async function settleCheckoutRefund(input: {
+  folioId?: string;
+  refundAmount: number;
+  autoMarkReady: boolean;
+  issueInvoice: () => Promise<InvoiceBalance>;
+  refundCheckout: (amount: number) => Promise<unknown>;
+  checkOutStay: () => Promise<unknown>;
+  markRoomReady: () => Promise<unknown>;
+}) {
+  if (!Number.isFinite(input.refundAmount) || input.refundAmount <= 0) {
+    throw new Error("INVALID_REFUND_AMOUNT");
+  }
+  if (input.folioId) {
+    const invoice = await input.issueInvoice();
+    const balance = Number(invoice.balanceAmount);
+    if (!Number.isFinite(balance) || balance > 0) {
+      throw new Error("CHECKOUT_BALANCE_CHANGED");
+    }
+    await input.refundCheckout(input.refundAmount);
+  } else {
+    await input.checkOutStay();
+  }
+
+  if (input.autoMarkReady) {
+    try {
+      await input.markRoomReady();
+      return { roomReady: true };
+    } catch {
+      return { roomReady: false };
+    }
+  }
+  return { roomReady: false };
+}
+
+export async function settleUnpaidCheckout(input: {
+  folioId?: string;
+  hasInvoice: boolean;
+  hasPendingReconciliations: boolean;
+  autoMarkReady: boolean;
+  issueInvoice: () => Promise<InvoiceBalance>;
+  transferToReceivable: () => Promise<unknown>;
+  markRoomReady: () => Promise<unknown>;
+}) {
+  if (input.folioId && (!input.hasInvoice || input.hasPendingReconciliations)) {
+    await input.issueInvoice();
+  }
+  await input.transferToReceivable();
+
+  if (input.autoMarkReady) {
+    try {
+      await input.markRoomReady();
+      return { roomReady: true };
+    } catch {
+      return { roomReady: false };
+    }
+  }
+  return { roomReady: false };
+}
+
 export async function settleCheckout(input: {
   folioId?: string;
   amount: number;
@@ -102,6 +175,7 @@ export function checkoutErrorMessage(error: unknown): string {
     CHECKOUT_ROOM_VERSION_UNAVAILABLE: "Không thể đồng bộ trạng thái phòng khi trả phòng. Vui lòng kiểm tra kết quả tại Thu ngân.",
     COUNTER_PAYMENT_CONFLICT: "Giao dịch thu tiền trước đó có thông tin khác biệt. Vui lòng tải lại trước khi thử lại.",
     INVALID_PAYMENT_AMOUNT: "Số tiền thanh toán không hợp lệ.",
+    INVALID_REFUND_AMOUNT: "Số tiền trả lại khách phải lớn hơn 0.",
     PAYMENT_AMOUNT_EXCEEDS_BALANCE: "Số tiền thực thu vượt quá số tiền còn phải thu trên hóa đơn.",
     DUPLICATE_SPLIT_PAYMENT_METHOD: "Không được trùng phương thức thanh toán trong cùng một lần thu.",
     INVOICE_NOT_ISSUED_FOR_PAYMENT_SESSION: "Hóa đơn đã được tất toán hoặc không ở trạng thái chờ thanh toán.",

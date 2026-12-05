@@ -165,6 +165,29 @@ export class BillingService {
     return unwrapApiEnvelope<Invoice>(payload).data;
   }
 
+  async refundAtCheckout(
+    hotelId: string,
+    folioId: string,
+    input: {
+      amount: number;
+      method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+      splits?: Array<{ method: "CASH" | "BANK_TRANSFER" | "MANUAL"; amount: number }>;
+      note?: string;
+      clientRequestId?: string;
+    },
+    options: AuthRequestOptions = {},
+  ): Promise<{ payments: Payment[]; invoice: Invoice; refundedAmount: number }> {
+    const payload = await this.httpClient.request<unknown>({
+      method: "POST",
+      path: hotelPath(hotelId, `/folios/${encodeURIComponent(folioId)}/checkout/refund`),
+      body: input,
+      accessToken: options.accessToken,
+      accessTokenExpiresAt: options.accessTokenExpiresAt,
+    });
+
+    return unwrapApiEnvelope<{ payments: Payment[]; invoice: Invoice; refundedAmount: number }>(payload).data;
+  }
+
   async getInvoice(hotelId: string, invoiceId: string, options: AuthRequestOptions = {}): Promise<Invoice> {
     const payload = await this.httpClient.request<unknown>({
       method: "GET",

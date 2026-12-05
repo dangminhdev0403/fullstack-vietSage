@@ -12,6 +12,7 @@ export interface RevenueBookCollection {
   method: string;
   reference: string | null;
   splitGroupId?: string | null;
+  isRefund?: boolean;
 }
 export interface RevenueBookEntry {
   id: string;
@@ -44,11 +45,17 @@ export interface RevenueBookEntry {
   }>;
   balanceAdjustment: number;
   closingBalance: number;
+  openingBalance: number;
+  priorDebtCollected: number;
+  carryForwardBalance: number;
   collections: RevenueBookCollection[];
   notes: string | null;
   declarationStatus: string | null;
   version: number | null;
   voidedAt: string | null;
+  hasOpenReceivable?: boolean;
+  receivableStatus?: string | null;
+  receivableNotes?: string | null;
 }
 export interface RevenueBookTotals {
   roomRevenue: number;
@@ -65,6 +72,9 @@ export interface RevenueBookTotals {
   otherCollectedTotal: number;
   closingBalance: number;
   balanceAdjustment: number;
+  openingBalance: number;
+  priorDebtCollected: number;
+  carryForwardBalance: number;
 }
 export interface RevenueBook {
   hotelId: string;

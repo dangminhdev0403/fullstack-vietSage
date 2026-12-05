@@ -14,6 +14,7 @@ import {
   issueInvoiceBodySchema,
   listFolioItemsQuerySchema,
   listFoliosQuerySchema,
+  refundAtCheckoutBodySchema,
   voidFolioItemBodySchema,
 } from "../domain/schemas/billing.schema";
 
@@ -165,6 +166,32 @@ export class FolioController {
       hotelId,
       folioId,
       options,
+    );
+  }
+
+  @SuccessMessage("Ghi nhận trả lại khách thành công")
+  @RequirePermission("hotel.billing.checkout")
+  @ApiDescript("Hoàn tiền / trả lại khách khi trả phòng")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "folioId", type: String })
+  @ApiOkResponse({ description: "Đã ghi nhận khoản trả lại khách" })
+  @Post(":hotelId/folios/:folioId/checkout/refund")
+  async refundAtCheckout(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("folioId") folioIdParam: string,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(billingIdParamSchema, hotelIdParam);
+    const folioId = parseWithZod(billingIdParamSchema, folioIdParam);
+    const input = parseWithZod(refundAtCheckoutBodySchema, body ?? {});
+
+    return this.billingService.refundAtCheckout(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+      folioId,
+      input,
     );
   }
 

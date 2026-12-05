@@ -20,8 +20,11 @@ import {
 } from "@/features/billing/utils/payment-split";
 import {
   settleCheckout,
+  settleCheckoutRefund,
+  settleUnpaidCheckout,
   checkoutErrorMessage,
   checkoutRemainingBalance,
+  checkoutRefundDue,
   isFolioMissingRoomCharge,
 } from "@/features/hotel-ops/utils/checkout-settlement";
 
@@ -82,12 +85,19 @@ function CheckoutSettlementForm({
   const submittingRef = useRef(false);
   const paymentAttempt = useRef<string | null>(null);
 
-  // Form states for Payment
+  // Form states for Payment, Refund, and Unpaid Guest
   const [paymentAmount, setPaymentAmount] = useState<string | undefined>(undefined);
   const [paymentSplit, setPaymentSplit] = useState<PaymentSplitState>(() =>
     createPaymentSplitState("CASH"),
   );
   const [paymentNote, setPaymentNote] = useState("");
+  const [refundOverride, setRefundOverride] = useState<boolean | null>(null);
+  const [refundAmount, setRefundAmount] = useState<string | undefined>(undefined);
+  const [refundSplit, setRefundSplit] = useState<PaymentSplitState>(() =>
+    createPaymentSplitState("CASH"),
+  );
+  const [isGuestUnpaid, setIsGuestUnpaid] = useState(false);
+  const [unpaidNote, setUnpaidNote] = useState("");
   const [serviceDecisions, setServiceDecisions] = useState<
     Record<string, "provided" | "cancelled">
   >({});
@@ -217,10 +227,14 @@ function CheckoutSettlementForm({
     folioMissingRoomCharge ||
     unresolvedServiceCount > 0;
 
-  // Remaining balance
+  // Remaining balance & excess deposit refund due
   const remainingDue = checkoutRemainingBalance({
     invoice: currentInvoice, total: folioTotal, deposits: paidDepositsTotal,
   });
+  const refundDue = checkoutRefundDue({
+    invoice: currentInvoice, total: folioTotal, deposits: paidDepositsTotal,
+  });
+  const isRefundToGuest = remainingDue === 0 && (refundOverride ?? refundDue > 0);
 
   // Focus trap and Escape key listener
   useEffect(() => {
@@ -237,9 +251,134 @@ function CheckoutSettlementForm({
 
   if (!isOpen) return null;
 
-  // Handler for Option 1: Thu nốt tiền khách & Trả phòng
+  // Handler for Option 1: Thu nốt tiền / Trả lại khách / Khách không trả tiền & Trả phòng
   async function handleSettlePaymentAndCheckout() {
     if (submittingRef.current || isCheckoutBlocked || !effectiveFolioContext) return;
+
+    const reconciliations = activeServiceRequests.map((req) => ({
+      requestId: req.id,
+      action: serviceDecisions[req.id] ?? "provided",
+    }));
+
+    if (remainingDue > 0 && isGuestUnpaid) {
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      try {
+        const result = await settleUnpaidCheckout({
+          folioId: effectiveFolioContext.folio?.id,
+          hasInvoice: Boolean(currentInvoice),
+          hasPendingReconciliations: reconciliations.length > 0,
+          autoMarkReady,
+          issueInvoice: () =>
+            staffRoomsRepository.issueCheckoutInvoice(
+              hotelId,
+              effectiveFolioContext.folio!.id,
+              remainingDue,
+              reconciliations,
+            ),
+          transferToReceivable: () =>
+            staffRoomsRepository.transferStayToReceivable(hotelId, stay.id, {
+              debtorName: stay.guestDisplayName || "Khách lưu trú",
+              amount: remainingDue,
+              notes: unpaidNote.trim() || "Khách không trả tiền khi trả phòng",
+            }),
+          markRoomReady: async () => {
+            const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
+            const currentRoom = items.find((item) => item.id === room.id);
+            if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
+            await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
+          },
+        });
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        await showSuccessAlert(
+          "Đã ghi nhận công nợ & Trả phòng",
+          result.roomReady
+            ? `Phòng ${room.roomNumber} đã chuyển công nợ (${formatVnd(remainingDue)}) và sẵn sàng đón khách mới.`
+            : `Phòng ${room.roomNumber} đã chuyển công nợ (${formatVnd(remainingDue)}) và đang chờ dọn.`,
+        );
+        await invalidateHotelRealtimeQueries(queryClient, hotelId);
+        await onCheckoutSuccess?.();
+        onClose();
+      } catch (error) {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        void refetchStayFolio();
+        void refetchBookingPayments();
+        await showErrorAlert("Không thể hoàn tất trả phòng", checkoutErrorMessage(error));
+      }
+      return;
+    }
+
+    if (isRefundToGuest) {
+      const targetRefundAmount = Number(refundAmount ?? (refundDue > 0 ? refundDue : 0));
+      if (!Number.isFinite(targetRefundAmount) || targetRefundAmount <= 0) {
+        await showWarningAlert("Kiểm tra số tiền trả lại", "Vui lòng nhập số tiền trả lại khách lớn hơn 0.");
+        return;
+      }
+      const splitCheck = resolvePaymentSplit(refundSplit, targetRefundAmount, "VND");
+      if (!splitCheck.ok) {
+        await showWarningAlert("Kiểm tra phân bổ hoàn tiền", splitCheck.error);
+        return;
+      }
+
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      try {
+        paymentAttempt.current ??= `checkout-refund-${stay.id}-${crypto.randomUUID()}`;
+        const resolvedMethod =
+          splitCheck.method !== "OTHER" ? splitCheck.method : "CASH";
+        const result = await settleCheckoutRefund({
+          folioId: effectiveFolioContext.folio?.id,
+          refundAmount: targetRefundAmount,
+          autoMarkReady,
+          issueInvoice: () =>
+            staffRoomsRepository.issueCheckoutInvoice(
+              hotelId,
+              effectiveFolioContext.folio!.id,
+              remainingDue,
+              reconciliations,
+            ),
+          refundCheckout: (amount) =>
+            staffRoomsRepository.refundCheckout(hotelId, effectiveFolioContext.folio!.id, {
+              amount,
+              method: resolvedMethod,
+              ...(splitCheck.splits ? { splits: splitCheck.splits } : {}),
+              note: paymentNote.trim() || "Trả lại khách khi trả phòng",
+              clientRequestId: paymentAttempt.current!,
+            }),
+          checkOutStay: () =>
+            stay.status === "CHECKED_OUT"
+              ? Promise.resolve()
+              : staffRoomsRepository.checkOutStay(hotelId, stay.id, { nextRoomStatus: "PROCESSING" }),
+          markRoomReady: async () => {
+            const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
+            const currentRoom = items.find((item) => item.id === room.id);
+            if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
+            await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
+          },
+        });
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        await showSuccessAlert(
+          "Trả lại khách & Trả phòng thành công",
+          result.roomReady
+            ? `Đã hoàn ${formatVnd(targetRefundAmount)} cho khách. Phòng ${room.roomNumber} đã sẵn sàng đón khách mới.`
+            : `Đã hoàn ${formatVnd(targetRefundAmount)} cho khách. Phòng ${room.roomNumber} đang chờ dọn.`,
+        );
+        await invalidateHotelRealtimeQueries(queryClient, hotelId);
+        await onCheckoutSuccess?.();
+        onClose();
+      } catch (error) {
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        void refetchStayFolio();
+        void refetchBookingPayments();
+        await showErrorAlert("Không thể hoàn tất trả phòng", checkoutErrorMessage(error));
+      }
+      return;
+    }
+
     const targetAmount = Number(paymentAmount ?? remainingDue);
     const splitCheck =
       remainingDue > 0 ? resolvePaymentSplit(paymentSplit, targetAmount, "VND") : null;
@@ -257,10 +396,6 @@ function CheckoutSettlementForm({
           ? splitCheck.method
           : "MANUAL";
       const resolvedSplits = splitCheck && splitCheck.ok ? splitCheck.splits : undefined;
-      const reconciliations = activeServiceRequests.map((req) => ({
-        requestId: req.id,
-        action: serviceDecisions[req.id] ?? "provided",
-      }));
 
       const result = await settleCheckout({
         folioId: effectiveFolioContext.folio?.id,
@@ -388,9 +523,21 @@ function CheckoutSettlementForm({
                 {formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
               </dd>
             </div>
-            <div className={`min-w-0 rounded-lg px-3 py-2 ${remainingDue === 0 ? "bg-emerald-50 text-emerald-900" : "bg-amber-100 text-amber-950"}`}>
-              <dt className="text-sm sm:text-base font-semibold">Còn phải thu</dt>
-              <dd className="mt-0.5 text-2xl sm:text-[26px] font-black tabular-nums wrap-anywhere">{formatVnd(remainingDue)}</dd>
+            <div
+              className={`min-w-0 rounded-lg px-3 py-2 ${
+                refundDue > 0
+                  ? "bg-sky-50 text-sky-950"
+                  : remainingDue === 0
+                    ? "bg-emerald-50 text-emerald-900"
+                    : "bg-amber-100 text-amber-950"
+              }`}
+            >
+              <dt className="text-sm sm:text-base font-semibold">
+                {refundDue > 0 ? "Cần trả lại khách" : "Còn phải thu"}
+              </dt>
+              <dd className="mt-0.5 text-2xl sm:text-[26px] font-black tabular-nums wrap-anywhere">
+                {formatVnd(refundDue > 0 ? refundDue : remainingDue)}
+              </dd>
             </div>
           </dl>
 
@@ -516,56 +663,166 @@ function CheckoutSettlementForm({
 
           <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
               {remainingDue === 0 ? (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm sm:text-base font-semibold text-emerald-800 flex items-center gap-2.5 text-pretty">
-                  <VsIcon name="check_circle" className="text-xl text-emerald-600 shrink-0" />
-                  <span>Khách đã thanh toán đủ 100% tiền cọc/trả trước. Không còn số dư nợ cần thu thêm.</span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4">
-                  <div>
-                    <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                      Số tiền thực thu (VND) <span className="text-rose-600">*</span>
-                    </label>
+                <div className="space-y-4">
+                  {refundDue > 0 ? (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm sm:text-base font-semibold text-sky-900 flex items-center gap-2.5 text-pretty">
+                      <VsIcon name="account_balance_wallet" className="text-xl text-sky-600 shrink-0" />
+                      <span>
+                        Khách đã đặt cọc/trả trước dư {formatVnd(refundDue)} so với tổng chi phí.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm sm:text-base font-semibold text-emerald-800 flex items-center gap-2.5 text-pretty">
+                      <VsIcon name="check_circle" className="text-xl text-emerald-600 shrink-0" />
+                      <span>Khách đã thanh toán đủ 100% tiền cọc/trả trước. Không còn số dư nợ cần thu thêm.</span>
+                    </div>
+                  )}
+
+                  <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm sm:text-base font-bold text-slate-800">
                     <input
-                      type="number"
-                      min="0"
-                      step="1000"
-                      value={paymentAmount ?? (remainingDue > 0 ? String(remainingDue) : "0")}
+                      type="checkbox"
+                      checked={isRefundToGuest}
                       onChange={(e) => {
                         paymentAttempt.current = null;
-                        setPaymentAmount(e.target.value);
+                        setRefundOverride(e.target.checked);
                       }}
-                      placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
-                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-blue-600 focus:outline-hidden"
+                      disabled={isSubmitting}
+                      className="h-5 w-5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
                     />
-                  </div>
+                    <span>Trả lại khách</span>
+                  </label>
 
-                  <PaymentMethodSplitInput
-                    label="Phương thức thanh toán"
-                    required
-                    value={paymentSplit}
-                    onChange={(next) => {
-                      paymentAttempt.current = null;
-                      setPaymentSplit(next);
-                    }}
-                    totalAmount={Number(paymentAmount ?? remainingDue) || 0}
-                    allowedMethods={["CASH", "BANK_TRANSFER"]}
-                    disabled={isSubmitting}
-                    idPrefix="checkout-settlement-payment"
-                  />
+                  {isRefundToGuest && (
+                    <div className="grid grid-cols-1 gap-4 rounded-xl border border-sky-200 bg-white p-4">
+                      <div>
+                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
+                          Số tiền trả lại khách (VND) <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1000"
+                          value={refundAmount ?? (refundDue > 0 ? String(refundDue) : "")}
+                          onChange={(e) => {
+                            paymentAttempt.current = null;
+                            setRefundAmount(e.target.value);
+                          }}
+                          placeholder={refundDue > 0 ? String(refundDue) : "Nhập số tiền hoàn trả"}
+                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-sky-600 focus:outline-hidden"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                      Ghi chú thanh toán
-                    </label>
+                      <PaymentMethodSplitInput
+                        label="Phương thức trả lại"
+                        required
+                        value={refundSplit}
+                        onChange={(next) => {
+                          paymentAttempt.current = null;
+                          setRefundSplit(next);
+                        }}
+                        totalAmount={Number(refundAmount ?? (refundDue > 0 ? refundDue : 0)) || 0}
+                        allowedMethods={["CASH", "BANK_TRANSFER"]}
+                        disabled={isSubmitting}
+                        idPrefix="checkout-refund-payment"
+                      />
+
+                      <div>
+                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
+                          Ghi chú hoàn tiền
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentNote}
+                          onChange={(e) => setPaymentNote(e.target.value)}
+                          placeholder="VD: Trả lại tiền cọc dư tại quầy"
+                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm sm:text-base font-bold text-slate-800">
                     <input
-                      type="text"
-                      value={paymentNote}
-                      onChange={(e) => setPaymentNote(e.target.value)}
-                      placeholder="VD: Thu tiền tại quầy"
-                      className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
+                      type="checkbox"
+                      checked={isGuestUnpaid}
+                      onChange={(e) => {
+                        paymentAttempt.current = null;
+                        setIsGuestUnpaid(e.target.checked);
+                      }}
+                      disabled={isSubmitting}
+                      className="h-5 w-5 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
                     />
-                  </div>
+                    <span>Khách không trả tiền (ghi nhận công nợ)</span>
+                  </label>
+
+                  {isGuestUnpaid ? (
+                    <div className="grid grid-cols-1 gap-4 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
+                      <p className="text-sm sm:text-base font-semibold text-rose-900 text-pretty">
+                        Số tiền chưa thanh toán ({formatVnd(remainingDue)}) sẽ được ghi nhận vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
+                      </p>
+                      <div>
+                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
+                          Ghi chú lý do
+                        </label>
+                        <input
+                          type="text"
+                          value={unpaidNote}
+                          onChange={(e) => setUnpaidNote(e.target.value)}
+                          placeholder="VD: Khách rời đi chưa thanh toán, hẹn chuyển khoản sau"
+                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-rose-600 focus:outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-4">
+                      <div>
+                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
+                          Số tiền thực thu (VND) <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1000"
+                          value={paymentAmount ?? (remainingDue > 0 ? String(remainingDue) : "0")}
+                          onChange={(e) => {
+                            paymentAttempt.current = null;
+                            setPaymentAmount(e.target.value);
+                          }}
+                          placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
+                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-blue-600 focus:outline-hidden"
+                        />
+                      </div>
+
+                      <PaymentMethodSplitInput
+                        label="Phương thức thanh toán"
+                        required
+                        value={paymentSplit}
+                        onChange={(next) => {
+                          paymentAttempt.current = null;
+                          setPaymentSplit(next);
+                        }}
+                        totalAmount={Number(paymentAmount ?? remainingDue) || 0}
+                        allowedMethods={["CASH", "BANK_TRANSFER"]}
+                        disabled={isSubmitting}
+                        idPrefix="checkout-settlement-payment"
+                      />
+
+                      <div>
+                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
+                          Ghi chú thanh toán
+                        </label>
+                        <input
+                          type="text"
+                          value={paymentNote}
+                          onChange={(e) => setPaymentNote(e.target.value)}
+                          placeholder="VD: Thu tiền tại quầy"
+                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
           </div>
@@ -597,10 +854,26 @@ function CheckoutSettlementForm({
               type="button"
               disabled={isSubmitting || isCheckoutBlocked || !effectiveFolioContext}
               onClick={() => void handleSettlePaymentAndCheckout()}
-              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-6 py-2.5 text-sm sm:text-base font-bold text-white shadow-md transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-6 py-2.5 text-sm sm:text-base font-bold text-white shadow-md transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap ${
+                remainingDue > 0 && isGuestUnpaid
+                  ? "bg-rose-700 hover:bg-rose-800"
+                  : isRefundToGuest
+                    ? "bg-sky-700 hover:bg-sky-800"
+                    : "bg-emerald-700 hover:bg-emerald-800"
+              }`}
             >
               <VsIcon name="done_all" className="text-lg" />
-              <span>{isSubmitting ? "Đang xử lý..." : remainingDue === 0 ? "Hoàn tất trả phòng" : "Xác nhận thu nốt & Trả phòng"}</span>
+              <span>
+                {isSubmitting
+                  ? "Đang xử lý..."
+                  : remainingDue > 0 && isGuestUnpaid
+                    ? "Xác nhận công nợ & Trả phòng"
+                    : isRefundToGuest
+                      ? "Xác nhận trả lại khách & Trả phòng"
+                      : remainingDue === 0
+                        ? "Hoàn tất trả phòng"
+                        : "Xác nhận thu nốt & Trả phòng"}
+              </span>
             </button>
           </div>
         </footer>

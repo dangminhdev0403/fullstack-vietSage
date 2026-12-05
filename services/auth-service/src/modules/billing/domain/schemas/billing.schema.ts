@@ -167,6 +167,32 @@ export const confirmManualPaymentBodySchema = z
     },
   );
 
+export const refundAtCheckoutBodySchema = z
+  .object({
+    amount: z.preprocess(
+      (val) => (typeof val === "string" && val.trim() !== "" ? Number(val) : val),
+      z.number().finite().positive(),
+    ),
+    method: counterPaymentMethodEnum.default(PaymentMethod.CASH),
+    splits: z.array(paymentSplitItemSchema).min(1).max(4).optional(),
+    note: z.string().trim().max(500).optional(),
+    clientRequestId: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict()
+  .refine((data) => !data.splits || hasUniqueSplitMethods(data.splits), {
+    message: "Không được trùng phương thức hoàn tiền trong cùng một lần chi kết hợp",
+    path: ["splits"],
+  })
+  .refine(
+    (data) =>
+      !data.splits ||
+      Math.abs(sumSplitAmounts(data.splits) - data.amount) < 0.01,
+    {
+      message: "Tổng số tiền chia theo phương thức phải khớp với số tiền trả lại khách",
+      path: ["splits"],
+    },
+  );
+
 export const paymentWebhookBodySchema = z
   .object({
     providerEventId: z.string().trim().min(1).optional(),
@@ -192,6 +218,7 @@ export type ListFoliosQueryInput = z.infer<typeof listFoliosQuerySchema>;
 export type ListFolioItemsQueryInput = z.infer<typeof listFolioItemsQuerySchema>;
 export type InvoiceAdjustmentInput = z.infer<typeof invoiceAdjustmentSchema>;
 export type IssueInvoiceBodyInput = z.infer<typeof issueInvoiceBodySchema>;
+export type RefundAtCheckoutBodyInput = z.infer<typeof refundAtCheckoutBodySchema>;
 
 export const createBookingPaymentBodySchema = z
   .object({

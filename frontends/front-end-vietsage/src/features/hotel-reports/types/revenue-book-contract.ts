@@ -9,16 +9,28 @@ export type RevenueBookSource = "FOLIO" | "MANUAL" | "DEPOSIT" | "RECEIVABLE";
 export type RevenueSettlementStatus = "SETTLED" | "UNPAID" | "OVERPAID";
 export type RevenueBookCollection = RawRevenueBookEntry["collections"][number] & {
   splitGroupId?: string | null;
+  isRefund?: boolean;
 };
 export type RevenueBookEntry = Omit<RawRevenueBookEntry, "collections"> & {
   collections: RevenueBookCollection[];
+  openingBalance?: number;
+  priorDebtCollected?: number;
+  carryForwardBalance?: number;
+  hasOpenReceivable?: boolean;
+  receivableStatus?: string | null;
+  receivableNotes?: string | null;
 };
-export type RevenueBook = Omit<RawRevenueBook, "entries"> & {
+export type RevenueBookTotals = RevenueBook["summary"] & {
+  openingBalance?: number;
+  priorDebtCollected?: number;
+  carryForwardBalance?: number;
+};
+export type RevenueBook = Omit<RawRevenueBook, "entries" | "summary"> & {
   entries: RevenueBookEntry[];
+  summary: RevenueBookTotals;
 };
 export type RevenueBookRevenueLine = RevenueBookEntry["revenueLines"][number];
 export type RevenueBookServiceCategory = RevenueBook["serviceCategories"][number];
-export type RevenueBookTotals = RevenueBook["summary"];
 type RawCreateRevenueEntryInput = operations["HotelRevenueBookController_create"]["requestBody"]["content"]["application/json"];
 type RawCollectRevenueInput = operations["HotelRevenueBookController_collect"]["requestBody"]["content"]["application/json"];
 export type RevenueCategory = RawCreateRevenueEntryInput["category"];

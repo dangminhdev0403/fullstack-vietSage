@@ -286,6 +286,23 @@ export const staffRoomsRepository = {
     return { invoice: { status: invoice.status, balanceAmount: invoice.balanceAmount } };
   },
 
+  async refundCheckout(hotelId: string, folioId: string, input: {
+    amount: number;
+    method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+    splits?: PaymentSplitPayloadItem[];
+    note?: string;
+    clientRequestId?: string;
+  }) {
+    const response = await requestInternalApiEnvelope<{
+      refundedAmount: number;
+      invoice: { status: string; balanceAmount: number | string };
+    }>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/folios/${encodeURIComponent(folioId)}/refund`,
+      { method: "POST", body: input },
+    );
+    return response.data;
+  },
+
   async markRoomReady(hotelId: string, roomId: string, expectedUpdatedAt: string | undefined | null) {
     const response = await requestInternalApiEnvelope<HotelRoomSummary>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/rooms/${encodeURIComponent(roomId)}/ready`,

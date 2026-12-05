@@ -781,32 +781,122 @@ function RevenueEntryDetail({
   const [reason, setReason] = useState("");
   const editable =
     book.canManage && entry.source === "MANUAL" && !entry.voidedAt;
-  const values = [
-    ["Phòng", entry.roomNumber || "Không gắn phòng"],
-    ["Chứng từ", entry.documentNumber || "—"],
-    ["Nguồn", sourceLabels[entry.source]],
-    ["Tiền phòng", money(entry.roomRevenue, book.currency)],
-    ...(showChannelRevenue || entry.channelRevenue !== 0
-      ? [["Doanh thu kênh bán", money(entry.channelRevenue, book.currency)]]
+  const collectedTotal = entry.collections.reduce(
+    (sum, payment) => addMoney(sum, payment.amount),
+    0,
+  );
+  const showRevenueBreakdown =
+    entry.source !== "DEPOSIT" || entry.revenueTotal !== 0;
+  const balanceStatus =
+    entry.closingBalance < 0
+      ? {
+          label: "Khách trả trước / Dư cọc",
+          badgeClass: "bg-amber-100 text-amber-900",
+          valueClass: "text-amber-800",
+        }
+      : entry.closingBalance > 0
+        ? {
+            label: entry.hasOpenReceivable
+              ? entry.receivableNotes?.toLowerCase().includes("không trả tiền")
+                ? "Khách không trả tiền · Còn phải thu"
+                : "Công nợ · Còn phải thu"
+              : "Còn phải thu",
+            badgeClass: "bg-rose-100 text-rose-800",
+            valueClass: "text-rose-700",
+          }
+        : {
+            label: "Đã tất toán",
+            badgeClass: "bg-emerald-100 text-emerald-800",
+            valueClass: "text-emerald-700",
+          };
+  const values: Array<{ label: string; value: string; valueClass?: string }> = [
+    { label: "Phòng", value: entry.roomNumber || "Không gắn phòng" },
+    { label: "Chứng từ", value: entry.documentNumber || "—" },
+    { label: "Nguồn", value: sourceLabels[entry.source] },
+    ...(showRevenueBreakdown
+      ? [
+          {
+            label: "Tiền phòng",
+            value: money(entry.roomRevenue, book.currency),
+          },
+          ...(showChannelRevenue || entry.channelRevenue !== 0
+            ? [
+                {
+                  label: "Doanh thu kênh bán",
+                  value: money(entry.channelRevenue, book.currency),
+                },
+              ]
+            : []),
+          ...(book.serviceCategories ?? []).map((cat) => ({
+            label: cat.name,
+            value: money(
+              entry.serviceCategoryRevenues?.[cat.id] ?? 0,
+              book.currency,
+            ),
+          })),
+          {
+            label: "Dịch vụ khác",
+            value: money(otherServiceAmount(entry), book.currency),
+          },
+        ]
       : []),
-    ...(book.serviceCategories ?? []).map((cat) => [
-      cat.name,
-      money(entry.serviceCategoryRevenues?.[cat.id] ?? 0, book.currency),
-    ]),
-    [
-      "Dịch vụ khác",
-      money(otherServiceAmount(entry), book.currency),
-    ],
-    [
-      "Phân bổ cọc / Chuyển công nợ",
-      money(entry.balanceAdjustment, book.currency),
-    ],
-    ["Số dư cuối kỳ", money(entry.closingBalance, book.currency)],
+    {
+      label: "Nợ / Dư đầu kỳ",
+      value: money(entry.openingBalance ?? 0, book.currency),
+    },
+    {
+      label: "Tổng doanh thu trong kỳ",
+      value: money(entry.revenueTotal, book.currency),
+    },
+    {
+      label: "Tổng đã thu trong kỳ",
+      value: money(collectedTotal, book.currency),
+      valueClass: "text-emerald-800",
+    },
+    {
+      label: "Thu nợ tháng trước",
+      value: money(entry.priorDebtCollected ?? 0, book.currency),
+      valueClass: "text-emerald-800",
+    },
+    {
+      label: "Phân bổ cọc / Điều chỉnh",
+      value: money(entry.balanceAdjustment, book.currency),
+    },
+    {
+      label: "Còn nợ trong kỳ",
+      value: money(entry.closingBalance, book.currency),
+      valueClass: `font-semibold ${balanceStatus.valueClass}`,
+    },
+    {
+      label: "+ Cộng nợ tháng sau",
+      value: money(
+        entry.carryForwardBalance ?? entry.closingBalance,
+        book.currency,
+      ),
+      valueClass: "font-semibold",
+    },
   ];
   return (
     <RevenueBookDialog title={entry.description} busy={busy} onClose={onClose}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-[var(--on-surface-variant)]">
+          Trạng thái công nợ trong kỳ
+        </span>
+        <span
+          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${balanceStatus.badgeClass}`}
+        >
+          {balanceStatus.label}
+        </span>
+      </div>
+      {entry.closingBalance < 0 && (
+        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 text-pretty">
+          {entry.source === "DEPOSIT"
+            ? "Khoản đặt cọc này đã được tính vào tổng tiền đã thu trong kỳ nhưng chưa phân bổ vào hóa đơn phòng. Khi phân bổ vào hồ sơ lưu trú hoặc tất toán lúc trả phòng, số dư âm sẽ tự động cấn trừ về 0."
+            : "Số tiền đã thu trong kỳ lọc đang lớn hơn doanh thu phát sinh trong kỳ (thường do thu công nợ từ kỳ trước hoặc khách thanh toán dư)."}
+        </div>
+      )}
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-        {values.map(([label, value]) => (
+        {values.map(({ label, value, valueClass }) => (
           <div
             key={label}
             className="flex flex-wrap justify-between gap-2 border-b border-[var(--outline-variant)] py-2"
@@ -814,14 +904,27 @@ function RevenueEntryDetail({
             <dt className="text-sm text-[var(--on-surface-variant)]">
               {label}
             </dt>
-            <dd className="text-base font-medium tabular-nums">{value}</dd>
+            <dd
+              className={`text-base font-medium tabular-nums ${valueClass ?? ""}`}
+            >
+              {value}
+            </dd>
           </div>
         ))}
       </dl>
-      {entry.notes && (
-        <p className="mt-4 whitespace-pre-wrap text-base text-pretty">
-          {entry.notes}
-        </p>
+      {(entry.notes || entry.receivableNotes) && (
+        <div className="mt-4 space-y-2">
+          {entry.receivableNotes && (
+            <p className="rounded-xl border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-sm font-medium text-rose-900 text-pretty">
+              Công nợ: {entry.receivableNotes}
+            </p>
+          )}
+          {entry.notes && (
+            <p className="whitespace-pre-wrap text-base text-pretty">
+              {entry.notes}
+            </p>
+          )}
+        </div>
       )}
       <h3 className="mt-6 text-lg font-semibold text-balance">
         Thanh toán trong kỳ
@@ -834,16 +937,23 @@ function RevenueEntryDetail({
               className="flex flex-wrap justify-between gap-2 py-3 text-base"
             >
               <div>
-                <p>
-                  {new Intl.DateTimeFormat("vi-VN", {
-                    dateStyle: "short",
-                    timeStyle: "short",
-                    timeZone: book.timeZone,
-                  }).format(new Date(payment.receivedAt))}{" "}
-                  ·{" "}
-                  {REVENUE_METHODS[
-                    payment.method as keyof typeof REVENUE_METHODS
-                  ] ?? "Khác"}
+                <p className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {new Intl.DateTimeFormat("vi-VN", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                      timeZone: book.timeZone,
+                    }).format(new Date(payment.receivedAt))}{" "}
+                    ·{" "}
+                    {REVENUE_METHODS[
+                      payment.method as keyof typeof REVENUE_METHODS
+                    ] ?? "Khác"}
+                  </span>
+                  {(payment.isRefund || payment.amount < 0) && (
+                    <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
+                      Trả lại khách
+                    </span>
+                  )}
                 </p>
                 {payment.reference && (
                   <p className="break-all text-sm text-[var(--on-surface-variant)]">
@@ -851,7 +961,11 @@ function RevenueEntryDetail({
                   </p>
                 )}
               </div>
-              <span className="font-medium tabular-nums">
+              <span
+                className={`font-medium tabular-nums ${
+                  payment.isRefund || payment.amount < 0 ? "text-rose-700" : ""
+                }`}
+              >
                 {money(payment.amount, book.currency)}
               </span>
             </li>

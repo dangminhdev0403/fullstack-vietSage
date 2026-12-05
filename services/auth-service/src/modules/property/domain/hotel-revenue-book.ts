@@ -31,8 +31,9 @@ export type MoneyEvent = {
   method?: string;
   reference?: string | null;
   splitGroupId?: string | null;
+  isRefund?: boolean;
 };
-export type BookAccount = Pick<RevenueBookEntry, "id" | "source" | "date" | "roomId" | "roomNumber" | "documentNumber" | "description" | "category" | "amount" | "notes" | "declarationStatus" | "version" | "voidedAt"> & {
+export type BookAccount = Pick<RevenueBookEntry, "id" | "source" | "date" | "roomId" | "roomNumber" | "documentNumber" | "description" | "category" | "amount" | "notes" | "declarationStatus" | "version" | "voidedAt" | "hasOpenReceivable" | "receivableStatus" | "receivableNotes"> & {
   charges: MoneyEvent[];
   collections: MoneyEvent[];
   adjustments?: MoneyEvent[];
@@ -62,15 +63,26 @@ export function isSalesChannelBooking(booking?: {
   return Boolean(groupCode?.startsWith("CHANNEX:"));
 }
 export function projectBookAccount(account: BookAccount, from: Date, end: Date, timeZone: string): RevenueBookEntry | null {
+  const beforePeriod = (event: MoneyEvent) => event.date < from;
   const inPeriod = (event: MoneyEvent) => event.date >= from && event.date < end;
+  const preCharges = account.charges.filter(beforePeriod);
+  const preCollections = account.collections.filter(beforePeriod);
+  const preAdjustments = (account.adjustments ?? []).filter(beforePeriod);
+  const openingBalance = sum(preCharges).sub(sum(preCollections)).add(sum(preAdjustments));
   const charges = account.charges.filter(inPeriod);
   const collections = account.collections.filter(inPeriod);
   const adjustments = (account.adjustments ?? []).filter(inPeriod);
   const revenueTotal = sum(charges);
   const collectedTotal = sum(collections);
   const adjustment = sum(adjustments);
-  if (!charges.length && !collections.length && adjustment.isZero()) return null;
+  const hasInPeriodActivity = charges.length > 0 || collections.length > 0 || !adjustment.isZero();
+  if (!hasInPeriodActivity && openingBalance.isZero()) return null;
   const closing = revenueTotal.sub(collectedTotal).add(adjustment);
+  const effectiveSettled = Prisma.Decimal.max(decimal(0), collectedTotal.sub(adjustment));
+  const priorDebtCollected = openingBalance.gt(0)
+    ? Prisma.Decimal.min(openingBalance, effectiveSettled)
+    : decimal(0);
+  const carryForwardBalance = openingBalance.add(closing);
   const lines = new Map<string, {
     ROOM: Prisma.Decimal;
     CHANNEL: Prisma.Decimal;
@@ -124,10 +136,12 @@ export function projectBookAccount(account: BookAccount, from: Date, end: Date, 
     id: account.id, source: account.source, date: account.date, roomId: account.roomId, roomNumber: account.roomNumber,
     documentNumber: account.documentNumber, description: account.description, category: account.category, amount: account.amount,
     notes: account.notes, declarationStatus: account.declarationStatus, version: account.version, voidedAt: account.voidedAt,
+    ...(account.hasOpenReceivable ? { hasOpenReceivable: true, receivableStatus: account.receivableStatus ?? null, receivableNotes: account.receivableNotes ?? null } : {}),
     roomRevenue: byCategory("ROOM"), channelRevenue: byCategory("CHANNEL"), minibarRevenue: byCategory("MINIBAR"), laundryRevenue: byCategory("LAUNDRY"), otherRevenue: byCategory("OTHER"),
     serviceCategoryRevenues: mapToNumbers(entryServiceCategories),
     otherServiceRevenue: entryOtherService.toNumber(),
     revenueTotal: revenueTotal.toNumber(), closingBalance: closing.toNumber(), balanceAdjustment: adjustment.toNumber(),
+    openingBalance: openingBalance.toNumber(), priorDebtCollected: priorDebtCollected.toNumber(), carryForwardBalance: carryForwardBalance.toNumber(),
     revenueLines: [...lines.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, line]) => ({
       date,
       roomRevenue: line.ROOM.toNumber(),
@@ -142,6 +156,7 @@ export function projectBookAccount(account: BookAccount, from: Date, end: Date, 
     collections: collections.sort((a, b) => a.date.getTime() - b.date.getTime()).map((collection) => ({
       id: collection.id!, receivedAt: collection.date.toISOString(), amount: decimal(collection.amount).toNumber(), method: collection.method ?? "OTHER", reference: collection.reference ?? null,
       ...(collection.splitGroupId ? { splitGroupId: collection.splitGroupId } : {}),
+      ...(collection.isRefund ? { isRefund: true } : {}),
     })),
   };
 }
@@ -183,8 +198,8 @@ export function filterRevenueBookEntries(
   });
 }
 export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals {
-  const fields = ["roomRevenue", "channelRevenue", "minibarRevenue", "laundryRevenue", "otherRevenue", "otherServiceRevenue", "revenueTotal", "closingBalance", "balanceAdjustment"] as const;
-  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: 0, balanceAdjustment: 0 };
+  const fields = ["roomRevenue", "channelRevenue", "minibarRevenue", "laundryRevenue", "otherRevenue", "otherServiceRevenue", "revenueTotal", "closingBalance", "balanceAdjustment", "openingBalance", "priorDebtCollected", "carryForwardBalance"] as const;
+  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0 };
   for (const field of fields) totals[field] = entries.reduce((total, entry) => total.add(entry[field]), decimal(0)).toNumber();
   const serviceCategoryTotals = new Map<string, Prisma.Decimal>();
   for (const entry of entries) {
