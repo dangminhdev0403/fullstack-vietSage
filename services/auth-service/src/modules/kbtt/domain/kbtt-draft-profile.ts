@@ -126,6 +126,9 @@ export function composeKbttDraft(
 ): Record<string, unknown> {
     const draft = { ...data };
     if (!draft.hoTen && occupant.fullName) draft.hoTen = occupant.fullName;
+    if (typeof draft.hoTen === "string") {
+      draft.hoTen = draft.hoTen.trim().replace(/\s+/g, " ");
+    }
     const stay = "stay" in occupant ? occupant.stay : null;
     const roomNumber = "roomNumber" in occupant ? occupant.roomNumber : stay?.room?.roomNumber;
     const checkedInAt = "checkedInAt" in occupant ? occupant.checkedInAt : stay?.checkedInAt;
@@ -174,8 +177,14 @@ export function composeKbttDraft(
       }
     }
 
-    const identityNumber = occupant.identityNumber?.trim();
+    const rawIdentityNumber = occupant.identityNumber?.trim();
+    const identityNumber = rawIdentityNumber
+      ? rawIdentityNumber.replace(/[\s-]+/g, "").toUpperCase()
+      : undefined;
     if (citizenshipKind === "VIETNAMESE") {
+      if (typeof draft.soGiayTo === "string") {
+        draft.soGiayTo = draft.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+      }
       if (!draft.soGiayTo && identityNumber && /^[A-Za-z0-9]{1,32}$/.test(identityNumber)) {
         draft.soGiayTo = identityNumber;
       }
@@ -187,12 +196,26 @@ export function composeKbttDraft(
         }
       }
       draft.lyDoCuTru = 1;
+      if (draft.lyDoCuTru !== 20 && draft.lyDoChiTiet) {
+        delete draft.lyDoChiTiet;
+      }
     } else {
+      if (typeof draft.soHoChieu === "string") {
+        draft.soHoChieu = draft.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+      }
       if (!draft.soHoChieu && identityNumber && /^[A-Za-z0-9]{1,32}$/.test(identityNumber)) {
         draft.soHoChieu = identityNumber;
       }
       if (!draft.loaiNgayThangNamSinh && draft.ngayThangNamSinhStr) {
         draft.loaiNgayThangNamSinh = "D";
+      }
+      if (
+        (!draft.thoiHanTamTruStr ||
+          (typeof draft.thoiHanTamTruStr === "string" && !draft.thoiHanTamTruStr.trim())) &&
+        typeof draft.ngayDiDuKienStr === "string" &&
+        draft.ngayDiDuKienStr.trim()
+      ) {
+        draft.thoiHanTamTruStr = draft.ngayDiDuKienStr;
       }
       if (!draft.quocTich && occupant.nationality) {
         const resolved = resolveKbttNationalityCode(occupant.nationality);

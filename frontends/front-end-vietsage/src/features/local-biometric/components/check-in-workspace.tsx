@@ -15,6 +15,11 @@ import { FRONTDESK_HN2N_CCCD_SCANNER, hasHotelFeature } from "@/features/hotel-f
 import { intakeGuestV2Schema } from "../intake/intake-contract";
 import { checkInBirthDateError, normalizeCheckInBirthDate, toIsoDate } from "../utils/check-in-validation";
 import { matchBcaNationalityCode } from "../utils/identity-document-ocr";
+import {
+  resolveScannedIdentityForInsert,
+  shouldValidateAsCccd,
+  validateCccdNumber,
+} from "../utils/cccd-validator";
 import type {
   CheckInWorkspaceProps,
   CheckInStayFields,
@@ -526,14 +531,26 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
       setCapturesByGuest((prev) => ({ ...prev, [targetSlot]: nextCapture }));
 
+      const { identityNumberToInsert, cccdError } =
+        resolveScannedIdentityForInsert(nextCapture);
+      const idFieldKey = targetSlot === 0 ? "ciw-id" : `occ-id-${targetSlot}`;
+      setValidationErrors((prev) => {
+        const next = { ...prev };
+        if (cccdError) {
+          next[idFieldKey] = cccdError;
+        } else {
+          delete next[idFieldKey];
+        }
+        return next;
+      });
+
       if (targetSlot === 0) {
         setFields((current) => ({
           ...current,
           guestDisplayName:
             nextCapture.guestDisplayName?.trim() || current.guestDisplayName,
           guestIdentityNumber:
-            nextCapture.guestIdentityNumber?.trim() ||
-            current.guestIdentityNumber,
+            identityNumberToInsert || current.guestIdentityNumber,
           guestDateOfBirth:
             nextCapture.guestDateOfBirth?.trim() || current.guestDateOfBirth,
           guestGender: nextCapture.guestGender?.trim() || current.guestGender,
@@ -558,9 +575,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
           next[occupantIdx] = {
             ...existing,
             fullName: nextCapture.guestDisplayName?.trim() || existing.fullName,
-            identityNumber:
-              nextCapture.guestIdentityNumber?.trim() ||
-              existing.identityNumber,
+            identityNumber: identityNumberToInsert || existing.identityNumber,
             dateOfBirth:
               nextCapture.guestDateOfBirth?.trim() || existing.dateOfBirth,
             gender: nextCapture.guestGender?.trim() || existing.gender,
@@ -613,12 +628,20 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
       if (primaryCapture) {
         const cap = primaryCapture;
+        const { identityNumberToInsert, cccdError } =
+          resolveScannedIdentityForInsert(cap);
+        setValidationErrors((prev) => {
+          const next = { ...prev };
+          if (cccdError) next["ciw-id"] = cccdError;
+          else delete next["ciw-id"];
+          return next;
+        });
         setFields((current) => ({
           ...current,
           guestDisplayName:
             cap.guestDisplayName?.trim() || current.guestDisplayName,
           guestIdentityNumber:
-            cap.guestIdentityNumber?.trim() || current.guestIdentityNumber,
+            identityNumberToInsert || current.guestIdentityNumber,
           guestDateOfBirth:
             cap.guestDateOfBirth?.trim() || current.guestDateOfBirth,
           guestGender: cap.guestGender?.trim() || current.guestGender,
@@ -683,11 +706,19 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
             next.push({ fullName: "", phone: "", identityNumber: "" });
           }
           const existing = next[occupantIndex];
+          const { identityNumberToInsert, cccdError } =
+            resolveScannedIdentityForInsert(capture);
+          const occIdKey = `occ-id-${occupantIndex + 1}`;
+          setValidationErrors((prev) => {
+            const nextErrs = { ...prev };
+            if (cccdError) nextErrs[occIdKey] = cccdError;
+            else delete nextErrs[occIdKey];
+            return nextErrs;
+          });
           next[occupantIndex] = {
             ...existing,
             fullName: capture.guestDisplayName?.trim() || existing.fullName,
-            identityNumber:
-              capture.guestIdentityNumber?.trim() || existing.identityNumber,
+            identityNumber: identityNumberToInsert || existing.identityNumber,
             dateOfBirth:
               capture.guestDateOfBirth?.trim() || existing.dateOfBirth,
             gender: capture.guestGender?.trim() || existing.gender,
@@ -1194,18 +1225,47 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
               event.preventDefault();
 
               const errors: Record<string, string> = {};
-              const validateGuest = (identity: string | undefined, birthDate: string | undefined, id: string, dobId: string) => {
+              const validateGuest = (
+                identity: string | undefined,
+                birthDate: string | undefined,
+                nationality: string | undefined,
+                gender: string | undefined,
+                id: string,
+                dobId: string,
+              ) => {
                 const number = identity?.trim();
                 if (number && !intakeGuestV2Schema.shape.identityNumber.safeParse(number).success) {
                   errors[id] = "Số giấy tờ chỉ gồm chữ và số, tối đa 32 ký tự.";
+                } else if (number && shouldValidateAsCccd(number, nationality)) {
+                  const cccdCheck = validateCccdNumber(number, {
+                    dateOfBirth: birthDate,
+                    gender,
+                  });
+                  if (!cccdCheck.valid) {
+                    errors[id] = cccdCheck.reason;
+                  }
                 }
                 const dobError = checkInBirthDateError(birthDate || "", Boolean(number));
                 if (dobError) errors[dobId] = dobError;
               };
-              validateGuest(fields.guestIdentityNumber, fields.guestDateOfBirth, "ciw-id", "ciw-dob");
-              occupants.forEach((occupant, index) => validateGuest(
-                occupant.identityNumber, occupant.dateOfBirth, `occ-id-${index + 1}`, `occ-dob-${index + 1}`,
-              ));
+              validateGuest(
+                fields.guestIdentityNumber,
+                fields.guestDateOfBirth,
+                fields.guestNationality,
+                fields.guestGender,
+                "ciw-id",
+                "ciw-dob",
+              );
+              occupants.forEach((occupant, index) =>
+                validateGuest(
+                  occupant.identityNumber,
+                  occupant.dateOfBirth,
+                  occupant.nationality,
+                  occupant.gender,
+                  `occ-id-${index + 1}`,
+                  `occ-dob-${index + 1}`,
+                ),
+              );
               setValidationErrors(errors);
               if (Object.keys(errors).length) {
                 setSearchQuery("");
@@ -1409,7 +1469,11 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                                 guestIdentityNumber: e.target.value,
                               })
                             }
-                            className={`${cellInputClass} flex-1 font-mono uppercase tracking-wide placeholder:normal-case placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm`}
+                            className={`${cellInputClass} ${
+                              validationErrors["ciw-id"]
+                                ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
+                                : ""
+                            } flex-1 font-mono uppercase tracking-wide placeholder:normal-case placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm`}
                             placeholder="Số CCCD / Hộ chiếu"
                           />
                           <select
@@ -1623,7 +1687,11 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                                   e.target.value,
                                 )
                               }
-                              className={`${cellInputClass} flex-1 font-mono uppercase tracking-wide placeholder:normal-case placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm`}
+                              className={`${cellInputClass} ${
+                                validationErrors[`occ-id-${slotIdx}`]
+                                  ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
+                                  : ""
+                              } flex-1 font-mono uppercase tracking-wide placeholder:normal-case placeholder:font-sans placeholder:text-xs sm:placeholder:text-sm`}
                               placeholder="Số CCCD / Hộ chiếu"
                             />
                             <select

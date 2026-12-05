@@ -5,7 +5,7 @@ const localDateTimeSchema = z
   .string()
   .regex(
     /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
-    "Thời gian phải đúng định dạng YYYY-MM-DD HH:mm:ss",
+    "Thời gian chưa đúng định dạng giờ/ngày hợp lệ (VD: 14:00:00 06/12/2026)",
   )
   .refine(isValidCalendarDateTime, "Thời gian không phải là thời điểm lịch hợp lệ");
 

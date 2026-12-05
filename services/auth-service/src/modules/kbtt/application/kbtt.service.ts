@@ -273,15 +273,50 @@ export function isBcaDuplicateConflict(
 }
 
 function formatValidationIssues(issues: z.ZodIssue[]): string {
-  return issues
-    .map((issue) => {
-      const key = String(issue.path[0] ?? "");
-      const label = (KBTT_FIELD_LABELS[key] ?? key) || "Dữ liệu";
-      return issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
+  const seen = new Set<string>();
+  const messages: string[] = [];
+  for (const issue of issues) {
+    const key = String(issue.path[0] ?? "");
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    const label = (KBTT_FIELD_LABELS[key] ?? key) || "Dữ liệu";
+    messages.push(
+      issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
         ? issue.message
-        : `${label}: ${issue.message}`;
-    })
-    .join("; ");
+        : `${label}: ${issue.message}`,
+    );
+  }
+  return messages.join("; ");
+}
+
+function formatCombinedValidationIssues(
+  zodIssues: z.ZodIssue[],
+  dateIssues: Array<{ field: string; message: string }>,
+): string {
+  const seenFields = new Set<string>();
+  const messages: string[] = [];
+  for (const issue of zodIssues) {
+    const key = String(issue.path[0] ?? "");
+    if (key && seenFields.has(key)) continue;
+    if (key) seenFields.add(key);
+    const label = (KBTT_FIELD_LABELS[key] ?? key) || "Dữ liệu";
+    messages.push(
+      issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
+        ? issue.message
+        : `${label}: ${issue.message}`,
+    );
+  }
+  for (const issue of dateIssues) {
+    if (seenFields.has(issue.field)) continue;
+    seenFields.add(issue.field);
+    const label = KBTT_FIELD_LABELS[issue.field] ?? issue.field;
+    messages.push(
+      issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
+        ? issue.message
+        : `${label}: ${issue.message}`,
+    );
+  }
+  return messages.join("; ");
 }
 
 @Injectable()
@@ -4194,20 +4229,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           );
           if (!validated.success || !dateCheck.valid) {
             if (!isDryRun) {
-              const zodIssueMsg = !validated.success
-                ? formatValidationIssues(validated.error.issues)
-                : "";
-              const dateIssueMsg = !dateCheck.valid
-                ? dateCheck.issues
-                    .map((issue) => {
-                      const label = KBTT_FIELD_LABELS[issue.field] ?? issue.field;
-                      return issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
-                        ? issue.message
-                        : `${label}: ${issue.message}`;
-                    })
-                    .join("; ")
-                : "";
-              const error = [zodIssueMsg, dateIssueMsg].filter(Boolean).join("; ");
+              const error = formatCombinedValidationIssues(
+                !validated.success ? validated.error.issues : [],
+                !dateCheck.valid ? dateCheck.issues : [],
+              );
               const failureCode = !validated.success
                 ? "LOCAL_VALIDATION"
                 : dateCheck.outOfWindow
@@ -4803,20 +4828,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           );
 
           if (!validated.success || !dateCheck.valid) {
-            const zodIssueMsg = !validated.success
-              ? formatValidationIssues(validated.error.issues)
-              : "";
-            const dateIssueMsg = !dateCheck.valid
-              ? dateCheck.issues
-                  .map((issue) => {
-                    const label = KBTT_FIELD_LABELS[issue.field] ?? issue.field;
-                    return issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
-                      ? issue.message
-                      : `${label}: ${issue.message}`;
-                  })
-                  .join("; ")
-              : "";
-            const error = [zodIssueMsg, dateIssueMsg].filter(Boolean).join("; ");
+            const error = formatCombinedValidationIssues(
+              !validated.success ? validated.error.issues : [],
+              !dateCheck.valid ? dateCheck.issues : [],
+            );
             const failureCode = !validated.success
               ? "LOCAL_VALIDATION"
               : dateCheck.outOfWindow

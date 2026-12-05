@@ -427,6 +427,45 @@ export function formatKbttDraftForDisplay(
   return formatted;
 }
 
+function normalizeFlexibleDisplayDateToIso(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+  }
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  const yearOnly = /^(\d{4})$/.exec(s);
+  if (yearOnly) {
+    return `${yearOnly[1]}-01-01`;
+  }
+  return null;
+}
+
+function normalizeFlexibleDisplayDateTimeToIso(raw: string): string | null {
+  const s = raw.trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (iso) {
+    const [, y, m, d, hh, mm, ss = "00"] = iso;
+    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+  }
+  const hmsDmy = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (hmsDmy) {
+    const [, hh, mm, ss = "00", d, m, y] = hmsDmy;
+    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+  }
+  const dmyHms = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (dmyHms) {
+    const [, d, m, y, hh, mm, ss = "00"] = dmyHms;
+    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+  }
+  return null;
+}
+
 export function formatKbttDraftForProvider(
   data: Record<string, unknown>,
   citizenshipKind?: CitizenshipKind,
@@ -438,24 +477,190 @@ export function formatKbttDraftForProvider(
       ? ["quocTich", "soHoChieu", "loaiNgayThangNamSinh", "thoiHanTamTruStr"]
       : [];
   for (const field of oppositeFields) delete formatted[field];
+
+  if (typeof formatted.hoTen === "string") {
+    formatted.hoTen = formatted.hoTen.trim().replace(/\s+/g, " ");
+  }
+  if (typeof formatted.soGiayTo === "string") {
+    formatted.soGiayTo = formatted.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+  }
+  if (typeof formatted.soHoChieu === "string") {
+    formatted.soHoChieu = formatted.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+  }
+  if (typeof formatted.soDienThoai === "string") {
+    const cleanedPhone = formatted.soDienThoai.trim().replace(/[\s.-]+/g, "");
+    formatted.soDienThoai = cleanedPhone || null;
+  }
+  if (citizenshipKind === "VIETNAMESE" && Number(formatted.lyDoCuTru) !== 20 && formatted.lyDoChiTiet) {
+    formatted.lyDoChiTiet = null;
+  }
+
   for (const field of KBTT_DATE_FIELDS) {
-    const match =
-      typeof formatted[field] === "string"
-        ? formatted[field].match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
-        : null;
-    if (match) formatted[field] = `${match[3]}-${match[2]}-${match[1]}`;
+    if (typeof formatted[field] === "string") {
+      const iso = normalizeFlexibleDisplayDateToIso(formatted[field]);
+      if (iso) {
+        formatted[field] =
+          citizenshipKind === "FOREIGN" && formatted.loaiNgayThangNamSinh === "Y"
+            ? `${iso.slice(0, 4)}-01-01`
+            : iso;
+      }
+    }
   }
   for (const field of KBTT_DATE_TIME_FIELDS) {
-    const match =
-      typeof formatted[field] === "string"
-        ? formatted[field].match(
-            /^(\d{2}:\d{2}:\d{2}) (\d{2})\/(\d{2})\/(\d{4})$/,
-          )
-        : null;
-    if (match)
-      formatted[field] = `${match[4]}-${match[3]}-${match[2]} ${match[1]}`;
+    if (typeof formatted[field] === "string") {
+      const iso = normalizeFlexibleDisplayDateTimeToIso(formatted[field]);
+      if (iso) formatted[field] = iso;
+    }
+  }
+  if (
+    citizenshipKind === "FOREIGN" &&
+    (!formatted.thoiHanTamTruStr ||
+      (typeof formatted.thoiHanTamTruStr === "string" && !formatted.thoiHanTamTruStr.trim())) &&
+    typeof formatted.ngayDiDuKienStr === "string" &&
+    formatted.ngayDiDuKienStr.trim()
+  ) {
+    formatted.thoiHanTamTruStr = formatted.ngayDiDuKienStr;
   }
   return formatted;
+}
+
+export type KbttFieldErrorDetail = {
+  field?: string;
+  message: string;
+  guidance?: string;
+  example?: string;
+};
+
+const KBTT_FIELD_EXAMPLES: Record<string, { guidance: string; example: string }> = {
+  hoTen: {
+    guidance: "Nhập đầy đủ họ và tên (người Việt Nam bắt buộc có ít nhất 2 từ, không chứa số hoặc ký tự đặc biệt).",
+    example: "VD: NGUYỄN VĂN AN hoặc HAO JIAZHONG",
+  },
+  gioiTinh: {
+    guidance: "Chọn giới tính Nam hoặc Nữ khớp với giấy tờ tùy thân.",
+    example: "VD: Nam / Nữ",
+  },
+  ngayThangNamSinhStr: {
+    guidance: "Nhập đúng ngày/tháng/năm sinh hợp lệ trên giấy tờ.",
+    example: "VD: 15/01/1990",
+  },
+  loaiGiayTo: {
+    guidance: "Chọn đúng loại giấy tờ (Thẻ CCCD 12 số, CMND 9/12 số, Hộ chiếu...).",
+    example: "VD: Thẻ CCCD",
+  },
+  soGiayTo: {
+    guidance: "Số CCCD phải đủ 12 chữ số hợp lệ (3 số đầu mã tỉnh + số thứ 4 giới tính/thế kỷ + 2 số năm sinh + 6 số cuối), không khoảng trắng.",
+    example: "VD: 034205005951",
+  },
+  soHoChieu: {
+    guidance: "Nhập số hộ chiếu chỉ gồm chữ cái và chữ số, không khoảng trắng hoặc ký tự đặc biệt.",
+    example: "VD: EG3688804",
+  },
+  quocTich: {
+    guidance: "Chọn đúng quốc tịch từ danh mục Bộ Công an.",
+    example: "VD: Trung Quốc / Hoa Kỳ / Hàn Quốc",
+  },
+  soPhong: {
+    guidance: "Nhập số phòng lưu trú thực tế (bắt buộc với khách sạn/nhà trọ).",
+    example: "VD: 204",
+  },
+  ngayDenCsltStr: {
+    guidance: "Ngày giờ đến chỉ được là hôm nay hoặc hôm qua và không sau ngày đi dự kiến.",
+    example: "VD: 14:00:00 05/12/2026",
+  },
+  ngayDiDuKienStr: {
+    guidance: "Ngày giờ đi dự kiến phải từ ngày hôm qua trở đi và từ thời điểm nhận phòng trở đi.",
+    example: "VD: 12:00:00 06/12/2026",
+  },
+  thoiHanTamTruStr: {
+    guidance: "Thời hạn tạm trú phải từ hôm nay trở đi và không được trước thời điểm nhận phòng.",
+    example: "VD: 12:00:00 06/12/2026",
+  },
+  lyDoCuTru: {
+    guidance: "Chọn lý do cư trú trong danh mục (mặc định Du lịch).",
+    example: "VD: Du lịch",
+  },
+  lyDoChiTiet: {
+    guidance: "Nhập lý do chi tiết khi chọn Lý do cư trú là Khác (mã 20).",
+    example: "VD: Công tác ngắn ngày",
+  },
+};
+
+function detectFieldFromKbttError(segment: string): string | undefined {
+  const lower = segment.toLocaleLowerCase("vi");
+  if (/thời hạn tạm trú|thoihantamtru/.test(lower)) return "thoiHanTamTruStr";
+  if (/ngày đi dự kiến|check-out dự kiến|ngaydidukien/.test(lower)) return "ngayDiDuKienStr";
+  if (/ngày đến|check-in|ngaydencslt/.test(lower)) return "ngayDenCsltStr";
+  if (/ngày sinh|ngaythangnamsinh/.test(lower)) return "ngayThangNamSinhStr";
+  if (/họ và tên|họ tên|hoten/.test(lower)) return "hoTen";
+  if (/số hộ chiếu|sohochieu/.test(lower)) return "soHoChieu";
+  if (/số giấy tờ|cccd|căn cước|cmnd|sogiayto/.test(lower)) return "soGiayTo";
+  if (/loại giấy tờ|loaigiayto/.test(lower)) return "loaiGiayTo";
+  if (/quốc tịch|quoctich/.test(lower)) return "quocTich";
+  if (/giới tính|gioitinh/.test(lower)) return "gioiTinh";
+  if (/số phòng|sophong/.test(lower)) return "soPhong";
+  if (/lý do chi tiết|lydochitiet/.test(lower)) return "lyDoChiTiet";
+  if (/lý do cư trú|lydocutru/.test(lower)) return "lyDoCuTru";
+  return undefined;
+}
+
+function cleanKbttErrorText(segment: string): string {
+  return segment
+    .replace(/^Bản (?:khai báo|ghi)\s*\d+\s*:\s*/i, "")
+    .replace(/\s*\(YYYY-MM-DD(?:\s+HH:mm:ss)?\)/gi, "")
+    .replace(/^(Thời hạn tạm trú|Ngày check-in|Ngày check-out dự kiến|Ngày sinh|Họ và tên|Số giấy tờ):\s*\1\b/i, "$1")
+    .trim();
+}
+
+export function parseKbttErrorDetails(rawMessage: string | null | undefined): {
+  items: KbttFieldErrorDetail[];
+  fieldErrors: Record<string, KbttFieldErrorDetail>;
+} {
+  if (!rawMessage || !rawMessage.trim()) {
+    return { items: [], fieldErrors: {} };
+  }
+  const rawSegments = rawMessage
+    .split(/[;\n]+/)
+    .map((s) => cleanKbttErrorText(s))
+    .filter(Boolean);
+
+  const items: KbttFieldErrorDetail[] = [];
+  const fieldErrors: Record<string, KbttFieldErrorDetail> = {};
+  const seenFields = new Set<string>();
+  const seenMessages = new Set<string>();
+
+  for (const segment of rawSegments) {
+    const field = detectFieldFromKbttError(segment);
+    if (field && seenFields.has(field)) continue;
+    const dedupKey = segment.toLocaleLowerCase("vi");
+    if (seenMessages.has(dedupKey)) continue;
+    seenMessages.add(dedupKey);
+    if (field) seenFields.add(field);
+
+    let guidance = field ? KBTT_FIELD_EXAMPLES[field]?.guidance : undefined;
+    const example = field ? KBTT_FIELD_EXAMPLES[field]?.example : undefined;
+
+    // Gợi ý chuyên biệt theo bảng lỗi nghiệp vụ BCA v1.5 (mục 5.6, 6.6, 14.6, 15.6)
+    const lower = segment.toLocaleLowerCase("vi");
+    if (/chưa checkout|đang tạm trú tại cslt/.test(lower)) {
+      guidance = "Khách đang được ghi nhận tạm trú trên cổng BCA và chưa trả phòng. Hãy thực hiện Trả phòng (TS) hoặc đối soát lại trên BCA trước khi gửi mới.";
+    } else if (/trùng thời gian tại cslt/.test(lower)) {
+      guidance = "Đã có bản khai báo trùng khoảng thời gian cho cùng giấy tờ này trên BCA. Kiểm tra và đối soát lại lịch sử khai báo.";
+    } else if (/vượt quá 30 ngày/.test(lower)) {
+      guidance = "Cổng BCA chỉ cho phép gia hạn tối đa 30 ngày kể từ ngày đến. Hãy điều chỉnh lại ngày đi dự kiến.";
+    }
+
+    const detail: KbttFieldErrorDetail = {
+      field,
+      message: segment,
+      guidance,
+      example,
+    };
+    items.push(detail);
+    if (field) fieldErrors[field] = detail;
+  }
+
+  return { items, fieldErrors };
 }
 
 export type KbttTabKey =

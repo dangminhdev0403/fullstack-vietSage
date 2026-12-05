@@ -18,6 +18,11 @@ import {
 } from "@/features/local-biometric/components/check-in-workspace";
 import { matchBcaNationalityCode } from "@/features/local-biometric/utils/identity-document-ocr";
 import {
+  resolveScannedIdentityForInsert,
+  shouldValidateAsCccd,
+  validateCccdNumber,
+} from "@/features/local-biometric/utils/cccd-validator";
+import {
   FRONTDESK_HN2N_CCCD_SCANNER,
   hasHotelFeature,
 } from "@/features/hotel-features/hotel-features";
@@ -756,6 +761,7 @@ function GroupCheckInForm({
 
   const roomSourceKey = eligibleRooms.map((room) => [room.reservationId, room.roomId, room.updatedAt].join(":" )).join("|");
   const [lastRoomSourceKey, setLastRoomSourceKey] = useState(roomSourceKey);
+  const [scanIdentityErrors, setScanIdentityErrors] = useState<Record<string, string>>({});
   if (lastRoomSourceKey !== roomSourceKey) {
     setLastRoomSourceKey(roomSourceKey);
     setRoomsState((previous) => {
@@ -1166,10 +1172,19 @@ function GroupCheckInForm({
         }
 
         const existing = guests[targetSlot];
+        const { identityNumberToInsert, cccdError } =
+          resolveScannedIdentityForInsert(nextCapture);
+        const errKey = `${activeRoomIndex}:${targetSlot}`;
+        setScanIdentityErrors((prevErr) => {
+          const nextErr = { ...prevErr };
+          if (cccdError) nextErr[errKey] = cccdError;
+          else delete nextErr[errKey];
+          return nextErr;
+        });
         guests[targetSlot] = {
           ...existing,
           fullName: nextCapture.guestDisplayName?.trim() || existing.fullName,
-          identityNumber: nextCapture.guestIdentityNumber?.trim() || existing.identityNumber,
+          identityNumber: identityNumberToInsert || existing.identityNumber,
           dateOfBirth: nextCapture.guestDateOfBirth?.trim() || existing.dateOfBirth,
           gender: nextCapture.guestGender?.trim() || existing.gender,
           nationality: nextCapture.guestNationality?.trim() || existing.nationality,
@@ -1199,6 +1214,15 @@ function GroupCheckInForm({
     field: keyof GroupGuestItem,
     value: string,
   ) => {
+    if (field === "identityNumber") {
+      const errKey = `${activeRoomIndex}:${guestIndex}`;
+      setScanIdentityErrors((prev) => {
+        if (!prev[errKey]) return prev;
+        const next = { ...prev };
+        delete next[errKey];
+        return next;
+      });
+    }
     setRoomsState((prev) => {
       const next = [...prev];
       const room = { ...next[activeRoomIndex] };
@@ -1351,6 +1375,20 @@ function GroupCheckInForm({
             await showWarningAlert(
               "Thiếu ngày sinh khách nước ngoài",
               `Vui lòng nhập ngày sinh cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) theo yêu cầu BCA.`,
+            );
+            return;
+          }
+        } else if (g.identityNumber?.trim() && shouldValidateAsCccd(g.identityNumber, g.nationality)) {
+          const cccdCheck = validateCccdNumber(g.identityNumber, {
+            dateOfBirth: g.dateOfBirth,
+            gender: g.gender,
+          });
+          if (!cccdCheck.valid) {
+            setActiveRoomIndex(i);
+            setScanIdentityErrors((prev) => ({ ...prev, [`${i}:${gIdx}`]: cccdCheck.reason }));
+            await showWarningAlert(
+              "Số CCCD không hợp lệ",
+              `${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) — ${cccdCheck.reason}`,
             );
             return;
           }
@@ -2364,13 +2402,23 @@ function GroupCheckInForm({
                         <td className="px-3 py-2">
                           <input
                             type="text"
+                            aria-invalid={Boolean(scanIdentityErrors[`${activeRoomIndex}:${gIdx}`])}
                             value={guest.identityNumber || ""}
                             placeholder="Số CCCD / Hộ chiếu"
                             onChange={(e) =>
                               handleGuestFieldChange(gIdx, "identityNumber", e.target.value)
                             }
-                            className={cellInputClass}
+                            className={`${cellInputClass} ${
+                              scanIdentityErrors[`${activeRoomIndex}:${gIdx}`]
+                                ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
+                                : ""
+                            }`}
                           />
+                          {scanIdentityErrors[`${activeRoomIndex}:${gIdx}`] ? (
+                            <p role="alert" className="mt-1 text-xs text-red-700">
+                              {scanIdentityErrors[`${activeRoomIndex}:${gIdx}`]}
+                            </p>
+                          ) : null}
                         </td>
                         <td className="px-3 py-2">
                           <select

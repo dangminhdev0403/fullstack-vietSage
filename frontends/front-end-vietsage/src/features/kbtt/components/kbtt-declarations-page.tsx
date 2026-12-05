@@ -18,6 +18,11 @@ import {
 } from "@/libs/swal";
 
 import { useKbttPreferencesStore } from "../store/kbtt-preferences-store";
+import {
+  inferProvinceCodeFromCccd,
+  validateCccdNumber,
+  validateVietnameseFullName,
+} from "@/features/local-biometric/utils/cccd-validator";
 import { kbttResource } from "../resources/kbtt-resource";
 import { getKbttConnectionStatusInfo, useKbttConnection } from "../hooks/use-kbtt-connection";
 import { KbttDailyMovementsPanel } from "./kbtt-daily-movements-panel";
@@ -32,6 +37,7 @@ import {
   kbttPaginationQuerySchema,
   formatKbttDraftForDisplay,
   formatKbttDraftForProvider,
+  parseKbttErrorDetails,
   kbttErrorCode,
   sanitizeErrorMessage,
   sanitizeProviderDetail,
@@ -120,6 +126,34 @@ function inferDocumentTypeCode(
   if (/^\d{12}$/.test(identity) && cccdExact.length === 1)
     return cccdExact[0].code;
   return matches.length === 1 ? matches[0].code : undefined;
+}
+
+function validateKbttFieldsBeforeBcaSubmit(input: {
+  citizenshipKind: CitizenshipKind | null;
+  hoTen?: string | null;
+  soGiayTo?: string | null;
+  loaiGiayTo?: number | null;
+  ngayThangNamSinhStr?: string | null;
+  gioiTinh?: string | null;
+}): { hoTen?: string; soGiayTo?: string } {
+  const errors: { hoTen?: string; soGiayTo?: string } = {};
+  if (input.citizenshipKind !== "VIETNAMESE") return errors;
+  const nameCheck = validateVietnameseFullName(input.hoTen);
+  if (!nameCheck.valid) {
+    errors.hoTen = nameCheck.reason;
+  }
+  const docNum = (input.soGiayTo ?? "").trim();
+  const docType = input.loaiGiayTo;
+  if (docType === 1 || docType === 8 || /^\d{12}$/.test(docNum)) {
+    const cccdCheck = validateCccdNumber(docNum, {
+      dateOfBirth: input.ngayThangNamSinhStr,
+      gender: input.gioiTinh,
+    });
+    if (!cccdCheck.valid) {
+      errors.soGiayTo = cccdCheck.reason;
+    }
+  }
+  return errors;
 }
 
 function errorText(error: unknown): string {
@@ -1128,6 +1162,42 @@ export function KbttDeclarationsPage({
     }
   }, [devModalEdits, devUpdateOccupantsMutation, handleRefresh]);
 
+  const validateRowBeforeBcaSubmit = useCallback(
+    (row: KbttDeclarationListItem) => {
+      const edits = inlineEdits[row.occupantId];
+      const identityNumber = (edits?.identityNumber ?? row.identityNumber ?? "").trim();
+      const nationality = (
+        edits?.nationality ??
+        row.nationality ??
+        (row.citizenshipKind === "VIETNAMESE" || /^\d{9,12}$/.test(identityNumber)
+          ? "VNM"
+          : "")
+      ).trim();
+      const citizenshipKind: CitizenshipKind | null =
+        nationality === "VNM"
+          ? "VIETNAMESE"
+          : nationality
+            ? "FOREIGN"
+            : row.citizenshipKind;
+      const inferredDocumentType = /^\d{12}$/.test(identityNumber)
+        ? 1
+        : /^\d{9}$/.test(identityNumber)
+          ? 2
+          : undefined;
+      const errors = validateKbttFieldsBeforeBcaSubmit({
+        citizenshipKind,
+        hoTen: (edits?.fullName ?? row.fullName).trim(),
+        soGiayTo: identityNumber,
+        loaiGiayTo: Number(edits?.documentType ?? row.documentType ?? inferredDocumentType) || undefined,
+        ngayThangNamSinhStr: (edits?.dateOfBirth ?? row.dateOfBirth ?? "").trim(),
+        gioiTinh: (edits?.gender ?? row.gender ?? "").trim(),
+      });
+      if (errors.hoTen) throw new Error(`Họ và tên: ${errors.hoTen}`);
+      if (errors.soGiayTo) throw new Error(`Số CCCD: ${errors.soGiayTo}`);
+    },
+    [inlineEdits],
+  );
+
   const handleSubmitAll = useCallback(async () => {
     if (!canManage || !isListReady || isSubmittingBatch || submitMutation.isPending || !isConnected) return;
     const rows = selectableRows;
@@ -1136,6 +1206,7 @@ export function KbttDeclarationsPage({
     setIsSubmittingBatch(true);
     try {
       const results = await Promise.allSettled(rows.map(async (row) => {
+        validateRowBeforeBcaSubmit(row);
         await saveInlineRow(row);
         const record = await submitMutation.mutateAsync({ occupantId: row.occupantId });
         const issue = getKbttSubmissionIssue(record);
@@ -1147,7 +1218,7 @@ export function KbttDeclarationsPage({
       setIsSubmittingBatch(false);
       handleRefresh();
     }
-  }, [canManage, isConnected, selectableRows, saveInlineRow, submitMutation, handleRefresh, isListReady, isSubmittingBatch]);
+  }, [canManage, isConnected, selectableRows, validateRowBeforeBcaSubmit, saveInlineRow, submitMutation, handleRefresh, isListReady, isSubmittingBatch]);
 
   const handleSubmitSingle = useCallback(
     async (row: KbttDeclarationListItem) => {
@@ -1158,6 +1229,7 @@ export function KbttDeclarationsPage({
         return;
       }
       try {
+        validateRowBeforeBcaSubmit(row);
         await saveInlineRow(row);
         const record = await submitMutation.mutateAsync({ occupantId: row.occupantId });
         const issue = getKbttSubmissionIssue(record);
@@ -1168,7 +1240,7 @@ export function KbttDeclarationsPage({
         handleRefresh();
       }
     },
-    [canManage, connectionIssue, saveInlineRow, submitMutation, handleRefresh, isListReady, isSubmittingBatch],
+    [canManage, connectionIssue, validateRowBeforeBcaSubmit, saveInlineRow, submitMutation, handleRefresh, isListReady, isSubmittingBatch],
   );
 
   const handleViewError = useCallback(async (row: KbttDeclarationListItem) => {
@@ -1757,10 +1829,18 @@ export function DeclarationModal({
     ...boundResource.queries.catalog.options({ kind: "PROVINCE" }),
     enabled: citizenshipKind === "VIETNAMESE",
   });
-  const inferredProvinceCode = uniqueCatalogMatch(
-    provincesQuery.data ?? [],
-    detailQuery.data?.occupant.residencePlace,
-  );
+  const currentSoGiayToForProvince = String(
+    baseFormData.soGiayTo ?? detailQuery.data?.occupant.identityNumber ?? "",
+  ).trim();
+  const inferredProvinceCode =
+    inferProvinceCodeFromCccd(
+      currentSoGiayToForProvince,
+      provincesQuery.data ?? [],
+    ) ??
+    uniqueCatalogMatch(
+      provincesQuery.data ?? [],
+      detailQuery.data?.occupant.residencePlace,
+    );
   const provinceCode =
     baseFormData.maTT !== undefined &&
     baseFormData.maTT !== null &&
@@ -1852,7 +1932,17 @@ export function DeclarationModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [editedFields, setEditedFields] = useState<Record<string, boolean>>({});
+
   const updateField = (key: string, value: unknown) => {
+    setEditedFields((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
     setFormEdits((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -1913,6 +2003,32 @@ export function DeclarationModal({
       setSubmissionError("Giấy tờ chưa đủ dữ liệu để tự phân loại. Vui lòng chọn loại quốc tịch.");
       return;
     }
+    const nextFieldErrors = validateKbttFieldsBeforeBcaSubmit({
+      citizenshipKind,
+      hoTen: typeof formData.hoTen === "string" ? formData.hoTen : "",
+      soGiayTo: typeof formData.soGiayTo === "string" ? formData.soGiayTo : "",
+      loaiGiayTo:
+        typeof formData.loaiGiayTo === "number"
+          ? formData.loaiGiayTo
+          : Number(formData.loaiGiayTo) || undefined,
+      ngayThangNamSinhStr:
+        typeof formData.ngayThangNamSinhStr === "string"
+          ? formData.ngayThangNamSinhStr
+          : undefined,
+      gioiTinh:
+        typeof formData.gioiTinh === "string" ? formData.gioiTinh : undefined,
+    });
+    if (nextFieldErrors.hoTen || nextFieldErrors.soGiayTo) {
+      setFieldErrors(nextFieldErrors);
+      setSubmissionError(
+        nextFieldErrors.hoTen ??
+          nextFieldErrors.soGiayTo ??
+          "Dữ liệu chưa hợp lệ.",
+      );
+      const focusId = nextFieldErrors.hoTen ? "hoTen" : "soGiayTo";
+      requestAnimationFrame(() => document.getElementById(focusId)?.focus());
+      return;
+    }
 
     try {
       await saveMutation.mutateAsync({
@@ -1941,6 +2057,58 @@ export function DeclarationModal({
 
   const isBusy =
     saveMutation.isPending || submitMutation.isPending || isSavingDraft;
+
+  const parsedProviderErrors = useMemo(
+    () =>
+      parseKbttErrorDetails(
+        detailQuery.data?.declaration &&
+          ["DRAFT", "FAILED"].includes(detailQuery.data.declaration.status)
+          ? detailQuery.data.declaration.providerMessage
+          : null,
+      ),
+    [detailQuery.data],
+  );
+  const parsedSubmissionErrors = useMemo(
+    () => parseKbttErrorDetails(submissionError),
+    [submissionError],
+  );
+
+  const activeFieldErrors = useMemo(() => {
+    const merged: Record<string, { message: string; guidance?: string; example?: string }> = {};
+    for (const [k, v] of Object.entries(parsedProviderErrors.fieldErrors)) {
+      if (!editedFields[k]) merged[k] = v;
+    }
+    for (const [k, v] of Object.entries(parsedSubmissionErrors.fieldErrors)) {
+      merged[k] = v;
+    }
+    for (const [k, msg] of Object.entries(fieldErrors)) {
+      if (msg) {
+        const fallback = parseKbttErrorDetails(msg).fieldErrors[k];
+        merged[k] = {
+          message: msg,
+          guidance: fallback?.guidance,
+          example: fallback?.example,
+        };
+      }
+    }
+    return merged;
+  }, [editedFields, fieldErrors, parsedProviderErrors.fieldErrors, parsedSubmissionErrors.fieldErrors]);
+
+  const fieldControlClass = (base: string, field: string) =>
+    activeFieldErrors[field]
+      ? `${base} !border-red-500 !bg-red-50/80 text-red-900 ring-1 ring-red-200 focus:!border-red-600 focus:!ring-red-200`
+      : base;
+
+  const renderFieldError = (field: string) => {
+    const err = activeFieldErrors[field];
+    if (!err) return null;
+    return (
+      <div role="alert" className="mt-1 space-y-0.5 text-xs text-red-700">
+        <p className="font-semibold text-pretty">{err.message}</p>
+        {err.example ? <p className="text-red-600 text-pretty">{err.example}</p> : null}
+      </div>
+    );
+  };
 
   return (
     <div
@@ -2041,7 +2209,39 @@ export function DeclarationModal({
           <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto px-6 py-5 sm:px-8 space-y-5">
               {submissionError && (
-                <p role="alert" className="break-words text-pretty text-base text-amber-900">{submissionError}</p>
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-red-300 bg-red-50/80 p-4 shadow-2xs space-y-2.5"
+                >
+                  <div className="flex items-center gap-2 font-bold text-red-900 text-sm sm:text-base">
+                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-200 text-red-800 text-xs font-black">
+                      !
+                    </span>
+                    <span>Không thể gửi BCA — vui lòng kiểm tra lại các trường báo đỏ</span>
+                  </div>
+                  {parsedSubmissionErrors.items.length > 0 ? (
+                    <ul className="space-y-2 text-sm text-red-900">
+                      {parsedSubmissionErrors.items.map((item, idx) => (
+                        <li
+                          key={idx}
+                          className="rounded-xl border border-red-200/80 bg-white/90 px-3 py-2 space-y-0.5"
+                        >
+                          <p className="font-semibold text-red-800 text-pretty">• {item.message}</p>
+                          {item.guidance ? (
+                            <p className="text-xs text-slate-700 text-pretty">Hướng dẫn: {item.guidance}</p>
+                          ) : null}
+                          {item.example ? (
+                            <p className="text-xs font-medium text-emerald-800 text-pretty">{item.example}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="break-words text-pretty text-sm font-medium text-red-900">
+                      {submissionError}
+                    </p>
+                  )}
+                </div>
               )}
               {(() => {
                 const modalStatus = getDeclarationStatus(occupantSummary);
@@ -2061,8 +2261,8 @@ export function DeclarationModal({
               })()}
               {detailQuery.data?.declaration &&
                 ["DRAFT", "FAILED"].includes(detailQuery.data.declaration.status) &&
-                detailQuery.data.declaration.providerMessage && (
-                  <div className="rounded-2xl border border-red-200/90 bg-red-50/50 p-4 shadow-2xs space-y-2.5">
+                parsedProviderErrors.items.length > 0 && (
+                  <div className="rounded-2xl border border-red-200/90 bg-red-50/70 p-4 shadow-2xs space-y-2.5">
                     <div className="flex items-center gap-2 font-bold text-red-900 text-sm sm:text-base">
                       <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-red-200 text-red-800 text-xs font-black">
                         !
@@ -2070,13 +2270,19 @@ export function DeclarationModal({
                       <span>{detailQuery.data.declaration.providerCode === "LOCAL_VALIDATION"
                         ? "Cần sửa dữ liệu trước khi gửi" : "Hồ sơ có lỗi cần kiểm tra"}</span>
                     </div>
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: formatAlertErrorMessage(
-                          detailQuery.data.declaration.providerMessage,
-                        ),
-                      }}
-                    />
+                    <ul className="space-y-2 text-sm text-red-900">
+                      {parsedProviderErrors.items.map((item, idx) => (
+                        <li key={idx} className="rounded-xl border border-red-200/80 bg-white/80 px-3 py-2 space-y-0.5">
+                          <p className="font-semibold text-red-800 text-pretty">• {item.message}</p>
+                          {item.guidance ? (
+                            <p className="text-xs text-slate-700 text-pretty">Hướng dẫn: {item.guidance}</p>
+                          ) : null}
+                          {item.example ? (
+                            <p className="text-xs font-medium text-emerald-800 text-pretty">{item.example}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 )}
 
@@ -2146,12 +2352,14 @@ export function DeclarationModal({
                         id="hoTen"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.hoTen)}
                         value={String(formData.hoTen ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("hoTen", e.target.value)}
-                        className={inputClass}
-                        placeholder="NGUYEN VAN A"
+                        className={fieldControlClass(inputClass, "hoTen")}
+                        placeholder="NGUYỄN VĂN AN"
                       />
+                      {renderFieldError("hoTen")}
                     </div>
 
                     <div>
@@ -2185,14 +2393,16 @@ export function DeclarationModal({
                         id="ngayThangNamSinhStr"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.ngayThangNamSinhStr)}
                         placeholder="15/01/1990"
                         value={String(formData.ngayThangNamSinhStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("ngayThangNamSinhStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayThangNamSinhStr")}
                       />
+                      {renderFieldError("ngayThangNamSinhStr")}
                     </div>
 
                     <div>
@@ -2259,17 +2469,25 @@ export function DeclarationModal({
                         id="soGiayTo"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.soGiayTo)}
                         value={String(formData.soGiayTo ?? "")}
                         disabled={!canManage || isReadOnly}
-                        onChange={(e) =>
-                          updateField(
-                            "soGiayTo",
-                            e.target.value.replace(/[^A-Za-z0-9]/g, ""),
-                          )
-                        }
-                        className={inputClass}
-                        placeholder="Không chứa ký tự đặc biệt"
+                        onChange={(e) => {
+                          const cleaned = e.target.value.replace(/[^A-Za-z0-9]/g, "");
+                          updateField("soGiayTo", cleaned);
+                          const matchedProvince = inferProvinceCodeFromCccd(
+                            cleaned,
+                            provincesQuery.data ?? [],
+                          );
+                          if (matchedProvince && matchedProvince !== String(formData.maTT ?? "")) {
+                            updateField("maTT", matchedProvince);
+                            updateField("maPX", null);
+                          }
+                        }}
+                        className={fieldControlClass(inputClass, "soGiayTo")}
+                        placeholder="034205005951"
                       />
+                      {renderFieldError("soGiayTo")}
                     </div>
 
                     <div>
@@ -2316,14 +2534,16 @@ export function DeclarationModal({
                       <input
                         id="lyDoChiTiet"
                         type="text"
+                        aria-invalid={Boolean(activeFieldErrors.lyDoChiTiet)}
                         value={String(formData.lyDoChiTiet ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("lyDoChiTiet", e.target.value || null)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "lyDoChiTiet")}
                         placeholder="Nêu rõ mục đích cư trú"
                       />
+                      {renderFieldError("lyDoChiTiet")}
                     </div>
 
                     <div>
@@ -2337,12 +2557,14 @@ export function DeclarationModal({
                         id="soPhong"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.soPhong)}
                         value={String(formData.soPhong ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("soPhong", e.target.value)}
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "soPhong")}
                         placeholder="101"
                       />
+                      {renderFieldError("soPhong")}
                     </div>
 
                     <div>
@@ -2356,14 +2578,16 @@ export function DeclarationModal({
                         id="ngayDenCsltStr"
                         type="text"
                         required
-                        placeholder="HH:mm:ss DD/MM/YYYY"
+                        aria-invalid={Boolean(activeFieldErrors.ngayDenCsltStr)}
+                        placeholder="14:00:00 05/12/2026"
                         value={String(formData.ngayDenCsltStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("ngayDenCsltStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayDenCsltStr")}
                       />
+                      {renderFieldError("ngayDenCsltStr")}
                     </div>
 
                     <div>
@@ -2377,14 +2601,16 @@ export function DeclarationModal({
                         id="ngayDiDuKienStr"
                         type="text"
                         required
-                        placeholder="HH:mm:ss DD/MM/YYYY"
+                        aria-invalid={Boolean(activeFieldErrors.ngayDiDuKienStr)}
+                        placeholder="12:00:00 06/12/2026"
                         value={String(formData.ngayDiDuKienStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("ngayDiDuKienStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayDiDuKienStr")}
                       />
+                      {renderFieldError("ngayDiDuKienStr")}
                     </div>
 
                     <div>
@@ -2555,12 +2781,14 @@ export function DeclarationModal({
                         id="f-hoTen"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.hoTen)}
                         value={String(formData.hoTen ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("hoTen", e.target.value)}
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "hoTen")}
                         placeholder="JOHN DOE"
                       />
+                      {renderFieldError("hoTen")}
                     </div>
 
                     <div>
@@ -2573,10 +2801,11 @@ export function DeclarationModal({
                       <select
                         id="quocTich"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.quocTich)}
                         value={String(formData.quocTich ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("quocTich", e.target.value)}
-                        className={selectClass}
+                        className={fieldControlClass(selectClass, "quocTich")}
                       >
                         <option value="">Chọn quốc tịch</option>
                         {(nationalitiesQuery.data ?? []).map((item) => (
@@ -2585,6 +2814,7 @@ export function DeclarationModal({
                           </option>
                         ))}
                       </select>
+                      {renderFieldError("quocTich")}
                     </div>
 
                     <div>
@@ -2598,6 +2828,7 @@ export function DeclarationModal({
                         id="soHoChieu"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.soHoChieu)}
                         value={String(formData.soHoChieu ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
@@ -2606,9 +2837,10 @@ export function DeclarationModal({
                             e.target.value.replace(/[^A-Za-z0-9]/g, ""),
                           )
                         }
-                        className={inputClass}
-                        placeholder="A12345678"
+                        className={fieldControlClass(inputClass, "soHoChieu")}
+                        placeholder="EG3688804"
                       />
+                      {renderFieldError("soHoChieu")}
                     </div>
 
                     <div>
@@ -2665,6 +2897,7 @@ export function DeclarationModal({
                         id="f-ngayThangNamSinhStr"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.ngayThangNamSinhStr)}
                         placeholder={
                           formData.loaiNgayThangNamSinh === "Y"
                             ? "01/01/1985"
@@ -2675,8 +2908,9 @@ export function DeclarationModal({
                         onChange={(e) =>
                           updateField("ngayThangNamSinhStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayThangNamSinhStr")}
                       />
+                      {renderFieldError("ngayThangNamSinhStr")}
                     </div>
 
                     <div>
@@ -2690,12 +2924,14 @@ export function DeclarationModal({
                         id="f-soPhong"
                         type="text"
                         required
+                        aria-invalid={Boolean(activeFieldErrors.soPhong)}
                         value={String(formData.soPhong ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("soPhong", e.target.value)}
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "soPhong")}
                         placeholder="201"
                       />
+                      {renderFieldError("soPhong")}
                     </div>
 
                     <div>
@@ -2709,14 +2945,16 @@ export function DeclarationModal({
                         id="thoiHanTamTruStr"
                         type="text"
                         required
-                        placeholder="HH:mm:ss DD/MM/YYYY"
+                        aria-invalid={Boolean(activeFieldErrors.thoiHanTamTruStr)}
+                        placeholder="12:00:00 06/12/2026"
                         value={String(formData.thoiHanTamTruStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("thoiHanTamTruStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "thoiHanTamTruStr")}
                       />
+                      {renderFieldError("thoiHanTamTruStr")}
                     </div>
 
                     <div className="sm:col-span-1 lg:col-span-2">
@@ -2730,14 +2968,16 @@ export function DeclarationModal({
                         id="f-ngayDenCsltStr"
                         type="text"
                         required
-                        placeholder="HH:mm:ss DD/MM/YYYY"
+                        aria-invalid={Boolean(activeFieldErrors.ngayDenCsltStr)}
+                        placeholder="14:00:00 05/12/2026"
                         value={String(formData.ngayDenCsltStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("ngayDenCsltStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayDenCsltStr")}
                       />
+                      {renderFieldError("ngayDenCsltStr")}
                     </div>
 
                     <div className="sm:col-span-1 lg:col-span-2">
@@ -2751,14 +2991,16 @@ export function DeclarationModal({
                         id="f-ngayDiDuKienStr"
                         type="text"
                         required
-                        placeholder="HH:mm:ss DD/MM/YYYY"
+                        aria-invalid={Boolean(activeFieldErrors.ngayDiDuKienStr)}
+                        placeholder="12:00:00 06/12/2026"
                         value={String(formData.ngayDiDuKienStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
                           updateField("ngayDiDuKienStr", e.target.value)
                         }
-                        className={inputClass}
+                        className={fieldControlClass(inputClass, "ngayDiDuKienStr")}
                       />
+                      {renderFieldError("ngayDiDuKienStr")}
                     </div>
                   </div>
                 </div>

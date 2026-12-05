@@ -71,6 +71,164 @@ export const kbttPaginationQuerySchema = z.object({
 });
 export type KbttPaginationQuery = z.infer<typeof kbttPaginationQuerySchema>;
 
+const CCCD_PROVINCE_CODES = new Set<string>([
+  "001", "002", "004", "006", "008", "010", "011", "012", "014", "015",
+  "017", "019", "020", "022", "024", "025", "026", "027", "030", "031",
+  "033", "034", "035", "036", "037", "038", "040", "042", "044", "045",
+  "046", "048", "049", "051", "052", "054", "056", "058", "060", "062",
+  "064", "066", "067", "068", "070", "072", "074", "075", "077", "079",
+  "080", "082", "083", "084", "086", "087", "089", "091", "092", "093",
+  "094", "095", "096",
+]);
+
+const CCCD_COUNTRY_CODES = new Set<string>([
+  "100", "104", "108", "112", "116", "120", "124", "132", "136", "140",
+  "144", "148", "152", "156", "158", "170", "174", "178", "180", "184",
+  "188", "191", "192", "196", "203", "204", "208", "212", "214", "218",
+  "222", "226", "231", "232", "233", "234", "238", "242", "246", "250",
+  "254", "258", "262", "266", "268", "270", "275", "276", "288", "292",
+  "296", "300", "304", "308", "312", "316", "320", "324", "328", "332",
+  "336", "340", "344", "348", "352", "356", "360", "364", "368", "372",
+  "376", "380", "384", "388", "392", "398", "400", "404", "408", "410",
+  "414", "417", "418", "422", "426", "428", "430", "434", "438", "440",
+  "442", "446", "450", "454", "458", "462", "466", "470", "474", "478",
+  "480", "484", "492", "496", "498", "499", "500", "504", "508", "512",
+  "516", "520", "524", "528", "531", "533", "540", "548", "554", "558",
+  "562", "566", "570", "578", "580", "583", "584", "585", "586", "591",
+  "598", "600", "604", "608", "616", "620", "624", "626", "630", "634",
+  "642", "643", "646", "659", "662", "670", "674", "678", "682", "686",
+  "688", "690", "694", "702", "703", "705", "706", "710", "716", "724",
+  "728", "729", "740", "748", "752", "756", "760", "762", "764", "768",
+  "776", "780", "784", "788", "792", "795", "798", "800", "804", "807",
+  "818", "826", "834", "840", "854", "858", "860", "862", "882", "887",
+  "894",
+]);
+
+export function validateVietnameseCccdStructure(
+  rawCccd: string,
+  options?: { dateOfBirth?: string; gender?: "M" | "F"; currentYear?: number },
+): { valid: true } | { valid: false; reason: string } {
+  const cccd = rawCccd.trim();
+  if (!/^\d{12}$/.test(cccd)) {
+    return {
+      valid: false,
+      reason: "CCCD / Căn Cước phải có đúng 12 chữ số (VD: 034205005951).",
+    };
+  }
+  const originCode = cccd.slice(0, 3);
+  if (!CCCD_PROVINCE_CODES.has(originCode) && !CCCD_COUNTRY_CODES.has(originCode)) {
+    return {
+      valid: false,
+      reason: `3 số đầu CCCD (${originCode}) không phải mã tỉnh/thành phố (001–096) hoặc mã quốc gia hợp lệ.`,
+    };
+  }
+  const centuryGenderDigit = Number(cccd[3]);
+  const derivedGender: "M" | "F" = centuryGenderDigit % 2 === 0 ? "M" : "F";
+  const centuryBase = 1900 + Math.floor(centuryGenderDigit / 2) * 100;
+  const birthYear = centuryBase + Number(cccd.slice(4, 6));
+  const currentYear = options?.currentYear ?? new Date().getFullYear();
+  if (birthYear > currentYear) {
+    return {
+      valid: false,
+      reason: `Mã thế kỷ/năm sinh trên CCCD (${cccd.slice(3, 6)} → năm ${birthYear}) không hợp lệ.`,
+    };
+  }
+  if (cccd.slice(6, 12) === "000000") {
+    return {
+      valid: false,
+      reason: "6 số cuối của CCCD không được là 000000.",
+    };
+  }
+  if (options?.dateOfBirth && /^\d{4}-\d{2}-\d{2}$/.test(options.dateOfBirth)) {
+    const dobYear = Number(options.dateOfBirth.slice(0, 4));
+    if (dobYear !== birthYear) {
+      return {
+        valid: false,
+        reason: `Năm sinh trên CCCD (${birthYear}) không khớp ngày sinh (${dobYear}).`,
+      };
+    }
+  }
+  if (options?.gender && options.gender !== derivedGender) {
+    return {
+      valid: false,
+      reason: `Mã giới tính trên CCCD (số thứ 4 là ${centuryGenderDigit}) không khớp giới tính đã chọn.`,
+    };
+  }
+  return { valid: true };
+}
+
+export function normalizeFlexibleDateTimeStr(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim().replace(/\s+/g, " ");
+  if (!s) return undefined;
+  if (isValidCalendarDateTime(s)) return s;
+
+  // YYYY-MM-DD HH:mm -> append :00
+  const isoShort = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (isoShort) {
+    const [, y, m, d, hh, mm, ss = "00"] = isoShort;
+    const candidate = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+    if (isValidCalendarDateTime(candidate)) return candidate;
+  }
+
+  // HH:mm[:ss] DD/MM/YYYY or DD-MM-YYYY
+  const hmsDmy = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  if (hmsDmy) {
+    const [, hh, mm, ss = "00", d, m, y] = hmsDmy;
+    const candidate = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+    if (isValidCalendarDateTime(candidate)) return candidate;
+  }
+
+  // DD/MM/YYYY HH:mm[:ss]
+  const dmyHms = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (dmyHms) {
+    const [, d, m, y, hh, mm, ss = "00"] = dmyHms;
+    const candidate = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+    if (isValidCalendarDateTime(candidate)) return candidate;
+  }
+
+  return undefined;
+}
+
+export function sanitizeKbttDraftPayload(
+  kind: "VIETNAMESE" | "FOREIGN",
+  raw: Record<string, unknown>,
+): Record<string, unknown> {
+  const clean: Record<string, unknown> = { ...raw };
+  if (typeof clean.hoTen === "string") {
+    clean.hoTen = clean.hoTen.trim().replace(/\s+/g, " ");
+  }
+  if (typeof clean.soGiayTo === "string") {
+    clean.soGiayTo = clean.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+  }
+  if (typeof clean.soHoChieu === "string") {
+    clean.soHoChieu = clean.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+  }
+  if (typeof clean.soDienThoai === "string") {
+    const cleanedPhone = clean.soDienThoai.trim().replace(/[\s.-]+/g, "");
+    clean.soDienThoai = cleanedPhone || null;
+  }
+  if (typeof clean.ngayThangNamSinhStr === "string") {
+    const iso = normalizeDateStringToIso(clean.ngayThangNamSinhStr);
+    if (iso) {
+      clean.ngayThangNamSinhStr =
+        kind === "FOREIGN" && clean.loaiNgayThangNamSinh === "Y"
+          ? `${iso.slice(0, 4)}-01-01`
+          : iso;
+    }
+  }
+  for (const field of ["ngayDenCsltStr", "ngayDiDuKienStr", "thoiHanTamTruStr"] as const) {
+    if (typeof clean[field] === "string") {
+      const normalized = normalizeFlexibleDateTimeStr(clean[field]);
+      if (normalized) clean[field] = normalized;
+    }
+  }
+  if (kind === "VIETNAMESE" && clean.lyDoCuTru !== 20 && clean.lyDoChiTiet) {
+    clean.lyDoChiTiet = null;
+  }
+  return clean;
+}
+
 export function isValidCalendarDate(str: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
   const [y, m, d] = str.split("-").map(Number);
@@ -271,7 +429,7 @@ export function validateKbttSubmissionDates(
     issues.push({
       field: "ngayDenCsltStr",
       code: "INVALID_DATE_FORMAT",
-      message: "Ngày check-in: Ngày đến không phải là thời điểm lịch hợp lệ (YYYY-MM-DD HH:mm:ss).",
+      message: "Ngày đến chưa đúng định dạng giờ/ngày hợp lệ (VD: 14:00:00 05/12/2026).",
     });
   } else {
     if (
@@ -313,21 +471,21 @@ export function validateKbttSubmissionDates(
       field: "ngayDiDuKienStr",
       code: "INVALID_DATE_FORMAT",
       message:
-        "Ngày check-out dự kiến: Ngày đi dự kiến không phải là thời điểm lịch hợp lệ (YYYY-MM-DD HH:mm:ss).",
+        "Ngày đi dự kiến chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
     });
   } else {
     if (arrivalValid && departureRaw < arrivalRaw) {
       issues.push({
         field: "ngayDiDuKienStr",
         code: "DEPARTURE_BEFORE_ARRIVAL",
-        message: "Ngày check-out dự kiến: Ngày đi dự kiến phải lớn hơn hoặc bằng ngày đến.",
+        message: "Ngày đi dự kiến phải từ thời điểm nhận phòng trở đi.",
       });
     }
     if (departureDay! < context.yesterdayYmd) {
       issues.push({
         field: "ngayDiDuKienStr",
         code: "DEPARTURE_BEFORE_YESTERDAY",
-        message: `Ngày check-out dự kiến: Ngày đi dự kiến (${departureDay}) phải từ ngày hôm qua (${context.yesterdayYmd}) trở đi.`,
+        message: `Ngày đi dự kiến (${departureDay}) phải từ ngày hôm qua (${context.yesterdayYmd}) trở đi.`,
       });
     }
   }
@@ -340,21 +498,21 @@ export function validateKbttSubmissionDates(
         field: "thoiHanTamTruStr",
         code: "INVALID_DATE_FORMAT",
         message:
-          "Thời hạn tạm trú: Thời hạn tạm trú không phải là thời điểm lịch hợp lệ (YYYY-MM-DD HH:mm:ss).",
+          "Thời hạn tạm trú chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
       });
     } else {
       if (arrivalValid && residenceRaw < arrivalRaw) {
         issues.push({
           field: "thoiHanTamTruStr",
           code: "RESIDENCE_BEFORE_ARRIVAL",
-          message: "Thời hạn tạm trú: Thời hạn tạm trú không được trước ngày đến.",
+          message: "Thời hạn tạm trú không được trước thời điểm nhận phòng.",
         });
       }
       if (residenceDay! < context.todayYmd) {
         issues.push({
           field: "thoiHanTamTruStr",
           code: "RESIDENCE_BEFORE_TODAY",
-          message: `Thời hạn tạm trú: Thời hạn tạm trú (${residenceDay}) không được trước ngày hôm nay (${context.todayYmd}).`,
+          message: `Thời hạn tạm trú (${residenceDay}) không được trước ngày hôm nay (${context.todayYmd}).`,
         });
       }
     }
@@ -463,7 +621,7 @@ export const kbttForeignDraftDataSchema = z
       .trim()
       .min(1)
       .max(160)
-      .regex(/^[\p{L}]+(?:\s+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái và khoảng trắng")
+      .regex(/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối")
       .optional(),
     quocTich: z.string().trim().min(1).max(32).optional(),
     soHoChieu: z
@@ -513,7 +671,10 @@ export const kbttVietnameseReadySchema = z
       .string({ message: "Họ tên là bắt buộc" })
       .trim()
       .min(1, "Họ tên là bắt buộc")
-      .regex(/^[\p{L}]+(?:\s+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái và khoảng trắng"),
+      .regex(
+        /^[\p{L}]+(?:\s+[\p{L}]+)+$/u,
+        "Họ và tên công dân Việt Nam phải có đầy đủ họ và tên (ít nhất 2 từ, chỉ gồm chữ cái)",
+      ),
     gioiTinh: z.enum(["M", "F"], { message: "Giới tính phải là M hoặc F" }),
     soDienThoai: z.string().trim().max(40).optional().nullable(),
     ngayThangNamSinhStr: z
@@ -600,10 +761,14 @@ export const kbttVietnameseReadySchema = z
       });
     }
     if (val.loaiGiayTo === 1 || val.loaiGiayTo === 8) {
-      if (!/^\d{12}$/.test(val.soGiayTo)) {
+      const cccdCheck = validateVietnameseCccdStructure(val.soGiayTo, {
+        dateOfBirth: val.ngayThangNamSinhStr,
+        gender: val.gioiTinh,
+      });
+      if (!cccdCheck.valid) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "CCCD / Căn Cước phải có đúng 12 chữ số",
+          message: cccdCheck.reason,
           path: ["soGiayTo"],
         });
       }
@@ -640,7 +805,7 @@ export const kbttForeignReadySchema = z
       .string({ message: "Họ tên là bắt buộc" })
       .trim()
       .min(1, "Họ tên là bắt buộc")
-      .regex(/^[\p{L}]+(?:\s+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái và khoảng trắng"),
+      .regex(/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối"),
     quocTich: z
       .string({ message: "Quốc tịch là bắt buộc" })
       .trim()
@@ -814,16 +979,17 @@ export function parseDraftPayload(body: unknown): {
       : flatData;
 
   validateNoForbiddenFields(targetData);
+  const sanitizedData = sanitizeKbttDraftPayload(citizenshipKind, targetData);
 
   if (citizenshipKind === "VIETNAMESE") {
-    const parsed = kbttVietnameseDraftDataSchema.safeParse(targetData);
+    const parsed = kbttVietnameseDraftDataSchema.safeParse(sanitizedData);
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
       throw new BadRequestException(`Dữ liệu khai báo Việt Nam không hợp lệ: ${issues}`);
     }
     return { citizenshipKind, data: parsed.data, allowSubmittedEdit };
   } else {
-    const parsed = kbttForeignDraftDataSchema.safeParse(targetData);
+    const parsed = kbttForeignDraftDataSchema.safeParse(sanitizedData);
     if (!parsed.success) {
       const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
       throw new BadRequestException(`Dữ liệu khai báo người nước ngoài không hợp lệ: ${issues}`);
