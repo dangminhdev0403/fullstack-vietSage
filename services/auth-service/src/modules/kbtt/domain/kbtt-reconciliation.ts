@@ -180,6 +180,7 @@ export function reconcileGuests(
   }
   const localCounts = new Map<string, number>();
   for (const guest of local) {
+    if (guest.declarationStatus === "CANCELLED") continue;
     const matchKey = localKey(guest);
     if (matchKey) localCounts.set(matchKey, (localCounts.get(matchKey) ?? 0) + 1);
   }
@@ -198,7 +199,7 @@ export function reconcileGuests(
     }
     if (!csltId.trim() || !completeKinds.has(guest.kind!)) return item;
     const candidates = byKey.get(matchKey) ?? [];
-    if (localCounts.get(matchKey)! > 1) {
+    if (guest.declarationStatus !== "CANCELLED" && (localCounts.get(matchKey) ?? 0) > 1) {
       if (candidates.length > 0) {
         item.status = "REVIEW";
         item.reason = "Có nhiều khách hoặc lượt lưu trú cùng giấy tờ và ngày đến.";

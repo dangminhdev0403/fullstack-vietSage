@@ -21,7 +21,114 @@ const states = {
   MATCHED: { label: "Đã có BCA", className: "text-emerald-800" },
   NOT_FOUND: { label: "Chưa có BCA", className: "text-slate-700" },
 } as const;
-const guestColumns: ColumnDef<KbttReconciliationRow>[] = [{ accessorKey: "id" }];
+export type MergedReconciliationRow = KbttReconciliationRow & {
+  duplicateRooms?: string[];
+  duplicateCount?: number;
+};
+
+function getReconciliationDuplicateGroupKey(row: KbttReconciliationRow): string | null {
+  const identity = row.identityNumber?.trim().toUpperCase();
+  const arrivalDay = getVietnamCalendarDate(row.checkedInAt);
+  if (!row.kind || !identity || !arrivalDay) return null;
+  return `${row.kind}|${identity}|${arrivalDay}`;
+}
+
+function getRepresentativeRank(row: KbttReconciliationRow): number {
+  if (row.status === "MATCHED") return 5;
+  if (row.declarationStatus === "SUBMITTED") return 4;
+  if (canRetryReconciledGuest(row)) return 3;
+  if (row.status === "NOT_FOUND") return 2;
+  if (row.declarationStatus === "UNKNOWN") return 1;
+  return 0;
+}
+
+export function mergeDuplicateReconciliationRows(
+  rawRows: KbttReconciliationRow[],
+): MergedReconciliationRow[] {
+  const groups = new Map<string, KbttReconciliationRow[]>();
+  const bcaOnlyByKey = new Map<string, KbttReconciliationRow[]>();
+  for (const row of rawRows) {
+    const groupKey = getReconciliationDuplicateGroupKey(row);
+    if (!groupKey) continue;
+    if (row.source === "BCA_ONLY") {
+      const list = bcaOnlyByKey.get(groupKey) ?? [];
+      list.push(row);
+      bcaOnlyByKey.set(groupKey, list);
+      continue;
+    }
+    if (row.declarationStatus === "CANCELLED" && row.status !== "MATCHED") continue;
+    const list = groups.get(groupKey) ?? [];
+    list.push(row);
+    groups.set(groupKey, list);
+  }
+
+  const absorbedBcaIds = new Set<string>();
+  const mergedByKey = new Map<string, MergedReconciliationRow>();
+  groups.forEach((group, groupKey) => {
+    if (group.length < 2) return;
+    let rep = group[0];
+    let bestRank = getRepresentativeRank(rep);
+    for (let i = 1; i < group.length; i++) {
+      const candidateRank = getRepresentativeRank(group[i]);
+      if (candidateRank > bestRank) {
+        rep = group[i];
+        bestRank = candidateRank;
+      }
+    }
+    const otherRooms = Array.from(
+      new Set(
+        group
+          .filter((item) => item.id !== rep.id)
+          .map((item) => item.roomNumber?.trim() || "")
+          .filter((roomNumber) => Boolean(roomNumber) && roomNumber !== (rep.roomNumber?.trim() || "")),
+      ),
+    ).sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+
+    let mergedRep: MergedReconciliationRow = {
+      ...rep,
+      duplicateRooms: otherRooms,
+      duplicateCount: group.length - 1,
+    };
+    const matchingBca = bcaOnlyByKey.get(groupKey) ?? [];
+    if (matchingBca.length === 1 && matchingBca[0].status === "MATCHED") {
+      absorbedBcaIds.add(matchingBca[0].id);
+      mergedRep = {
+        ...mergedRep,
+        status: "MATCHED",
+        bcaRecordId: mergedRep.bcaRecordId ?? matchingBca[0].bcaRecordId,
+        canRetry: false,
+        reason: null,
+      };
+    }
+    mergedByKey.set(groupKey, mergedRep);
+  });
+
+  const emittedGroups = new Set<string>();
+  const displayRows: MergedReconciliationRow[] = [];
+  for (const row of rawRows) {
+    if (row.source === "BCA_ONLY") {
+      if (!absorbedBcaIds.has(row.id)) displayRows.push(row);
+      continue;
+    }
+    if (row.declarationStatus === "CANCELLED" && row.status !== "MATCHED") {
+      displayRows.push(row);
+      continue;
+    }
+    const groupKey = getReconciliationDuplicateGroupKey(row);
+    const merged = groupKey ? mergedByKey.get(groupKey) : undefined;
+    if (groupKey && merged) {
+      if (!emittedGroups.has(groupKey)) {
+        emittedGroups.add(groupKey);
+        displayRows.push(merged);
+      }
+      continue;
+    }
+    displayRows.push(row);
+  }
+  return displayRows;
+}
+
+const guestColumns: ColumnDef<MergedReconciliationRow>[] = [{ accessorKey: "id" }];
 const emptyRows: KbttReconciliationRow[] = [];
 
 type SortField = "fullName" | "plannedCheckOutAt" | "bcaStatus";
@@ -329,8 +436,9 @@ export function InHouseReconciliation({
   const pending = connected
     ? syncHotel !== hotelId || query.isFetching || (query.isError && localFallback.isLoading) || refresh.isPending
     : localFallback.isLoading;
-  const rows = data?.items ?? emptyRows;
-  const rooms = useMemo(() => [...new Set(rows.map((row) => row.roomNumber).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true })), [rows]);
+  const rawRows = data?.items ?? emptyRows;
+  const rows = useMemo(() => mergeDuplicateReconciliationRows(rawRows), [rawRows]);
+  const rooms = useMemo(() => [...new Set(rawRows.map((row) => row.roomNumber).filter((value): value is string => Boolean(value)))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true })), [rawRows]);
   const needle = search.trim().toLocaleLowerCase("vi");
   const globalFilter = useMemo(() => ({ kind, needle, bcaStatus, room }), [kind, needle, bcaStatus, room]);
   const table = useReactTable({
@@ -343,9 +451,9 @@ export function InHouseReconciliation({
     globalFilterFn: ({ original: row }) =>
       !(row.declarationStatus === "CANCELLED" && row.status !== "MATCHED")
       && (kind === "FOREIGN" ? row.kind === "FOREIGN" : row.kind !== "FOREIGN")
-      && (!room || row.roomNumber === room)
+      && (!room || row.roomNumber === room || Boolean(row.duplicateRooms?.includes(room)))
       && (bcaStatus === "ALL" || (bcaStatus === "FAILED" ? row.declarationStatus === "FAILED" : bcaStatus === "UNCHECKED" ? row.status === null : row.status === bcaStatus))
-      && (!needle || [row.fullName, row.roomNumber, row.groupCode, row.identityNumber].some((value) => value?.toLocaleLowerCase("vi").includes(needle))),
+      && (!needle || [row.fullName, row.roomNumber, ...(row.duplicateRooms ?? []), row.groupCode, row.identityNumber].some((value) => value?.toLocaleLowerCase("vi").includes(needle))),
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
   });
@@ -1001,7 +1109,29 @@ export function InHouseReconciliation({
                         className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                       >
                         <span className="break-words">{row.fullName.toLocaleUpperCase("vi")}</span>
-                        {row.roomNumber ? <span className="font-normal text-slate-600">Phòng {row.roomNumber}</span> : null}
+                        {row.roomNumber || (row.duplicateCount && row.duplicateCount > 0) ? (
+                          <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-normal text-slate-600">
+                            {row.roomNumber ? <span>Phòng {row.roomNumber}</span> : null}
+                            {row.duplicateCount && row.duplicateCount > 0 ? (
+                              <span
+                                title={
+                                  row.duplicateRooms && row.duplicateRooms.length > 0
+                                    ? `Gộp ${row.duplicateCount} phòng trùng giấy tờ cùng ngày đến (${row.duplicateRooms.join(", ")}) — chỉ gửi 1 đại diện lên BCA`
+                                    : `Gộp ${row.duplicateCount} lượt lưu trú trùng giấy tờ cùng ngày đến — chỉ gửi 1 đại diện lên BCA`
+                                }
+                                className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 whitespace-nowrap"
+                              >
+                                {row.duplicateRooms && row.duplicateRooms.length > 0
+                                  ? `+${row.duplicateCount} phòng trùng: ${
+                                      row.duplicateRooms.length <= 2
+                                        ? row.duplicateRooms.join(", ")
+                                        : `${row.duplicateRooms.slice(0, 2).join(", ")}…`
+                                    }`
+                                  : `+${row.duplicateCount} lượt trùng`}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                       </button>
                     </td>
                     <td className="px-2 py-2 tabular-nums sm:px-4">

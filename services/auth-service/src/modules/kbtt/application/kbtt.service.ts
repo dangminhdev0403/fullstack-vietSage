@@ -867,10 +867,31 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         this.providerRead!.readAllResidents(kind, accessToken, signal),
         this.providerRead!.readAllHistory(kind, accessToken, { dateFrom: arrival.slice(0, 10), dateTo: arrival.slice(0, 10) }, signal),
       ]));
-      const remote = [
-        ...residents.map(row => this.normalizeProviderReconciliationRow(row, kind, csltId, true)),
-        ...history.map(row => this.normalizeProviderReconciliationRow(row, kind, csltId, false)),
-      ];
+      const mergedRemote = new Map<string, ProviderReconciliationGuest>();
+      for (const [idx, list] of [residents, history].entries()) {
+        for (const rawRow of list) {
+          const normalized = this.normalizeProviderReconciliationRow(rawRow, kind, csltId, idx === 0);
+          const prev = mergedRemote.get(normalized.id);
+          if (
+            prev &&
+            (prev.identityNumber !== normalized.identityNumber ||
+              prev.arrivalDay !== normalized.arrivalDay ||
+              prev.documentType !== normalized.documentType ||
+              prev.nationality !== normalized.nationality ||
+              prev.departed !== normalized.departed)
+          ) {
+            throw new KbttProviderReadError(
+              "INCOMPLETE",
+              "Conflicting BCA history and active-list records",
+            );
+          }
+          mergedRemote.set(
+            normalized.id,
+            prev ? { ...normalized, isActive: prev.isActive || normalized.isActive } : normalized,
+          );
+        }
+      }
+      const remote = [...mergedRemote.values()];
       const instant = new Date(arrival.replace(" ", "T") + "+07:00").toISOString();
       const local: LocalReconciliationGuest = {
         id: declarationId, stayId: declarationId, roomId: "", roomNumber: String(guest.soPhong ?? ""),
@@ -890,12 +911,34 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       };
       const activeIdentityConflict = remote.some(record => record.isActive && !record.departed
         && record.identityNumber?.trim().toUpperCase() === local.identityNumber?.trim().toUpperCase());
-      return row?.status === "NOT_FOUND" && !activeIdentityConflict ? null : deferred;
+      if (row?.status === "NOT_FOUND" && !activeIdentityConflict) return null;
+      this.logger.warn(
+        JSON.stringify({
+          event: "KBTT_PRESEND_DEFERRED",
+          hotelId,
+          kind,
+          csltId,
+          status: row?.status ?? null,
+          reason: row?.reason ?? null,
+          activeIdentityConflict,
+        }),
+      );
+      return deferred;
     } catch (error) {
       if (error instanceof KbttProviderReadError && [401, 403].includes(Number(error.details.httpStatus))) {
         const session = this.sessions.get(hotelId)?.session;
         if (session?.AccessToken === accessToken) void this.recoverRejectedSession(hotelId, session).catch(() => null);
       }
+      this.logger.warn(
+        JSON.stringify({
+          event: "KBTT_PRESEND_ERROR",
+          hotelId,
+          kind,
+          csltId,
+          errorKind: error instanceof KbttProviderReadError ? error.kind : "UNKNOWN",
+          reason: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+        }),
+      );
       return deferred;
     }
   }
@@ -1965,15 +2008,21 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         : null;
     const str = (v: unknown): string | null =>
       typeof v === "string" && v.trim() ? v.trim() : null;
+    const hasExplicitScope =
+      row?.csltId != null ||
+      (row?.cslt && typeof row.cslt === "object" && (row.cslt as Record<string, unknown>).id != null);
     const rawCslt =
       row?.csltId ??
       (row?.cslt && typeof row.cslt === "object" ? (row.cslt as any).id : undefined);
-    const scope =
-      typeof rawCslt === "number" && Number.isSafeInteger(rawCslt) && rawCslt > 0
+    const scope = hasExplicitScope
+      ? typeof rawCslt === "number" && Number.isSafeInteger(rawCslt) && rawCslt > 0
         ? String(rawCslt)
         : typeof rawCslt === "string" && /^\d{1,32}$/.test(rawCslt.trim())
           ? rawCslt.trim()
-          : null;
+          : null
+      : active
+        ? csltId
+        : null;
     if (!row || !str(row.id) || !str(row.hoTen) || scope !== csltId) {
       throw new KbttProviderReadError(
         "INCOMPLETE",
@@ -4697,6 +4746,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       let leaseFenced = false;
       let deliveryPaused = false;
       let hasBacklog = hasUnknownReconciliationBacklog;
+      const submittedInRunKeys = new Set<string>();
 
       while (hasMorePages) {
         if (pagesScanned >= MAX_SCAN_PAGES) {
@@ -5119,17 +5169,44 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             }
             continue; // Another writer owns the current declaration version.
           }
-          const outcome = await this.sendInitialDeclaration(
-            hotelId,
-            claimedDeclaration.id,
-            claimedDeclaration.declarationKind,
-            item.payload,
-            session!.AccessToken,
-            session!.CsltId,
-            !isManualDelayed,
-            baselineCiphertext,
-          );
+          const dedupeIdentityRaw =
+            claimedDeclaration.declarationKind === "FOREIGN"
+              ? item.draftData.soHoChieu
+              : item.draftData.soGiayTo;
+          const dedupeIdentity =
+            typeof dedupeIdentityRaw === "string" && dedupeIdentityRaw.trim()
+              ? dedupeIdentityRaw.trim().toUpperCase()
+              : null;
+          const dedupeArrival =
+            typeof item.draftData.ngayDenCsltStr === "string" && item.draftData.ngayDenCsltStr.length >= 10
+              ? item.draftData.ngayDenCsltStr.slice(0, 10)
+              : item.arrivalYmd;
+          const runDedupeKey =
+            dedupeIdentity && dedupeArrival
+              ? `${claimedDeclaration.declarationKind}|${dedupeIdentity}|${dedupeArrival}`
+              : null;
+          const outcome: KbttSubmitOutcome =
+            runDedupeKey && submittedInRunKeys.has(runDedupeKey)
+              ? {
+                  outcome: "SUCCESS",
+                  code: "200",
+                  message: "Đã gửi qua hồ sơ đại diện cùng giấy tờ và ngày đến; không gửi trùng.",
+                  data: { reconciled: true, deduplicatedInRun: true },
+                }
+              : await this.sendInitialDeclaration(
+                  hotelId,
+                  claimedDeclaration.id,
+                  claimedDeclaration.declarationKind,
+                  item.payload,
+                  session!.AccessToken,
+                  session!.CsltId,
+                  !isManualDelayed,
+                  baselineCiphertext,
+                );
           if (outcome.outcome === "SUCCESS") {
+            if (runDedupeKey) {
+              submittedInRunKeys.add(runDedupeKey);
+            }
             await this.persistDeclarationSubmitted(
               hotelId,
               claimedDeclaration,

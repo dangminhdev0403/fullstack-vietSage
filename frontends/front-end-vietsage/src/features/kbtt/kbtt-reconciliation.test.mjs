@@ -430,3 +430,50 @@ test("revoked cached BCA token is repaired once and refetches both country resul
   assert.equal(result.sources.VIETNAMESE.state, "COMPLETE");
   assert.equal(result.sources.FOREIGN.state, "COMPLETE");
 });
+
+test("mergeDuplicateReconciliationRows merges same-guest same-day duplicates into one representative row and absorbs matching BCA_ONLY", () => {
+  const { mergeDuplicateReconciliationRows } = loadModule("./components/in-house-reconciliation.tsx", {
+    "react/jsx-runtime": { jsx: () => null, jsxs: () => null, Fragment: "fragment" },
+    "react": { useEffect: () => {}, useId: () => "id", useMemo: (fn) => fn(), useRef: () => ({ current: null }), useState: (v) => [v, () => {}] },
+    "@tanstack/react-query": { useMutation: () => ({}), useQuery: () => ({}), useQueryClient: () => ({}) },
+    "@tanstack/react-table": { getCoreRowModel: () => {}, getFilteredRowModel: () => {}, useReactTable: () => ({}) },
+    "vs-icon": {},
+    "swal": {},
+    "kbtt-resource": {},
+    "kbtt-auto-submit-section": {},
+    "kbtt-schedule-info": {},
+    "in-house-bca-status": {},
+    "in-house-declaration-cells": {},
+    "kbtt-declarations-page": {},
+    "kbtt-contract": {
+      canRetryReconciledGuest,
+      getKbttSubmissionIssue: () => null,
+      getVietnamCalendarDate: (v) => (v ? String(v).slice(0, 10) : null),
+      sanitizeErrorMessage: (m) => m ?? "",
+    },
+  });
+
+  // Unsubmitted duplicate: keeps sendable representative and lists duplicate room
+  const unsubmitted = mergeDuplicateReconciliationRows([
+    { ...row, id: "vietsage:occ-2", occupantId: "occ-2", roomNumber: "302", status: "REVIEW", canRetry: false, declarationStatus: null },
+    { ...row, id: "vietsage:occ-1", occupantId: "occ-1", roomNumber: "201", status: "NOT_FOUND", canRetry: true, declarationStatus: null },
+  ]);
+  assert.equal(unsubmitted.length, 1);
+  assert.equal(unsubmitted[0].occupantId, "occ-1");
+  assert.equal(unsubmitted[0].status, "NOT_FOUND");
+  assert.equal(unsubmitted[0].canRetry, true);
+  assert.deepEqual(unsubmitted[0].duplicateRooms, ["302"]);
+  assert.equal(unsubmitted[0].duplicateCount, 1);
+
+  // Already on BCA: absorbs matching BCA_ONLY record and marks merged row MATCHED
+  const matched = mergeDuplicateReconciliationRows([
+    { ...row, id: "vietsage:occ-1", occupantId: "occ-1", roomNumber: "201", status: "REVIEW", canRetry: false, declarationStatus: "SUBMITTED" },
+    { ...row, id: "vietsage:occ-2", occupantId: "occ-2", roomNumber: "302", status: "REVIEW", canRetry: false, declarationStatus: null },
+    { ...row, id: "bca:VIETNAMESE:bca-99", source: "BCA_ONLY", occupantId: null, roomNumber: "201", status: "MATCHED", bcaRecordId: "bca-99", canRetry: false, declarationStatus: null },
+  ]);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].status, "MATCHED");
+  assert.equal(matched[0].bcaRecordId, "bca-99");
+  assert.deepEqual(matched[0].duplicateRooms, ["302"]);
+  assert.equal(matched[0].duplicateCount, 1);
+});

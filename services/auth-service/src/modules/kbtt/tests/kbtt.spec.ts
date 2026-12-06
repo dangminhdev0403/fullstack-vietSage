@@ -5215,4 +5215,40 @@ describe("BCA mandatory reconciliation before every initial transmission", () =>
     expect(f.declarations.get(result.id)).toMatchObject({ status: "FAILED", providerCode: "RECONCILIATION_REQUIRED" });
     f.service.onModuleDestroy();
   });
+  it("submits cleanly when active residents omit csltId and overlap with today's history", async () => {
+    const { f, read } = await setup();
+    const otherGuestResident = {
+      id: "bca-other-1",
+      hoTen: "Khách Khác",
+      soGiayTo: "001090000999",
+      loaiGiayTo: 1,
+      ngayDenCslt: "2026-09-14T08:00:00+07:00",
+      ngayDiCslt: null,
+    };
+    read.readAllResidents.mockResolvedValue([otherGuestResident]);
+    read.readAllHistory.mockResolvedValue([{ ...otherGuestResident, csltId: 1000227 }]);
+    f.provider.submitDeclaration.mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "OK" });
+    await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
+    await finishInitialDeliveries(f);
+    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
+    f.service.onModuleDestroy();
+  });
+  it("reconciles existing guest as SUBMITTED instead of deferring when present in both residents (no csltId) and history", async () => {
+    const { f, read } = await setup();
+    const sameGuestResident = {
+      id: "bca-same-1",
+      hoTen: primaryOccupant.fullName,
+      soGiayTo: primaryOccupant.identityNumber,
+      loaiGiayTo: 1,
+      ngayDenCslt: "2026-09-14T10:00:00+07:00",
+      ngayDiCslt: null,
+    };
+    read.readAllResidents.mockResolvedValue([sameGuestResident]);
+    read.readAllHistory.mockResolvedValue([{ ...sameGuestResident, csltId: 1000227 }]);
+    const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
+    await finishInitialDeliveries(f);
+    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED" });
+    f.service.onModuleDestroy();
+  });
 });
