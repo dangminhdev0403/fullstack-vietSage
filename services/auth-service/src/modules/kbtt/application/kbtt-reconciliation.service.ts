@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import { Temporal } from "@js-temporal/polyfill";
 import { HotelAccessService, HotelStayOccupantsReadService } from "../../property/property-public";
 import { KbttRepository } from "../infrastructure/kbtt.repository";
@@ -26,6 +26,7 @@ const providerId = (value: unknown): string | null => typeof value === "number" 
 
 @Injectable()
 export class KbttReconciliationService implements OnModuleDestroy {
+  private readonly logger = new Logger(KbttReconciliationService.name);
   private readonly snapshots = new Map<string, { session: KbttSession; expiresAt: number; value: RemoteSnapshot }>();
   private readonly pending = new Map<string, { session: KbttSession; controller: AbortController; value: Promise<RemoteSnapshot> }>();
   // Retain only projected views in process memory; login/logout never imports provider guests.
@@ -351,6 +352,18 @@ export class KbttReconciliationService implements OnModuleDestroy {
     const redact = (value: string) => value.replaceAll(session.AccessToken, "[REDACTED]").replaceAll(session.RefreshToken, "[REDACTED]")
       .replace(/(?:bearer|basic)\s+\S+/gi, "[REDACTED]").replace(/(?:password|token|secret)\s*[:=]\s*\S+/gi, "[REDACTED]").slice(0, 500);
     const providerFailure = known && ["HTTP", "PROVIDER"].includes(known.kind);
+    const rawMessage = known?.message ?? (error instanceof Error ? error.message : String(error));
+    this.logger.warn(
+      JSON.stringify({
+        event: "KBTT_RECONCILIATION_SOURCE_FAILURE",
+        state,
+        kind: known?.kind ?? "UNKNOWN",
+        csltId: session.CsltId,
+        httpStatus: known?.details.httpStatus ?? null,
+        providerCode: known?.details.providerCode !== undefined ? redact(String(known.details.providerCode)) : null,
+        reason: redact(rawMessage),
+      }),
+    );
     return { state, checkedAt: null, error: {
       code: providerFailure && known.details.providerCode !== undefined ? redact(String(known.details.providerCode)) : "KBTT_RECONCILIATION_" + (known?.kind ?? "FAILED"),
       message: auth ? "Phiên BCA không còn hợp lệ. Vui lòng kiểm tra kết nối BCA."
