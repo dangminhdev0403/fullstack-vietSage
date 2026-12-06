@@ -393,7 +393,7 @@ export function InHouseReconciliation({
   const ready = connected && query.isSuccess && !query.isError && !refresh.isError && !pending;
   const isRowSendable = (row: KbttReconciliationRow): boolean => {
     if (!ready || !canManage || !row.occupantId || !canRetryReconciledGuest(row)) return false;
-    const sourceState = query.data?.sources?.[row.kind]?.state;
+    const sourceState = row.kind ? query.data?.sources?.[row.kind]?.state : undefined;
     return sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED";
   };
 
@@ -885,7 +885,7 @@ export function InHouseReconciliation({
             if (!connected) throw new Error("Cần kết nối BCA trước khi gửi.");
             const result = await queryClient.fetchQuery({ ...resource.queries.reconciliation.options(), staleTime: 0 });
             const current = result.items.find((row) => row.occupantId === selected.occupantId);
-            const sourceState = current ? result.sources[current.kind]?.state : undefined;
+            const sourceState = current?.kind ? result.sources[current.kind]?.state : undefined;
             if (sourceState === "NEEDS_LOGIN" || sourceState === "NOT_CONNECTED" || !current || !canRetryReconciledGuest(current)) throw new Error("Chưa thể gửi: cần kết nối BCA và nằm trong khung ngày hợp lệ.");
           }}
           onClose={closeDetail}

@@ -2124,7 +2124,7 @@ export function DeclarationModal({
     detailQuery.data?.declaration?.status === "SUBMITTED";
   const isOutOfDateWindow = Boolean(
     !isActuallySubmitted &&
-      (detailQuery.data?.declaration?.eligibilityState === "OUT_OF_DATE_WINDOW" ||
+      (occupantSummary.declaration?.eligibilityState === "OUT_OF_DATE_WINDOW" ||
         detailQuery.data?.declaration?.providerCode === "OUT_OF_DATE_WINDOW" ||
         (occupantSummary.checkedInAt || occupantSummary.plannedCheckInAt
           ? !isArrivalDayWithinBcaWindow(occupantSummary.checkedInAt ?? occupantSummary.plannedCheckInAt)
