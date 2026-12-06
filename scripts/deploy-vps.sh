@@ -110,11 +110,57 @@ if [ "$HAS_FRONT" -eq 1 ]; then
 fi
 docker compose -f docker-compose.prod.yml up -d --no-deps --no-build nginx
 
-echo "=== [6/6] Kiểm tra trạng thái Container & Endpoints Live ==="
+echo "=== [6/6] Chờ Container Healthy & Kiểm tra Endpoints Live ==="
+wait_for_healthy() {
+  local container="$1"
+  local timeout_sec="${2:-90}"
+  local elapsed=0
+  local status="unknown"
+  while [ "$elapsed" -lt "$timeout_sec" ]; do
+    status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container" 2>/dev/null || echo "missing")"
+    if [ "$status" = "healthy" ] || [ "$status" = "running" ]; then
+      echo "  [OK] $container ($status, ${elapsed}s)"
+      return 0
+    fi
+    if [ "$status" = "unhealthy" ] || [ "$status" = "exited" ] || [ "$status" = "dead" ]; then
+      echo "  [FAIL] $container đang ở trạng thái: $status" >&2
+      docker logs --tail 30 "$container" >&2 || true
+      return 1
+    fi
+    sleep 2
+    elapsed=$((elapsed + 2))
+  done
+  echo "  [TIMEOUT] $container chưa healthy sau ${timeout_sec}s (trạng thái cuối: ${status})" >&2
+  return 1
+}
+
+if [ "$HAS_AUTH" -eq 1 ]; then
+  wait_for_healthy vietsage-auth-service 90
+fi
+if [ "$HAS_MRZ" -eq 1 ]; then
+  wait_for_healthy vietsage-open-mrz 90
+fi
+if [ "$HAS_FRONT" -eq 1 ]; then
+  wait_for_healthy vietsage-frontend 90
+fi
+wait_for_healthy vietsage-nginx 30
+
 docker compose -f docker-compose.prod.yml ps
 
 echo "Kiểm tra /api/health..."
-curl -fsS https://vietsage.com/api/health || curl -fsS http://127.0.0.1:8080/health
+HEALTH_OK=0
+for attempt in 1 2 3 4 5; do
+  if curl -fsS https://vietsage.com/api/health; then
+    HEALTH_OK=1
+    break
+  fi
+  echo "  Thử lại /api/health (lần ${attempt}/5) sau 2s..." >&2
+  sleep 2
+done
+if [ "$HEALTH_OK" -ne 1 ]; then
+  echo "Kiểm tra /api/health thất bại sau 5 lần thử." >&2
+  exit 1
+fi
 
 echo ""
 echo "Kiểm tra Nginx Ingress & Routes mới..."
