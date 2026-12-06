@@ -12,6 +12,10 @@ import { KbttProviderClient } from "./infrastructure/kbtt-provider.client";
 import { KbttRepository } from "./infrastructure/kbtt.repository";
 import { KbttStayRepository } from "./infrastructure/kbtt-stay.repository";
 import { KbttStaySyncService } from "./application/kbtt-stay-sync.service";
+import { BcaTelemetryService } from "./infrastructure/bca-telemetry.service";
+import { BcaSubmissionRepository } from "./infrastructure/bca-submission.repository";
+import { BcaSubmissionWorkerService } from "./application/bca-submission-worker.service";
+import { BcaSubmissionConfigService } from "./application/bca-submission-config.service";
 
 @Module({
   imports: [PrismaModule, PropertyModule, NotificationsModule],
@@ -26,6 +30,10 @@ import { KbttStaySyncService } from "./application/kbtt-stay-sync.service";
     KbttAutoSubmitSchedulerService,
     KbttStayRepository,
     KbttStaySyncService,
+    BcaTelemetryService,
+    BcaSubmissionRepository,
+    BcaSubmissionWorkerService,
+    BcaSubmissionConfigService,
   ],
 })
 export class KbttModule {}

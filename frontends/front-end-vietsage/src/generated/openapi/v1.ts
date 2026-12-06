@@ -545,6 +545,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/scanner/account/restore/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_previewRestore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/scanner/account/restore/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ScannerAuthController_grantRestoreConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/scanner/account/restore": {
         parameters: {
             query?: never;
@@ -705,6 +737,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotelId}/stay-departures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelRoomsController_listDepartures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/stay-departures/{stayId}/room": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelRoomsController_getDepartureRoom"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/room-types": {
         parameters: {
             query?: never;
@@ -831,6 +895,38 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["HotelRoomsController_confirmRoomReady"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/rooms/{roomId}/blocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelRoomsController_listRoomBlocks"];
+        put?: never;
+        post: operations["HotelRoomsController_createRoomBlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/rooms/{roomId}/blocks/{blockId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["HotelRoomsController_releaseRoomBlock"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/hotels/{hotelId}/stays": {
@@ -1233,6 +1329,182 @@ export interface paths {
         patch: operations["HotelRevenueBookController_updateNote"];
         trace?: never;
     };
+    "/hotels/{hotelId}/reports/revenue-book/debt-carryover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelRevenueBookController_deferDebt"];
+        delete: operations["HotelRevenueBookController_cancelDeferDebt"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelInventoryLedgerController_getLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_createCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/categories/{categoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["HotelInventoryLedgerController_deleteCategory"];
+        options?: never;
+        head?: never;
+        patch: operations["HotelInventoryLedgerController_updateCategory"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_createItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["HotelInventoryLedgerController_deleteItem"];
+        options?: never;
+        head?: never;
+        patch: operations["HotelInventoryLedgerController_updateItem"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_createTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_createBatchTransactions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["HotelInventoryLedgerController_updateTransaction"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_voidTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/reports/inventory-ledger/opening-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["HotelInventoryLedgerController_upsertOpeningBalance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/expenses": {
         parameters: {
             query?: never;
@@ -1307,6 +1579,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["ReservationsController_createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/arrival-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ReservationsController_listArrivalGroups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1707,6 +1995,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["FolioController_issueInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/folios/{folioId}/checkout/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["FolioController_refundAtCheckout"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2679,6 +2983,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/camera-events/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trạm lễ tân đẩy ảnh sự kiện camera để gửi về Telegram */
+        post: operations["CameraController_uploadEventPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/camera/telegram-route": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lấy cấu hình Telegram nhận ảnh sự kiện camera */
+        get: operations["CameraController_getTelegramRoute"];
+        /** Lưu cấu hình Telegram nhận ảnh sự kiện camera */
+        put: operations["CameraController_upsertTelegramRoute"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/camera/telegram-route/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Gửi tin nhắn kiểm tra tới nhóm Telegram camera */
+        post: operations["CameraController_testTelegramRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform-billing/dashboard/summary": {
         parameters: {
             query?: never;
@@ -3166,7 +3522,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["MarketplaceAdminController_serviceTenantDetail"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4023,6 +4379,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/localmate-admin/guide-directory/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LocalMateAdminController_getGuideDirectoryStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/localmate-admin/guides/{id}": {
         parameters: {
             query?: never;
@@ -4133,6 +4505,54 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["LocalMateAdminController_updateTour"];
+        trace?: never;
+    };
+    "/localmate-admin/knowledge/tour-directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LocalMateAdminController_listAdminTours"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/localmate-admin/knowledge/tour-directory/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LocalMateAdminController_getTourDirectoryStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/localmate-admin/knowledge/tour-directory/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["LocalMateAdminController_getTourById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/localmate-admin/pricing-config": {
@@ -4641,6 +5061,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotelId}/kbtt/submission-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get tenant-scoped BCA submission configuration and daily usage */
+        get: operations["KbttController_getSubmissionConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update tenant-scoped BCA submission configuration */
+        patch: operations["KbttController_patchSubmissionConfig"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant-scoped persistent BCA submission queue and history */
+        get: operations["KbttController_listSubmissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/submissions/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get daily usage, backlog counts, warnings, and worker statistics */
+        get: operations["KbttController_getSubmissionStatistics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/submissions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get detailed BCA submission queue record with audit log timeline */
+        get: operations["KbttController_getSubmissionDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/submissions/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Re-queue or immediately retry an eligible BCA submission record */
+        post: operations["KbttController_retrySubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/submissions/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually reconcile an expired or ambiguous BCA submission record */
+        post: operations["KbttController_reconcileSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/cccd-exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant-scoped HMAC-hashed CCCD exemption records (masked only) */
+        get: operations["KbttController_listCccdExceptions"];
+        put?: never;
+        /** Create an auditable, keyed-HMAC CCCD exemption record */
+        post: operations["KbttController_createCccdException"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/cccd-exceptions/{id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Approve or reject a pending CCCD exemption record */
+        patch: operations["KbttController_updateCccdExceptionApproval"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/cccd-exceptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Soft-revoke a CCCD exemption record while preserving audit history */
+        delete: operations["KbttController_revokeCccdException"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/kbtt/dev/reset-declarations": {
         parameters: {
             query?: never;
@@ -5131,6 +5706,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["ChannelManagerController_getSimulatedBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_listOtaBookings"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7304,6 +7895,40 @@ export interface operations {
             };
         };
     };
+    ScannerAuthController_previewRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ScannerAuthController_grantRestoreConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     ScannerAuthController_restore: {
         parameters: {
             query?: never;
@@ -8096,6 +8721,53 @@ export interface operations {
             };
         };
     };
+    HotelRoomsController_listDepartures: {
+        parameters: {
+            query: {
+                limit?: number;
+                page?: number;
+                status?: "due_today" | "overdue" | "checked_out";
+                q?: string;
+                date: string;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trang khách trả phòng theo phạm vi được phép */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelRoomsController_getDepartureRoom: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                stayId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Phòng và lượt lưu trú trong phạm vi được phép */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     HotelRoomsController_listRoomTypes: {
         parameters: {
             query?: never;
@@ -8182,6 +8854,10 @@ export interface operations {
     HotelRoomsController_listRooms: {
         parameters: {
             query?: {
+                sortDirection?: "asc" | "desc";
+                sortBy?: "roomNumber" | "type" | "price";
+                qrStatus?: "ACTIVE" | "INACTIVE" | "EXPIRED";
+                roomTypeId?: string;
                 businessDate?: string;
                 unassignedOnly?: boolean;
                 q?: string;
@@ -8341,6 +9017,89 @@ export interface operations {
         };
         responses: {
             /** @description Đã xác nhận phòng sẵn sàng đón khách */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelRoomsController_listRoomBlocks: {
+        parameters: {
+            query?: {
+                to?: string;
+                from?: string;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách lịch khóa/bảo trì đang hiệu lực */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelRoomsController_createRoomBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                roomId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind?: "BLOCKED" | "MAINTENANCE" | "OUT_OF_SERVICE";
+                    /** @example 2026-12-10 */
+                    startDate?: string;
+                    /** @example 2026-12-12 */
+                    endDate?: string;
+                    /** Format: date-time */
+                    startAt?: string;
+                    /** Format: date-time */
+                    endAt?: string;
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Đã tạo lịch khóa/bảo trì phòng */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelRoomsController_releaseRoomBlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                roomId: string;
+                blockId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đã gỡ lịch khóa/bảo trì phòng */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8634,7 +9393,12 @@ export interface operations {
     };
     HotelServicesController_listServiceCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: "ACTIVE" | "DISABLED" | "ALL";
+                q?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -8703,7 +9467,13 @@ export interface operations {
     };
     HotelServicesController_listServiceItems: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: "ACTIVE" | "DISABLED" | "ALL";
+                categoryId?: string;
+                q?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -9440,9 +10210,283 @@ export interface operations {
             };
         };
     };
+    HotelRevenueBookController_deferDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelRevenueBookController_cancelDeferDebt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_getLedger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_createCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_deleteCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                categoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_updateCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                categoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_createItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_deleteItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_updateItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_createTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_createBatchTransactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_updateTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                txId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_voidTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                txId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_upsertOpeningBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     HotelExpenseController_listExpenses: {
         parameters: {
             query?: {
+                limit?: number;
+                page?: number;
                 includeVoided?: boolean;
                 paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
                 category?: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
@@ -9481,6 +10525,9 @@ export interface operations {
                             from: string;
                             /** Format: date */
                             to: string;
+                            page?: number;
+                            limit?: number;
+                            total?: number;
                             summary: {
                                 totalExpense: number;
                                 paidExpense: number;
@@ -9861,12 +10908,57 @@ export interface operations {
             };
         };
     };
+    ReservationsController_listArrivalGroups: {
+        parameters: {
+            query?: {
+                groupStatus?: "ready" | "partial" | "completed";
+                q?: string;
+                limit?: number;
+                page?: number;
+                to?: string;
+                from?: string;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        page: number;
+                        limit: number;
+                        total: number;
+                        items: {
+                            groupCode: string;
+                            leadGuestName: string;
+                            totalRooms: number;
+                            checkedInRooms: number;
+                            arrivingRooms: number;
+                            unassignedRoomCount: number;
+                            /** Format: date-time */
+                            earliestCheckInAt: string;
+                            /** Format: date-time */
+                            latestCheckOutAt: string;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
     ReservationsController_listArrivals: {
         parameters: {
             query?: {
                 q?: string;
                 limit?: number;
                 page?: number;
+                arrivalStatus?: "assigned" | "unassigned" | "checked_in";
                 includeOverdue?: boolean;
                 /** @description Danh sách đặt phòng mọi trạng thái. individual-bookings chỉ lấy khách lẻ (groupCode null), group-bookings chỉ lấy thành viên đoàn. */
                 view?: "bookings" | "individual-bookings" | "group-bookings";
@@ -11145,6 +12237,17 @@ export interface operations {
     FolioController_listFolios: {
         parameters: {
             query?: {
+                limit?: number;
+                page?: number;
+                includeSummary?: boolean;
+                roomNumber?: string;
+                roomId?: string;
+                stayId?: string;
+                folioId?: string;
+                groupCode?: string;
+                groupId?: string;
+                q?: string;
+                exactStatus?: "OPEN" | "CHECKOUT_PENDING" | "CLOSED" | "VOID";
                 status?: "OPEN" | "CHECKOUT_PENDING" | "CLOSED" | "VOID";
             };
             header?: never;
@@ -11243,6 +12346,27 @@ export interface operations {
         };
         responses: {
             /** @description Invoice đã phát hành */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    FolioController_refundAtCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                folioId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đã ghi nhận khoản trả lại khách */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11474,7 +12598,17 @@ export interface operations {
     };
     PaymentController_listReceivables: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                page?: number;
+                groupCode?: string;
+                reservationId?: string;
+                stayId?: string;
+                includeCollections?: boolean;
+                q?: string;
+                debtorType?: string;
+                status?: string;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -12156,6 +13290,8 @@ export interface operations {
     HotelRequestsController_listRequests: {
         parameters: {
             query?: {
+                sortDirection?: "asc" | "desc";
+                sortBy?: "room" | "guest" | "service" | "priority" | "status" | "created";
                 priority?: "NORMAL" | "URGENT";
             };
             header?: never;
@@ -12745,7 +13881,12 @@ export interface operations {
     };
     CameraController_getSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                eventOccupancy?: "CHECKED_IN" | "NOT_CHECKED_IN" | "AREA";
+                q?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -13047,6 +14188,80 @@ export interface operations {
                         eventId: string;
                     };
                 };
+            };
+        };
+    };
+    CameraController_uploadEventPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_getTelegramRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_upsertTelegramRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    CameraController_testTelegramRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -13685,6 +14900,25 @@ export interface operations {
             };
         };
     };
+    MarketplaceAdminController_serviceTenantDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     MarketplaceAdminController_updateServiceTenant: {
         parameters: {
             query?: never;
@@ -13863,7 +15097,11 @@ export interface operations {
     };
     ServicePortalController_orderList: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13969,7 +15207,10 @@ export interface operations {
     };
     ServicePortalController_settlements: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14346,7 +15587,11 @@ export interface operations {
     };
     HotelMarketplaceController_list: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -14464,7 +15709,10 @@ export interface operations {
     };
     HotelMarketplaceController_settlements: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path: {
                 hotelId: string;
@@ -14778,7 +16026,14 @@ export interface operations {
     };
     LocalMateAdminController_listGuides: {
         parameters: {
-            query?: never;
+            query?: {
+                summary?: "true" | "false";
+                status?: "PENDING" | "QUALIFIED" | "SUSPENDED";
+                position?: string;
+                search?: string;
+                limit?: number;
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14827,6 +16082,23 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LocalMateAdminController_getGuideDirectoryStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15069,6 +16341,66 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LocalMateAdminController_listAdminTours: {
+        parameters: {
+            query?: {
+                scope?: "LOCAL" | "REGIONAL_DAYTRIP" | "INTERPROVINCIAL";
+                duration?: string;
+                provinceCodes?: string;
+                search?: string;
+                limit?: number;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LocalMateAdminController_getTourDirectoryStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    LocalMateAdminController_getTourById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             200: {
                 headers: {
@@ -15847,6 +17179,8 @@ export interface operations {
     KbttController_getReconciliation: {
         parameters: {
             query?: {
+                /** @description Omit declaration drafts from the returned list */
+                summary?: "true" | "false";
                 /** @description Refresh BOTH provider groups; concurrent calls share the same read */
                 force?: "true" | "false";
                 /** @description Immediate local guest preview; never contacts BCA */
@@ -16967,6 +18301,658 @@ export interface operations {
             };
         };
     };
+    KbttController_getSubmissionConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Thành công */
+                        message: string;
+                        data: {
+                            tenantId: string;
+                            hotelId: string;
+                            dailySubmissionLimit: number | null;
+                            isUnlimited: boolean;
+                            backlogProcessingEnabled: boolean;
+                            /** @enum {string} */
+                            dateNormalizationPolicy: "STRICT_WINDOW" | "CLAMP_OUTBOUND_TO_WINDOW";
+                            batchSize: number;
+                            maxConcurrency: number;
+                            rateLimitPerMinute: number;
+                            maxRetryAttempts: number;
+                            retryBaseDelaySeconds: number;
+                            retryMaxDelaySeconds: number;
+                            timezone: string;
+                            autoSubmitEnabled: boolean;
+                            connectionStatus: string;
+                            /** Format: date-time */
+                            updatedAt: string | null;
+                            usageToday: {
+                                dayYmd: string;
+                                submittedCount: number;
+                                inFlightCount: number;
+                                dailyLimit: number | null;
+                                remainingCount: number | null;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_patchSubmissionConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Thành công */
+                        message: string;
+                        data: {
+                            tenantId: string;
+                            hotelId: string;
+                            dailySubmissionLimit: number | null;
+                            isUnlimited: boolean;
+                            backlogProcessingEnabled: boolean;
+                            /** @enum {string} */
+                            dateNormalizationPolicy: "STRICT_WINDOW" | "CLAMP_OUTBOUND_TO_WINDOW";
+                            batchSize: number;
+                            maxConcurrency: number;
+                            rateLimitPerMinute: number;
+                            maxRetryAttempts: number;
+                            retryBaseDelaySeconds: number;
+                            retryMaxDelaySeconds: number;
+                            timezone: string;
+                            autoSubmitEnabled: boolean;
+                            connectionStatus: string;
+                            /** Format: date-time */
+                            updatedAt: string | null;
+                            usageToday: {
+                                dayYmd: string;
+                                submittedCount: number;
+                                inFlightCount: number;
+                                dailyLimit: number | null;
+                                remainingCount: number | null;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_listSubmissions: {
+        parameters: {
+            query?: {
+                q?: string;
+                toDate?: string;
+                fromDate?: string;
+                expiredOnly?: "true" | "false";
+                warningCode?: string;
+                status?: "PENDING" | "PROCESSING" | "SUCCESS" | "FAILED" | "RETRY_WAIT" | "MANUAL_REVIEW" | "SKIPPED_EXEMPT";
+                limit?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_getSubmissionStatistics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Thành công */
+                        message: string;
+                        data: {
+                            tenantId: string;
+                            hotelId: string;
+                            dayYmd: string;
+                            timezone: string;
+                            dailyLimit: number | null;
+                            isUnlimited: boolean;
+                            usedToday: number;
+                            inFlightToday: number;
+                            remainingToday: number | null;
+                            quotaReached: boolean;
+                            pendingCount: number;
+                            retryWaitCount: number;
+                            backlogCount: number;
+                            processingCount: number;
+                            successCount: number;
+                            failedCount: number;
+                            manualReviewCount: number;
+                            skippedExemptCount: number;
+                            expiredWindowCount: number;
+                            activeApprovedExceptionsCount: number;
+                            pendingExceptionsCount: number;
+                            autoSubmitEnabled: boolean;
+                            backlogProcessingEnabled: boolean;
+                            connectionStatus: string;
+                            /** Format: date-time */
+                            nextRetryAt: string | null;
+                            /** Format: date-time */
+                            lastSubmittedAt: string | null;
+                        };
+                    };
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_getSubmissionDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_retrySubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_reconcileSubmission: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_listCccdExceptions: {
+        parameters: {
+            query?: {
+                approvalStatus?: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "REVOKED";
+                limit?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_createCccdException: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_updateCccdExceptionApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_revokeCccdException: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     KbttController_devResetDeclarations: {
         parameters: {
             query?: never;
@@ -17802,6 +19788,63 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ChannelManagerController_listOtaBookings: {
+        parameters: {
+            query?: {
+                status?: "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
+                q?: string;
+                channel?: string;
+                limit?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Thành công */
+                        message: string;
+                        data: {
+                            page: number;
+                            limit: number;
+                            total: number;
+                            items: {
+                                [key: string]: unknown;
+                            }[];
+                            channels: string[];
+                            stats: {
+                                total: number;
+                                confirmed: number;
+                                checkedIn: number;
+                                cancelled: number;
+                                arrivals: number;
+                                departures: number;
+                                unassigned: number;
+                                revenue: {
+                                    [key: string]: number;
+                                };
+                            };
+                        };
+                    };
+                };
             };
         };
     };

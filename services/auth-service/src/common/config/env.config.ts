@@ -68,6 +68,8 @@ const ConfigSchema = z.object({
     .url("KBTT_BASE_URL must be a valid URL")
     .refine((value) => new URL(value).protocol === "https:", "KBTT_BASE_URL must use HTTPS")
     .optional(),
+  KBTT_CCCD_HMAC_KEY: z.string().min(4).max(4096).optional(),
+  KBTT_CCCD_HMAC_KEY_VERSION: z.coerce.number().int().min(1).max(1000).optional(),
   LOCALMATE_KNOWLEDGE_API_KEY: z.string().optional(),
   CHANNEX_STAGING_VND_TO_GBP_RATE: z.string().optional(),
   STRIPE_CHECKOUT_ENABLED: z.string().optional(),

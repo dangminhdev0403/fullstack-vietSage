@@ -19,6 +19,7 @@ import {
 } from "@nestjs/common";
 import { createHash, randomUUID } from "crypto";
 import {
+  type BcaDateNormalizationPolicy,
   KbttAutoSubmitRun,
   KbttGuestDeclaration,
   KbttHotelConnection,
@@ -86,6 +87,19 @@ import {
 import { isValidCalendarDateTime } from "../domain/schemas/kbtt.schema";
 import { providerDay } from "../domain/kbtt-stay-sync";
 import { KbttStaySyncService } from "./kbtt-stay-sync.service";
+import { KbttStayRepository } from "../infrastructure/kbtt-stay.repository";
+import {
+  BcaSubmissionRepository,
+  type EffectiveBcaSubmissionConfig,
+} from "../infrastructure/bca-submission.repository";
+import {
+  computeCccdHmac,
+  extractCandidateVietnameseCccd,
+} from "../domain/bca-cccd-exception.util";
+import {
+  classifyBcaSubmissionOutcome,
+  computeExponentialBackoffMs,
+} from "../domain/bca-backoff.util";
 import {
   addDaysYmd,
   formatLocalDateTime,
@@ -377,7 +391,423 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     @Optional() private readonly stayCheckInEventBus?: StayCheckInEventBus,
     @Optional() private readonly staySync?: KbttStaySyncService,
     @Optional() private readonly providerRead?: KbttProviderReadClient,
+    @Optional() private readonly bcaSubmission?: BcaSubmissionRepository,
+    @Optional() private readonly stayRepository?: KbttStayRepository,
   ) {}
+
+  private applyOutboundDatePolicy(
+    kind: "VIETNAMESE" | "FOREIGN",
+    draft: Record<string, unknown>,
+    nowOrContext: Date | string | KbttSubmissionDateContext,
+    policy: BcaDateNormalizationPolicy,
+  ): Record<string, unknown> {
+    if (policy === "CLAMP_OUTBOUND_TO_WINDOW") {
+      return normalizeKbttSubmissionDates(kind, draft, nowOrContext);
+    }
+    return { ...draft };
+  }
+
+  private async findMatchedApprovedCccdException(
+    tenantId: string,
+    declarationKind: "VIETNAMESE" | "FOREIGN",
+    draft: Record<string, unknown> | null | undefined,
+    occupantIdentityNumber: string | null | undefined,
+    now: Date = new Date(),
+  ) {
+    if (!this.bcaSubmission) return null;
+    const hasApproved = await this.bcaSubmission.hasApprovedExceptions(tenantId, now);
+    if (!hasApproved) return null;
+    const candidateCccd = extractCandidateVietnameseCccd({
+      declarationKind,
+      draft,
+      occupantIdentityNumber,
+    });
+    if (!candidateCccd) return null;
+    const { hmac, keyVersion } = computeCccdHmac(candidateCccd, tenantId);
+    return this.bcaSubmission.findActiveApprovedException(tenantId, hmac, keyVersion, now);
+  }
+
+  private async settleQueueItemWithOutcome(
+    queueRef: {
+      id: string;
+      tenantId: string;
+      hotelId: string;
+      claimToken: string;
+      attemptCount: number;
+      maxAttempts: number;
+      config: EffectiveBcaSubmissionConfig;
+      actorUserId?: string | null;
+    },
+    declarationId: string | null,
+    payload: unknown[] | null,
+    outcome: KbttSubmitOutcome,
+  ) {
+    if (!this.bcaSubmission) return;
+    const classified = classifyBcaSubmissionOutcome(
+      outcome,
+      queueRef.attemptCount,
+      queueRef.maxAttempts || queueRef.config.maxRetryAttempts,
+    );
+    const now = new Date();
+    const outboundPayloadJson = payload ? (payload as Prisma.InputJsonValue) : undefined;
+    if (classified.nextStatus === "SUCCESS") {
+      await this.bcaSubmission.settleClaimedItem({
+        id: queueRef.id,
+        tenantId: queueRef.tenantId,
+        hotelId: queueRef.hotelId,
+        claimToken: queueRef.claimToken,
+        nextStatus: "SUCCESS",
+        auditEvent: "SUBMITTED",
+        declarationId,
+        outboundPayloadJson,
+        submittedAt: now,
+        submittedDayYmd: toYmd(now, VIETNAM_TIME_ZONE),
+        actorUserId: queueRef.actorUserId ?? null,
+      });
+      return;
+    }
+    if (classified.nextStatus === "RETRY_WAIT") {
+      const delayMs = computeExponentialBackoffMs({
+        attemptCount: queueRef.attemptCount,
+        baseDelaySeconds: queueRef.config.retryBaseDelaySeconds,
+        maxDelaySeconds: queueRef.config.retryMaxDelaySeconds,
+        retryAfterMs: classified.retryAfterMs,
+      });
+      await this.bcaSubmission.settleClaimedItem({
+        id: queueRef.id,
+        tenantId: queueRef.tenantId,
+        hotelId: queueRef.hotelId,
+        claimToken: queueRef.claimToken,
+        nextStatus: "RETRY_WAIT",
+        auditEvent: "FAILED_TRANSIENT",
+        declarationId,
+        outboundPayloadJson,
+        nextRetryAt: new Date(now.getTime() + delayMs),
+        lastErrorCode: classified.code,
+        lastError: outcome.message,
+        warningCode: classified.code,
+        warningMessage: outcome.message,
+        actorUserId: queueRef.actorUserId ?? null,
+      });
+      return;
+    }
+    await this.bcaSubmission.settleClaimedItem({
+      id: queueRef.id,
+      tenantId: queueRef.tenantId,
+      hotelId: queueRef.hotelId,
+      claimToken: queueRef.claimToken,
+      nextStatus: classified.nextStatus,
+      auditEvent: classified.auditEvent,
+      declarationId,
+      outboundPayloadJson,
+      lastErrorCode: classified.code,
+      lastError: outcome.message,
+      warningCode: classified.warningCode,
+      warningMessage: outcome.message,
+      actorUserId: queueRef.actorUserId ?? null,
+    });
+  }
+
+  /**
+   * Dispatches a single queued initial declaration for BcaSubmissionWorkerService,
+   * preserving immutable stay dates, cross-process delivery leases, and UNKNOWN safety.
+   */
+  async dispatchQueuedInitialDeclaration(params: {
+    hotelId: string;
+    occupantId: string;
+    declarationKind: "VIETNAMESE" | "FOREIGN";
+    dateNormalizationPolicy: BcaDateNormalizationPolicy;
+    requireAutoSubmitEnabled: boolean;
+  }): Promise<{
+    outcome: KbttSubmitOutcome;
+    declarationId: string | null;
+    outboundPayload: unknown[] | null;
+  }> {
+    const occupant = await this.repository.findOccupant(params.hotelId, params.occupantId);
+    if (!occupant) {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: "OCCUPANT_NOT_FOUND",
+          message: "Không tìm thấy thông tin khách lưu trú trong khách sạn.",
+        },
+        declarationId: null,
+        outboundPayload: null,
+      };
+    }
+
+    if (
+      occupant.stay.checkedOutAt ||
+      !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status)
+    ) {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: "STAY_ALREADY_CHECKED_OUT",
+          message:
+            "Lượt lưu trú đã trả phòng trước khi hoàn tất gửi khai báo ban đầu; cần đối soát thủ công.",
+        },
+        declarationId: null,
+        outboundPayload: null,
+      };
+    }
+
+    const existing = await this.repository.findLatestDeclaration(params.hotelId, params.occupantId);
+    if (existing?.status === "SUBMITTED") {
+      return {
+        outcome: { outcome: "SUCCESS", code: "200", message: "Hồ sơ đã được gửi trước đó." },
+        declarationId: existing.id,
+        outboundPayload: Array.isArray(existing.submittedPayloadJson)
+          ? (existing.submittedPayloadJson as unknown[])
+          : null,
+      };
+    }
+    if (existing?.status === "UNKNOWN") {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: "RECONCILIATION_REQUIRED",
+          message:
+            "Lần gửi trước chưa xác định kết quả trên cổng BCA; cần đối soát trước khi gửi lại.",
+        },
+        declarationId: existing.id,
+        outboundPayload: Array.isArray(existing.submittedPayloadJson)
+          ? (existing.submittedPayloadJson as unknown[])
+          : null,
+      };
+    }
+
+    const kind = existing?.declarationKind ?? occupant.citizenshipKind ?? params.declarationKind;
+    const draft = this.withOccupantDefaults(
+      kind,
+      (existing?.draftPayloadJson ?? {}) as Record<string, unknown>,
+      occupant,
+    );
+    const now = new Date();
+    const stayArrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
+    const outboundDraft = this.applyOutboundDatePolicy(
+      kind,
+      draft,
+      now,
+      params.dateNormalizationPolicy,
+    );
+    const schema = kind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
+    const validated = schema.safeParse(outboundDraft);
+    const dateCheck = validateKbttSubmissionDates(
+      kind,
+      (validated.success ? validated.data : outboundDraft) as Record<string, unknown>,
+      now,
+      {
+        enforceArrivalWindow: true,
+        authoritativeArrivalYmd:
+          params.dateNormalizationPolicy === "STRICT_WINDOW" ? stayArrivalYmd : null,
+      },
+    );
+
+    if (!validated.success || !dateCheck.valid) {
+      const errorMsg = formatCombinedValidationIssues(
+        !validated.success ? validated.error.issues : [],
+        !dateCheck.valid ? dateCheck.issues : [],
+      );
+      const code = dateCheck.outOfWindow ? "OUT_OF_DATE_WINDOW" : "LOCAL_VALIDATION";
+      const fp = createHash("sha256").update(JSON.stringify([outboundDraft])).digest("hex");
+      const savedDecl = existing
+        ? await this.repository.updateDeclaration({
+            id: existing.id,
+            hotelId: params.hotelId,
+            expectedVersion: existing.version,
+            data: {
+              status: "FAILED",
+              claimToken: null,
+              draftPayloadJson: this.compactDraft(kind, draft, occupant),
+              submittedPayloadFingerprint: fp,
+              providerCode: code,
+              providerMessage: errorMsg,
+              submittedAt: null,
+            },
+          })
+        : await this.repository.createDeclaration({
+            hotelId: params.hotelId,
+            stayId: occupant.stayId,
+            occupantId: occupant.id,
+            declarationKind: kind,
+            status: "FAILED",
+            draftPayloadJson: this.compactDraft(kind, draft, occupant),
+            submittedPayloadFingerprint: fp,
+            providerCode: code,
+            providerMessage: errorMsg,
+          });
+      return {
+        outcome: { outcome: "BUSINESS_REJECTION", code, message: errorMsg },
+        declarationId: savedDecl.id,
+        outboundPayload: [outboundDraft],
+      };
+    }
+
+    const identityNumber =
+      "soGiayTo" in validated.data ? validated.data.soGiayTo : validated.data.soHoChieu;
+    const conflict = await this.repository.findActiveSubmittedOccupantByIdentity(
+      params.hotelId,
+      identityNumber,
+      occupant.id,
+    );
+    if (conflict) {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: "KBTT_ACTIVE_IDENTITY_CONFLICT",
+          message: `Số giấy tờ này đã có hồ sơ gửi BCA đang lưu trú tại phòng ${conflict.stay.room.roomNumber}. Checkout hồ sơ cũ trước khi gửi khách này.`,
+        },
+        declarationId: existing?.id ?? null,
+        outboundPayload: [validated.data],
+      };
+    }
+
+    const connection = await this.repository.find(params.hotelId);
+    if (!connection || connection.status !== "CONNECTED") {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: connection ? "KBTT_TEMP_DISCONNECTED" : "KBTT_NOT_CONFIGURED",
+          message: "Kết nối Cổng BCA chưa sẵn sàng; hồ sơ sẽ được tự động thử lại.",
+        },
+        declarationId: existing?.id ?? null,
+        outboundPayload: [validated.data],
+      };
+    }
+    if (params.requireAutoSubmitEnabled && !connection.autoSubmitEnabled) {
+      return {
+        outcome: {
+          outcome: "BUSINESS_REJECTION",
+          code: "DELIVERY_PAUSED",
+          message: "Luồng gửi BCA tự động đang tạm dừng.",
+        },
+        declarationId: existing?.id ?? null,
+        outboundPayload: [validated.data],
+      };
+    }
+
+    const wirePayload = [validated.data];
+    const fingerprint = createHash("sha256").update(JSON.stringify(wirePayload)).digest("hex");
+
+    // Cross-process per-facility lease when staySync does not already hold it.
+    let leaseToken: string | null = null;
+    if (!this.staySync?.enabled() && this.stayRepository) {
+      leaseToken = await this.stayRepository.acquire(connection.csltId);
+      if (!leaseToken) {
+        return {
+          outcome: {
+            outcome: "BUSINESS_REJECTION",
+            code: "DELIVERY_BUSY",
+            message: "Đang có tiến trình khác gửi hồ sơ cho cơ sở này; tự động thử lại sau.",
+          },
+          declarationId: existing?.id ?? null,
+          outboundPayload: wirePayload,
+        };
+      }
+    }
+
+    try {
+      let session: KbttSession;
+      try {
+        session = await this.serialize(`session:${params.hotelId}`, () =>
+          this.getOrRefreshSession(params.hotelId, connection),
+        );
+      } catch (error) {
+        const issue = stableKbttError(error);
+        return {
+          outcome: {
+            outcome: "BUSINESS_REJECTION",
+            code: issue.code,
+            message: issue.message,
+          },
+          declarationId: existing?.id ?? null,
+          outboundPayload: wirePayload,
+        };
+      }
+
+      const baselineCiphertext = connection.ciphertext;
+      const prepared = existing
+        ? await this.repository.updateDeclaration({
+            id: existing.id,
+            hotelId: params.hotelId,
+            expectedVersion: existing.version,
+            data: { draftPayloadJson: this.compactDraft(kind, draft, occupant) },
+          })
+        : await this.repository.createDeclaration({
+            hotelId: params.hotelId,
+            stayId: occupant.stayId,
+            occupantId: occupant.id,
+            declarationKind: kind,
+            status: "READY",
+            draftPayloadJson: this.compactDraft(kind, draft, occupant),
+          });
+
+      const claimToken = randomUUID();
+      const claimed = await this.repository.updateDeclaration({
+        id: prepared.id,
+        hotelId: params.hotelId,
+        expectedVersion: prepared.version,
+        data: {
+          status: "UNKNOWN",
+          providerCode: null,
+          providerMessage: null,
+          providerResponseJson: Prisma.JsonNull,
+          submittedAt: null,
+          submittedPayloadJson: wirePayload as Prisma.InputJsonValue,
+          submittedPayloadFingerprint: fingerprint,
+          submittedCsltId: session.CsltId,
+          submittedConnectionCiphertext: baselineCiphertext,
+          claimToken,
+          attemptedAt: new Date(),
+        },
+      });
+
+      const outcome = await this.sendInitialDeclaration(
+        params.hotelId,
+        claimed.id,
+        kind,
+        wirePayload,
+        session.AccessToken,
+        session.CsltId,
+        params.requireAutoSubmitEnabled,
+        baselineCiphertext,
+      );
+
+      if (outcome.outcome === "SUCCESS") {
+        await this.persistDeclarationSubmitted(
+          params.hotelId,
+          claimed,
+          wirePayload,
+          fingerprint,
+          outcome,
+          session.CsltId,
+          baselineCiphertext,
+        );
+      } else if (outcome.outcome === "BUSINESS_REJECTION") {
+        await this.persistDeclarationFailed(
+          params.hotelId,
+          claimed,
+          fingerprint,
+          outcome,
+          baselineCiphertext,
+        );
+      } else {
+        await this.persistDeclarationUnknown(
+          params.hotelId,
+          claimed,
+          fingerprint,
+          outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.",
+        );
+      }
+
+      return { outcome, declarationId: claimed.id, outboundPayload: wirePayload };
+    } finally {
+      if (leaseToken && this.stayRepository) {
+        await this.stayRepository.release(connection.csltId, leaseToken).catch(() => null);
+      }
+    }
+  }
 
   async processStayLifecycleEvents() {
     await this.staySync?.run(
@@ -3008,8 +3438,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     return this.getOrRefreshSession(hotelId, connection, false);
   }
 
-  async submit(userId: string, roleId: string, hotelId: string, occupantId: string) {
-    await this.access.assertHotelAccess(userId, roleId, hotelId);
+  async submit(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    occupantId: string,
+    options?: { bypassDailyLimit?: boolean },
+  ) {
+    const hotel = await this.access.assertHotelAccess(userId, roleId, hotelId);
     const scope = (await this.access.resolveRoomScope?.(userId, roleId, hotelId)) ?? {
       hotel: {} as any,
       allowedRoomId: null,
@@ -3021,7 +3457,129 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         throw new NotFoundException("Khách lưu trú không tồn tại trong khách sạn này.");
       }
       this.access.assertRoomAccess?.(scope, occupant.stay?.roomId);
-      return this.beginInitialDelivery(hotelId, occupantId, occupant);
+
+      let queueRef: {
+        id: string;
+        tenantId: string;
+        hotelId: string;
+        claimToken: string;
+        attemptCount: number;
+        maxAttempts: number;
+        config: EffectiveBcaSubmissionConfig;
+        actorUserId?: string | null;
+      } | null = null;
+      let policy: BcaDateNormalizationPolicy = this.bcaSubmission
+        ? "STRICT_WINDOW"
+        : "CLAMP_OUTBOUND_TO_WINDOW";
+
+      if (this.bcaSubmission) {
+        const tenantId =
+          (hotel as { tenantId?: string })?.tenantId ??
+          (await this.bcaSubmission.findHotelScope(hotelId))?.tenantId;
+        if (tenantId) {
+          const config = await this.bcaSubmission.getEffectiveConfig(tenantId, hotelId);
+          policy = config.dateNormalizationPolicy;
+          const existingDecl = await this.repository.findLatestDeclaration(hotelId, occupantId);
+          const kind = existingDecl?.declarationKind ?? occupant.citizenshipKind ?? "VIETNAMESE";
+          const draft = this.withOccupantDefaults(
+            kind,
+            (existingDecl?.draftPayloadJson ?? {}) as Record<string, unknown>,
+            occupant,
+          );
+          const matchedException = await this.findMatchedApprovedCccdException(
+            tenantId,
+            kind,
+            draft,
+            occupant.identityNumber,
+          );
+          if (matchedException) {
+            await this.bcaSubmission.enqueueStayOccupant({
+              tenantId,
+              hotelId,
+              sourceStayId: occupant.stayId,
+              occupantId: occupant.id,
+              declarationId: existingDecl?.id ?? null,
+              declarationKind: kind,
+              originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
+              originalCheckOutAt: occupant.stay.plannedCheckOutAt,
+              revision: existingDecl?.revision ?? 1,
+              maxAttempts: config.maxRetryAttempts,
+              actorUserId: userId,
+              initialStatus: "SKIPPED_EXEMPT",
+              warningCode: "CCCD_EXEMPT_APPROVED",
+              warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedException.maskedCccd}): ${matchedException.reason}`,
+              exceptionId: matchedException.id,
+            });
+            throw new ConflictException({
+              code: "KBTT_CCCD_EXEMPT",
+              message: `Số CCCD (${matchedException.maskedCccd}) đang nằm trong danh sách miễn khai báo BCA đã được phê duyệt. Thu hồi ngoại lệ trước nếu cần gửi thủ công.`,
+            });
+          }
+
+          const { item } = await this.bcaSubmission.enqueueStayOccupant({
+            tenantId,
+            hotelId,
+            sourceStayId: occupant.stayId,
+            occupantId: occupant.id,
+            declarationId: existingDecl?.id ?? null,
+            declarationKind: kind,
+            originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
+            originalCheckOutAt: occupant.stay.plannedCheckOutAt,
+            revision: existingDecl?.revision ?? 1,
+            maxAttempts: config.maxRetryAttempts,
+            actorUserId: userId,
+          });
+
+          const reservation = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
+            tenantId,
+            hotelId,
+            dailyLimit: config.dailySubmissionLimit,
+            bypassDailyLimit: options?.bypassDailyLimit === true,
+            queueItemId: item.id,
+            actorUserId: userId,
+          });
+          if (!reservation.allowed) {
+            throw new ConflictException({
+              code: "KBTT_DAILY_LIMIT_REACHED",
+              message: `Đã đạt giới hạn ${reservation.dailyLimit} hồ sơ gửi BCA hôm nay (${reservation.usedToday}/${reservation.dailyLimit}). Hồ sơ đã được giữ trong hàng đợi FIFO cho ngày tiếp theo.`,
+            });
+          }
+          if (reservation.claimToken) {
+            queueRef = {
+              id: item.id,
+              tenantId,
+              hotelId,
+              claimToken: reservation.claimToken,
+              attemptCount: item.attemptCount + 1,
+              maxAttempts: item.maxAttempts,
+              config,
+              actorUserId: userId,
+            };
+          }
+        }
+      }
+
+      try {
+        return await this.beginInitialDelivery(hotelId, occupantId, occupant, {
+          dateNormalizationPolicy: policy,
+          queueRef,
+        });
+      } catch (error) {
+        if (queueRef) {
+          const message =
+            error instanceof Error ? error.message : "Hồ sơ chưa hợp lệ để gửi lên BCA.";
+          const errCode =
+            (error as { response?: { code?: string }; code?: string })?.response?.code ??
+            (error as { code?: string })?.code ??
+            "LOCAL_VALIDATION";
+          await this.settleQueueItemWithOutcome(queueRef, null, null, {
+            outcome: "BUSINESS_REJECTION",
+            code: String(errCode),
+            message,
+          }).catch(() => null);
+        }
+        throw error;
+      }
     });
   }
 
@@ -3094,13 +3652,31 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     hotelId: string,
     occupantId: string,
     occupant: NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>,
+    options?: {
+      dateNormalizationPolicy?: BcaDateNormalizationPolicy;
+      queueRef?: {
+        id: string;
+        tenantId: string;
+        hotelId: string;
+        claimToken: string;
+        attemptCount: number;
+        maxAttempts: number;
+        config: EffectiveBcaSubmissionConfig;
+        actorUserId?: string | null;
+      } | null;
+    },
   ) {
     const latest = await this.repository.findLatestDeclaration(hotelId, occupantId);
     if (latest?.status === "UNKNOWN" && this.isDeclarationClaimActive(latest)) {
       return this.viewDeclaration(latest, occupant);
     }
     const { preparedDeclaration, declarationKind, payload } =
-      await this.prepareInitialDeclaration(hotelId, occupantId, occupant);
+      await this.prepareInitialDeclaration(
+        hotelId,
+        occupantId,
+        occupant,
+        options?.dateNormalizationPolicy ?? "CLAMP_OUTBOUND_TO_WINDOW",
+      );
     const fingerprint = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
     const connection = await this.repository.find(hotelId);
     if (!connection) {
@@ -3110,6 +3686,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           providerMessage: "Khách sạn chưa cấu hình kết nối BCA.",
           submittedAt: null, submittedPayloadFingerprint: fingerprint, claimToken: null },
       });
+      if (options?.queueRef) {
+        await this.settleQueueItemWithOutcome(options.queueRef, failed.id, payload, {
+          outcome: "BUSINESS_REJECTION",
+          code: "KBTT_NOT_CONFIGURED",
+          message: "Khách sạn chưa cấu hình kết nối BCA.",
+        }).catch(() => null);
+      }
       return this.viewDeclaration(failed, occupant);
     }
     const claimToken = randomUUID();
@@ -3124,8 +3707,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         claimToken,
         attemptedAt },
     });
+    const queueRef = options?.queueRef ?? null;
     const delivery = this.serialize(`delivery:${connection.csltId}`, () =>
-      this.deliverInitialDeclaration(hotelId, claimed, declarationKind, payload, fingerprint))
+      this.deliverInitialDeclaration(hotelId, claimed, declarationKind, payload, fingerprint, queueRef))
       .catch(async () => {
         try {
           const current = await this.repository.findLatestDeclaration(hotelId, occupantId);
@@ -3135,6 +3719,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               data: { status: "UNKNOWN", claimToken: null, providerCode: "INTERRUPTED_DELIVERY",
                 providerMessage: "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp.", submittedAt: null },
             });
+          }
+          if (queueRef) {
+            await this.settleQueueItemWithOutcome(queueRef, claimed.id, payload, {
+              outcome: "AMBIGUOUS",
+              code: "INTERRUPTED_DELIVERY",
+              message: "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp.",
+            }).catch(() => null);
           }
         } catch {
           // The persisted UNKNOWN record already fences an unresolved delivery.
@@ -3152,31 +3743,45 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     kind: "VIETNAMESE" | "FOREIGN",
     payload: unknown[],
     fingerprint: string,
+    queueRef?: {
+      id: string;
+      tenantId: string;
+      hotelId: string;
+      claimToken: string;
+      attemptCount: number;
+      maxAttempts: number;
+      config: EffectiveBcaSubmissionConfig;
+      actorUserId?: string | null;
+    } | null,
   ): Promise<void> {
     const attemptCiphertext =
       ((declaration as any).submittedConnectionCiphertext as string | null | undefined) ?? undefined;
     const connection = await this.repository.find(hotelId);
     if (!connection) {
-      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, {
+      const notConfigured: KbttSubmitOutcome = {
         outcome: "BUSINESS_REJECTION", code: "KBTT_NOT_CONFIGURED", message: "Khách sạn chưa cấu hình kết nối BCA.",
-      }, attemptCiphertext);
+      };
+      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, notConfigured, attemptCiphertext);
+      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, notConfigured).catch(() => null);
       return;
     }
     if (
       (attemptCiphertext && connection.ciphertext !== attemptCiphertext) ||
       (declaration.submittedCsltId && connection.csltId !== declaration.submittedCsltId)
     ) {
+      const scopeChanged: KbttSubmitOutcome = {
+        outcome: "BUSINESS_REJECTION",
+        code: "CONNECTION_SCOPE_CHANGED",
+        message: "Kết nối BCA đã thay đổi; hệ thống sẽ tự gửi lại theo kết nối mới.",
+      };
       await this.persistDeclarationFailed(
         hotelId,
         declaration,
         fingerprint,
-        {
-          outcome: "BUSINESS_REJECTION",
-          code: "CONNECTION_SCOPE_CHANGED",
-          message: "Kết nối BCA đã thay đổi; hệ thống sẽ tự gửi lại theo kết nối mới.",
-        },
+        scopeChanged,
         attemptCiphertext ?? connection.ciphertext,
       );
+      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, scopeChanged).catch(() => null);
       return;
     }
     let session: KbttSession;
@@ -3184,9 +3789,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       session = await this.serialize(`session:${hotelId}`, () => this.getOrRefreshSession(hotelId, connection));
     } catch (error) {
       const issue = stableKbttError(error);
-      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, {
+      const authErr: KbttSubmitOutcome = {
         outcome: "BUSINESS_REJECTION", code: issue.code, message: issue.message,
-      }, attemptCiphertext ?? connection.ciphertext);
+      };
+      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, authErr, attemptCiphertext ?? connection.ciphertext);
+      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, authErr).catch(() => null);
       if (!issue.authenticationFailed && connection.autoSubmitEnabled) {
         await this.scheduleEligibleSameDayCatchUp(hotelId).catch(() => null);
       }
@@ -3233,12 +3840,16 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           submittedAt: null },
       });
     }
+    if (queueRef) {
+      await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, outcome).catch(() => null);
+    }
   }
 
   private async prepareInitialDeclaration(
     hotelId: string,
     occupantId: string,
     occupant: NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>,
+    dateNormalizationPolicy: BcaDateNormalizationPolicy = "CLAMP_OUTBOUND_TO_WINDOW",
   ) {
     if (occupant.stay.checkedOutAt ||
         !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status)) {
@@ -3267,18 +3878,35 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       (declaration?.draftPayloadJson ?? {}) as Record<string, unknown>,
       occupant,
     );
+    const now = new Date();
+    const candidateOutbound = this.applyOutboundDatePolicy(
+      declarationKind,
+      draft,
+      now,
+      dateNormalizationPolicy,
+    );
     const parsed =
       declarationKind === "VIETNAMESE"
-        ? kbttVietnameseReadySchema.safeParse(normalizeKbttSubmissionDates(declarationKind, draft, new Date()))
-        : kbttForeignReadySchema.safeParse(normalizeKbttSubmissionDates(declarationKind, draft, new Date()));
+        ? kbttVietnameseReadySchema.safeParse(candidateOutbound)
+        : kbttForeignReadySchema.safeParse(candidateOutbound);
     if (!parsed.success) {
       throw new BadRequestException({
         code: "KBTT_PAYLOAD_INVALID",
         message: formatValidationIssues(parsed.error.issues),
       });
     }
-    const wirePayload = normalizeKbttSubmissionDates(declarationKind, parsed.data, new Date());
-    const dateCheck = validateKbttSubmissionDates(declarationKind, wirePayload, new Date(), { enforceArrivalWindow: true });
+    const wirePayload = this.applyOutboundDatePolicy(
+      declarationKind,
+      parsed.data,
+      now,
+      dateNormalizationPolicy,
+    );
+    const stayArrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
+    const dateCheck = validateKbttSubmissionDates(declarationKind, wirePayload, now, {
+      enforceArrivalWindow: true,
+      authoritativeArrivalYmd:
+        dateNormalizationPolicy === "STRICT_WINDOW" ? stayArrivalYmd : null,
+    });
     if (!dateCheck.valid) {
       throw new BadRequestException({
         code: dateCheck.outOfWindow ? "OUT_OF_DATE_WINDOW" : "KBTT_PAYLOAD_INVALID",
@@ -4008,6 +4636,17 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       }
 
       const baselineCiphertext = connection.ciphertext;
+      const tenantIdForRun =
+        (connection as { hotel?: { tenantId?: string } }).hotel?.tenantId ??
+        (this.bcaSubmission ? (await this.bcaSubmission.findHotelScope(hotelId))?.tenantId : undefined);
+      const effectiveBcaConfig =
+        !isDryRun && this.bcaSubmission && tenantIdForRun
+          ? await this.bcaSubmission.getEffectiveConfig(tenantIdForRun, hotelId)
+          : null;
+      const runDatePolicy: BcaDateNormalizationPolicy = effectiveBcaConfig
+        ? effectiveBcaConfig.dateNormalizationPolicy
+        : "CLAMP_OUTBOUND_TO_WINDOW";
+      let dailyQuotaExhausted = false;
       let session: KbttSession | null = null;
       let hasUnknownReconciliationBacklog = false;
       if (!isDryRun) {
@@ -4145,7 +4784,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               selectionContext,
               cutoffInstant,
             ),
-          );
+          )
+          .sort((a, b) => {
+            const aTime = this.getOccupantArrivalInstant(a.occupant)?.getTime() ?? 0;
+            const bTime = this.getOccupantArrivalInstant(b.occupant)?.getTime() ?? 0;
+            if (aTime !== bTime) return aTime - bTime;
+            return a.occupant.id.localeCompare(b.occupant.id);
+          });
 
         const remainingNeeded = MAX_BATCH_ELIGIBLE - totalEligibleCount;
         const candidatesToTake = candidates.slice(0, remainingNeeded);
@@ -4213,18 +4858,63 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             decl.declarationKind === "VIETNAMESE"
               ? kbttVietnameseReadySchema
               : kbttForeignReadySchema;
-          const validated = schema.safeParse(normalizeKbttSubmissionDates(decl.declarationKind, (draft ?? {}) as Record<string, unknown>, selectionContext));
+          const outboundDraft = this.applyOutboundDatePolicy(
+            decl.declarationKind,
+            (draft ?? {}) as Record<string, unknown>,
+            selectionContext,
+            runDatePolicy,
+          );
+          const validated = schema.safeParse(outboundDraft);
           const arrivalYmd = occupant
             ? this.getOccupantArrivalVietnamYmd(occupant, (draft ?? {}) as Record<string, unknown>)
             : typeof (draft as any)?.ngayDenCsltStr === "string"
               ? (draft as any).ngayDenCsltStr.slice(0, 10)
               : null;
+          if (!isDryRun && effectiveBcaConfig && this.bcaSubmission && occupant) {
+            const matchedEx = await this.findMatchedApprovedCccdException(
+              effectiveBcaConfig.tenantId,
+              decl.declarationKind,
+              (draft ?? {}) as Record<string, unknown>,
+              occupant.identityNumber,
+            );
+            if (matchedEx) {
+              await this.bcaSubmission.enqueueStayOccupant({
+                tenantId: effectiveBcaConfig.tenantId,
+                hotelId,
+                sourceStayId: decl.stayId,
+                occupantId: decl.occupantId,
+                declarationId: decl.id.startsWith("pending:") ? null : decl.id,
+                declarationKind: decl.declarationKind,
+                originalCheckInAt:
+                  this.getOccupantArrivalInstant(occupant) ?? new Date(),
+                originalCheckOutAt:
+                  (occupant as { plannedCheckOutAt?: Date; stay?: { plannedCheckOutAt?: Date } })
+                    .plannedCheckOutAt ??
+                  (occupant as { stay?: { plannedCheckOutAt?: Date } }).stay?.plannedCheckOutAt ??
+                  new Date(),
+                revision: decl.revision ?? 1,
+                maxAttempts: effectiveBcaConfig.maxRetryAttempts,
+                initialStatus: "SKIPPED_EXEMPT",
+                warningCode: "CCCD_EXEMPT_APPROVED",
+                warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedEx.maskedCccd}): ${matchedEx.reason}`,
+                exceptionId: matchedEx.id,
+              });
+              continue;
+            }
+          }
           const dateCheck = validateKbttSubmissionDates(
             decl.declarationKind,
-            normalizeKbttSubmissionDates(decl.declarationKind, (validated.success ? validated.data : (draft ?? {})) as Record<string, unknown>, selectionContext),
+            this.applyOutboundDatePolicy(
+              decl.declarationKind,
+              (validated.success ? validated.data : (draft ?? {})) as Record<string, unknown>,
+              selectionContext,
+              runDatePolicy,
+            ),
             selectionContext,
             {
               enforceArrivalWindow: true,
+              authoritativeArrivalYmd:
+                runDatePolicy === "STRICT_WINDOW" ? arrivalYmd : null,
             },
           );
           if (!validated.success || !dateCheck.valid) {
@@ -4292,7 +4982,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             });
           }
 
-          const payload = [normalizeKbttSubmissionDates(decl.declarationKind, validated.data, new Date())];
+          const payload = [
+            this.applyOutboundDatePolicy(
+              decl.declarationKind,
+              validated.data,
+              new Date(),
+              runDatePolicy,
+            ),
+          ];
           const fingerprint = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
           validItems.push({
             declaration: submitDeclaration,
@@ -4388,6 +5085,60 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             validationFailureCount++;
             continue;
           }
+          let sweepQueueRef: {
+            id: string;
+            tenantId: string;
+            hotelId: string;
+            claimToken: string;
+            attemptCount: number;
+            maxAttempts: number;
+            config: EffectiveBcaSubmissionConfig;
+          } | null = null;
+          if (effectiveBcaConfig && this.bcaSubmission) {
+            const occRow = occupantById.get(item.declaration.occupantId);
+            const origIn =
+              (occRow ? this.getOccupantArrivalInstant(occRow) : null) ?? new Date();
+            const origOut =
+              (occRow as { plannedCheckOutAt?: Date; stay?: { plannedCheckOutAt?: Date } } | undefined)
+                ?.plannedCheckOutAt ??
+              (occRow as { stay?: { plannedCheckOutAt?: Date } } | undefined)?.stay
+                ?.plannedCheckOutAt ??
+              origIn;
+            const { item: qItem } = await this.bcaSubmission.enqueueStayOccupant({
+              tenantId: effectiveBcaConfig.tenantId,
+              hotelId,
+              sourceStayId: item.declaration.stayId,
+              occupantId: item.declaration.occupantId,
+              declarationId: item.declaration.id,
+              declarationKind: item.declaration.declarationKind,
+              originalCheckInAt: origIn,
+              originalCheckOutAt: origOut,
+              revision: item.declaration.revision ?? 1,
+              maxAttempts: effectiveBcaConfig.maxRetryAttempts,
+            });
+            const reserved = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
+              tenantId: effectiveBcaConfig.tenantId,
+              hotelId,
+              dailyLimit: effectiveBcaConfig.dailySubmissionLimit,
+              queueItemId: qItem.id,
+            });
+            if (!reserved.allowed) {
+              dailyQuotaExhausted = true;
+              continue;
+            }
+            if (reserved.claimToken) {
+              sweepQueueRef = {
+                id: qItem.id,
+                tenantId: effectiveBcaConfig.tenantId,
+                hotelId,
+                claimToken: reserved.claimToken,
+                attemptCount: qItem.attemptCount + 1,
+                maxAttempts: qItem.maxAttempts,
+                config: effectiveBcaConfig,
+              };
+            }
+          }
+
           let claimedDeclaration: KbttGuestDeclaration;
           const claimToken = randomUUID();
           const attemptedAt = new Date();
@@ -4401,6 +5152,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                 attemptedAt },
             });
           } catch {
+            if (sweepQueueRef) {
+              await this.settleQueueItemWithOutcome(sweepQueueRef, item.declaration.id, item.payload, {
+                outcome: "BUSINESS_REJECTION",
+                code: "DELIVERY_BUSY",
+                message: "Hồ sơ đang được xử lý bởi tiến trình khác.",
+              }).catch(() => null);
+            }
             continue; // Another writer owns the current declaration version.
           }
           const outcome = await this.sendInitialDeclaration(
@@ -4429,6 +5187,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               id: claimedDeclaration.id, hotelId, expectedVersion: claimedDeclaration.version,
               data: { status: "FAILED", claimToken: null, providerCode: "DELIVERY_PAUSED", providerMessage: "Luồng gửi BCA đang tạm dừng." },
             });
+            if (sweepQueueRef) {
+              await this.settleQueueItemWithOutcome(sweepQueueRef, claimedDeclaration.id, item.payload, outcome).catch(() => null);
+            }
             deliveryPaused = true;
             break;
           } else if (outcome.outcome === "BUSINESS_REJECTION") {
@@ -4447,6 +5208,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             await this.persistDeclarationUnknown(hotelId, claimedDeclaration, item.fingerprint,
               outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.");
             transientExhaustedCount++;
+          }
+          if (sweepQueueRef) {
+            await this.settleQueueItemWithOutcome(sweepQueueRef, claimedDeclaration.id, item.payload, outcome).catch(() => null);
           }
         }
         if (leaseFenced || deliveryPaused) break;
@@ -4533,7 +5297,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
       let continuationScheduled = false;
       let nextContinuationAt: string | null = null;
-      if (hasBacklog && !isManualDelayed && !deliveryPaused) {
+      if (hasBacklog && !isManualDelayed && !deliveryPaused && !dailyQuotaExhausted) {
         const continuationMinutes = Number(
           process.env.KBTT_AUTO_SUBMIT_CONTINUATION_MINUTES ||
             (process.env.NODE_ENV === "test" ? 30 : 1),
@@ -4781,6 +5545,17 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         }
       }
 
+      const checkInScope = this.bcaSubmission
+        ? await this.bcaSubmission.findHotelScope(hotelId)
+        : null;
+      const checkInConfig =
+        this.bcaSubmission && checkInScope
+          ? await this.bcaSubmission.getEffectiveConfig(checkInScope.tenantId, hotelId)
+          : null;
+      const checkInPolicy: BcaDateNormalizationPolicy = checkInConfig
+        ? checkInConfig.dateNormalizationPolicy
+        : "CLAMP_OUTBOUND_TO_WINDOW";
+
       for (const occupant of occupants) {
         const existingDecl = declByOccupant.get(occupant.id);
         const isForeign =
@@ -4814,16 +5589,56 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             continue;
           }
 
+          if (checkInConfig && this.bcaSubmission) {
+            const matchedEx = await this.findMatchedApprovedCccdException(
+              checkInConfig.tenantId,
+              citizenshipKind,
+              draft,
+              occupant.identityNumber,
+            );
+            if (matchedEx) {
+              await this.bcaSubmission.enqueueStayOccupant({
+                tenantId: checkInConfig.tenantId,
+                hotelId,
+                sourceStayId: stayId,
+                occupantId: occupant.id,
+                declarationId: existingDecl?.id ?? null,
+                declarationKind: citizenshipKind,
+                originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
+                originalCheckOutAt: occupant.stay.plannedCheckOutAt,
+                revision: existingDecl?.revision ?? 1,
+                maxAttempts: checkInConfig.maxRetryAttempts,
+                initialStatus: "SKIPPED_EXEMPT",
+                warningCode: "CCCD_EXEMPT_APPROVED",
+                warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedEx.maskedCccd}): ${matchedEx.reason}`,
+                exceptionId: matchedEx.id,
+              });
+              continue;
+            }
+          }
+
           const schema =
             citizenshipKind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
-          const validated = schema.safeParse(normalizeKbttSubmissionDates(citizenshipKind, draft, new Date()));
+          const outboundCandidate = this.applyOutboundDatePolicy(
+            citizenshipKind,
+            draft,
+            new Date(),
+            checkInPolicy,
+          );
+          const validated = schema.safeParse(outboundCandidate);
           const arrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
           const dateCheck = validateKbttSubmissionDates(
             citizenshipKind,
-            normalizeKbttSubmissionDates(citizenshipKind, (validated.success ? validated.data : draft) as Record<string, unknown>, new Date()),
+            this.applyOutboundDatePolicy(
+              citizenshipKind,
+              (validated.success ? validated.data : draft) as Record<string, unknown>,
+              new Date(),
+              checkInPolicy,
+            ),
             new Date(),
             {
               enforceArrivalWindow: true,
+              authoritativeArrivalYmd: checkInPolicy === "STRICT_WINDOW" ? arrivalYmd : null,
             },
           );
 
@@ -4872,8 +5687,56 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             continue;
           }
 
+          let checkInQueueRef: {
+            id: string;
+            tenantId: string;
+            hotelId: string;
+            claimToken: string;
+            attemptCount: number;
+            maxAttempts: number;
+            config: EffectiveBcaSubmissionConfig;
+          } | null = null;
+          if (checkInConfig && this.bcaSubmission) {
+            const { item: qItem } = await this.bcaSubmission.enqueueStayOccupant({
+              tenantId: checkInConfig.tenantId,
+              hotelId,
+              sourceStayId: stayId,
+              occupantId: occupant.id,
+              declarationId: existingDecl?.id ?? null,
+              declarationKind: citizenshipKind,
+              originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
+              originalCheckOutAt: occupant.stay.plannedCheckOutAt,
+              revision: existingDecl?.revision ?? 1,
+              maxAttempts: checkInConfig.maxRetryAttempts,
+            });
+            const reserved = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
+              tenantId: checkInConfig.tenantId,
+              hotelId,
+              dailyLimit: checkInConfig.dailySubmissionLimit,
+              queueItemId: qItem.id,
+            });
+            if (!reserved.allowed) {
+              // Deferred cleanly in persistent FIFO queue until next eligible day/window.
+              continue;
+            }
+            if (reserved.claimToken) {
+              checkInQueueRef = {
+                id: qItem.id,
+                tenantId: checkInConfig.tenantId,
+                hotelId,
+                claimToken: reserved.claimToken,
+                attemptCount: qItem.attemptCount + 1,
+                maxAttempts: qItem.maxAttempts,
+                config: checkInConfig,
+              };
+            }
+          }
+
           await this.serialize(`initial:${hotelId}`, async () => {
-            await this.beginInitialDelivery(hotelId, occupant.id, occupant);
+            await this.beginInitialDelivery(hotelId, occupant.id, occupant, {
+              dateNormalizationPolicy: checkInPolicy,
+              queueRef: checkInQueueRef,
+            });
           });
         } catch (deliveryError: any) {
           try {

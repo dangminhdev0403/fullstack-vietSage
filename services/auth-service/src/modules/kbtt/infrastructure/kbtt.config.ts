@@ -18,6 +18,10 @@ const configSchema = z
     KBTT_CREDENTIAL_ENCRYPTION_KEY: base64
       .refine((value) => Buffer.from(value, "base64").length === 32)
       .optional(),
+    KBTT_CCCD_HMAC_KEY: base64
+      .refine((value) => Buffer.from(value, "base64").length === 32)
+      .optional(),
+    KBTT_CCCD_HMAC_KEY_VERSION: z.coerce.number().int().min(1).max(1000).optional(),
   })
   .refine((config) => {
     const values = [

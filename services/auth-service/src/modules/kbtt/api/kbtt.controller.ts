@@ -9,6 +9,7 @@ import {
   Header,
   HttpCode,
   Param,
+  Patch,
   Optional,
   ServiceUnavailableException,
   Post,
@@ -35,6 +36,20 @@ import {
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import type { RequestWithRequiredUser } from "../../../shared/security/request-with-authenticated-user";
 import { KbttService } from "../application/kbtt.service";
+import { BcaSubmissionConfigService } from "../application/bca-submission-config.service";
+import {
+  bcaRecordIdParamSchema,
+  bcaSubmissionConfigOpenApiSchema,
+  bcaSubmissionStatisticsOpenApiSchema,
+  createBcaCccdExceptionSchema,
+  listBcaCccdExceptionsQuerySchema,
+  listBcaSubmissionsQuerySchema,
+  patchBcaSubmissionConfigSchema,
+  reconcileBcaSubmissionBodySchema,
+  retryBcaSubmissionBodySchema,
+  revokeBcaCccdExceptionSchema,
+  updateBcaCccdExceptionApprovalSchema,
+} from "../domain/schemas/bca-submission-config.schema";
 import {
   hotelIdParamSchema,
   kbttAutoSubmitConfigSchema,
@@ -123,7 +138,11 @@ const connectionSchema = successEnvelopeSchema(
 })
 @Controller("hotels/:hotelId/kbtt")
 export class KbttController {
-  constructor(private readonly service: KbttService, @Optional() private readonly reconciliation?: KbttReconciliationService) {}
+  constructor(
+    private readonly service: KbttService,
+    @Optional() private readonly reconciliation?: KbttReconciliationService,
+    @Optional() private readonly bcaConfig?: BcaSubmissionConfigService,
+  ) {}
 
   @Get("connection")
   @Header("Cache-Control", "no-store")
@@ -322,12 +341,20 @@ export class KbttController {
     @Req() request: RequestWithRequiredUser,
     @Param("hotelId") hotelId: string,
     @Param("occupantId") occupantId: string,
+    @Body() body?: unknown,
   ) {
+    const bypassDailyLimit =
+      Boolean(
+        body &&
+          typeof body === "object" &&
+          (body as Record<string, unknown>).bypassDailyLimit === true,
+      );
     return this.service.submit(
       request.user.userId,
       request.user.roleId,
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(occupantIdParamSchema, occupantId),
+      bypassDailyLimit ? { bypassDailyLimit: true } : undefined,
     );
   }
 
@@ -658,6 +685,280 @@ export class KbttController {
       request.user.userId,
       request.user.roleId,
       parseWithZod(hotelIdParamSchema, hotelId),
+    );
+  }
+
+  @Get("submission-config")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.manage"])
+  @ApiOperation({ summary: "Get tenant-scoped BCA submission configuration and daily usage" })
+  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công") })
+  getSubmissionConfig(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    return this.bcaConfig.getConfig(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+    );
+  }
+
+  @Patch("submission-config")
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
+  @Header("Cache-Control", "no-store")
+  @RequirePermission("hotel.kbtt.manage")
+  @ApiOperation({ summary: "Update tenant-scoped BCA submission configuration" })
+  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công") })
+  patchSubmissionConfig(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const patch = parseWithZod(patchBcaSubmissionConfigSchema, body);
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.patchConfig(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      patch,
+      traceId,
+    );
+  }
+
+  @Get("submissions")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.declarations.view", "hotel.kbtt.manage"])
+  @ApiOperation({ summary: "List tenant-scoped persistent BCA submission queue and history" })
+  @ApiQuery({ name: "page", required: false, type: Number, minimum: 1 })
+  @ApiQuery({ name: "limit", required: false, type: Number, minimum: 1, maximum: 100 })
+  @ApiQuery({
+    name: "status",
+    required: false,
+    enum: ["PENDING", "PROCESSING", "SUCCESS", "FAILED", "RETRY_WAIT", "MANUAL_REVIEW", "SKIPPED_EXEMPT"],
+  })
+  @ApiQuery({ name: "warningCode", required: false, type: String })
+  @ApiQuery({ name: "expiredOnly", required: false, enum: ["true", "false"] })
+  @ApiQuery({ name: "fromDate", required: false, type: String, format: "date" })
+  @ApiQuery({ name: "toDate", required: false, type: String, format: "date" })
+  @ApiQuery({ name: "q", required: false, type: String })
+  listSubmissions(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query?: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const parsed = parseWithZod(listBcaSubmissionsQuerySchema, query ?? {});
+    return this.bcaConfig.listSubmissions(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parsed,
+    );
+  }
+
+  @Get("submissions/statistics")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.declarations.view", "hotel.kbtt.manage"])
+  @ApiOperation({ summary: "Get daily usage, backlog counts, warnings, and worker statistics" })
+  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionStatisticsOpenApiSchema, 200, "Thành công") })
+  getSubmissionStatistics(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    return this.bcaConfig.getStatistics(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+    );
+  }
+
+  @Get("submissions/:id")
+  @Header("Cache-Control", "no-store")
+  @ApiParam({ name: "id", type: String })
+  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.declarations.view", "hotel.kbtt.manage"])
+  @ApiOperation({ summary: "Get detailed BCA submission queue record with audit log timeline" })
+  getSubmissionDetail(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Param("id") id: string,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    return this.bcaConfig.getSubmissionDetail(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bcaRecordIdParamSchema, id),
+    );
+  }
+
+  @Post("submissions/:id/retry")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  @ApiParam({ name: "id", type: String })
+  @RequirePermission(["hotel.kbtt.manage", "hotel.kbtt.declarations.manage"])
+  @ApiOperation({ summary: "Re-queue or immediately retry an eligible BCA submission record" })
+  retrySubmission(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Param("id") id: string,
+    @Body() body?: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const input = parseWithZod(retryBcaSubmissionBodySchema, body ?? {});
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.retrySubmission(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bcaRecordIdParamSchema, id),
+      input,
+      traceId,
+    );
+  }
+
+  @Post("submissions/:id/reconcile")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  @ApiParam({ name: "id", type: String })
+  @RequirePermission(["hotel.kbtt.manage", "hotel.kbtt.declarations.manage"])
+  @ApiOperation({ summary: "Manually reconcile an expired or ambiguous BCA submission record" })
+  reconcileSubmission(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const input = parseWithZod(reconcileBcaSubmissionBodySchema, body);
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.reconcileSubmission(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bcaRecordIdParamSchema, id),
+      input,
+      traceId,
+    );
+  }
+
+  @Get("cccd-exceptions")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.manage"])
+  @ApiOperation({ summary: "List tenant-scoped HMAC-hashed CCCD exemption records (masked only)" })
+  @ApiQuery({ name: "page", required: false, type: Number, minimum: 1 })
+  @ApiQuery({ name: "limit", required: false, type: Number, minimum: 1, maximum: 100 })
+  @ApiQuery({
+    name: "approvalStatus",
+    required: false,
+    enum: ["PENDING_APPROVAL", "APPROVED", "REJECTED", "REVOKED"],
+  })
+  listCccdExceptions(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query?: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const parsed = parseWithZod(listBcaCccdExceptionsQuerySchema, query ?? {});
+    return this.bcaConfig.listCccdExceptions(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parsed,
+    );
+  }
+
+  @Post("cccd-exceptions")
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
+  @Header("Cache-Control", "no-store")
+  @RequirePermission("hotel.kbtt.manage")
+  @ApiOperation({ summary: "Create an auditable, keyed-HMAC CCCD exemption record" })
+  createCccdException(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const input = parseWithZod(createBcaCccdExceptionSchema, body);
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.createCccdException(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      input,
+      traceId,
+    );
+  }
+
+  @Patch("cccd-exceptions/:id/approval")
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
+  @Header("Cache-Control", "no-store")
+  @ApiParam({ name: "id", type: String })
+  @RequirePermission("hotel.kbtt.manage")
+  @ApiOperation({ summary: "Approve or reject a pending CCCD exemption record" })
+  updateCccdExceptionApproval(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const input = parseWithZod(updateBcaCccdExceptionApprovalSchema, body);
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.updateCccdExceptionApproval(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bcaRecordIdParamSchema, id),
+      input,
+      traceId,
+    );
+  }
+
+  @Delete("cccd-exceptions/:id")
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
+  @Header("Cache-Control", "no-store")
+  @ApiParam({ name: "id", type: String })
+  @RequirePermission("hotel.kbtt.manage")
+  @ApiOperation({ summary: "Soft-revoke a CCCD exemption record while preserving audit history" })
+  revokeCccdException(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Param("id") id: string,
+    @Body() body?: unknown,
+  ) {
+    if (!this.bcaConfig) {
+      throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
+    }
+    const input = parseWithZod(revokeBcaCccdExceptionSchema, body ?? {});
+    const traceId = (request as unknown as { requestId?: string }).requestId;
+    return this.bcaConfig.revokeCccdException(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bcaRecordIdParamSchema, id),
+      input,
+      traceId,
     );
   }
 

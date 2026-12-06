@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, Optional } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import {
   formatLocalDateTime,
@@ -9,6 +9,7 @@ import {
 import { KBTT_DAILY_SCHEDULE_SLOTS } from "../domain/schemas/kbtt.schema";
 import { KbttService } from "./kbtt.service";
 import { KbttRepository } from "../infrastructure/kbtt.repository";
+import { BcaSubmissionWorkerService } from "./bca-submission-worker.service";
 
 export function scheduledVietnamDate(now: Date, hhmm: string): Date {
   const dateStr = toYmd(now, VIETNAM_TIME_ZONE);
@@ -25,6 +26,7 @@ export class KbttAutoSubmitSchedulerService {
   constructor(
     private readonly kbttService: KbttService,
     private readonly repository: KbttRepository,
+    @Optional() private readonly bcaWorker?: BcaSubmissionWorkerService,
   ) {}
 
   @Cron("* * * * *", {
@@ -39,6 +41,7 @@ export class KbttAutoSubmitSchedulerService {
       // Independent from arrival scans: departed stays still have pending TS work.
       await this.kbttService.processStayLifecycleEvents();
       await this.kbttService.runDueCooldownHealthProbes?.(now);
+      await this.bcaWorker?.tick(now);
 
       const isDailySlot = FIXED_DAILY_SLOTS.has(currentHHmm);
       const dueHotels = isDailySlot

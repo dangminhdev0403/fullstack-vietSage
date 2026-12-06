@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { getKbttConnectionStatusInfo, useKbttConnection } from "../hooks/use-kbtt-connection";
 import { KbttAutoSubmitSection } from "./kbtt-auto-submit-section";
+import { KbttSubmissionConfigTab } from "./kbtt-submission-config-tab";
 import { connectionErrorText, errorText, formatDateTime } from "./kbtt-connection-format";
+import { useKbttPreferencesStore } from "../store/kbtt-preferences-store";
 import {
   kbttCredentialsSchema,
   type KbttConnection,
@@ -20,6 +22,8 @@ export function KbttConnectionPage({
   canManageAutoSubmit?: boolean;
 }) {
   const { connection, busy, connect, check, disconnect } = useKbttConnection(hotelId);
+  const activeTab = useKbttPreferencesStore((state) => state.settingsSubTab);
+  const setActiveTab = useKbttPreferencesStore((state) => state.setSettingsSubTab);
   const [usernameEdit, setUsernameEdit] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -141,6 +145,41 @@ export function KbttConnectionPage({
         <h1 id="kbtt-title" className="text-balance text-xl font-bold text-[#0f6756]">Cổng dịch vụ công Bộ Công an</h1>
         {statusBadge}
       </header>
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2" role="tablist" aria-label="Phân mục cài đặt BCA">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "connection"}
+          onClick={() => setActiveTab("connection")}
+          className={`min-h-10 whitespace-nowrap rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            activeTab === "connection"
+              ? "bg-[#0f6756] text-white shadow-xs"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          Kết nối tài khoản
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "config"}
+          onClick={() => setActiveTab("config")}
+          className={`min-h-10 whitespace-nowrap rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
+            activeTab === "config"
+              ? "bg-[#0f6756] text-white shadow-xs"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+        >
+          Cấu hình gửi BCA
+        </button>
+      </div>
+      {activeTab === "config" ? (
+        <KbttSubmissionConfigTab
+          hotelId={hotelId}
+          canManage={canManage}
+          isConnected={isConnected}
+        />
+      ) : (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs" aria-busy={connection.isFetching || busy}>
         {connection.isPending ? (
           <p className="text-pretty text-base text-slate-600" role="status">Đang tải thông tin kết nối…</p>
@@ -248,6 +287,7 @@ export function KbttConnectionPage({
           </div>
         ) : null}
       </div>
+      )}
     </section>
   );
 }

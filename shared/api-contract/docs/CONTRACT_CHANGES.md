@@ -1,3 +1,14 @@
+## 2026-12-06 — Tenant-scoped BCA Submission Configuration (`Cấu hình gửi BCA`)
+
+- Added hotel/tenant-scoped endpoints under `/hotels/{hotelId}/kbtt`:
+  - `GET / PATCH /hotels/{hotelId}/kbtt/submission-config`: read and configure per-tenant daily submission limit (`null` = unlimited default), FIFO backlog processing toggle, date normalization policy (`STRICT_WINDOW` default or `CLAMP_OUTBOUND_TO_WINDOW`), and worker bounds (`batchSize`, `maxConcurrency`, `rateLimitPerMinute`, `maxRetryAttempts`, `retryBaseDelaySeconds`, `retryMaxDelaySeconds`).
+  - `GET /hotels/{hotelId}/kbtt/submissions`, `GET /hotels/{hotelId}/kbtt/submissions/statistics`, `GET /hotels/{hotelId}/kbtt/submissions/{id}`: inspect persistent submission queue (`PENDING`, `PROCESSING`, `SUCCESS`, `FAILED`, `RETRY_WAIT`, `MANUAL_REVIEW`, `SKIPPED_EXEMPT`), immutable `originalCheckInAt`/`originalCheckOutAt`, daily quota usage (`Asia/Ho_Chi_Minh`), expired-window warnings, and append-only audit logs.
+  - `POST /hotels/{hotelId}/kbtt/submissions/{id}/retry` and `POST /hotels/{hotelId}/kbtt/submissions/{id}/reconcile`: retry eligible failures (requiring explicit confirmation for ambiguous `RECONCILIATION_REQUIRED` items; optional audited `bypassDailyLimit`) or manually reconcile expired/ambiguous records (`MARK_SUBMITTED` | `DISMISS`).
+  - `GET / POST /hotels/{hotelId}/kbtt/cccd-exceptions`, `PATCH /hotels/{hotelId}/kbtt/cccd-exceptions/{id}/approval`, `DELETE /hotels/{hotelId}/kbtt/cccd-exceptions/{id}`: manage tenant-isolated, keyed HMAC-SHA256 CCCD exemptions (masked display only; no plaintext storage; `DELETE` soft-revokes to `REVOKED` to preserve audit history).
+- Extended `POST /hotels/{hotelId}/kbtt/declarations/{occupantId}/submit` with optional `{ bypassDailyLimit?: boolean }` request body while preserving zero-body compatibility.
+- Applied additive Prisma migration `20261206090000_add_bca_submission_config` (`bca_submission_configs`, `bca_submission_queues`, `bca_cccd_exceptions`, `bca_submission_audit_logs`).
+- Synchronized `shared/api-contract/openapi/v1/openapi.json`, `openapi.yaml`, and `frontends/front-end-vietsage/src/generated/openapi/v1.ts` (381 paths verified).
+
 ## 2026-11-30 — Xem ảnh lượt đếm trên Trạm lễ tân
 
 - `POST /camera-inventory/sync` trả thêm `photoContexts` để xác nhận quyền sở hữu camera của trạm và cung cấp tên phòng hiện tại. Trạm cũ vẫn đọc được phản hồi `success`.

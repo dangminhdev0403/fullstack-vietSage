@@ -3971,6 +3971,34 @@
         ]
       }
     },
+    "/auth/scanner/account/restore/preview": {
+      "post": {
+        "operationId": "ScannerAuthController_previewRestore",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
+    "/auth/scanner/account/restore/consent": {
+      "post": {
+        "operationId": "ScannerAuthController_grantRestoreConsent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "scanner-auth"
+        ]
+      }
+    },
     "/auth/scanner/account/restore": {
       "post": {
         "operationId": "ScannerAuthController_restore",
@@ -5940,6 +5968,105 @@
         ]
       }
     },
+    "/hotels/{hotelId}/stay-departures": {
+      "get": {
+        "operationId": "HotelRoomsController_listDepartures",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "due_today",
+                "overdue",
+                "checked_out"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trang khách trả phòng theo phạm vi được phép"
+          }
+        },
+        "tags": [
+          "hotel-rooms"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/stay-departures/{stayId}/room": {
+      "get": {
+        "operationId": "HotelRoomsController_getDepartureRoom",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stayId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Phòng và lượt lưu trú trong phạm vi được phép"
+          }
+        },
+        "tags": [
+          "hotel-rooms"
+        ]
+      }
+    },
     "/hotels/{hotelId}/room-types": {
       "get": {
         "operationId": "HotelRoomsController_listRoomTypes",
@@ -6112,6 +6239,52 @@
             "name": "hotelId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "roomNumber",
+                "type",
+                "price"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "qrStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "INACTIVE",
+                "EXPIRED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "roomTypeId",
+            "required": false,
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -6350,6 +6523,162 @@
         "responses": {
           "200": {
             "description": "Đã xác nhận phòng sẵn sàng đón khách"
+          }
+        },
+        "tags": [
+          "hotel-rooms"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/rooms/{roomId}/blocks": {
+      "get": {
+        "operationId": "HotelRoomsController_listRoomBlocks",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách lịch khóa/bảo trì đang hiệu lực"
+          }
+        },
+        "tags": [
+          "hotel-rooms"
+        ]
+      },
+      "post": {
+        "operationId": "HotelRoomsController_createRoomBlock",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "BLOCKED",
+                      "MAINTENANCE",
+                      "OUT_OF_SERVICE"
+                    ]
+                  },
+                  "startDate": {
+                    "type": "string",
+                    "example": "2026-12-10"
+                  },
+                  "endDate": {
+                    "type": "string",
+                    "example": "2026-12-12"
+                  },
+                  "startAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Đã tạo lịch khóa/bảo trì phòng"
+          }
+        },
+        "tags": [
+          "hotel-rooms"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/rooms/{roomId}/blocks/{blockId}": {
+      "delete": {
+        "operationId": "HotelRoomsController_releaseRoomBlock",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roomId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "blockId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã gỡ lịch khóa/bảo trì phòng"
           }
         },
         "tags": [
@@ -6802,6 +7131,43 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "DISABLED",
+                "ALL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -6896,6 +7262,51 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "ACTIVE",
+                "DISABLED",
+                "ALL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
             }
           }
         ],
@@ -8939,6 +9350,370 @@
         ]
       }
     },
+    "/hotels/{hotelId}/reports/revenue-book/debt-carryover": {
+      "post": {
+        "operationId": "HotelRevenueBookController_deferDebt",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      },
+      "delete": {
+        "operationId": "HotelRevenueBookController_cancelDeferDebt",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger": {
+      "get": {
+        "operationId": "HotelInventoryLedgerController_getLedger",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/categories": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_createCategory",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/categories/{categoryId}": {
+      "patch": {
+        "operationId": "HotelInventoryLedgerController_updateCategory",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      },
+      "delete": {
+        "operationId": "HotelInventoryLedgerController_deleteCategory",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/items": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_createItem",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/items/{itemId}": {
+      "patch": {
+        "operationId": "HotelInventoryLedgerController_updateItem",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      },
+      "delete": {
+        "operationId": "HotelInventoryLedgerController_deleteItem",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "itemId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_createTransaction",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/batch": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_createBatchTransactions",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}": {
+      "patch": {
+        "operationId": "HotelInventoryLedgerController_updateTransaction",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "txId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/void": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_voidTransaction",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "txId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/opening-balance": {
+      "put": {
+        "operationId": "HotelInventoryLedgerController_upsertOpeningBalance",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
     "/hotels/{hotelId}/expenses": {
       "get": {
         "operationId": "HotelExpenseController_listExpenses",
@@ -8949,6 +9724,25 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           {
@@ -9069,6 +9863,18 @@
                         "to": {
                           "type": "string",
                           "format": "date"
+                        },
+                        "page": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
                         },
                         "summary": {
                           "type": "object",
@@ -10239,6 +11045,150 @@
         ]
       }
     },
+    "/hotels/{hotelId}/arrival-groups": {
+      "get": {
+        "operationId": "ReservationsController_listArrivalGroups",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "ready",
+                "partial",
+                "completed"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "page",
+                    "limit",
+                    "total",
+                    "items"
+                  ],
+                  "properties": {
+                    "page": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "groupCode",
+                          "leadGuestName",
+                          "totalRooms",
+                          "checkedInRooms",
+                          "arrivingRooms",
+                          "unassignedRoomCount",
+                          "earliestCheckInAt",
+                          "latestCheckOutAt"
+                        ],
+                        "properties": {
+                          "groupCode": {
+                            "type": "string"
+                          },
+                          "leadGuestName": {
+                            "type": "string"
+                          },
+                          "totalRooms": {
+                            "type": "integer"
+                          },
+                          "checkedInRooms": {
+                            "type": "integer"
+                          },
+                          "arrivingRooms": {
+                            "type": "integer"
+                          },
+                          "unassignedRoomCount": {
+                            "type": "integer"
+                          },
+                          "earliestCheckInAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "latestCheckOutAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotel-reservations"
+        ]
+      }
+    },
     "/hotels/{hotelId}/arrivals": {
       "get": {
         "operationId": "ReservationsController_listArrivals",
@@ -10273,6 +11223,19 @@
             "in": "query",
             "schema": {
               "type": "number"
+            }
+          },
+          {
+            "name": "arrivalStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "assigned",
+                "unassigned",
+                "checked_in"
+              ],
+              "type": "string"
             }
           },
           {
@@ -13832,6 +14795,100 @@
             }
           },
           {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "includeSummary",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "roomNumber",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "roomId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stayId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folioId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "groupId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exactStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "OPEN",
+                "CHECKOUT_PENDING",
+                "CLOSED",
+                "VOID"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "status",
             "required": false,
             "in": "query",
@@ -14027,6 +15084,37 @@
         "responses": {
           "200": {
             "description": "Invoice đã phát hành"
+          }
+        },
+        "tags": [
+          "billing-folios"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/folios/{folioId}/checkout/refund": {
+      "post": {
+        "operationId": "FolioController_refundAtCheckout",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "folioId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Đã ghi nhận khoản trả lại khách"
           }
         },
         "tags": [
@@ -14370,6 +15458,78 @@
             "name": "hotelId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "groupCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reservationId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "stayId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeCollections",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "debtorType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
             "schema": {
               "type": "string"
             }
@@ -15718,6 +16878,34 @@
             }
           },
           {
+            "name": "sortDirection",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "room",
+                "guest",
+                "service",
+                "priority",
+                "status",
+                "created"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "priority",
             "required": false,
             "in": "query",
@@ -16644,6 +17832,43 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "eventOccupancy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "CHECKED_IN",
+                "NOT_CHECKED_IN",
+                "AREA"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -17262,6 +18487,111 @@
           }
         ],
         "summary": "Trạm lễ tân xác thực và tiêu thụ vé xem ảnh sự kiện camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/camera-events/photo": {
+      "post": {
+        "operationId": "CameraController_uploadEventPhoto",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "workstation": []
+          }
+        ],
+        "summary": "Trạm lễ tân đẩy ảnh sự kiện camera để gửi về Telegram",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/camera/telegram-route": {
+      "get": {
+        "operationId": "CameraController_getTelegramRoute",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lấy cấu hình Telegram nhận ảnh sự kiện camera",
+        "tags": [
+          "camera"
+        ]
+      },
+      "put": {
+        "operationId": "CameraController_upsertTelegramRoute",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lưu cấu hình Telegram nhận ảnh sự kiện camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/camera/telegram-route/test": {
+      "post": {
+        "operationId": "CameraController_testTelegramRoute",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Gửi tin nhắn kiểm tra tới nhóm Telegram camera",
         "tags": [
           "camera"
         ]
@@ -18029,6 +19359,27 @@
       }
     },
     "/admin/marketplace/service-tenants/{tenantId}": {
+      "get": {
+        "operationId": "MarketplaceAdminController_serviceTenantDetail",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "MarketplaceAdmin"
+        ]
+      },
       "patch": {
         "operationId": "MarketplaceAdminController_updateServiceTenant",
         "parameters": [
@@ -18194,7 +19545,32 @@
     "/service-portal/orders": {
       "get": {
         "operationId": "ServicePortalController_orderList",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -18296,7 +19672,24 @@
     "/service-portal/settlements": {
       "get": {
         "operationId": "ServicePortalController_settlements",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -18685,6 +20078,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
           }
         ],
         "responses": {
@@ -18854,6 +20271,22 @@
             "in": "path",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
             }
           }
         ],
@@ -19313,6 +20746,78 @@
       },
       "get": {
         "operationId": "LocalMateAdminController_listGuides",
+        "parameters": [
+          {
+            "name": "summary",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PENDING",
+                "QUALIFIED",
+                "SUSPENDED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "position",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "localmate-admin"
+        ]
+      }
+    },
+    "/localmate-admin/guide-directory/stats": {
+      "get": {
+        "operationId": "LocalMateAdminController_getGuideDirectoryStats",
         "parameters": [],
         "responses": {
           "200": {
@@ -19749,6 +21254,111 @@
       },
       "delete": {
         "operationId": "LocalMateAdminController_deleteTour",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "localmate-admin"
+        ]
+      }
+    },
+    "/localmate-admin/knowledge/tour-directory": {
+      "get": {
+        "operationId": "LocalMateAdminController_listAdminTours",
+        "parameters": [
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "LOCAL",
+                "REGIONAL_DAYTRIP",
+                "INTERPROVINCIAL"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "duration",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provinceCodes",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "localmate-admin"
+        ]
+      }
+    },
+    "/localmate-admin/knowledge/tour-directory/stats": {
+      "get": {
+        "operationId": "LocalMateAdminController_getTourDirectoryStats",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "localmate-admin"
+        ]
+      }
+    },
+    "/localmate-admin/knowledge/tour-directory/{id}": {
+      "get": {
+        "operationId": "LocalMateAdminController_getTourById",
         "parameters": [
           {
             "name": "id",
@@ -21130,6 +22740,19 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "summary",
+            "required": false,
+            "in": "query",
+            "description": "Omit declaration drafts from the returned list",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
               "type": "string"
             }
           },
@@ -22566,6 +24189,1063 @@
         ]
       }
     },
+    "/hotels/{hotelId}/kbtt/submission-config": {
+      "get": {
+        "operationId": "KbttController_getSubmissionConfig",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tenantId",
+                        "hotelId",
+                        "dailySubmissionLimit",
+                        "isUnlimited",
+                        "backlogProcessingEnabled",
+                        "dateNormalizationPolicy",
+                        "batchSize",
+                        "maxConcurrency",
+                        "rateLimitPerMinute",
+                        "maxRetryAttempts",
+                        "retryBaseDelaySeconds",
+                        "retryMaxDelaySeconds",
+                        "timezone",
+                        "autoSubmitEnabled",
+                        "connectionStatus",
+                        "updatedAt",
+                        "usageToday"
+                      ],
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "hotelId": {
+                          "type": "string"
+                        },
+                        "dailySubmissionLimit": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 1
+                        },
+                        "isUnlimited": {
+                          "type": "boolean"
+                        },
+                        "backlogProcessingEnabled": {
+                          "type": "boolean"
+                        },
+                        "dateNormalizationPolicy": {
+                          "type": "string",
+                          "enum": [
+                            "STRICT_WINDOW",
+                            "CLAMP_OUTBOUND_TO_WINDOW"
+                          ]
+                        },
+                        "batchSize": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        },
+                        "maxConcurrency": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "rateLimitPerMinute": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "maxRetryAttempts": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10
+                        },
+                        "retryBaseDelaySeconds": {
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 3600
+                        },
+                        "retryMaxDelaySeconds": {
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 86400
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "autoSubmitEnabled": {
+                          "type": "boolean"
+                        },
+                        "connectionStatus": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "usageToday": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "dayYmd",
+                            "submittedCount",
+                            "inFlightCount",
+                            "dailyLimit",
+                            "remainingCount"
+                          ],
+                          "properties": {
+                            "dayYmd": {
+                              "type": "string"
+                            },
+                            "submittedCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "inFlightCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "dailyLimit": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "remainingCount": {
+                              "type": "integer",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get tenant-scoped BCA submission configuration and daily usage",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      },
+      "patch": {
+        "operationId": "KbttController_patchSubmissionConfig",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tenantId",
+                        "hotelId",
+                        "dailySubmissionLimit",
+                        "isUnlimited",
+                        "backlogProcessingEnabled",
+                        "dateNormalizationPolicy",
+                        "batchSize",
+                        "maxConcurrency",
+                        "rateLimitPerMinute",
+                        "maxRetryAttempts",
+                        "retryBaseDelaySeconds",
+                        "retryMaxDelaySeconds",
+                        "timezone",
+                        "autoSubmitEnabled",
+                        "connectionStatus",
+                        "updatedAt",
+                        "usageToday"
+                      ],
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "hotelId": {
+                          "type": "string"
+                        },
+                        "dailySubmissionLimit": {
+                          "type": "integer",
+                          "nullable": true,
+                          "minimum": 1
+                        },
+                        "isUnlimited": {
+                          "type": "boolean"
+                        },
+                        "backlogProcessingEnabled": {
+                          "type": "boolean"
+                        },
+                        "dateNormalizationPolicy": {
+                          "type": "string",
+                          "enum": [
+                            "STRICT_WINDOW",
+                            "CLAMP_OUTBOUND_TO_WINDOW"
+                          ]
+                        },
+                        "batchSize": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        },
+                        "maxConcurrency": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 5
+                        },
+                        "rateLimitPerMinute": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 120
+                        },
+                        "maxRetryAttempts": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10
+                        },
+                        "retryBaseDelaySeconds": {
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 3600
+                        },
+                        "retryMaxDelaySeconds": {
+                          "type": "integer",
+                          "minimum": 5,
+                          "maximum": 86400
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "autoSubmitEnabled": {
+                          "type": "boolean"
+                        },
+                        "connectionStatus": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "usageToday": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "dayYmd",
+                            "submittedCount",
+                            "inFlightCount",
+                            "dailyLimit",
+                            "remainingCount"
+                          ],
+                          "properties": {
+                            "dayYmd": {
+                              "type": "string"
+                            },
+                            "submittedCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "inFlightCount": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "dailyLimit": {
+                              "type": "integer",
+                              "nullable": true
+                            },
+                            "remainingCount": {
+                              "type": "integer",
+                              "nullable": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update tenant-scoped BCA submission configuration",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/submissions": {
+      "get": {
+        "operationId": "KbttController_listSubmissions",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "toDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fromDate",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "expiredOnly",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "warningCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PENDING",
+                "PROCESSING",
+                "SUCCESS",
+                "FAILED",
+                "RETRY_WAIT",
+                "MANUAL_REVIEW",
+                "SKIPPED_EXEMPT"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List tenant-scoped persistent BCA submission queue and history",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/submissions/statistics": {
+      "get": {
+        "operationId": "KbttController_getSubmissionStatistics",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "tenantId",
+                        "hotelId",
+                        "dayYmd",
+                        "timezone",
+                        "dailyLimit",
+                        "isUnlimited",
+                        "usedToday",
+                        "inFlightToday",
+                        "remainingToday",
+                        "quotaReached",
+                        "pendingCount",
+                        "retryWaitCount",
+                        "backlogCount",
+                        "processingCount",
+                        "successCount",
+                        "failedCount",
+                        "manualReviewCount",
+                        "skippedExemptCount",
+                        "expiredWindowCount",
+                        "activeApprovedExceptionsCount",
+                        "pendingExceptionsCount",
+                        "autoSubmitEnabled",
+                        "backlogProcessingEnabled",
+                        "connectionStatus",
+                        "nextRetryAt",
+                        "lastSubmittedAt"
+                      ],
+                      "properties": {
+                        "tenantId": {
+                          "type": "string"
+                        },
+                        "hotelId": {
+                          "type": "string"
+                        },
+                        "dayYmd": {
+                          "type": "string"
+                        },
+                        "timezone": {
+                          "type": "string"
+                        },
+                        "dailyLimit": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "isUnlimited": {
+                          "type": "boolean"
+                        },
+                        "usedToday": {
+                          "type": "integer"
+                        },
+                        "inFlightToday": {
+                          "type": "integer"
+                        },
+                        "remainingToday": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "quotaReached": {
+                          "type": "boolean"
+                        },
+                        "pendingCount": {
+                          "type": "integer"
+                        },
+                        "retryWaitCount": {
+                          "type": "integer"
+                        },
+                        "backlogCount": {
+                          "type": "integer"
+                        },
+                        "processingCount": {
+                          "type": "integer"
+                        },
+                        "successCount": {
+                          "type": "integer"
+                        },
+                        "failedCount": {
+                          "type": "integer"
+                        },
+                        "manualReviewCount": {
+                          "type": "integer"
+                        },
+                        "skippedExemptCount": {
+                          "type": "integer"
+                        },
+                        "expiredWindowCount": {
+                          "type": "integer"
+                        },
+                        "activeApprovedExceptionsCount": {
+                          "type": "integer"
+                        },
+                        "pendingExceptionsCount": {
+                          "type": "integer"
+                        },
+                        "autoSubmitEnabled": {
+                          "type": "boolean"
+                        },
+                        "backlogProcessingEnabled": {
+                          "type": "boolean"
+                        },
+                        "connectionStatus": {
+                          "type": "string"
+                        },
+                        "nextRetryAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "lastSubmittedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get daily usage, backlog counts, warnings, and worker statistics",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/submissions/{id}": {
+      "get": {
+        "operationId": "KbttController_getSubmissionDetail",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get detailed BCA submission queue record with audit log timeline",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/submissions/{id}/retry": {
+      "post": {
+        "operationId": "KbttController_retrySubmission",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Re-queue or immediately retry an eligible BCA submission record",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/submissions/{id}/reconcile": {
+      "post": {
+        "operationId": "KbttController_reconcileSubmission",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Manually reconcile an expired or ambiguous BCA submission record",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/cccd-exceptions": {
+      "get": {
+        "operationId": "KbttController_listCccdExceptions",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "approvalStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PENDING_APPROVAL",
+                "APPROVED",
+                "REJECTED",
+                "REVOKED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List tenant-scoped HMAC-hashed CCCD exemption records (masked only)",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      },
+      "post": {
+        "operationId": "KbttController_createCccdException",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an auditable, keyed-HMAC CCCD exemption record",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/cccd-exceptions/{id}/approval": {
+      "patch": {
+        "operationId": "KbttController_updateCccdExceptionApproval",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve or reject a pending CCCD exemption record",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/cccd-exceptions/{id}": {
+      "delete": {
+        "operationId": "KbttController_revokeCccdException",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Soft-revoke a CCCD exemption record while preserving audit history",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
     "/hotels/{hotelId}/kbtt/dev/reset-declarations": {
       "post": {
         "operationId": "KbttController_devResetDeclarations",
@@ -23910,6 +26590,183 @@
         "responses": {
           "200": {
             "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
+      "get": {
+        "operationId": "ChannelManagerController_listOtaBookings",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "TODAY_ARRIVALS",
+                "TODAY_DEPARTURES",
+                "UNASSIGNED",
+                "CONFIRMED",
+                "CHECKED_IN",
+                "CANCELLED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "channel",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Thành công"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "page",
+                        "limit",
+                        "total",
+                        "items",
+                        "channels",
+                        "stats"
+                      ],
+                      "properties": {
+                        "page": {
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        },
+                        "channels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "stats": {
+                          "type": "object",
+                          "required": [
+                            "total",
+                            "confirmed",
+                            "checkedIn",
+                            "cancelled",
+                            "arrivals",
+                            "departures",
+                            "unassigned",
+                            "revenue"
+                          ],
+                          "properties": {
+                            "total": {
+                              "type": "integer"
+                            },
+                            "confirmed": {
+                              "type": "integer"
+                            },
+                            "checkedIn": {
+                              "type": "integer"
+                            },
+                            "cancelled": {
+                              "type": "integer"
+                            },
+                            "arrivals": {
+                              "type": "integer"
+                            },
+                            "departures": {
+                              "type": "integer"
+                            },
+                            "unassigned": {
+                              "type": "integer"
+                            },
+                            "revenue": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "tags": [

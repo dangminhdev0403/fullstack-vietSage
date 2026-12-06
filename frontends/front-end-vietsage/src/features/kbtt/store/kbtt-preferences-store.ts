@@ -2,9 +2,13 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { safeStorage } from "@/core/storage/safe-storage";
 
+export type KbttSettingsSubTab = "connection" | "config";
+
 export type KbttPreferencesState = {
   pageSize: number;
   setPageSize: (pageSize: number) => void;
+  settingsSubTab: KbttSettingsSubTab;
+  setSettingsSubTab: (tab: KbttSettingsSubTab) => void;
 };
 
 const LEGACY_STORAGE_KEY = "vietsage_kbtt_page_size";
@@ -23,6 +27,10 @@ export const useKbttPreferencesStore = create<KbttPreferencesState>()(
       setPageSize: (size) => {
         const valid = VALID_PAGE_SIZES.includes(size) ? size : 20;
         set({ pageSize: valid });
+      },
+      settingsSubTab: "connection",
+      setSettingsSubTab: (tab) => {
+        set({ settingsSubTab: tab === "config" ? "config" : "connection" });
       },
     }),
     {
