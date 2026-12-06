@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { InventoryLedgerResponse } from "../types/inventory-ledger-contract.ts";
-import {
-  buildInventoryExportFilename,
-  buildS2dLedgerWorkbook,
-} from "./inventory-ledger-export.ts";
+import type { InventoryLedgerResponse } from "../types/inventory-ledger-contract";
+// @ts-expect-error Node strip-types requires explicit extensions.
+import { buildInventoryExportFilename, buildS2dLedgerWorkbook } from "./inventory-ledger-export.ts";
 
 function unzipEntries(bytes: Uint8Array): Map<string, string> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
