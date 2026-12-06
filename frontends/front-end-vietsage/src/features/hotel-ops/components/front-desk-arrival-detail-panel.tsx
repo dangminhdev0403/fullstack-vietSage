@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -92,6 +93,10 @@ export function FrontDeskArrivalDetailPanel({
   onCheckIn,
   triggerElementRef,
 }: FrontDeskArrivalDetailPanelProps) {
+  const pathname = usePathname();
+  const hotelBasePath = pathname?.startsWith("/owner/hotels/")
+    ? `/owner/hotels/${encodeURIComponent(hotelId)}`
+    : `/hotels/${encodeURIComponent(hotelId)}`;
   const queryClient = useQueryClient();
   const [settlementTarget, setSettlementTarget] = useState<{
     room: HotelRoomSummary;
@@ -1580,7 +1585,7 @@ export function FrontDeskArrivalDetailPanel({
           <footer className="border-t border-slate-200 px-6 py-4 bg-slate-50 shrink-0 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/hotels/${encodeURIComponent(hotelId)}/rooms?flow=arrivals&roomId=${encodeURIComponent(arrival.roomId || "")}`}
+                href={`${hotelBasePath}/rooms?flow=arrivals&roomId=${encodeURIComponent(arrival.roomId || "")}`}
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all hover:bg-slate-50 hover:text-slate-900 cursor-pointer whitespace-nowrap"
               >
                 <VsIcon name="grid_view" className="text-base text-slate-500" />

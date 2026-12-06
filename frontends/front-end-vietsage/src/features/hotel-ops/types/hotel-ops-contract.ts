@@ -87,6 +87,36 @@ export type HotelServiceItem = {
   translations?: ServiceCatalogTranslation[];
 };
 
+export type RoomBlockKind = "BLOCKED" | "MAINTENANCE" | "OUT_OF_SERVICE";
+
+export type HotelRoomBlock = {
+  id: string;
+  hotelId?: string;
+  roomId: string;
+  kind: RoomBlockKind;
+  startAt: string;
+  endAt: string;
+  startDate?: string;
+  endDate?: string;
+  reason?: string | null;
+  createdByUserId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type CreateRoomBlockInput = {
+  kind: RoomBlockKind;
+  startDate: string;
+  endDate: string;
+  reason?: string;
+};
+
+export type ReleaseRoomBlockResult = {
+  id: string;
+  roomId: string;
+  releasedAt: string;
+};
+
 export type HotelRoomSummary = {
   basePrice?: number | string | null;
   effectivePrice?: number | string | null;
@@ -122,6 +152,7 @@ export type HotelRoomSummary = {
   projectedStay?: HotelStaySummary | null;
   projectedReservation?: HotelReservationSummary | null;
   upcomingReservation?: HotelReservationSummary | null;
+  projectedBlock?: HotelRoomBlock | null;
   businessDate?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
@@ -829,7 +860,10 @@ export type RoomPlanBlock = {
   guestPhone?: string;
   sourceType?: string;
   id: string;
-  kind: "RESERVATION" | "STAY";
+  kind: "RESERVATION" | "STAY" | "ROOM_BLOCK";
+  roomBlockId?: string | null;
+  blockKind?: RoomBlockKind | null;
+  reason?: string | null;
   reservationId: string | null;
   guestStayId: string | null;
   reservationCode: string | null;

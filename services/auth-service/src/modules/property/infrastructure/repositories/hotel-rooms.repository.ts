@@ -14,10 +14,17 @@ import {
   HousekeepingTaskStatus,
   Prisma,
   ReservationStatus,
+  RoomBlockKind,
   RoomQRCodeStatus,
   RoomStatus,
 } from "@prisma/client";
-import { getDayBounds, resolveTimeZone, toYmd, todayYmd } from "../../../../common/time/vietnam-temporal";
+import {
+  getDayBounds,
+  plainDateAtTime,
+  resolveTimeZone,
+  toYmd,
+  todayYmd,
+} from "../../../../common/time/vietnam-temporal";
 import { countDistinctGuestDevicesByStay } from "../../../../shared/guest-device-identity";
 import { PrismaService } from "../../../../prisma/prisma.service";
 import { RequestRealtimeEmitter } from "../../../../request-realtime.emitter";
@@ -30,6 +37,7 @@ import {
   NON_SELLABLE_ROOM_STATUSES,
   activateRoomQr,
   assertRoomClearForCheckIn,
+  findOverlappingRoomBlock,
   findUsableRoomQr,
   lockHotelRoomForUpdate,
   runSerializableTransaction,
@@ -424,6 +432,7 @@ export class HotelRoomsRepository {
     physicalStatus: RoomStatus;
     hasActiveStay: boolean;
     hasReservation: boolean;
+    activeBlockKind?: RoomBlockKind | string | null;
     isViewingTodayOrPast: boolean;
   }): RoomStatus {
     if (input.hasActiveStay) {
@@ -434,6 +443,9 @@ export class HotelRoomsRepository {
     }
     if (input.hasReservation) {
       return RoomStatus.RESERVED;
+    }
+    if (input.activeBlockKind) {
+      return input.activeBlockKind as RoomStatus;
     }
     if (
       input.physicalStatus === RoomStatus.MAINTENANCE ||
@@ -532,6 +544,24 @@ export class HotelRoomsRepository {
         projectionOptions.businessDate,
         timezone,
       );
+      const dayCheckInBoundary = plainDateAtTime(
+        projectionOptions.businessDate,
+        "14:00:00",
+        timezone,
+      );
+      const occupiesBusinessDate = (row: {
+        plannedCheckInAt?: Date | string | null;
+        plannedCheckOutAt?: Date | string | null;
+      }) => {
+        if (!row.plannedCheckInAt || !row.plannedCheckOutAt) return true;
+        const checkIn = new Date(row.plannedCheckInAt);
+        const checkOut = new Date(row.plannedCheckOutAt);
+        return (
+          checkIn < dateEnd &&
+          checkOut > dateStart &&
+          (checkOut > dayCheckInBoundary || checkIn >= dateStart)
+        );
+      };
       const now = new Date();
       const isViewingToday = dateStart <= now && now < dateEnd;
       const isViewingTodayOrPast = dateStart <= now;
@@ -552,10 +582,21 @@ export class HotelRoomsRepository {
       }> = [];
       let allReservationRoomIdsForCounts = new Set<string>();
       let allReservedStayRoomIdsForCounts = new Set<string>();
+      const allBlockKindByRoomIdForCounts = new Map<string, RoomBlockKind | string>();
+      const hasRoomBlockFindMany =
+        typeof (this.prisma as any).roomBlock?.findMany === "function";
 
       if (filterStatus) {
-        const [scopedRooms, candidateRooms, allFloorsRes, allTypesRes, stayRows, resRows, resStayRows] =
-          await Promise.all([
+        const [
+          scopedRooms,
+          candidateRooms,
+          allFloorsRes,
+          allTypesRes,
+          stayRows,
+          resRows,
+          resStayRows,
+          blockRows,
+        ] = await Promise.all([
             this.prisma.room.findMany({
               where: scopedBaseWhere,
               select: { id: true, status: true, floor: true, type: true },
@@ -595,8 +636,12 @@ export class HotelRoomsRepository {
                 status: { in: ACTIVE_RESERVATION_STATUSES },
                 plannedCheckInAt: { lt: dateEnd },
                 plannedCheckOutAt: { gt: dateStart },
+                OR: [
+                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                  { plannedCheckInAt: { gte: dateStart } },
+                ],
               },
-              select: { roomId: true },
+              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
             }),
             this.prisma.guestStay.findMany({
               where: {
@@ -604,9 +649,29 @@ export class HotelRoomsRepository {
                 status: GuestStayStatus.RESERVED,
                 plannedCheckInAt: { lt: dateEnd },
                 plannedCheckOutAt: { gt: dateStart },
+                OR: [
+                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                  { plannedCheckInAt: { gte: dateStart } },
+                ],
               },
-              select: { roomId: true },
+              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
             }),
+            hasRoomBlockFindMany
+              ? this.prisma.roomBlock.findMany({
+                  where: {
+                    hotelId,
+                    releasedAt: null,
+                    startAt: { lt: dateEnd },
+                    endAt: { gt: dateStart },
+                    OR: [
+                      { endAt: { gt: dayCheckInBoundary } },
+                      { startAt: { gte: dateStart } },
+                    ],
+                  },
+                  select: { roomId: true, kind: true, startAt: true, endAt: true },
+                  orderBy: [{ startAt: "asc" }],
+                })
+              : Promise.resolve([]),
           ]);
 
         void allFloorsRes;
@@ -616,9 +681,22 @@ export class HotelRoomsRepository {
         allScopedRoomsForCounts = scopedRooms.map((r) => ({ id: r.id, status: r.status }));
         allOverlappingStaysForCounts = stayRows;
         allReservationRoomIdsForCounts = new Set(
-          resRows.map((r) => r.roomId).filter((id): id is string => Boolean(id)),
+          resRows
+            .filter(occupiesBusinessDate)
+            .map((r) => r.roomId)
+            .filter((id): id is string => Boolean(id)),
         );
-        allReservedStayRoomIdsForCounts = new Set(resStayRows.map((s) => s.roomId));
+        allReservedStayRoomIdsForCounts = new Set(
+          resStayRows.filter(occupiesBusinessDate).map((s) => s.roomId),
+        );
+        for (const b of blockRows) {
+          if (
+            occupiesBusinessDate({ plannedCheckInAt: b.startAt, plannedCheckOutAt: b.endAt }) &&
+            !allBlockKindByRoomIdForCounts.has(b.roomId)
+          ) {
+            allBlockKindByRoomIdForCounts.set(b.roomId, b.kind);
+          }
+        }
 
         const activeStayByRoom = new Map<string, (typeof stayRows)[number]>();
         for (const stay of stayRows) {
@@ -642,6 +720,7 @@ export class HotelRoomsRepository {
               physicalStatus: room.status,
               hasActiveStay,
               hasReservation,
+              activeBlockKind: allBlockKindByRoomIdForCounts.get(room.id) ?? null,
               isViewingTodayOrPast,
             });
             return this.matchesProjectedFilter({
@@ -692,7 +771,7 @@ export class HotelRoomsRepository {
         allTypes = allTypesRes;
 
         if (total > rows.length) {
-          const [scopedRooms, stayRows, resRows, resStayRows] = await Promise.all([
+          const [scopedRooms, stayRows, resRows, resStayRows, blockRows] = await Promise.all([
             this.prisma.room.findMany({
               where: scopedBaseWhere,
               select: { id: true, status: true },
@@ -723,8 +802,12 @@ export class HotelRoomsRepository {
                 status: { in: ACTIVE_RESERVATION_STATUSES },
                 plannedCheckInAt: { lt: dateEnd },
                 plannedCheckOutAt: { gt: dateStart },
+                OR: [
+                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                  { plannedCheckInAt: { gte: dateStart } },
+                ],
               },
-              select: { roomId: true },
+              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
             }),
             this.prisma.guestStay.findMany({
               where: {
@@ -732,16 +815,49 @@ export class HotelRoomsRepository {
                 status: GuestStayStatus.RESERVED,
                 plannedCheckInAt: { lt: dateEnd },
                 plannedCheckOutAt: { gt: dateStart },
+                OR: [
+                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                  { plannedCheckInAt: { gte: dateStart } },
+                ],
               },
-              select: { roomId: true },
+              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
             }),
+            hasRoomBlockFindMany
+              ? this.prisma.roomBlock.findMany({
+                  where: {
+                    hotelId,
+                    releasedAt: null,
+                    startAt: { lt: dateEnd },
+                    endAt: { gt: dateStart },
+                    OR: [
+                      { endAt: { gt: dayCheckInBoundary } },
+                      { startAt: { gte: dateStart } },
+                    ],
+                  },
+                  select: { roomId: true, kind: true, startAt: true, endAt: true },
+                  orderBy: [{ startAt: "asc" }],
+                })
+              : Promise.resolve([]),
           ]);
           allScopedRoomsForCounts = scopedRooms;
           allOverlappingStaysForCounts = stayRows;
           allReservationRoomIdsForCounts = new Set(
-            resRows.map((r) => r.roomId).filter((id): id is string => Boolean(id)),
+            resRows
+              .filter(occupiesBusinessDate)
+              .map((r) => r.roomId)
+              .filter((id): id is string => Boolean(id)),
           );
-          allReservedStayRoomIdsForCounts = new Set(resStayRows.map((s) => s.roomId));
+          allReservedStayRoomIdsForCounts = new Set(
+            resStayRows.filter(occupiesBusinessDate).map((s) => s.roomId),
+          );
+          for (const b of blockRows) {
+            if (
+              occupiesBusinessDate({ plannedCheckInAt: b.startAt, plannedCheckOutAt: b.endAt }) &&
+              !allBlockKindByRoomIdForCounts.has(b.roomId)
+            ) {
+              allBlockKindByRoomIdForCounts.set(b.roomId, b.kind);
+            }
+          }
         }
       }
 
@@ -750,7 +866,7 @@ export class HotelRoomsRepository {
       const items = await this.withActiveGuestDeviceCounts(this.prisma, rows);
       const roomIds = items.map((r) => r.id);
 
-      const [overlappingStays, reservations, reservedStays, upcomingList] =
+      const [overlappingStays, reservations, reservedStays, upcomingList, blocks] =
         roomIds.length > 0
           ? await Promise.all([
               this.prisma.guestStay.findMany({
@@ -799,6 +915,10 @@ export class HotelRoomsRepository {
                   status: { in: ACTIVE_RESERVATION_STATUSES },
                   plannedCheckInAt: { lt: dateEnd },
                   plannedCheckOutAt: { gt: dateStart },
+                  OR: [
+                    { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                    { plannedCheckInAt: { gte: dateStart } },
+                  ],
                 },
                 select: {
                   id: true,
@@ -828,6 +948,10 @@ export class HotelRoomsRepository {
                   status: GuestStayStatus.RESERVED,
                   plannedCheckInAt: { lt: dateEnd },
                   plannedCheckOutAt: { gt: dateStart },
+                  OR: [
+                    { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                    { plannedCheckInAt: { gte: dateStart } },
+                  ],
                 },
                 select: {
                   id: true,
@@ -888,8 +1012,36 @@ export class HotelRoomsRepository {
                     orderBy: [{ plannedCheckInAt: "asc" }, { createdAt: "desc" }, { id: "asc" }],
                   })
                 : Promise.resolve([]),
+              hasRoomBlockFindMany
+                ? this.prisma.roomBlock.findMany({
+                    where: {
+                      hotelId,
+                      roomId: { in: roomIds },
+                      releasedAt: null,
+                      startAt: { lt: dateEnd },
+                      endAt: { gt: dateStart },
+                      OR: [
+                        { endAt: { gt: dayCheckInBoundary } },
+                        { startAt: { gte: dateStart } },
+                      ],
+                    },
+                    select: {
+                      id: true,
+                      hotelId: true,
+                      roomId: true,
+                      kind: true,
+                      startAt: true,
+                      endAt: true,
+                      reason: true,
+                      createdByUserId: true,
+                      createdAt: true,
+                      updatedAt: true,
+                    },
+                    orderBy: [{ startAt: "asc" }],
+                  })
+                : Promise.resolve([]),
             ])
-          : [[], [], [], []];
+          : [[], [], [], [], []];
 
       const staysByRoomId = new Map<string, (typeof overlappingStays)[0]>();
       for (const stay of overlappingStays) {
@@ -907,19 +1059,33 @@ export class HotelRoomsRepository {
       const reservationsByRoomId = new Map<string, any>();
       const reservedStaysByRoomId = new Map<string, any>();
       for (const r of reservations) {
-        if (r.roomId && !reservationsByRoomId.has(r.roomId)) {
+        if (r.roomId && occupiesBusinessDate(r) && !reservationsByRoomId.has(r.roomId)) {
           reservationsByRoomId.set(r.roomId, r);
         }
       }
       for (const s of reservedStays) {
-        if (!reservedStaysByRoomId.has(s.roomId)) {
+        if (occupiesBusinessDate(s) && !reservedStaysByRoomId.has(s.roomId)) {
           reservedStaysByRoomId.set(s.roomId, s);
+        }
+      }
+
+      const blocksByRoomId = new Map<string, any>();
+      for (const b of blocks) {
+        if (
+          occupiesBusinessDate({ plannedCheckInAt: b.startAt, plannedCheckOutAt: b.endAt }) &&
+          !blocksByRoomId.has(b.roomId)
+        ) {
+          blocksByRoomId.set(b.roomId, b);
         }
       }
 
       const upcomingByRoomId = new Map<string, any>();
       for (const u of upcomingList) {
-        if (u.roomId && !upcomingByRoomId.has(u.roomId)) {
+        if (
+          u.roomId &&
+          (!u.plannedCheckInAt || new Date(u.plannedCheckInAt) >= dateStart) &&
+          !upcomingByRoomId.has(u.roomId)
+        ) {
           upcomingByRoomId.set(u.roomId, u);
         }
       }
@@ -928,6 +1094,7 @@ export class HotelRoomsRepository {
         const activeStay = staysByRoomId.get(item.id);
         const reservationForDate = reservationsByRoomId.get(item.id);
         const reservedStayForDate = reservedStaysByRoomId.get(item.id);
+        const activeBlock = blocksByRoomId.get(item.id) ?? null;
 
         if (activeStay) {
           item.projectedStay = activeStay;
@@ -950,10 +1117,13 @@ export class HotelRoomsRepository {
           };
         }
 
+        item.projectedBlock = activeBlock;
+
         const projectedStatus = this.classifyProjectedStatus({
           physicalStatus: item.status,
           hasActiveStay: Boolean(activeStay),
           hasReservation: Boolean(reservationForDate || reservedStayForDate),
+          activeBlockKind: activeBlock?.kind ?? null,
           isViewingTodayOrPast,
         });
 
@@ -985,7 +1155,8 @@ export class HotelRoomsRepository {
         } else if (
           (item.status === RoomStatus.MAINTENANCE ||
             item.status === RoomStatus.BLOCKED ||
-            item.status === RoomStatus.OUT_OF_SERVICE) &&
+            item.status === RoomStatus.OUT_OF_SERVICE ||
+            Boolean(activeBlock)) &&
           (projectedActiveStay || item.projectedReservation)
         ) {
           statusConflictCode = "NON_SELLABLE_OCCUPIED_CONFLICT";
@@ -1040,6 +1211,7 @@ export class HotelRoomsRepository {
               hasReservation:
                 allReservationRoomIdsForCounts.has(r.id) ||
                 allReservedStayRoomIdsForCounts.has(r.id),
+              activeBlockKind: allBlockKindByRoomIdForCounts.get(r.id) ?? null,
               isViewingTodayOrPast,
             }),
           );
@@ -1246,6 +1418,7 @@ export class HotelRoomsRepository {
     for (const item of items) {
       item.physicalStatus = item.status;
       item.projectedStatus = item.status;
+      item.projectedBlock = null;
       item.businessDate = null;
       item.maxOccupancy = (item as any).roomType?.maxOccupancy ?? null;
       item.zone = (item as any).zone ?? null;
@@ -1749,6 +1922,181 @@ export class HotelRoomsRepository {
     return (await this.withActiveGuestDeviceCounts(this.prisma, [room]))[0] ?? null;
   }
 
+  async findActiveFutureReservationsForRoom(
+    hotelId: string,
+    roomId: string,
+    now = new Date(),
+  ) {
+    if (typeof this.prisma.reservation?.findFirst !== "function") {
+      return null;
+    }
+    return this.prisma.reservation.findFirst({
+      where: {
+        hotelId,
+        roomId,
+        status: { in: ACTIVE_RESERVATION_STATUSES },
+        plannedCheckOutAt: { gt: now },
+      },
+      orderBy: [{ plannedCheckInAt: "asc" }],
+      select: {
+        id: true,
+        reservationCode: true,
+        guestDisplayName: true,
+        plannedCheckInAt: true,
+        plannedCheckOutAt: true,
+      },
+    });
+  }
+
+  async listActiveRoomBlocks(
+    hotelId: string,
+    roomId: string,
+    range?: { from?: Date; to?: Date },
+  ) {
+    if (typeof (this.prisma as any).roomBlock?.findMany !== "function") {
+      return [];
+    }
+    return this.prisma.roomBlock.findMany({
+      where: {
+        hotelId,
+        roomId,
+        releasedAt: null,
+        ...(range?.to ? { startAt: { lt: range.to } } : {}),
+        ...(range?.from ? { endAt: { gt: range.from } } : {}),
+      },
+      orderBy: [{ startAt: "asc" }, { createdAt: "asc" }],
+    });
+  }
+
+  async createRoomBlock(input: {
+    hotelId: string;
+    roomId: string;
+    kind: RoomBlockKind;
+    startAt: Date;
+    endAt: Date;
+    reason?: string | null;
+    actorUserId: string;
+    timezone?: string | null;
+  }) {
+    return runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        if (input.endAt <= input.startAt) {
+          throw new BadRequestException("Thời điểm kết thúc phải sau thời điểm bắt đầu");
+        }
+
+        await lockHotelRoomForUpdate(tx, input.hotelId, input.roomId);
+
+        const room = await tx.room.findFirst({
+          where: { id: input.roomId, hotelId: input.hotelId },
+          select: { id: true, hotelId: true },
+        });
+        if (!room) {
+          throw new NotFoundException("Không tìm thấy phòng");
+        }
+
+        if (typeof tx.guestStay?.findFirst === "function") {
+          const overlappingStay = await tx.guestStay.findFirst({
+            where: {
+              hotelId: input.hotelId,
+              roomId: input.roomId,
+              status: { in: ACTIVE_STAY_STATUSES },
+              checkedOutAt: null,
+              plannedCheckInAt: { lt: input.endAt },
+              plannedCheckOutAt: { gt: input.startAt },
+            },
+            select: { id: true },
+          });
+          if (overlappingStay) {
+            throw new ConflictException(
+              "Không thể khóa/bảo trì phòng vì trùng với lượt khách đang lưu trú trong khoảng thời gian này",
+            );
+          }
+        }
+
+        if (typeof tx.reservation?.findFirst === "function") {
+          const overlappingReservation = await tx.reservation.findFirst({
+            where: {
+              hotelId: input.hotelId,
+              roomId: input.roomId,
+              status: { in: ACTIVE_RESERVATION_STATUSES },
+              plannedCheckInAt: { lt: input.endAt },
+              plannedCheckOutAt: { gt: input.startAt },
+            },
+            select: {
+              id: true,
+              reservationCode: true,
+              guestDisplayName: true,
+              plannedCheckInAt: true,
+              plannedCheckOutAt: true,
+            },
+            orderBy: [{ plannedCheckInAt: "asc" }],
+          });
+          if (overlappingReservation) {
+            const tz = resolveTimeZone(input.timezone);
+            const fromYmd = toYmd(new Date(overlappingReservation.plannedCheckInAt), tz);
+            const toYmdStr = toYmd(new Date(overlappingReservation.plannedCheckOutAt), tz);
+            throw new ConflictException(
+              `Không thể khóa/bảo trì phòng vì trùng với đơn đặt trước ${overlappingReservation.reservationCode} (${overlappingReservation.guestDisplayName}, từ ${fromYmd} đến ${toYmdStr})`,
+            );
+          }
+        }
+
+        const overlappingBlock = await findOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          checkInAt: input.startAt,
+          checkOutAt: input.endAt,
+        });
+        if (overlappingBlock) {
+          throw new ConflictException(
+            "Phòng đã có lịch khóa hoặc bảo trì trùng khoảng thời gian này",
+          );
+        }
+
+        return tx.roomBlock.create({
+          data: {
+            hotelId: input.hotelId,
+            roomId: input.roomId,
+            kind: input.kind,
+            startAt: input.startAt,
+            endAt: input.endAt,
+            reason: input.reason ?? null,
+            createdByUserId: input.actorUserId,
+          },
+        });
+      },
+      "ROOM_BLOCK_CONCURRENCY_CONFLICT",
+    );
+  }
+
+  async releaseRoomBlock(
+    hotelId: string,
+    roomId: string,
+    blockId: string,
+    actorUserId: string,
+  ) {
+    const existing = await this.prisma.roomBlock.findFirst({
+      where: {
+        id: blockId,
+        hotelId,
+        roomId,
+        releasedAt: null,
+      },
+    });
+    if (!existing) {
+      return null;
+    }
+
+    return this.prisma.roomBlock.update({
+      where: { id: existing.id },
+      data: {
+        releasedAt: new Date(),
+        releasedByUserId: actorUserId,
+      },
+    });
+  }
+
   async createStay(input: {
     hotelId: string;
     roomId: string;
@@ -1853,6 +2201,18 @@ export class HotelRoomsRepository {
           if (overlappingReservation) {
             throw new ConflictException("Phòng đã có đặt trước trùng trong khoảng thời gian này");
           }
+        }
+
+        const overlappingBlock = await findOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
+        if (overlappingBlock) {
+          throw new ConflictException(
+            "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+          );
         }
 
         const now = new Date();
@@ -2535,33 +2895,86 @@ export class HotelRoomsRepository {
       if (
         input.plannedCheckOutAt &&
         input.plannedCheckOutAt > existingStay.plannedCheckOutAt &&
-        typeof tx.reservation?.findFirst === "function"
+        existingStay.roomId
       ) {
-        await lockHotelRoomForUpdate(tx, hotelId, existingStay.roomId);
-        const nextReservation = await tx.reservation.findFirst({
-          where: {
-            hotelId,
-            roomId: existingStay.roomId,
-            status: { in: ACTIVE_RESERVATION_STATUSES },
-            plannedCheckInAt: {
-              gte: existingStay.plannedCheckInAt,
-              lt: input.plannedCheckOutAt,
+        const hasReservationCheck = typeof tx.reservation?.findFirst === "function";
+        const hasReservedStayCheck = typeof tx.guestStay?.findFirst === "function";
+        const hasRoomBlockCheck = typeof (tx as any).roomBlock?.findFirst === "function";
+        if (hasReservationCheck || hasReservedStayCheck || hasRoomBlockCheck) {
+          await lockHotelRoomForUpdate(tx, hotelId, existingStay.roomId);
+        }
+        const stayStartBound = existingStay.plannedCheckInAt ?? existingStay.plannedCheckOutAt;
+        const hotelTimezone = resolveTimeZone((existingStay as any).hotel?.timezone);
+
+        if (hasReservationCheck) {
+          const nextReservation = await tx.reservation.findFirst({
+            where: {
+              hotelId,
+              roomId: existingStay.roomId,
+              ...(existingStay.reservationId
+                ? { id: { not: existingStay.reservationId } }
+                : {}),
+              status: { in: ACTIVE_RESERVATION_STATUSES },
+              plannedCheckInAt: { lt: input.plannedCheckOutAt },
+              plannedCheckOutAt: { gt: stayStartBound },
             },
-          },
-          select: {
-            id: true,
-            guestDisplayName: true,
-            plannedCheckInAt: true,
-          },
-          orderBy: [{ plannedCheckInAt: "asc" }],
+            select: {
+              id: true,
+              guestDisplayName: true,
+              plannedCheckInAt: true,
+            },
+            orderBy: [{ plannedCheckInAt: "asc" }],
+          });
+          if (nextReservation) {
+            const nextDate = toYmd(nextReservation.plannedCheckInAt, hotelTimezone);
+            throw new ConflictException(
+              `Không thể gia hạn: Phòng đã có lịch đặt của khách ${nextReservation.guestDisplayName} từ ngày ${nextDate}`,
+            );
+          }
+        }
+
+        if (hasReservedStayCheck) {
+          const nextReservedStay = await tx.guestStay.findFirst({
+            where: {
+              hotelId,
+              roomId: existingStay.roomId,
+              id: { not: existingStay.id },
+              status: GuestStayStatus.RESERVED,
+              plannedCheckInAt: { lt: input.plannedCheckOutAt },
+              plannedCheckOutAt: { gt: stayStartBound },
+            },
+            select: {
+              id: true,
+              status: true,
+              guestDisplayName: true,
+              plannedCheckInAt: true,
+            },
+            orderBy: [{ plannedCheckInAt: "asc" }],
+          });
+          if (
+            nextReservedStay &&
+            nextReservedStay.id !== existingStay.id &&
+            (nextReservedStay.status === undefined ||
+              nextReservedStay.status === GuestStayStatus.RESERVED)
+          ) {
+            const nextDate = toYmd(nextReservedStay.plannedCheckInAt, hotelTimezone);
+            throw new ConflictException(
+              `Không thể gia hạn: Phòng đã có lịch đặt của khách ${nextReservedStay.guestDisplayName} từ ngày ${nextDate}`,
+            );
+          }
+        }
+
+        const overlappingBlock = await findOverlappingRoomBlock(tx, {
+          hotelId,
+          roomId: existingStay.roomId,
+          checkInAt: stayStartBound,
+          checkOutAt: input.plannedCheckOutAt,
         });
-        if (nextReservation) {
-          const nextDate = toYmd(
-            nextReservation.plannedCheckInAt,
-            resolveTimeZone((existingStay as any).hotel?.timezone),
-          );
+        if (overlappingBlock) {
+          const blockFromDate = toYmd(new Date(overlappingBlock.startAt), hotelTimezone);
+          const blockToDate = toYmd(new Date(overlappingBlock.endAt), hotelTimezone);
           throw new ConflictException(
-            `Không thể gia hạn: Phòng đã có lịch đặt của khách ${nextReservation.guestDisplayName} từ ngày ${nextDate}`,
+            `Không thể gia hạn: Phòng có lịch khóa/bảo trì từ ngày ${blockFromDate} đến ngày ${blockToDate}`,
           );
         }
       }

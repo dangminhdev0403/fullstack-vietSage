@@ -5,7 +5,7 @@ import { addDaysYmd, resolveTimeZone, startOfPlainDate, todayYmd, toYmd } from "
 import { PrismaService } from "../../../prisma/prisma.service";
 import { assertBookLimit, filterRevenueBookEntries, isSalesChannelBooking, normalizeServiceCategoryName, projectBookAccount, revenueCategory, totalRevenueBook, type BookAccount, type MoneyEvent } from "../domain/hotel-revenue-book";
 import type { RevenueBook } from "../domain/hotel-revenue-book.types";
-import type { CollectRevenueEntry, CreateRevenueEntry, RevenueBookCategory, RevenueBookQuery, UpdateRevenueEntry, UpdateRevenueNote, VoidRevenueEntry } from "../domain/schemas/hotel-revenue-book.schema";
+import type { CancelDeferRevenueDebt, CollectRevenueEntry, CreateRevenueEntry, DeferRevenueDebt, RevenueBookCategory, RevenueBookQuery, UpdateRevenueEntry, UpdateRevenueNote, VoidRevenueEntry } from "../domain/schemas/hotel-revenue-book.schema";
 import { HotelAccessService, type HotelRoomScope } from "./hotel-access.service";
 
 function jsonText(value: Prisma.JsonValue | null, key: string): string | null {
@@ -62,7 +62,7 @@ export class HotelRevenueBookService {
     const instantWindow = { gte: start, lt: end };
     try {
       const data = await this.prisma.$transaction(async (tx) => {
-        const [folios, deposits, manual, rooms, persistedNotes, serviceCategories] = await Promise.all([
+        const [folios, deposits, manual, rooms, persistedNotes, serviceCategories, debtCarryovers] = await Promise.all([
           tx.folio.findMany({
             where: {
               hotelId, ...roomFilter, openedAt: { lt: end },
@@ -153,9 +153,13 @@ export class HotelRevenueBookService {
             select: { id: true, name: true, sortOrder: true },
             orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
           }),
+          tx.hotelRevenueDebtCarryover.findMany({
+            where: { hotelId, ...roomFilter },
+            select: { accountKey: true, sourceMonth: true, targetMonth: true, amount: true },
+          }),
         ]);
         assertBookLimit(folios.length); assertBookLimit(deposits.length); assertBookLimit(manual.length); assertBookLimit(rooms.length);
-        return { folios, deposits, manual, rooms, persistedNotes, serviceCategories };
+        return { folios, deposits, manual, rooms, persistedNotes, serviceCategories, debtCarryovers };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
       const noteMap = new Map<string, string | null>();
       for (const n of data.persistedNotes) {
@@ -374,7 +378,46 @@ export class HotelRevenueBookService {
           }),
         });
       }
-      const rawEntries = accounts.map((account) => projectBookAccount(account, start, end, timeZone)).filter((entry) => entry !== null).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+      const fromMonth = from.slice(0, 7);
+      const toMonth = to.slice(0, 7);
+      const receivableByAccountId = new Map<string, string>();
+      for (const folio of data.folios) {
+        const openReceivable = folio.hotelReceivables.find((r) => r.outstandingAmount.gt(0));
+        if (openReceivable) {
+          receivableByAccountId.set(`folio:${folio.id}`, openReceivable.id);
+        }
+      }
+      const rawEntries = accounts
+        .map((account) => projectBookAccount(account, start, end, timeZone))
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+        .map((entry) => {
+          const deferredOut = data.debtCarryovers.find(
+            (c) => c.accountKey === entry.id && c.sourceMonth >= fromMonth && c.sourceMonth <= toMonth,
+          );
+          const deferredIn = data.debtCarryovers.find(
+            (c) => c.accountKey === entry.id && c.targetMonth >= fromMonth && c.targetMonth <= toMonth,
+          );
+          const deferredOutAmount =
+            deferredOut && entry.carryForwardBalance > 0
+              ? Math.min(Number(deferredOut.amount), entry.carryForwardBalance)
+              : 0;
+          return {
+            ...entry,
+            deferredFromMonth: deferredIn?.sourceMonth ?? null,
+            deferredToMonth: deferredOut?.targetMonth ?? null,
+            deferredOutAmount,
+            receivableId: receivableByAccountId.get(entry.id) ?? null,
+          };
+        })
+        .filter((entry) => {
+          const hasInPeriodActivity =
+            entry.revenueLines.length > 0 ||
+            entry.collections.length > 0 ||
+            entry.balanceAdjustment !== 0;
+          if (hasInPeriodActivity) return true;
+          return Boolean(entry.deferredFromMonth) && entry.carryForwardBalance > 0;
+        })
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
       assertBookLimit(rawEntries.length);
       const entries = filterRevenueBookEntries(rawEntries, query);
       return {
@@ -695,6 +738,100 @@ export class HotelRevenueBookService {
           notes: cleanNote,
         });
         return { accountKey: input.accountKey, notes: cleanNote };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) { return this.storageError(error); }
+  }
+
+  async deferDebt(userId: string, roleId: string, hotelId: string, input: DeferRevenueDebt) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        let authoritativeRoomId: string | null = null;
+        if (input.accountKey.startsWith("folio:")) {
+          const folioId = input.accountKey.slice("folio:".length);
+          const folio = await tx.folio.findFirst({ where: { id: folioId, hotelId }, select: { id: true, roomId: true } });
+          if (!folio) throw new NotFoundException("Không tìm thấy hồ sơ lưu trú thuộc khách sạn này");
+          authoritativeRoomId = folio.roomId;
+        } else {
+          const manualEntry = await tx.hotelRevenueEntry.findFirst({
+            where: { id: input.accountKey, hotelId },
+            select: { id: true, roomId: true, voidedAt: true },
+          });
+          if (!manualEntry) throw new NotFoundException("Không tìm thấy khoản phát sinh thuộc khách sạn này");
+          if (manualEntry.voidedAt) throw new BadRequestException("Khoản phát sinh đã hủy không thể chuyển nợ");
+          authoritativeRoomId = manualEntry.roomId;
+        }
+        this.access.assertRoomAccess(scope, authoritativeRoomId);
+
+        const record = await tx.hotelRevenueDebtCarryover.upsert({
+          where: {
+            hotelId_accountKey_sourceMonth: {
+              hotelId,
+              accountKey: input.accountKey,
+              sourceMonth: input.sourceMonth,
+            },
+          },
+          create: {
+            hotelId,
+            accountKey: input.accountKey,
+            sourceMonth: input.sourceMonth,
+            targetMonth: input.targetMonth,
+            roomId: authoritativeRoomId,
+            amount: input.amount,
+            notes: input.notes?.trim() || null,
+            createdByUserId: userId,
+          },
+          update: {
+            targetMonth: input.targetMonth,
+            roomId: authoritativeRoomId,
+            amount: input.amount,
+            notes: input.notes?.trim() || null,
+            createdByUserId: userId,
+          },
+        });
+        await this.audit(tx, userId, scope.hotel.tenantId, input.accountKey, "HOTEL_REVENUE_DEBT_DEFERRED", {
+          hotelId,
+          accountKey: input.accountKey,
+          sourceMonth: input.sourceMonth,
+          targetMonth: input.targetMonth,
+          amount: input.amount,
+        });
+        return {
+          id: record.id,
+          accountKey: record.accountKey,
+          sourceMonth: record.sourceMonth,
+          targetMonth: record.targetMonth,
+          amount: Number(record.amount),
+        };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) { return this.storageError(error); }
+  }
+
+  async cancelDeferDebt(userId: string, roleId: string, hotelId: string, input: CancelDeferRevenueDebt) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.hotelRevenueDebtCarryover.findUnique({
+          where: {
+            hotelId_accountKey_sourceMonth: {
+              hotelId,
+              accountKey: input.accountKey,
+              sourceMonth: input.sourceMonth,
+            },
+          },
+        });
+        if (!existing) {
+          return { accountKey: input.accountKey, sourceMonth: input.sourceMonth, cancelled: false };
+        }
+        this.access.assertRoomAccess(scope, existing.roomId);
+        await tx.hotelRevenueDebtCarryover.delete({ where: { id: existing.id } });
+        await this.audit(tx, userId, scope.hotel.tenantId, input.accountKey, "HOTEL_REVENUE_DEBT_DEFER_CANCELLED", {
+          hotelId,
+          accountKey: input.accountKey,
+          sourceMonth: input.sourceMonth,
+          targetMonth: existing.targetMonth,
+        });
+        return { accountKey: input.accountKey, sourceMonth: input.sourceMonth, cancelled: true };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) { return this.storageError(error); }
   }

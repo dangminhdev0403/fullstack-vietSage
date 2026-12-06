@@ -1,7 +1,9 @@
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type {
+  CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
+  DeferRevenueDebtInput,
   RevenueBook,
   RevenueBookQuery,
   UpdateRevenueEntryInput,
@@ -84,6 +86,22 @@ export const revenueBookRepository = {
       await requestInternalApiEnvelope<{ accountKey: string; notes: string }>(
         path(hotelId, "/notes"),
         { method: "PATCH", body },
+      )
+    ).data;
+  },
+  async deferDebt(hotelId: string, body: DeferRevenueDebtInput) {
+    return (
+      await requestInternalApiEnvelope<unknown>(
+        path(hotelId, "/debt-carryover"),
+        { method: "POST", body },
+      )
+    ).data;
+  },
+  async cancelDeferDebt(hotelId: string, body: CancelDeferRevenueDebtInput) {
+    return (
+      await requestInternalApiEnvelope<unknown>(
+        path(hotelId, "/debt-carryover"),
+        { method: "DELETE", body },
       )
     ).data;
   },

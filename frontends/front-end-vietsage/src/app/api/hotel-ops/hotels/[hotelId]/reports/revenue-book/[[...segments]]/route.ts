@@ -19,12 +19,15 @@ async function forward(request: Request, context: Context) {
       : request.method === "PATCH"
         ? (segments.length === 2 && entries === "entries" && Boolean(id)) ||
           (segments.length === 1 && entries === "notes")
-        : request.method === "POST" &&
-          entries === "entries" &&
-          (segments.length === 1 ||
-            (segments.length === 3 &&
-              Boolean(id) &&
-              (action === "collections" || action === "void")));
+        : request.method === "DELETE"
+          ? segments.length === 1 && entries === "debt-carryover"
+          : request.method === "POST" &&
+            ((segments.length === 1 && entries === "debt-carryover") ||
+              (entries === "entries" &&
+                (segments.length === 1 ||
+                  (segments.length === 3 &&
+                    Boolean(id) &&
+                    (action === "collections" || action === "void")))));
   if (!hotelId || !valid)
     return validationErrorResponse("Thao tác sổ doanh thu không hợp lệ.");
   let body: unknown;
@@ -46,7 +49,9 @@ async function forward(request: Request, context: Context) {
               ? "GET"
               : request.method === "PATCH"
                 ? "PATCH"
-                : "POST",
+                : request.method === "DELETE"
+                  ? "DELETE"
+                  : "POST",
           suffix: segments.length
             ? `/${segments.map(encodeURIComponent).join("/")}`
             : "",
@@ -73,3 +78,4 @@ async function forward(request: Request, context: Context) {
 export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
+export const DELETE = forward;

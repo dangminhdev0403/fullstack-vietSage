@@ -142,6 +142,7 @@ export function projectBookAccount(account: BookAccount, from: Date, end: Date, 
     otherServiceRevenue: entryOtherService.toNumber(),
     revenueTotal: revenueTotal.toNumber(), closingBalance: closing.toNumber(), balanceAdjustment: adjustment.toNumber(),
     openingBalance: openingBalance.toNumber(), priorDebtCollected: priorDebtCollected.toNumber(), carryForwardBalance: carryForwardBalance.toNumber(),
+    deferredFromMonth: null, deferredToMonth: null, deferredOutAmount: 0, receivableId: null,
     revenueLines: [...lines.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, line]) => ({
       date,
       roomRevenue: line.ROOM.toNumber(),
@@ -199,8 +200,9 @@ export function filterRevenueBookEntries(
 }
 export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals {
   const fields = ["roomRevenue", "channelRevenue", "minibarRevenue", "laundryRevenue", "otherRevenue", "otherServiceRevenue", "revenueTotal", "closingBalance", "balanceAdjustment", "openingBalance", "priorDebtCollected", "carryForwardBalance"] as const;
-  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0 };
+  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0, deferredOutTotal: 0 };
   for (const field of fields) totals[field] = entries.reduce((total, entry) => total.add(entry[field]), decimal(0)).toNumber();
+  totals.deferredOutTotal = entries.reduce((total, entry) => total.add(entry.deferredOutAmount ?? 0), decimal(0)).toNumber();
   const serviceCategoryTotals = new Map<string, Prisma.Decimal>();
   for (const entry of entries) {
     for (const [categoryId, amount] of Object.entries(entry.serviceCategoryRevenues)) {

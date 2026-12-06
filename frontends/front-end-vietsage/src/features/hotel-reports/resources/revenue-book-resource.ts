@@ -7,8 +7,10 @@ import {
 } from "@dangminhdev04032005/query-resource";
 import { revenueBookRepository } from "../repositories/revenue-book-repository";
 import type {
+  CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
+  DeferRevenueDebtInput,
   RevenueBookQuery,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
@@ -103,6 +105,22 @@ export const revenueBookResource = createResource<Scope>()({
         }
       >) =>
         revenueBookRepository.updateNote(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    deferDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, DeferRevenueDebtInput>) =>
+        revenueBookRepository.deferDebt(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    cancelDeferDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, CancelDeferRevenueDebtInput>) =>
+        revenueBookRepository.cancelDeferDebt(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "list" }],
     }),
     upsertTarget: defineMutation({

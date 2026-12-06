@@ -196,11 +196,11 @@ export function VsDashboardSidebar({
 
                       {/* Tooltip / Sub-navigation flyout on hover when collapsed */}
                       {hasSubItems ? (
-                        <div className=" absolute left-full ml-3 top-0 z-50 hidden min-w-56 flex-col gap-1 rounded-2xl border border-[#e8b363]/25 bg-[#17201b] p-2 text-xs text-[#f8f1e6] shadow-[0_14px_36px_rgba(0,0,0,0.45)] backdrop-blur-md before:absolute before:-left-3 before:inset-y-0 before:w-3 before:content-[''] group-hover:flex hover:flex">
-                          <div className="flex items-center justify-between gap-2 border-b border-[#e8b363]/15 px-2.5 py-1.5 font-semibold text-[#e8b363] whitespace-nowrap">
+                        <div className="absolute left-full ml-3 top-0 z-50 hidden min-w-64 flex-col gap-1.5 rounded-2xl border border-[#e8b363]/25 bg-[#17201b] p-2.5 text-sm text-[#f8f1e6] shadow-[0_14px_36px_rgba(0,0,0,0.45)] backdrop-blur-md before:absolute before:-left-3 before:inset-y-0 before:w-3 before:content-[''] group-hover:flex hover:flex">
+                          <div className="flex items-center justify-between gap-2 border-b border-[#e8b363]/15 px-3 py-2 text-sm font-semibold text-[#e8b363] whitespace-nowrap">
                             <span>{item.label}</span>
                             {badge > 0 ? (
-                              <span className="rounded-full bg-[#e8b363] px-1.5 py-0.5 text-xs font-semibold text-[#17201b]">
+                              <span className="rounded-full bg-[#e8b363] px-2 py-0.5 text-xs font-semibold text-[#17201b]">
                                 {badge > 99 ? "99+" : badge}
                               </span>
                             ) : null}
@@ -214,7 +214,7 @@ export function VsDashboardSidebar({
                                 key={subItem.key}
                                 href={subItem.href}
                                 prefetch={true}
-                                className={`flex min-h-9 items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                                className={`flex min-h-11 items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                                   isSubActive
                                     ? "bg-[#e8b363]/20 text-[#fff8e8] font-semibold border border-[#e8b363]/40"
                                     : "text-[#d7cbb8] hover:bg-white/10 hover:text-[#fff8e8]"
@@ -223,7 +223,7 @@ export function VsDashboardSidebar({
                                 {subItem.icon ? (
                                   <VsIcon
                                     name={subItem.icon}
-                                    className={`text-[15px] shrink-0 ${
+                                    className={`text-[17px] shrink-0 ${
                                       isSubActive ? "text-[#e8b363]" : "text-[#e8b363]/75"
                                     }`}
                                   />
@@ -326,7 +326,7 @@ export function VsDashboardSidebar({
                       <div
                         role="group"
                         aria-label={`Danh mục con của ${item.label}`}
-                        className="ml-5 space-y-1 border-l border-[#e8b363]/25 pl-3 py-0.5"
+                        className="ml-4 space-y-1.5 border-l border-[#e8b363]/25 pl-3 py-1"
                       >
                         {subItems.map((subItem) => {
                           const isSubActive =
@@ -338,7 +338,7 @@ export function VsDashboardSidebar({
                               href={subItem.href}
                               prefetch={true}
                               aria-current={isSubActive ? "page" : undefined}
-                              className={`group/sub flex min-h-9 items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
+                              className={`group/sub flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
                                 isSubActive
                                   ? "border border-[#e8b363]/45 bg-[#e8b363]/20 font-semibold text-[#fff8e8] shadow-2xs"
                                   : "text-[#d7cbb8]/90 hover:bg-white/8 hover:text-[#fff8e8]"
@@ -347,7 +347,7 @@ export function VsDashboardSidebar({
                               {subItem.icon ? (
                                 <VsIcon
                                   name={subItem.icon}
-                                  className={`text-[15px] shrink-0 transition-colors ${
+                                  className={`text-[17px] shrink-0 transition-colors ${
                                     isSubActive
                                       ? "text-[#e8b363]"
                                       : "text-[#e8b363]/70 group-hover/sub:text-[#e8b363]"
@@ -358,7 +358,7 @@ export function VsDashboardSidebar({
                                 {subItem.label}
                               </span>
                               {isSubActive ? (
-                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#e8b363]" />
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-[#e8b363]" />
                               ) : null}
                             </Link>
                           );

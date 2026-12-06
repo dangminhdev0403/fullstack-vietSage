@@ -84,6 +84,19 @@ export const updateRevenueNoteSchema = z.object({
   roomId: optionalText(120),
   expectedPriorNote: z.string().trim().max(1000).nullable().optional(),
 }).strict();
+const yearMonth = z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Tháng không hợp lệ (YYYY-MM)");
+export const deferRevenueDebtSchema = z.object({
+  accountKey: text(160),
+  sourceMonth: yearMonth,
+  targetMonth: yearMonth,
+  amount: z.number().finite().positive().max(9_999_999_999.99),
+  roomId: optionalText(120),
+  notes: z.string().trim().max(500).nullable().optional(),
+}).strict().refine((value) => value.targetMonth > value.sourceMonth, "Tháng chuyển nợ phải sau tháng hiện tại");
+export const cancelDeferRevenueDebtSchema = z.object({
+  accountKey: text(160),
+  sourceMonth: yearMonth,
+}).strict();
 export const revenueEntryIdSchema = text(120);
 export type RevenueBookCategory = z.infer<typeof revenueBookCategorySchema>;
 export type RevenueBookCategoryFilter = z.infer<typeof revenueBookCategoryFilterSchema>;
@@ -96,3 +109,5 @@ export type UpdateRevenueEntry = z.infer<typeof updateRevenueEntrySchema>;
 export type CollectRevenueEntry = z.infer<typeof collectRevenueEntrySchema>;
 export type VoidRevenueEntry = z.infer<typeof voidRevenueEntrySchema>;
 export type UpdateRevenueNote = z.infer<typeof updateRevenueNoteSchema>;
+export type DeferRevenueDebt = z.infer<typeof deferRevenueDebtSchema>;
+export type CancelDeferRevenueDebt = z.infer<typeof cancelDeferRevenueDebtSchema>;

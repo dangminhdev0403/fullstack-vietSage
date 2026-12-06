@@ -24,12 +24,15 @@ import type {
   BulkReservationInput,
   BulkReservationResult,
   CreateHotelStayInput,
+  CreateRoomBlockInput,
   GroupConfirmationData,
   HotelOpsPage,
   HotelCheckInResult,
+  HotelRoomBlock,
   HotelRoomSummary,
   HotelConfirmationTemplateConfig,
   HotelPriorityAlertsResponse,
+  ReleaseRoomBlockResult,
   ReservationConfirmationData,
   UpdateReservationInput,
   BookingSourcePartnerItem,
@@ -317,6 +320,27 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
       }: ResourceQueryContext<{ hotelId: string }, void>): Promise<HotelStaffAssignmentItem[]> =>
         staffRoomsRepository.listStaffAssignments(scope.hotelId, signal),
     }),
+    roomBlocks: defineQuery({
+      inputKey: (input: { roomId: string; from?: string; to?: string }) => [
+        input.roomId,
+        input.from ?? "",
+        input.to ?? "",
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        { hotelId: string },
+        { roomId: string; from?: string; to?: string }
+      >): Promise<{ items: HotelRoomBlock[] }> =>
+        staffRoomsRepository.listRoomBlocks(
+          scope.hotelId,
+          input.roomId,
+          { from: input.from, to: input.to },
+          signal,
+        ),
+    }),
   },
   mutations: {
     createBookingPartner: defineMutation({
@@ -460,6 +484,42 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
         { type: "query", operation: "groupArrivals" },
       ],
     }),
+    createRoomBlock: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        { hotelId: string },
+        { roomId: string; payload: CreateRoomBlockInput }
+      >): Promise<HotelRoomBlock> =>
+        staffRoomsRepository.createRoomBlock(
+          scope.hotelId,
+          variables.roomId,
+          variables.payload,
+        ),
+      invalidates: [
+        { type: "query", operation: "list" },
+        { type: "query", operation: "roomBlocks" },
+      ],
+    }),
+    releaseRoomBlock: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        { hotelId: string },
+        { roomId: string; blockId: string }
+      >): Promise<ReleaseRoomBlockResult> =>
+        staffRoomsRepository.releaseRoomBlock(
+          scope.hotelId,
+          variables.roomId,
+          variables.blockId,
+        ),
+      invalidates: [
+        { type: "query", operation: "list" },
+        { type: "query", operation: "roomBlocks" },
+      ],
+    }),
   },
 });
 
@@ -590,6 +650,22 @@ export const staffRoomsResource = Object.assign(baseStaffRoomsResource, {
       options: (hotelIdOrInput: string | { hotelId: string }) => {
         const hotelId = typeof hotelIdOrInput === "string" ? hotelIdOrInput : hotelIdOrInput.hotelId;
         return baseStaffRoomsResource.bind({ hotelId }).queries.staffAssignments.options(undefined);
+      },
+    },
+    roomBlocks: {
+      options: (
+        hotelIdOrInput:
+          | string
+          | { hotelId: string; roomId: string; from?: string; to?: string },
+        input?: { roomId: string; from?: string; to?: string },
+      ) => {
+        if (typeof hotelIdOrInput === "string") {
+          return baseStaffRoomsResource
+            .bind({ hotelId: hotelIdOrInput })
+            .queries.roomBlocks.options(input ?? { roomId: "" });
+        }
+        const { hotelId, ...rest } = hotelIdOrInput;
+        return baseStaffRoomsResource.bind({ hotelId }).queries.roomBlocks.options(rest);
       },
     },
   },

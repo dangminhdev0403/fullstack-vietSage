@@ -4,8 +4,10 @@ import { useMemo } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { revenueBookResource } from "../resources/revenue-book-resource";
 import type {
+  CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
+  DeferRevenueDebtInput,
   RevenueBookQuery,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
@@ -26,6 +28,8 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const collect = useMutation(resource.mutations.collect.options());
   const cancel = useMutation(resource.mutations.void.options());
   const note = useMutation(resource.mutations.updateNote.options());
+  const defer = useMutation(resource.mutations.deferDebt.options());
+  const cancelDefer = useMutation(resource.mutations.cancelDeferDebt.options());
   return {
     ...query,
     busy:
@@ -33,7 +37,9 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       update.isPending ||
       collect.isPending ||
       cancel.isPending ||
-      note.isPending,
+      note.isPending ||
+      defer.isPending ||
+      cancelDefer.isPending,
     async createEntry(body: CreateRevenueEntryInput) {
       await create.mutateAsync(body);
     },
@@ -53,6 +59,12 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       expectedPriorNote?: string | null,
     ) {
       await note.mutateAsync({ accountKey, notes, roomId, expectedPriorNote });
+    },
+    async deferDebt(body: DeferRevenueDebtInput) {
+      await defer.mutateAsync(body);
+    },
+    async cancelDeferDebt(body: CancelDeferRevenueDebtInput) {
+      await cancelDefer.mutateAsync(body);
     },
   };
 }

@@ -1215,13 +1215,16 @@ export function RequestQueueClient({
   ];
 
   function requestTableHeader(external: boolean) {
+    const partnersPath = basePath.startsWith("/owner/hotels/")
+      ? `/owner/hotels/${hotelId}/partners`
+      : `/hotels/${hotelId}/partners`;
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <p className="text-sm font-semibold text-slate-600">
           {external ? `${externalTotal ?? 0} đơn đối tác` : `${total} yêu cầu nội bộ`}
         </p>
         <Link
-          href={external ? `/hotels/${hotelId}/partners` : serviceCatalogPath}
+          href={external ? partnersPath : serviceCatalogPath}
           className="text-sm font-semibold text-primary hover:underline"
         >
           {external ? "Quản lý đối tác" : mergedLabels.manageCatalog}

@@ -264,6 +264,9 @@ export class ReservationsService {
     if (roomId) {
       await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
     }
+    const tz = resolveTimeZone(scope.hotel?.timezone);
+    const plannedCheckInAt = normalizeHotelReservationDate(dto.plannedCheckInAt, "checkIn", tz);
+    const plannedCheckOutAt = normalizeHotelReservationDate(dto.plannedCheckOutAt, "checkOut", tz);
     const reservationCode =
       dto.reservationCode?.trim() || (await this.codesService.generateEntityCode("RESERVATION"));
     const rawRate = dto.rate !== undefined ? dto.rate : dto.nightlyRateSnapshot;
@@ -276,8 +279,8 @@ export class ReservationsService {
       groupCode: dto.groupCode?.trim() || undefined,
       guestDisplayName: dto.guestDisplayName.trim(),
       guestPhone: dto.guestPhone?.trim(),
-      plannedCheckInAt: dto.plannedCheckInAt,
-      plannedCheckOutAt: dto.plannedCheckOutAt,
+      plannedCheckInAt,
+      plannedCheckOutAt,
       createdByUserId: actorUserId,
       roomId,
       roomTypeId: dto.roomTypeId,

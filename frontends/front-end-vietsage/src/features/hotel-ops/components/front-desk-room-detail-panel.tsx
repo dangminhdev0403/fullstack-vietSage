@@ -2,17 +2,28 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { showSuccessAlert } from "@/libs/swal";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
+import { roomPlanResource } from "@/features/hotel-ops/resources/room-plan-resource";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
+import {
+  clampRoomPlanRange,
+  hasRoomPlanConflictForRoom,
+  isNonSellablePhysicalStatus,
+  isTimestampOrDateOverlapping,
+  mapRoomStatusConflictLabel,
+  parseHotelDateRange,
+} from "@/features/hotel-ops/utils/future-room-conflict";
 import { EditReservationModal } from "./edit-reservation-modal";
 import { RoomCheckoutSettlementModal } from "./room-checkout-settlement-modal";
 import type {
   HotelArrival,
   HotelReservationSummary,
+  HotelRoomBlock,
   HotelRoomSummary,
   HotelStaySummary,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
@@ -35,6 +46,8 @@ export type FrontDeskRoomDetailPanelProps = {
   onExtendStay?: (room: HotelRoomSummary) => void;
   onCheckInReservation?: (reservationId: string, arrival?: unknown) => Promise<void>;
   onOpenFutureReservation?: (room: HotelRoomSummary) => void;
+  onCreateRoomBlock?: (room: HotelRoomSummary) => void;
+  onReleaseRoomBlock?: (room: HotelRoomSummary, block: HotelRoomBlock) => void;
   arrival?: HotelArrival | null;
   triggerElementRef?: React.RefObject<HTMLElement | null>;
 };
@@ -97,6 +110,7 @@ export type RoomCompatibilityData = {
   projectedStay?: HotelStaySummary | null;
   projectedReservation?: HotelReservationSummary | null;
   upcomingReservation?: HotelReservationSummary | null;
+  projectedBlock?: HotelRoomBlock | null;
 };
 
 export type ResolvedRoomStatus =
@@ -135,22 +149,16 @@ export function resolveRoomStatusModel(
   const now = options?.nowTimestamp ?? Date.now();
   const isFuture = Boolean(options?.isFuture);
 
-  // 1. Conflict detection from server compatibility field
-  const rawConflictCode = room?.statusConflictCode?.trim() || null;
+  // 1. Conflict detection from server compatibility field (plus future non-sellable reservation safeguard)
+  const physical = (room?.physicalStatus || room?.status || "").toUpperCase();
+  const isNonSellablePhysical = isNonSellablePhysicalStatus(physical);
+  const rawConflictCode =
+    room?.statusConflictCode?.trim() ||
+    (isFuture && isNonSellablePhysical && room?.projectedReservation
+      ? "NON_SELLABLE_OCCUPIED_CONFLICT"
+      : null);
   const hasConflict = Boolean(rawConflictCode);
-  let conflictLabel = "Phát hiện xung đột trạng thái";
-  if (rawConflictCode) {
-    const ucCode = rawConflictCode.toUpperCase();
-    if (ucCode.includes("DIRTY") && ucCode.includes("OCCUPIED")) {
-      conflictLabel = "Xung đột: Phòng đang ở nhưng chưa dọn";
-    } else if (ucCode.includes("CLEAN") && ucCode.includes("OCCUPIED")) {
-      conflictLabel = "Xung đột: Phòng báo sạch nhưng có khách ở";
-    } else if (ucCode.includes("OVERDUE")) {
-      conflictLabel = "Xung đột: Quá hạn trả phòng";
-    } else {
-      conflictLabel = `Xung đột trạng thái (${rawConflictCode})`;
-    }
-  }
+  const conflictLabel = mapRoomStatusConflictLabel(rawConflictCode);
   const conflict: StatusConflictVisual = {
     hasConflict,
     code: rawConflictCode,
@@ -175,8 +183,7 @@ export function resolveRoomStatusModel(
   let opStatus: ResolvedRoomStatus = "available";
 
   const projected = room?.projectedStatus?.toUpperCase();
-  const physical = (room?.physicalStatus || room?.status || "").toUpperCase();
-  if (["BLOCKED", "OUT_OF_SERVICE", "MAINTENANCE"].includes(physical)) {
+  if (isNonSellablePhysical) {
     opStatus = physical === "MAINTENANCE" ? "maintenance" : "blocked";
   } else if (!isFuture && !stay && ["PROCESSING", "DIRTY"].includes(physical)) {
     opStatus = "processing";
@@ -208,6 +215,9 @@ export function resolveRoomStatusModel(
       opStatus = "occupied";
     } else if (!isFuture && statusUc === "PROCESSING") {
       opStatus = "processing";
+    } else if (room?.projectedBlock) {
+      opStatus =
+        room.projectedBlock.kind === "MAINTENANCE" ? "maintenance" : "blocked";
     } else if (
       statusUc === "BLOCKED" ||
       statusUc === "MAINTENANCE" ||
@@ -372,9 +382,15 @@ export function FrontDeskRoomDetailPanel({
   onExtendStay,
   onCheckInReservation,
   onOpenFutureReservation,
+  onCreateRoomBlock,
+  onReleaseRoomBlock,
   arrival,
   triggerElementRef,
 }: FrontDeskRoomDetailPanelProps) {
+  const pathname = usePathname();
+  const hotelBasePath = pathname?.startsWith("/owner/hotels/")
+    ? `/owner/hotels/${encodeURIComponent(hotelId)}`
+    : `/hotels/${encodeURIComponent(hotelId)}`;
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -393,17 +409,6 @@ export function FrontDeskRoomDetailPanel({
   } | null>(null);
   const [localReservation, setLocalReservation] = useState<HotelArrival | null>(null);
 
-  const { data: roomsPage } = useQuery({
-    ...staffRoomsResource.bind({ hotelId }).queries.allRooms.options(),
-    enabled: Boolean(isOpen && isEditModalOpen),
-    staleTime: 30_000,
-  });
-
-  const availableRooms = useMemo(() => {
-    const items = roomsPage?.items || [];
-    return items.filter((r) => r.status === "AVAILABLE" || r.id === room?.id);
-  }, [roomsPage?.items, room?.id]);
-
   const todayYmd = useMemo(() => {
     return new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Ho_Chi_Minh",
@@ -417,8 +422,9 @@ export function FrontDeskRoomDetailPanel({
   const isToday = !businessDate || businessDate === todayYmd;
 
   // Determine stay context (current or projected)
-  const stay: HotelStaySummary | null =
-    room?.projectedStay || room?.activeStay || null;
+  const stay: HotelStaySummary | null = isFutureDate
+    ? (room?.projectedStay ?? null)
+    : (room?.projectedStay || room?.activeStay || null);
 
   const stayTimeline = useMemo(() => {
     if (!stay) return null;
@@ -470,6 +476,107 @@ export function FrontDeskRoomDetailPanel({
 
   const reservation = localReservation ?? baseReservation;
 
+  const { data: roomsPage } = useQuery({
+    ...staffRoomsResource.bind({ hotelId }).queries.allRooms.options(),
+    enabled: Boolean(isOpen && isEditModalOpen),
+    staleTime: 30_000,
+  });
+
+  const editReservationRange = useMemo(() => {
+    if (!reservation?.plannedCheckInAt || !reservation?.plannedCheckOutAt) {
+      return null;
+    }
+    return parseHotelDateRange(
+      reservation.plannedCheckInAt,
+      reservation.plannedCheckOutAt,
+    );
+  }, [reservation?.plannedCheckInAt, reservation?.plannedCheckOutAt]);
+
+  const editPlanQueryRange = useMemo(() => {
+    if (!editReservationRange) return null;
+    return clampRoomPlanRange(
+      editReservationRange.inYmd,
+      editReservationRange.outYmd,
+      30,
+    );
+  }, [editReservationRange]);
+
+  const { data: editRoomPlanData } = useQuery({
+    ...roomPlanResource.bind({ hotelId }).queries.plan.options({
+      from: editPlanQueryRange?.from ?? todayYmd,
+      to: editPlanQueryRange?.to ?? todayYmd,
+    }),
+    enabled: Boolean(isOpen && isEditModalOpen && editPlanQueryRange),
+    staleTime: 30_000,
+  });
+
+  const availableRooms = useMemo(() => {
+    const items = roomsPage?.items || [];
+    const planBlocks = editRoomPlanData?.blocks;
+    const isFutureReservation = Boolean(
+      editReservationRange && editReservationRange.inYmd > todayYmd,
+    );
+
+    return items.filter((r) => {
+      if (r.id === room?.id) return true;
+      const physical = (r.physicalStatus || r.status || "").toUpperCase();
+      if (isNonSellablePhysicalStatus(physical)) return false;
+
+      if (editReservationRange && planBlocks) {
+        if (
+          hasRoomPlanConflictForRoom(
+            planBlocks,
+            r.id,
+            editReservationRange,
+            reservation?.id,
+          )
+        ) {
+          return false;
+        }
+      }
+
+      if (editReservationRange) {
+        if (!isFutureReservation) {
+          if (physical === "OVERDUE") return false;
+          if (
+            r.activeStay &&
+            !r.activeStay.checkedOutAt &&
+            r.activeStay.plannedCheckOutAt
+          ) {
+            const stayStart =
+              r.activeStay.checkedInAt ??
+              r.activeStay.plannedCheckInAt ??
+              "1970-01-01T00:00:00.000Z";
+            if (
+              isTimestampOrDateOverlapping(
+                stayStart,
+                r.activeStay.plannedCheckOutAt,
+                editReservationRange,
+              )
+            ) {
+              return false;
+            }
+          } else if (
+            physical === "OCCUPIED" &&
+            !r.activeStay?.plannedCheckOutAt
+          ) {
+            return false;
+          }
+        }
+        return true;
+      }
+
+      return physical === "AVAILABLE";
+    });
+  }, [
+    roomsPage?.items,
+    room?.id,
+    editRoomPlanData?.blocks,
+    editReservationRange,
+    todayYmd,
+    reservation?.id,
+  ]);
+
   const roomPriceFallback =
     room?.price ?? room?.basePrice ?? room?.roomType?.basePrice;
   const effectiveNightlyRate =
@@ -484,7 +591,8 @@ export function FrontDeskRoomDetailPanel({
   ).toUpperCase();
 
   const isOverdue = Boolean(
-    stay &&
+    !isFutureDate &&
+      stay &&
       !stay.checkedOutAt &&
       stay.plannedCheckOutAt &&
       new Date(stay.plannedCheckOutAt).getTime() < nowTimestamp &&
@@ -749,6 +857,52 @@ export function FrontDeskRoomDetailPanel({
             </div>
           )}
 
+          {/* Scheduled RoomBlock Status Banner */}
+          {room.projectedBlock && (
+            <div className="rounded-xl border border-slate-300 bg-slate-100/90 p-4 shadow-2xs">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700 border border-slate-300">
+                    <VsIcon
+                      name={room.projectedBlock.kind === "MAINTENANCE" ? "build" : "lock"}
+                      className="text-xl"
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-black text-slate-900 text-balance">
+                        {room.projectedBlock.kind === "MAINTENANCE"
+                          ? "Bảo trì theo lịch"
+                          : room.projectedBlock.kind === "OUT_OF_SERVICE"
+                            ? "Ngừng phục vụ theo lịch"
+                            : "Khóa theo lịch"}
+                      </h3>
+                      <span className="inline-flex items-center rounded-md bg-white border border-slate-300 px-2 py-0.5 text-xs font-bold text-slate-800 whitespace-nowrap tabular-nums">
+                        {formatDateTime(room.projectedBlock.startAt)} →{" "}
+                        {formatDateTime(room.projectedBlock.endAt)}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-700 text-pretty">
+                      {room.projectedBlock.reason?.trim()
+                        ? `Lý do: ${room.projectedBlock.reason.trim()}`
+                        : "Phòng đang được giữ khóa theo khoảng ngày và tạm ngừng đón khách trong thời gian này."}
+                    </p>
+                  </div>
+                </div>
+                {onReleaseRoomBlock && (
+                  <button
+                    type="button"
+                    onClick={() => onReleaseRoomBlock(room, room.projectedBlock!)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <VsIcon name="lock_open" className="text-base shrink-0" />
+                    <span>Mở khóa lịch này</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Turnaround / Incoming Reservation on Occupied Room Alert */}
           {isOccupiedMode &&
             stay &&
@@ -782,7 +936,7 @@ export function FrontDeskRoomDetailPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
+                    {!isFutureDate && canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
                       <button
                         type="button"
                         onClick={() => setIsCheckoutSettlementOpen(true)}
@@ -1303,7 +1457,7 @@ export function FrontDeskRoomDetailPanel({
                                 </span>
                                 {serviceItems.length > 5 && (
                                   <Link
-                                    href={`/hotels/${encodeURIComponent(hotelId)}/billing?stayId=${encodeURIComponent(stay.id)}&roomId=${encodeURIComponent(room?.id || "")}&roomNumber=${encodeURIComponent(room?.roomNumber || "")}`}
+                                    href={`${hotelBasePath}/billing?stayId=${encodeURIComponent(stay.id)}&roomId=${encodeURIComponent(room?.id || "")}&roomNumber=${encodeURIComponent(room?.roomNumber || "")}`}
                                     className="font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 transition"
                                   >
                                     <span>Chi tiết hóa đơn</span>
@@ -1451,12 +1605,15 @@ export function FrontDeskRoomDetailPanel({
         </div>
 
         {/* Bottom Actions Bar (Balanced single-row horizontal layout on desktop, touch target >= 44px) */}
-        {(isOccupiedMode || (isReservedMode && reservation) || Boolean(onOpenFutureReservation && room)) && (
+        {(isOccupiedMode ||
+          (isReservedMode && reservation) ||
+          Boolean(onOpenFutureReservation && room) ||
+          Boolean(onCreateRoomBlock && room && !room.projectedBlock)) && (
           <footer className="border-t border-slate-200 px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5 bg-slate-50 shrink-0">
             {isOccupiedMode && (
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  {onOpenQrPreview && (
+                  {!isFutureDate && onOpenQrPreview && (
                     <button
                       type="button"
                       onClick={() => onOpenQrPreview(room)}
@@ -1493,7 +1650,7 @@ export function FrontDeskRoomDetailPanel({
                       <span>Đặt trước ngày khác</span>
                     </button>
                   )}
-                  {canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
+                  {!isFutureDate && canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
                     <button
                       type="button"
                       onClick={() => setIsCheckoutSettlementOpen(true)}
@@ -1564,6 +1721,17 @@ export function FrontDeskRoomDetailPanel({
                       <span>Đổi trạng thái chờ dọn</span>
                     </button>
                   )}
+                {onCreateRoomBlock && !room.projectedBlock && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateRoomBlock(room)}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-4 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                    title="Khóa hoặc bảo trì phòng theo khoảng ngày"
+                  >
+                    <VsIcon name="lock" className="text-base text-slate-600 shrink-0" />
+                    <span>Khóa / Bảo trì theo ngày</span>
+                  </button>
+                )}
                 {onOpenFutureReservation && (
                   <button
                     type="button"
@@ -1620,7 +1788,7 @@ export function FrontDeskRoomDetailPanel({
                 : null
             }
             onCheckOutConflictingStay={
-              canViewBilling && (canCheckoutBilling || canCheckOutStay)
+              !isFutureDate && canViewBilling && (canCheckoutBilling || canCheckOutStay)
                 ? (targetStayId, roomNumber) => {
                     const matchedRoom =
                       roomsPage?.items?.find(

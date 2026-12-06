@@ -1,4 +1,4 @@
-import { RoomQRCodeStatus, RoomStatus } from "@prisma/client";
+import { RoomBlockKind, RoomQRCodeStatus, RoomStatus } from "@prisma/client";
 import { z } from "zod";
 import { todayYmd } from "../../../../common/time/vietnam-temporal";
 
@@ -344,6 +344,64 @@ export const qrStatusQuerySchema = z
   })
   .strict();
 
+export const roomBlockKindSchema = z.nativeEnum(RoomBlockKind, {
+  message: "Loại khóa phòng không hợp lệ",
+});
+
+const ymdDateStringSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày phải có định dạng YYYY-MM-DD")
+  .refine((value) => z.string().date().safeParse(value).success, "Ngày không hợp lệ");
+
+export const createRoomBlockBodySchema = z
+  .object({
+    kind: roomBlockKindSchema.default(RoomBlockKind.BLOCKED),
+    startDate: ymdDateStringSchema.optional(),
+    endDate: ymdDateStringSchema.optional(),
+    startAt: z.coerce.date({ message: "Thời điểm bắt đầu không hợp lệ" }).optional(),
+    endAt: z.coerce.date({ message: "Thời điểm kết thúc không hợp lệ" }).optional(),
+    reason: z
+      .string()
+      .trim()
+      .max(500, "Lý do tối đa 500 ký tự")
+      .nullable()
+      .optional()
+      .transform((value) => (value === "" ? null : value)),
+  })
+  .strict()
+  .refine((value) => Boolean(value.startDate || value.startAt), {
+    message: "Vui lòng chọn ngày bắt đầu khóa/bảo trì",
+    path: ["startDate"],
+  })
+  .refine((value) => Boolean(value.endDate || value.endAt), {
+    message: "Vui lòng chọn ngày kết thúc khóa/bảo trì",
+    path: ["endDate"],
+  })
+  .refine(
+    (value) => {
+      if (value.startAt && value.endAt) return value.endAt > value.startAt;
+      if (value.startDate && value.endDate) return value.endDate > value.startDate;
+      return true;
+    },
+    {
+      message: "Thời điểm kết thúc phải sau thời điểm bắt đầu",
+      path: ["endDate"],
+    },
+  );
+
+export const listRoomBlocksQuerySchema = z
+  .object({
+    from: ymdDateStringSchema.optional(),
+    to: ymdDateStringSchema.optional(),
+  })
+  .strict();
+
+export const blockIdParamSchema = z
+  .string({ message: "Mã lịch khóa phòng là bắt buộc" })
+  .trim()
+  .min(1, "Mã lịch khóa phòng không được để trống");
+
 export type CreateRoomBodyInput = z.infer<typeof createRoomBodySchema>;
 export type CreateRoomTypeBodyInput = z.infer<typeof createRoomTypeBodySchema>;
 export type CreateRoomsBodyInput = z.infer<typeof createRoomsBodySchema>;
@@ -355,3 +413,5 @@ export type CreateStayBodyInput = z.infer<typeof createStayBodySchema>;
 export type CheckOutBodyInput = z.infer<typeof checkOutBodySchema>;
 export type UpdateStayBodyInput = z.infer<typeof updateStayBodySchema>;
 export type QrReasonBodyInput = z.infer<typeof qrReasonBodySchema>;
+export type CreateRoomBlockBodyInput = z.infer<typeof createRoomBlockBodySchema>;
+export type ListRoomBlocksQueryInput = z.infer<typeof listRoomBlocksQuerySchema>;

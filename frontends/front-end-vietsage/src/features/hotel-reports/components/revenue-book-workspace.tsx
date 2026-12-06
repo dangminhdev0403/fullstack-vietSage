@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Temporal } from "@js-temporal/polyfill";
 import { HttpError } from "@/core/http/http-error";
@@ -145,6 +146,19 @@ function resolveQuickRangeDates(range: ReportQuickRange): {
     from: today.with({ day: 1 }).toString(),
     to: today.toString(),
   };
+}
+
+function nextYearMonth(ym: string): string {
+  const [y, m] = ym.split("-").map(Number);
+  if (!y || !m) return ym;
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  return `${nextY}-${String(nextM).padStart(2, "0")}`;
+}
+
+function formatMonthLabel(ym: string): string {
+  const [year, month] = ym.split("-");
+  return year && month ? `${month}/${year}` : ym;
 }
 
 export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
@@ -368,6 +382,54 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       );
     } catch (error) {
       await showErrorAlert("Không thể hủy khoản", errorMessage(error));
+    }
+  }
+  async function handleDeferDebt(entry: RevenueBookEntry) {
+    if (!book) return;
+    const sourceMonth = book.to.slice(0, 7);
+    const targetMonth = nextYearMonth(sourceMonth);
+    const amount = Math.max(0, entry.carryForwardBalance ?? entry.closingBalance);
+    if (amount <= 0) return;
+    const confirmation = await showConfirmDialog({
+      title: `Chuyển công nợ sang tháng ${formatMonthLabel(targetMonth)}`,
+      confirmText: `Chuyển sang ${formatMonthLabel(targetMonth)}`,
+      cancelText: "Hủy",
+      details: [
+        { label: "Khoản công nợ", value: entry.description },
+        { label: "Phòng", value: entry.roomNumber || "Không gắn phòng" },
+        { label: "Số tiền chuyển", value: money(amount, currency) },
+      ],
+    });
+    if (!confirmation.isConfirmed) return;
+    try {
+      await query.deferDebt({
+        accountKey: entry.id,
+        sourceMonth,
+        targetMonth,
+        amount,
+        roomId: entry.roomId,
+      });
+      setSelectedId(null);
+      await showSuccessAlert(
+        `Đã chuyển công nợ sang tháng ${formatMonthLabel(targetMonth)}`,
+        `${entry.description} (${money(amount, currency)})`,
+      );
+    } catch (error) {
+      await showErrorAlert("Không thể chuyển công nợ", errorMessage(error));
+    }
+  }
+  async function handleCancelDeferDebt(entry: RevenueBookEntry) {
+    if (!book) return;
+    const sourceMonth = book.to.slice(0, 7);
+    try {
+      await query.cancelDeferDebt({
+        accountKey: entry.id,
+        sourceMonth,
+      });
+      setSelectedId(null);
+      await showSuccessAlert("Đã hủy chuyển công nợ", entry.description);
+    } catch (error) {
+      await showErrorAlert("Không thể hủy chuyển công nợ", errorMessage(error));
     }
   }
 
@@ -706,7 +768,6 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             onFilterChange={setFilter}
             canManage={Boolean(book.canManage)}
             onSelectEntry={(id) => setSelectedId(id)}
-            onCollectEntry={(entry) => setEditor({ mode: "collect", entry })}
             onUpdateNote={handleUpdateNote}
           />
           <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[var(--on-surface-variant)]">
@@ -743,6 +804,8 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             setEditor({ mode, entry: selected });
           }}
           onVoid={(reason) => void cancelEntry(selected, reason)}
+          onDeferDebt={() => void handleDeferDebt(selected)}
+          onCancelDeferDebt={() => void handleCancelDeferDebt(selected)}
         />
       )}
       {book && editor && (
@@ -770,6 +833,8 @@ function RevenueEntryDetail({
   onClose,
   onEdit,
   onVoid,
+  onDeferDebt,
+  onCancelDeferDebt,
 }: {
   book: RevenueBook;
   entry: RevenueBookEntry;
@@ -778,6 +843,8 @@ function RevenueEntryDetail({
   onClose: () => void;
   onEdit: (mode: "edit" | "collect") => void;
   onVoid: (reason: string) => void;
+  onDeferDebt: () => void;
+  onCancelDeferDebt: () => void;
 }) {
   const [reason, setReason] = useState("");
   const editable =
@@ -786,23 +853,36 @@ function RevenueEntryDetail({
     (sum, payment) => addMoney(sum, payment.amount),
     0,
   );
+  const remainingDebt = entry.carryForwardBalance ?? entry.closingBalance;
+  const sourceMonth = book.to.slice(0, 7);
+  const nextMonth = nextYearMonth(sourceMonth);
+  const canActOnDebt =
+    book.canManage && !entry.voidedAt && remainingDebt > 0 && entry.source !== "DEPOSIT";
   const showRevenueBreakdown =
-    entry.source !== "DEPOSIT" || entry.revenueTotal !== 0;
+    entry.revenueTotal !== 0 && entry.source !== "DEPOSIT";
+  const pathname = usePathname();
+  const billingHref = pathname?.startsWith("/owner/hotels/")
+    ? `/owner/hotels/${encodeURIComponent(book.hotelId)}/billing`
+    : `/hotels/${encodeURIComponent(book.hotelId)}/billing`;
   const balanceStatus =
-    entry.closingBalance < 0
+    remainingDebt < 0
       ? {
           label: "Khách trả trước / Dư cọc",
           badgeClass: "bg-amber-100 text-amber-900",
           valueClass: "text-amber-800",
         }
-      : entry.closingBalance > 0
+      : remainingDebt > 0
         ? {
-            label: entry.hasOpenReceivable
-              ? entry.receivableNotes?.toLowerCase().includes("không trả tiền")
-                ? "Khách không trả tiền · Còn phải thu"
-                : "Công nợ · Còn phải thu"
-              : "Còn phải thu",
-            badgeClass: "bg-rose-100 text-rose-800",
+            label: entry.deferredToMonth
+              ? `Đã chuyển → ${formatMonthLabel(entry.deferredToMonth)}`
+              : entry.hasOpenReceivable
+                ? entry.receivableNotes?.toLowerCase().includes("không trả tiền")
+                  ? "Khách không trả tiền · Còn phải thu"
+                  : "Công nợ · Còn phải thu"
+                : "Còn phải thu",
+            badgeClass: entry.deferredToMonth
+              ? "bg-amber-100 text-amber-900"
+              : "bg-rose-100 text-rose-800",
             valueClass: "text-rose-700",
           }
         : {
@@ -841,47 +921,54 @@ function RevenueEntryDetail({
           },
         ]
       : []),
+    ...((entry.openingBalance ?? 0) > 0
+      ? [
+          {
+            label: entry.deferredFromMonth
+              ? `Nợ từ tháng ${formatMonthLabel(entry.deferredFromMonth)}`
+              : "Nợ từ kỳ trước",
+            value: money(entry.openingBalance ?? 0, book.currency),
+            valueClass: "text-amber-900",
+          },
+        ]
+      : []),
     {
-      label: "Nợ / Dư đầu kỳ",
-      value: money(entry.openingBalance ?? 0, book.currency),
-    },
-    {
-      label: "Tổng doanh thu trong kỳ",
+      label: "Doanh thu trong kỳ",
       value: money(entry.revenueTotal, book.currency),
     },
     {
-      label: "Tổng đã thu trong kỳ",
+      label: "Đã thu trong kỳ",
       value: money(collectedTotal, book.currency),
       valueClass: "text-emerald-800",
     },
+    ...((entry.priorDebtCollected ?? 0) > 0
+      ? [
+          {
+            label: "Thu nợ tháng trước",
+            value: money(entry.priorDebtCollected ?? 0, book.currency),
+            valueClass: "text-emerald-800",
+          },
+        ]
+      : []),
+    ...(entry.balanceAdjustment !== 0
+      ? [
+          {
+            label: "Phân bổ cọc / Điều chỉnh",
+            value: money(entry.balanceAdjustment, book.currency),
+          },
+        ]
+      : []),
     {
-      label: "Thu nợ tháng trước",
-      value: money(entry.priorDebtCollected ?? 0, book.currency),
-      valueClass: "text-emerald-800",
-    },
-    {
-      label: "Phân bổ cọc / Điều chỉnh",
-      value: money(entry.balanceAdjustment, book.currency),
-    },
-    {
-      label: "Còn nợ trong kỳ",
-      value: money(entry.closingBalance, book.currency),
+      label: "Còn nợ",
+      value: money(remainingDebt, book.currency),
       valueClass: `font-semibold ${balanceStatus.valueClass}`,
-    },
-    {
-      label: "+ Cộng nợ tháng sau",
-      value: money(
-        entry.carryForwardBalance ?? entry.closingBalance,
-        book.currency,
-      ),
-      valueClass: "font-semibold",
     },
   ];
   return (
     <RevenueBookDialog title={entry.description} busy={busy} onClose={onClose}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-[var(--on-surface-variant)]">
-          Trạng thái công nợ trong kỳ
+          Trạng thái công nợ
         </span>
         <span
           className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${balanceStatus.badgeClass}`}
@@ -889,7 +976,55 @@ function RevenueEntryDetail({
           {balanceStatus.label}
         </span>
       </div>
-      {entry.closingBalance < 0 && (
+      {canActOnDebt && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <div>
+            <p className="text-xs font-medium text-slate-600">Số tiền còn nợ</p>
+            <p className="text-lg font-bold tabular-nums text-rose-700">
+              {money(remainingDebt, book.currency)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {entry.source === "MANUAL" ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onEdit("collect")}
+                className={revenuePrimaryClass}
+              >
+                Tất toán số nợ
+              </button>
+            ) : (
+              <Link
+                href={billingHref}
+                className={revenuePrimaryClass}
+              >
+                Tất toán tại Thu ngân
+              </Link>
+            )}
+            {entry.deferredToMonth ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onCancelDeferDebt}
+                className={`${revenueButtonClass} border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100`}
+              >
+                Hủy chuyển T{formatMonthLabel(entry.deferredToMonth)}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onDeferDebt}
+                className={`${revenueButtonClass} border-amber-300 bg-white text-amber-900 hover:bg-amber-50`}
+              >
+                Chuyển sang tháng {formatMonthLabel(nextMonth)}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {remainingDebt < 0 && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 text-pretty">
           {entry.source === "DEPOSIT"
             ? "Khoản đặt cọc này đã được tính vào tổng tiền đã thu trong kỳ nhưng chưa phân bổ vào hóa đơn phòng. Khi phân bổ vào hồ sơ lưu trú hoặc tất toán lúc trả phòng, số dư âm sẽ tự động cấn trừ về 0."
@@ -988,16 +1123,6 @@ function RevenueEntryDetail({
             >
               Sửa khoản bổ sung
             </button>
-            {entry.closingBalance > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onEdit("collect")}
-                className={revenuePrimaryClass}
-              >
-                Thu tiền
-              </button>
-            )}
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-0 flex-1 space-y-1">

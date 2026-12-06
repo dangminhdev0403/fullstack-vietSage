@@ -394,6 +394,48 @@ export async function closeActiveGuestSessionsForStay(
   });
 }
 
+export async function hasOverdueActiveStayOnRoom(
+  tx: Prisma.TransactionClient,
+  input: {
+    hotelId: string;
+    roomId: string;
+    now?: Date;
+    checkInAt?: Date;
+    checkOutAt?: Date;
+    excludedReservationId?: string;
+  },
+): Promise<boolean> {
+  if (typeof tx.guestStay?.findFirst !== "function") {
+    return false;
+  }
+  const now = input.now ?? new Date();
+  if (input.checkInAt && input.checkInAt >= now) {
+    return false;
+  }
+
+  const overdue = await tx.guestStay.findFirst({
+    where: {
+      hotelId: input.hotelId,
+      roomId: input.roomId,
+      status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+      ...(input.excludedReservationId
+        ? {
+            OR: [
+              { reservationId: null },
+              { reservationId: { not: input.excludedReservationId } },
+            ],
+          }
+        : {}),
+      checkedOutAt: null,
+      plannedCheckOutAt: { lt: now },
+      ...(input.checkOutAt ? { plannedCheckInAt: { lt: input.checkOutAt } } : {}),
+    },
+    select: { id: true },
+  });
+
+  return Boolean(overdue);
+}
+
 export async function assertRoomClearForCheckIn(
   tx: Prisma.TransactionClient,
   input: {
@@ -405,6 +447,7 @@ export async function assertRoomClearForCheckIn(
     excludeStayId?: string;
     conflictErrorMessage?: string;
     overlapErrorMessage?: string;
+    blockErrorMessage?: string;
   },
 ) {
   const now = new Date();
@@ -417,7 +460,14 @@ export async function assertRoomClearForCheckIn(
         roomId: input.roomId,
         status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
         ...(input.excludeStayId ? { id: { not: input.excludeStayId } } : {}),
-        ...(input.excludeReservationId ? { reservationId: { not: input.excludeReservationId } } : {}),
+        ...(input.excludeReservationId
+          ? {
+              OR: [
+                { reservationId: null },
+                { reservationId: { not: input.excludeReservationId } },
+              ],
+            }
+          : {}),
       },
       select: { id: true, status: true },
     });
@@ -473,4 +523,73 @@ export async function assertRoomClearForCheckIn(
       throw new ConflictException(input.overlapErrorMessage ?? "ROOM_RESERVATION_OVERLAP");
     }
   }
+
+  if (input.checkInAt && input.checkOutAt) {
+    const overlappingBlock = await findOverlappingRoomBlock(tx, {
+      hotelId: input.hotelId,
+      roomId: input.roomId,
+      checkInAt: input.checkInAt,
+      checkOutAt: input.checkOutAt,
+    });
+    if (overlappingBlock) {
+      throw new ConflictException(
+        input.blockErrorMessage ?? "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+      );
+    }
+  }
+}
+
+export async function findOverlappingRoomBlock(
+  tx: Prisma.TransactionClient,
+  input: {
+    hotelId: string;
+    roomId: string;
+    checkInAt: Date;
+    checkOutAt: Date;
+    excludeBlockId?: string;
+  },
+): Promise<{
+  id: string;
+  kind: string;
+  startAt: Date;
+  endAt: Date;
+  reason: string | null;
+} | null> {
+  const roomBlockDelegate = (tx as any).roomBlock;
+  if (typeof roomBlockDelegate?.findFirst !== "function") {
+    return null;
+  }
+
+  return roomBlockDelegate.findFirst({
+    where: {
+      hotelId: input.hotelId,
+      roomId: input.roomId,
+      releasedAt: null,
+      ...(input.excludeBlockId ? { id: { not: input.excludeBlockId } } : {}),
+      startAt: { lt: input.checkOutAt },
+      endAt: { gt: input.checkInAt },
+    },
+    select: {
+      id: true,
+      kind: true,
+      startAt: true,
+      endAt: true,
+      reason: true,
+    },
+    orderBy: [{ startAt: "asc" }],
+  });
+}
+
+export async function hasOverlappingRoomBlock(
+  tx: Prisma.TransactionClient,
+  input: {
+    hotelId: string;
+    roomId: string;
+    checkInAt: Date;
+    checkOutAt: Date;
+    excludeBlockId?: string;
+  },
+): Promise<boolean> {
+  const found = await findOverlappingRoomBlock(tx, input);
+  return Boolean(found);
 }

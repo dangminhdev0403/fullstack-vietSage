@@ -7,7 +7,7 @@ process.env.JWT_ACCESS_TTL ??= "15m";
 process.env.JWT_REFRESH_TTL ??= "30d";
 
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
-import { GuestStayStatus } from "@prisma/client";
+import { GuestStayStatus, RoomBlockKind } from "@prisma/client";
 
 function fixture() {
   const departure = new Date("2099-11-07T05:00:00Z");
@@ -69,5 +69,175 @@ describe("stay extension transaction", () => {
     await expect(f.repository.updateStay("hotel", "stay", { plannedCheckOutAt: new Date("2000-01-02T00:00:00Z") })).rejects.toThrow("Thời gian gia hạn phải ở tương lai");
     expect(f.tx.guestStay.update).not.toHaveBeenCalled();
     expect(f.tx.domainEvent.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects extension when an overlapping active reservation exists and excludes its own reservationId", async () => {
+    const checkIn = new Date("2099-11-05T07:00:00Z");
+    const departure = new Date("2099-11-07T05:00:00Z");
+    const desired = new Date("2099-11-09T05:00:00Z");
+    const stay = {
+      id: "stay-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: "res-self",
+      status: GuestStayStatus.ACTIVE,
+      plannedCheckInAt: checkIn,
+      plannedCheckOutAt: departure,
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValueOnce(stay).mockResolvedValueOnce(null),
+        update: jest.fn(),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "res-next",
+          guestDisplayName: "Tran Van B",
+          plannedCheckInAt: new Date("2099-11-08T07:00:00Z"),
+        }),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      domainEvent: { create: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-1", { plannedCheckOutAt: desired }),
+    ).rejects.toThrow(
+      "Không thể gia hạn: Phòng đã có lịch đặt của khách Tran Van B từ ngày 2099-11-08",
+    );
+    expect(tx.reservation.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          hotelId: "hotel",
+          roomId: "room-101",
+          id: { not: "res-self" },
+          plannedCheckInAt: { lt: desired },
+          plannedCheckOutAt: { gt: checkIn },
+        }),
+      }),
+    );
+    expect(tx.guestStay.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects extension when an overlapping RESERVED stay exists on the same room", async () => {
+    const checkIn = new Date("2099-11-05T07:00:00Z");
+    const departure = new Date("2099-11-07T05:00:00Z");
+    const desired = new Date("2099-11-09T05:00:00Z");
+    const stay = {
+      id: "stay-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.ACTIVE,
+      plannedCheckInAt: checkIn,
+      plannedCheckOutAt: departure,
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-1" }]),
+      guestStay: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(stay)
+          .mockResolvedValueOnce({
+            id: "stay-reserved-2",
+            status: GuestStayStatus.RESERVED,
+            guestDisplayName: "Le Thi Giu Cho",
+            plannedCheckInAt: new Date("2099-11-08T07:00:00Z"),
+          }),
+        update: jest.fn(),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      domainEvent: { create: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-1", { plannedCheckOutAt: desired }),
+    ).rejects.toThrow(
+      "Không thể gia hạn: Phòng đã có lịch đặt của khách Le Thi Giu Cho từ ngày 2099-11-08",
+    );
+    expect(tx.guestStay.findFirst).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          hotelId: "hotel",
+          roomId: "room-101",
+          id: { not: "stay-1" },
+          status: GuestStayStatus.RESERVED,
+          plannedCheckInAt: { lt: desired },
+          plannedCheckOutAt: { gt: checkIn },
+        }),
+      }),
+    );
+    expect(tx.guestStay.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects extension when an overlapping future RoomBlock exists on the same room", async () => {
+    const checkIn = new Date("2099-11-05T07:00:00Z");
+    const departure = new Date("2099-11-07T05:00:00Z");
+    const desired = new Date("2099-11-09T05:00:00Z");
+    const stay = {
+      id: "stay-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.ACTIVE,
+      plannedCheckInAt: checkIn,
+      plannedCheckOutAt: departure,
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValueOnce(stay).mockResolvedValueOnce(null),
+        update: jest.fn(),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      roomBlock: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "blk-future-1",
+          kind: RoomBlockKind.MAINTENANCE,
+          startAt: new Date("2099-11-08T07:00:00Z"),
+          endAt: new Date("2099-11-10T05:00:00Z"),
+          reason: "Bảo trì định kỳ",
+        }),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      domainEvent: { create: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-1", { plannedCheckOutAt: desired }),
+    ).rejects.toThrow(
+      "Không thể gia hạn: Phòng có lịch khóa/bảo trì từ ngày 2099-11-08 đến ngày 2099-11-10",
+    );
+    expect(tx.roomBlock.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          hotelId: "hotel",
+          roomId: "room-101",
+          releasedAt: null,
+          startAt: { lt: desired },
+          endAt: { gt: checkIn },
+        }),
+      }),
+    );
+    expect(tx.guestStay.update).not.toHaveBeenCalled();
   });
 });

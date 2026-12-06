@@ -6,10 +6,13 @@ import type {
   HotelArrival,
   HotelArrivalGroup,
   HotelOpsPage,
+  HotelRoomBlock,
   HotelRoomSummary,
   HotelStaySummary,
   HotelConfirmationTemplateConfig,
   HotelPriorityAlertsResponse,
+  CreateRoomBlockInput,
+  ReleaseRoomBlockResult,
   ReservationConfirmationData,
   StayFolioContext,
   UpdateReservationInput,
@@ -1214,5 +1217,55 @@ export const staffRoomsRepository = {
       if (!data.items.length) break;
     }
     throw new Error("Không thể tải đầy đủ danh sách nhân viên.");
+  },
+
+  async listRoomBlocks(
+    hotelId: string,
+    roomId: string,
+    query?: { from?: string; to?: string },
+    signal?: AbortSignal,
+  ): Promise<{ items: HotelRoomBlock[] }> {
+    const params = new URLSearchParams();
+    if (query?.from) params.set("from", query.from);
+    if (query?.to) params.set("to", query.to);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const response = await requestInternalApiEnvelope<{ items: HotelRoomBlock[] }>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/rooms/${encodeURIComponent(roomId)}/blocks${qs}`,
+      { method: "GET", signal },
+    );
+    return response.data ?? { items: [] };
+  },
+
+  async createRoomBlock(
+    hotelId: string,
+    roomId: string,
+    payload: CreateRoomBlockInput,
+    signal?: AbortSignal,
+  ): Promise<HotelRoomBlock> {
+    const response = await requestInternalApiEnvelope<HotelRoomBlock>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/rooms/${encodeURIComponent(roomId)}/blocks`,
+      {
+        method: "POST",
+        body: payload,
+        signal,
+      },
+    );
+    return response.data;
+  },
+
+  async releaseRoomBlock(
+    hotelId: string,
+    roomId: string,
+    blockId: string,
+    signal?: AbortSignal,
+  ): Promise<ReleaseRoomBlockResult> {
+    const response = await requestInternalApiEnvelope<ReleaseRoomBlockResult>(
+      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/rooms/${encodeURIComponent(roomId)}/blocks/${encodeURIComponent(blockId)}`,
+      {
+        method: "DELETE",
+        signal,
+      },
+    );
+    return response.data;
   },
 };

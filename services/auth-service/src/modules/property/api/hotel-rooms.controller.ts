@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  Res,
+} from "@nestjs/common";
 import {
   ApiBody,
   ApiCreatedResponse,
@@ -19,13 +30,16 @@ import { SuccessMessage } from "../../../shared/decorators/success-message.decor
 import type { AuthenticatedUser } from "../../../shared/security";
 import { HotelRoomsService } from "../application/hotel-rooms.service";
 import {
+  blockIdParamSchema,
   checkOutBodySchema,
   confirmRoomReadyBodySchema,
+  createRoomBlockBodySchema,
   createRoomBodySchema,
   createRoomTypeBodySchema,
   createRoomsBodySchema,
   createStayBodySchema,
   hotelDeparturesQuerySchema,
+  listRoomBlocksQuerySchema,
   listRoomsQuerySchema,
   qrReasonBodySchema,
   updateRoomBodySchema,
@@ -325,6 +339,97 @@ export class HotelRoomsController {
       hotelId,
       roomId,
       dto,
+    );
+  }
+
+  @SuccessMessage("Lấy danh sách lịch khóa/bảo trì phòng thành công")
+  @RequirePermission("hotel.rooms.view")
+  @ApiDescript("Xem danh sách lịch khóa hoặc bảo trì theo khoảng ngày của phòng")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "roomId", type: String })
+  @ApiQuery({ name: "from", required: false, type: String })
+  @ApiQuery({ name: "to", required: false, type: String })
+  @ApiOkResponse({ description: "Danh sách lịch khóa/bảo trì đang hiệu lực" })
+  @Get(":hotelId/rooms/:roomId/blocks")
+  async listRoomBlocks(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("roomId") roomIdParam: string,
+    @Query() query: unknown,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    const roomId = parseWithZod(roomIdParamSchema, roomIdParam);
+    const parsedQuery = parseWithZod(listRoomBlocksQuerySchema, query ?? {});
+    return this.hotelRoomsService.listRoomBlocks(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+      roomId,
+      parsedQuery,
+    );
+  }
+
+  @SuccessMessage("Tạo lịch khóa/bảo trì phòng thành công")
+  @RequirePermission("hotel.rooms.manage")
+  @ApiDescript("Tạo lịch khóa hoặc bảo trì phòng theo khoảng ngày")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "roomId", type: String })
+  @ApiBody({
+    schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["BLOCKED", "MAINTENANCE", "OUT_OF_SERVICE"] },
+        startDate: { type: "string", example: "2026-12-10" },
+        endDate: { type: "string", example: "2026-12-12" },
+        startAt: { type: "string", format: "date-time" },
+        endAt: { type: "string", format: "date-time" },
+        reason: { type: "string", nullable: true, maxLength: 500 },
+      },
+    },
+  })
+  @ApiCreatedResponse({ description: "Đã tạo lịch khóa/bảo trì phòng" })
+  @Post(":hotelId/rooms/:roomId/blocks")
+  async createRoomBlock(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("roomId") roomIdParam: string,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    const roomId = parseWithZod(roomIdParamSchema, roomIdParam);
+    const dto = parseWithZod(createRoomBlockBodySchema, body);
+    return this.hotelRoomsService.createRoomBlock(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+      roomId,
+      dto,
+    );
+  }
+
+  @SuccessMessage("Mở khóa lịch phòng thành công")
+  @RequirePermission("hotel.rooms.manage")
+  @ApiDescript("Gỡ/mở khóa lịch khóa hoặc bảo trì phòng")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "roomId", type: String })
+  @ApiParam({ name: "blockId", type: String })
+  @ApiOkResponse({ description: "Đã gỡ lịch khóa/bảo trì phòng" })
+  @Delete(":hotelId/rooms/:roomId/blocks/:blockId")
+  async releaseRoomBlock(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("roomId") roomIdParam: string,
+    @Param("blockId") blockIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    const roomId = parseWithZod(roomIdParamSchema, roomIdParam);
+    const blockId = parseWithZod(blockIdParamSchema, blockIdParam);
+    return this.hotelRoomsService.releaseRoomBlock(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+      roomId,
+      blockId,
     );
   }
 

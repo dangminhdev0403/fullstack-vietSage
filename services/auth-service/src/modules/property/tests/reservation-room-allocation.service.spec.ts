@@ -22,12 +22,14 @@ describe("ReservationRoomAllocationService", () => {
     rooms?: any[];
     reservations?: any[];
     guestStays?: any[];
+    roomBlocks?: any[];
     rawQueryError?: Error;
   }) => {
     const roomTypes = overrides.roomTypes ?? [deluxeType, standardType];
     const rooms = overrides.rooms ?? [];
     const reservations = overrides.reservations ?? [];
     const guestStays = overrides.guestStays ?? [];
+    const roomBlocks = overrides.roomBlocks ?? [];
 
     const queryRawUnsafeMock = jest
       .fn()
@@ -117,8 +119,25 @@ describe("ReservationRoomAllocationService", () => {
             guestStays.find((stay) => {
               if (where.hotelId && stay.hotelId !== where.hotelId) return false;
               if (where.roomId && stay.roomId !== where.roomId) return false;
-              if (where.reservationId?.not && stay.reservationId === where.reservationId.not)
-                return false;
+              if (where.reservationId?.not !== undefined) {
+                if (stay.reservationId == null || stay.reservationId === where.reservationId.not) {
+                  return false;
+                }
+              }
+              if (where.OR) {
+                const matchesOr = where.OR.some((cond: any) => {
+                  if (cond.reservationId === null) {
+                    return stay.reservationId === null || stay.reservationId === undefined;
+                  }
+                  if (cond.reservationId?.not !== undefined) {
+                    return (
+                      stay.reservationId != null && stay.reservationId !== cond.reservationId.not
+                    );
+                  }
+                  return true;
+                });
+                if (!matchesOr) return false;
+              }
               if (where.status?.in && !where.status.in.includes(stay.status)) return false;
               if (where.checkedOutAt === null && stay.checkedOutAt !== null) return false;
               if (where.plannedCheckOutAt?.lt) {
@@ -133,6 +152,26 @@ describe("ReservationRoomAllocationService", () => {
                 const overlaps =
                   sIn.getTime() < checkOutAt.getTime() && sOut.getTime() > checkInAt.getTime();
                 return overlaps;
+              }
+              return true;
+            }) ?? null
+          );
+        }),
+      },
+      roomBlock: {
+        findFirst: jest.fn().mockImplementation(async ({ where }: { where: any }) => {
+          return (
+            roomBlocks.find((block) => {
+              if (where.hotelId && block.hotelId !== where.hotelId) return false;
+              if (where.roomId && block.roomId !== where.roomId) return false;
+              if (where.id?.not && block.id === where.id.not) return false;
+              if (where.releasedAt === null && block.releasedAt != null) return false;
+              const checkInAt = where.endAt?.gt;
+              const checkOutAt = where.startAt?.lt;
+              if (checkInAt && checkOutAt) {
+                const bStart = new Date(block.startAt);
+                const bEnd = new Date(block.endAt);
+                return bStart.getTime() < checkOutAt.getTime() && bEnd.getTime() > checkInAt.getTime();
               }
               return true;
             }) ?? null
@@ -1063,6 +1102,363 @@ describe("ReservationRoomAllocationService", () => {
       });
 
       expect(result.id).toBe("room-101");
+    });
+
+    it("F6: walk-in active stay (reservationId: null) still blocks manual allocation when excludedReservationId is set", async () => {
+      const room = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        status: RoomStatus.OCCUPIED,
+      };
+      const walkInStay = {
+        id: "stay-walkin",
+        hotelId,
+        roomId: "room-101",
+        reservationId: null,
+        status: GuestStayStatus.ACTIVE,
+        plannedCheckInAt: new Date("2026-11-01T14:00:00Z"),
+        plannedCheckOutAt: new Date("2026-11-05T12:00:00Z"),
+        checkedOutAt: null,
+      };
+
+      const tx = createMockTx({ rooms: [room], guestStays: [walkInStay] });
+
+      await expect(
+        service.allocateRoom(tx as any, {
+          hotelId,
+          requestedRoomId: "room-101",
+          excludedReservationId: "res-other",
+          interval: {
+            checkInAt: new Date("2026-11-02T14:00:00Z"),
+            checkOutAt: new Date("2026-11-04T12:00:00Z"),
+          },
+          mode: "manual",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_RESERVATION_OVERLAP"));
+
+      expect(tx.guestStay.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ reservationId: null }, { reservationId: { not: "res-other" } }],
+          }),
+        }),
+      );
+    });
+
+    it("F6: batch prefetch uses OR guard so walk-in stay (reservationId: null) blocks room in auto mode with excludedReservationId", async () => {
+      const room101 = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.OCCUPIED,
+      };
+      const room102 = {
+        id: "room-102",
+        hotelId,
+        roomNumber: "102",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const walkInStay = {
+        id: "stay-walkin",
+        hotelId,
+        roomId: "room-101",
+        reservationId: null,
+        status: GuestStayStatus.ACTIVE,
+        plannedCheckInAt: new Date("2026-11-01T14:00:00Z"),
+        plannedCheckOutAt: new Date("2026-11-05T12:00:00Z"),
+        checkedOutAt: null,
+      };
+
+      const tx: any = createMockTx({
+        rooms: [room101, room102],
+        guestStays: [walkInStay],
+      });
+      tx.guestStay.findMany = jest.fn().mockImplementation(async ({ where }: { where: any }) => {
+        return [walkInStay].filter((stay) => {
+          if (where.roomId?.in && !where.roomId.in.includes(stay.roomId)) return false;
+          if (where.status?.in && !where.status.in.includes(stay.status)) return false;
+          if (where.OR) {
+            const ok = where.OR.some((cond: any) =>
+              cond.reservationId === null
+                ? stay.reservationId === null
+                : stay.reservationId != null && stay.reservationId !== cond.reservationId?.not,
+            );
+            if (!ok) return false;
+          } else if (where.reservationId?.not !== undefined) {
+            if (stay.reservationId == null || stay.reservationId === where.reservationId.not) {
+              return false;
+            }
+          }
+          if (where.plannedCheckOutAt?.lt) {
+            return new Date(stay.plannedCheckOutAt).getTime() < where.plannedCheckOutAt.lt.getTime();
+          }
+          return true;
+        });
+      });
+      tx.reservation.findMany = jest.fn().mockResolvedValue([]);
+
+      const result = await service.allocateRoom(tx, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        excludedReservationId: "res-editing",
+        interval: {
+          checkInAt: new Date("2026-11-02T14:00:00Z"),
+          checkOutAt: new Date("2026-11-04T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+
+      expect(result.id).toBe("room-102");
+      expect(tx.guestStay.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ reservationId: null }, { reservationId: { not: "res-editing" } }],
+          }),
+        }),
+      );
+    });
+  });
+
+  describe("F1: Early checkout CHECKED_IN reservation does not create ghost conflict", () => {
+    it("allocates room in both manual and auto modes when prior CHECKED_IN reservation stay already CHECKED_OUT early", async () => {
+      const room = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const checkedInRes = {
+        id: "res-early-checkout",
+        hotelId,
+        roomId: "room-101",
+        status: ReservationStatus.CHECKED_IN,
+        plannedCheckInAt: new Date("2026-11-01T14:00:00Z"),
+        plannedCheckOutAt: new Date("2026-11-05T12:00:00Z"),
+      };
+      const completedStay = {
+        id: "stay-early-checkout",
+        hotelId,
+        roomId: "room-101",
+        reservationId: "res-early-checkout",
+        status: GuestStayStatus.CHECKED_OUT,
+        plannedCheckInAt: new Date("2026-11-01T14:00:00Z"),
+        plannedCheckOutAt: new Date("2026-11-05T12:00:00Z"),
+        checkedOutAt: new Date("2026-11-02T10:00:00Z"),
+      };
+
+      const tx = createMockTx({
+        rooms: [room],
+        reservations: [checkedInRes],
+        guestStays: [completedStay],
+      });
+
+      const manualResult = await service.allocateRoom(tx as any, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        requestedRoomId: "room-101",
+        interval: {
+          checkInAt: new Date("2026-11-02T14:00:00Z"),
+          checkOutAt: new Date("2026-11-04T12:00:00Z"),
+        },
+        mode: "manual",
+      });
+      expect(manualResult.id).toBe("room-101");
+
+      const autoResult = await service.allocateRoom(tx as any, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        interval: {
+          checkInAt: new Date("2026-11-02T14:00:00Z"),
+          checkOutAt: new Date("2026-11-04T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+      expect(autoResult.id).toBe("room-101");
+    });
+  });
+
+  describe("Date-ranged RoomBlock overlap handling", () => {
+    it("manual mode blocks overlapping active RoomBlock dates but allows non-overlapping dates on the same room", async () => {
+      const room = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+        price: new Prisma.Decimal("100.00"),
+      };
+      const maintenanceBlock = {
+        id: "block-1",
+        hotelId,
+        roomId: "room-101",
+        kind: "MAINTENANCE",
+        startAt: new Date("2026-11-05T07:00:00Z"),
+        endAt: new Date("2026-11-08T05:00:00Z"),
+        releasedAt: null,
+      };
+      const tx = createMockTx({ rooms: [room], roomBlocks: [maintenanceBlock] });
+
+      // Overlapping dates -> ROOM_NOT_AVAILABLE
+      await expect(
+        service.allocateRoom(tx as any, {
+          hotelId,
+          roomTypeId: deluxeType.id,
+          requestedRoomId: "room-101",
+          interval: {
+            checkInAt: new Date("2026-11-06T07:00:00Z"),
+            checkOutAt: new Date("2026-11-09T05:00:00Z"),
+          },
+          mode: "manual",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
+
+      // Non-overlapping dates on the SAME room (starting exactly when block ends) -> succeeds
+      const result = await service.allocateRoom(tx as any, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        requestedRoomId: "room-101",
+        interval: {
+          checkInAt: new Date("2026-11-08T05:00:00Z"),
+          checkOutAt: new Date("2026-11-10T05:00:00Z"),
+        },
+        mode: "manual",
+      });
+      expect(result.id).toBe("room-101");
+    });
+
+    it("auto mode (fallback and batch prefetch) skips room with overlapping RoomBlock and allows same room on non-overlapping dates", async () => {
+      const room101 = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const room102 = {
+        id: "room-102",
+        hotelId,
+        roomNumber: "102",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const blockOn101 = {
+        id: "block-101",
+        hotelId,
+        roomId: "room-101",
+        kind: "BLOCKED",
+        startAt: new Date("2026-11-10T07:00:00Z"),
+        endAt: new Date("2026-11-12T05:00:00Z"),
+        releasedAt: null,
+      };
+
+      // Non-batched fallback
+      const fallbackTx = createMockTx({ rooms: [room101, room102], roomBlocks: [blockOn101] });
+      const fallbackAllocated = await service.allocateRoom(fallbackTx as any, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        interval: {
+          checkInAt: new Date("2026-11-10T14:00:00Z"),
+          checkOutAt: new Date("2026-11-11T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+      expect(fallbackAllocated.id).toBe("room-102");
+
+      // Same room on non-overlapping dates -> allocates room-101 (lowest roomNumber)
+      const nonOverlapping = await service.allocateRoom(fallbackTx as any, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        interval: {
+          checkInAt: new Date("2026-11-13T14:00:00Z"),
+          checkOutAt: new Date("2026-11-15T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+      expect(nonOverlapping.id).toBe("room-101");
+
+      // Batched prefetch path with findMany
+      const batchTx: any = createMockTx({ rooms: [room101, room102], roomBlocks: [blockOn101] });
+      batchTx.guestStay.findMany = jest.fn().mockResolvedValue([]);
+      batchTx.reservation.findMany = jest.fn().mockResolvedValue([]);
+      batchTx.roomBlock.findMany = jest.fn().mockImplementation(async ({ where }: { where: any }) => {
+        return [blockOn101].filter((b) => {
+          if (where.roomId?.in && !where.roomId.in.includes(b.roomId)) return false;
+          if (where.releasedAt === null && b.releasedAt != null) return false;
+          return (
+            b.startAt.getTime() < where.startAt.lt.getTime() &&
+            b.endAt.getTime() > where.endAt.gt.getTime()
+          );
+        });
+      });
+
+      const batchAllocated = await service.allocateRoom(batchTx, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        interval: {
+          checkInAt: new Date("2026-11-10T14:00:00Z"),
+          checkOutAt: new Date("2026-11-11T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+      expect(batchAllocated.id).toBe("room-102");
+      expect(batchTx.roomBlock.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it("auto mode post-lock re-verification skips room if RoomBlock appears under lock", async () => {
+      const room101 = {
+        id: "room-101",
+        hotelId,
+        roomNumber: "101",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const room102 = {
+        id: "room-102",
+        hotelId,
+        roomNumber: "102",
+        roomTypeId: deluxeType.id,
+        type: deluxeType.name,
+        status: RoomStatus.AVAILABLE,
+      };
+      const tx: any = createMockTx({ rooms: [room101, room102] });
+      tx.guestStay.findMany = jest.fn().mockResolvedValue([]);
+      tx.reservation.findMany = jest.fn().mockResolvedValue([]);
+      // Prefetch returns empty, simulating concurrent block created before lock acquisition
+      tx.roomBlock.findMany = jest.fn().mockResolvedValue([]);
+      tx.roomBlock.findFirst = jest.fn().mockImplementation(async ({ where }: any) => {
+        if (where.roomId === "room-101") {
+          return {
+            id: "block-raced",
+            kind: "OUT_OF_SERVICE",
+            startAt: new Date("2026-11-10T07:00:00Z"),
+            endAt: new Date("2026-11-12T05:00:00Z"),
+            reason: "Sự cố điện",
+          };
+        }
+        return null;
+      });
+
+      const result = await service.allocateRoom(tx, {
+        hotelId,
+        roomTypeId: deluxeType.id,
+        interval: {
+          checkInAt: new Date("2026-11-10T14:00:00Z"),
+          checkOutAt: new Date("2026-11-11T12:00:00Z"),
+        },
+        mode: "auto",
+      });
+      expect(result.id).toBe("room-102");
     });
   });
 });

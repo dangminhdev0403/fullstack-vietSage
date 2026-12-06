@@ -9,6 +9,7 @@ import {
   GuestRequestPriority,
   GuestRequestStatus,
   HotelFeatureStatus,
+  RoomBlockKind,
   RoomQRCodeStatus,
   RoomStatus,
   ServiceCatalogStatus,
@@ -243,6 +244,26 @@ function createRepository(overrides: Record<string, jest.Mock> = {}) {
       activeStays: [],
       operationalRooms: [],
     }),
+    listActiveRoomBlocks: jest.fn().mockResolvedValue([]),
+    createRoomBlock: jest.fn().mockImplementation(async (input) => ({
+      id: "block-1",
+      hotelId: input.hotelId,
+      roomId: input.roomId,
+      kind: input.kind,
+      startAt: input.startAt,
+      endAt: input.endAt,
+      reason: input.reason ?? null,
+      createdByUserId: input.actorUserId,
+      releasedAt: null,
+      releasedByUserId: null,
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    })),
+    releaseRoomBlock: jest.fn().mockImplementation(async (_hotelId, roomId, blockId) => ({
+      id: blockId,
+      roomId,
+      releasedAt: new Date("2026-12-06T08:00:00.000Z"),
+    })),
     ...overrides,
   };
 }
@@ -332,6 +353,9 @@ function createService(
     updateRoom: hotelRoomsService.updateRoom.bind(hotelRoomsService),
     updateRoomStatus: hotelRoomsService.updateRoomStatus.bind(hotelRoomsService),
     confirmRoomReady: hotelRoomsService.confirmRoomReady.bind(hotelRoomsService),
+    listRoomBlocks: hotelRoomsService.listRoomBlocks.bind(hotelRoomsService),
+    createRoomBlock: hotelRoomsService.createRoomBlock.bind(hotelRoomsService),
+    releaseRoomBlock: hotelRoomsService.releaseRoomBlock.bind(hotelRoomsService),
     createStay: hotelRoomsService.createStay.bind(hotelRoomsService),
     checkInStay: hotelRoomsService.checkInStay.bind(hotelRoomsService),
     createAndCheckInStay: hotelRoomsService.createAndCheckInStay.bind(hotelRoomsService),
@@ -1491,6 +1515,91 @@ describe("HotelsService", () => {
     expect(repository.updateRoomInHotel).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [RoomStatus.BLOCKED, "khóa"],
+    [RoomStatus.MAINTENANCE, "chuyển bảo trì"],
+  ])(
+    "refuses to transition a room to %s when an active future reservation exists",
+    async (targetStatus, expectedVerb) => {
+      const repository = createRepository({
+        findActiveFutureReservationsForRoom: jest.fn().mockResolvedValue({
+          id: "res-future-1",
+          reservationCode: "VSH_RES_0888",
+          guestDisplayName: "Pham Van Dat Truoc",
+          plannedCheckInAt: new Date("2026-12-20T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-12-22T05:00:00.000Z"),
+        }),
+      });
+      const service = createService(repository);
+
+      await expect(
+        service.updateRoomStatus("actor-1", "active-role", "hotel-1", "room-1", {
+          status: targetStatus,
+          expectedUpdatedAt: new Date("2026-06-04T00:00:00.000Z"),
+        }),
+      ).rejects.toThrow(
+        `Không thể ${expectedVerb} phòng khi đang có đơn đặt trước hiệu lực (VSH_RES_0888 - Pham Van Dat Truoc, từ 2026-12-20 đến 2026-12-22). Vui lòng đổi phòng hoặc hủy đơn đặt trước.`,
+      );
+      expect(repository.updateRoomInHotel).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows future stay hold on an OCCUPIED room while rejecting non-sellable rooms and immediate holds on OCCUPIED rooms", async () => {
+    const futureCheckIn = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const futureCheckOut = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000);
+
+    const occupiedRepo = createRepository({
+      findRoomInHotel: jest.fn().mockResolvedValue({
+        id: "room-1",
+        hotelId: "hotel-1",
+        status: RoomStatus.OCCUPIED,
+        guestStays: [{ id: "stay-now", status: "ACTIVE" }],
+      }),
+    });
+    const occupiedService = createService(occupiedRepo);
+
+    await expect(
+      occupiedService.createStay("actor-1", "active-role", "hotel-1", {
+        roomId: "room-1",
+        guestDisplayName: "Khach Tuong Lai",
+        plannedCheckInAt: futureCheckIn,
+        plannedCheckOutAt: futureCheckOut,
+      }),
+    ).resolves.toMatchObject({ id: "stay-1", status: "RESERVED" });
+    expect(occupiedRepo.createStay).toHaveBeenCalledTimes(1);
+
+    // Immediate/past check-in on OCCUPIED room still rejected with BadRequestException
+    await expect(
+      occupiedService.createStay("actor-1", "active-role", "hotel-1", {
+        roomId: "room-1",
+        guestDisplayName: "Khach Ngay Bay Gio",
+        plannedCheckInAt: new Date(Date.now() - 60 * 1000),
+        plannedCheckOutAt: futureCheckOut,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    // Future hold on MAINTENANCE room rejected with ConflictException
+    const maintenanceRepo = createRepository({
+      findRoomInHotel: jest.fn().mockResolvedValue({
+        id: "room-1",
+        hotelId: "hotel-1",
+        status: RoomStatus.MAINTENANCE,
+        guestStays: [],
+      }),
+    });
+    const maintenanceService = createService(maintenanceRepo);
+
+    await expect(
+      maintenanceService.createStay("actor-1", "active-role", "hotel-1", {
+        roomId: "room-1",
+        guestDisplayName: "Khach Tuong Lai",
+        plannedCheckInAt: futureCheckIn,
+        plannedCheckOutAt: futureCheckOut,
+      }),
+    ).rejects.toThrow(new ConflictException("Phòng đang bảo trì hoặc tạm khóa"));
+    expect(maintenanceRepo.createStay).not.toHaveBeenCalled();
+  });
+
   it("refuses manual lifecycle-only room statuses", async () => {
     const repository = createRepository();
     const service = createService(repository);
@@ -1644,6 +1753,164 @@ describe("HotelsService", () => {
       category: "OVERDUE_ARRIVAL",
       blockerCode: "ROOM_PROCESSING",
       reservationCode: "RES-OVERDUE",
+    });
+  });
+
+  describe("HotelRoomsService room blocks", () => {
+    it("creates a room block normalizing startDate (14:00) and endDate (12:00) in hotel timezone", async () => {
+      const repository = createRepository({
+        findHotelById: jest.fn().mockResolvedValue({
+          id: "hotel-1",
+          tenantId: "tenant-1",
+          timezone: "Asia/Ho_Chi_Minh",
+        }),
+      });
+      const service = createService(repository);
+
+      const created = await service.createRoomBlock("actor-1", "active-role", "hotel-1", "room-1", {
+        kind: RoomBlockKind.MAINTENANCE,
+        startDate: "2026-12-10",
+        endDate: "2026-12-12",
+        reason: "Sửa hệ thống điện",
+      });
+
+      expect(repository.createRoomBlock).toHaveBeenCalledWith({
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        kind: RoomBlockKind.MAINTENANCE,
+        startAt: new Date("2026-12-10T07:00:00.000Z"),
+        endAt: new Date("2026-12-12T05:00:00.000Z"),
+        reason: "Sửa hệ thống điện",
+        actorUserId: "actor-1",
+        timezone: "Asia/Ho_Chi_Minh",
+      });
+      expect(created).toMatchObject({
+        id: "block-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        kind: RoomBlockKind.MAINTENANCE,
+        startDate: "2026-12-10",
+        endDate: "2026-12-12",
+        reason: "Sửa hệ thống điện",
+      });
+    });
+
+    it("lists active room blocks with serialized startDate and endDate", async () => {
+      const repository = createRepository({
+        listActiveRoomBlocks: jest.fn().mockResolvedValue([
+          {
+            id: "blk-10",
+            hotelId: "hotel-1",
+            roomId: "room-1",
+            kind: RoomBlockKind.BLOCKED,
+            startAt: new Date("2026-12-15T07:00:00.000Z"),
+            endAt: new Date("2026-12-18T05:00:00.000Z"),
+            reason: "Giữ cho chủ nhà",
+            createdByUserId: "actor-1",
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+          },
+        ]),
+      });
+      const service = createService(repository);
+
+      const result = await service.listRoomBlocks("actor-1", "active-role", "hotel-1", "room-1", {
+        from: "2026-12-01",
+        to: "2026-12-31",
+      });
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({
+        id: "blk-10",
+        kind: RoomBlockKind.BLOCKED,
+        startDate: "2026-12-15",
+        endDate: "2026-12-18",
+        reason: "Giữ cho chủ nhà",
+      });
+    });
+
+    it("releases a room block and throws NotFoundException when block does not exist", async () => {
+      const repository = createRepository();
+      const service = createService(repository);
+
+      const released = await service.releaseRoomBlock(
+        "actor-1",
+        "active-role",
+        "hotel-1",
+        "room-1",
+        "block-1",
+      );
+      expect(released).toMatchObject({
+        id: "block-1",
+        roomId: "room-1",
+        releasedAt: expect.any(Date),
+      });
+
+      repository.releaseRoomBlock.mockResolvedValueOnce(null);
+      await expect(
+        service.releaseRoomBlock("actor-1", "active-role", "hotel-1", "room-1", "missing"),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("serializes projectedBlock on listRooms response items", async () => {
+      const repository = createRepository({
+        listRooms: jest.fn().mockResolvedValue({
+          total: 1,
+          floors: ["1"],
+          types: ["Deluxe"],
+          totalAvailable: 0,
+          byStatus: { available: 0, occupied: 0, reserved: 0, processing: 0, maintenance: 1, blocked: 0 },
+          items: [
+            {
+              id: "room-1",
+              hotelId: "hotel-1",
+              code: "VSH_ROOM_0001",
+              roomNumber: "101",
+              floor: "1",
+              zone: null,
+              type: "Deluxe",
+              roomTypeId: "rt-1",
+              price: 900000,
+              maxActiveGuestDevices: 3,
+              activeGuestDeviceCount: 0,
+              status: RoomStatus.AVAILABLE,
+              physicalStatus: RoomStatus.AVAILABLE,
+              projectedStatus: RoomStatus.MAINTENANCE,
+              projectedBlock: {
+                id: "blk-proj-1",
+                hotelId: "hotel-1",
+                roomId: "room-1",
+                kind: RoomBlockKind.MAINTENANCE,
+                startAt: new Date("2026-12-10T07:00:00.000Z"),
+                endAt: new Date("2026-12-12T05:00:00.000Z"),
+                reason: "Bảo trì",
+                createdByUserId: "actor-1",
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
+                updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+              },
+              businessDate: "2026-12-11",
+              createdAt: new Date("2026-06-04T00:00:00.000Z"),
+              updatedAt: new Date("2026-06-04T00:00:00.000Z"),
+              qrCodes: [],
+              guestStays: [],
+            },
+          ],
+        }),
+      });
+      const service = createService(repository);
+
+      const res = await service.listRooms("actor-1", "active-role", "hotel-1", {
+        businessDate: "2026-12-11",
+      });
+
+      expect(res.items[0].projectedStatus).toBe(RoomStatus.MAINTENANCE);
+      expect(res.items[0].projectedBlock).toMatchObject({
+        id: "blk-proj-1",
+        kind: RoomBlockKind.MAINTENANCE,
+        startDate: "2026-12-10",
+        endDate: "2026-12-12",
+        reason: "Bảo trì",
+      });
     });
   });
 });

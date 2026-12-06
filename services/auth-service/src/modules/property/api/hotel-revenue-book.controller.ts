@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiParam, ApiQuery, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { successEnvelopeSchema } from "../../../common/openapi/contract-schemas";
@@ -7,7 +7,7 @@ import { RequirePermission } from "../../../shared/decorators/require-permission
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import type { AuthenticatedUser } from "../../../shared/security";
 import { HotelRevenueBookService } from "../application/hotel-revenue-book.service";
-import { collectRevenueEntrySchema, createRevenueEntrySchema, revenueBookQuerySchema, revenueEntryIdSchema, updateRevenueEntrySchema, updateRevenueNoteSchema, voidRevenueEntrySchema } from "../domain/schemas/hotel-revenue-book.schema";
+import { cancelDeferRevenueDebtSchema, collectRevenueEntrySchema, createRevenueEntrySchema, deferRevenueDebtSchema, revenueBookQuerySchema, revenueEntryIdSchema, updateRevenueEntrySchema, updateRevenueNoteSchema, voidRevenueEntrySchema } from "../domain/schemas/hotel-revenue-book.schema";
 import { hotelIdParamSchema } from "../domain/schemas/shared.schema";
 
 interface RevenueRequest extends Request { user: AuthenticatedUser }
@@ -102,5 +102,19 @@ export class HotelRevenueBookController {
   @ApiOkResponse({ schema: noteResponse })
   updateNote(@Req() request: RevenueRequest, @Param("hotelId") hotelId: string, @Body() body: unknown) {
     return this.service.updateNote(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(updateRevenueNoteSchema, body));
+  }
+
+  @Post("debt-carryover")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã chuyển công nợ sang tháng sau")
+  deferDebt(@Req() request: RevenueRequest, @Param("hotelId") hotelId: string, @Body() body: unknown) {
+    return this.service.deferDebt(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(deferRevenueDebtSchema, body));
+  }
+
+  @Delete("debt-carryover")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã hủy chuyển công nợ")
+  cancelDeferDebt(@Req() request: RevenueRequest, @Param("hotelId") hotelId: string, @Body() body: unknown) {
+    return this.service.cancelDeferDebt(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(cancelDeferRevenueDebtSchema, body));
   }
 }

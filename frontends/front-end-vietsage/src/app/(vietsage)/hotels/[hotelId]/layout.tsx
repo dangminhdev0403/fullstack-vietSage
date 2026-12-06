@@ -37,18 +37,18 @@ export default async function HotelOpsLayout({
   );
 
   const effectiveRoleCode = context.activeRole.baseRoleCode ?? context.activeRole.code;
+  const persona = resolveWorkspacePersona(effectiveRoleCode);
+  if (persona === "owner") {
+    redirect("/owner/dashboard");
+  }
+
   if (!canUseHotelId(context, hotelId)) {
-    const persona = resolveWorkspacePersona(effectiveRoleCode);
-    if (persona && persona !== "platform_admin" && persona !== "owner") {
+    if (persona && persona !== "platform_admin") {
       redirect("/staff");
-    }
-    if (persona === "owner") {
-      redirect("/owner/dashboard");
     }
     notFound();
   }
 
-  const persona = resolveWorkspacePersona(effectiveRoleCode);
   if (!persona) {
     notFound();
   }

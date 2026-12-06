@@ -1242,17 +1242,34 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
             channelKey === "direct booking";
           const channelBadge = getChannelBadge(b.channel || b.source);
 
-          const isOverdue = b.status === "OVERDUE";
+          const isRoomBlock = b.kind === "ROOM_BLOCK";
+          const isMaintenanceBlock =
+            isRoomBlock &&
+            (b.blockKind === "MAINTENANCE" || b.status === "MAINTENANCE");
+          const isOverdue = !isRoomBlock && b.status === "OVERDUE";
           const isStay = b.kind === "STAY";
-          const canResizeRight = isStay || isOverdue || b.kind === "RESERVATION";
-          const canResizeLeft = b.kind === "RESERVATION" && b.startDate >= todayYmd;
+          const canResizeRight =
+            !isRoomBlock && (isStay || isOverdue || b.kind === "RESERVATION");
+          const canResizeLeft =
+            !isRoomBlock && b.kind === "RESERVATION" && b.startDate >= todayYmd;
 
-          // Màu thanh theo trạng thái: Đang ở (xanh dương / sky), Đặt trước (tím), Quá hạn (đỏ)
-          const barBg = isOverdue
-            ? "bg-rose-600 hover:bg-rose-700 border-rose-800 text-white"
-            : isStay
-              ? "bg-sky-600 hover:bg-sky-700 border-sky-800 text-white"
-              : "bg-purple-600 hover:bg-purple-700 border-purple-800 text-white";
+          const roomBlockLabel = isMaintenanceBlock
+            ? "Bảo trì"
+            : b.blockKind === "OUT_OF_SERVICE"
+              ? "Ngừng phục vụ"
+              : "Khóa phòng";
+          const roomBlockReason = (b.reason || b.notes || "").trim();
+
+          // Màu thanh theo trạng thái: Khóa/Bảo trì (hatched slate/stone), Đang ở (xanh dương / sky), Đặt trước (tím), Quá hạn (đỏ)
+          const barBg = isRoomBlock
+            ? isMaintenanceBlock
+              ? "bg-stone-200 hover:bg-stone-300 border-stone-500 text-stone-900"
+              : "bg-slate-200 hover:bg-slate-300 border-slate-500 text-slate-900"
+            : isOverdue
+              ? "bg-rose-600 hover:bg-rose-700 border-rose-800 text-white"
+              : isStay
+                ? "bg-sky-600 hover:bg-sky-700 border-sky-800 text-white"
+                : "bg-purple-600 hover:bg-purple-700 border-purple-800 text-white";
 
           const isBeingResized = Boolean(activeBlockResize && activeBlockResize.block.id === b.id);
 
@@ -1268,12 +1285,13 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               role="button"
               tabIndex={0}
               data-block-id={b.id}
+              data-block-kind={b.kind}
               data-block-room-id={b.roomId}
               data-block-status={b.status}
               data-is-overdue={isOverdue ? "true" : undefined}
-              draggable={!readOnly && b.movable && !isBeingResized}
+              draggable={!isRoomBlock && !readOnly && b.movable && !isBeingResized}
               onDragStart={(e) => {
-                if (readOnly) {
+                if (isRoomBlock || readOnly) {
                   e.preventDefault();
                   return;
                 }
@@ -1298,6 +1316,13 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 width: `calc(${widthPct}% - 8px)`,
                 top: "3px",
                 bottom: "3px",
+                ...(isRoomBlock
+                  ? {
+                      backgroundImage: isMaintenanceBlock
+                        ? "repeating-linear-gradient(-45deg, transparent, transparent 6px, rgba(120, 113, 108, 0.16) 6px, rgba(120, 113, 108, 0.16) 12px)"
+                        : "repeating-linear-gradient(-45deg, transparent, transparent 6px, rgba(71, 85, 105, 0.16) 6px, rgba(71, 85, 105, 0.16) 12px)",
+                    }
+                  : {}),
               }}
               className={`group/block absolute z-10 flex items-center gap-1.5 px-2 rounded-md border shadow-xs transition-all text-xs font-bold overflow-hidden select-none ${barBg} ${
                 isMatchedBySearch
@@ -1310,20 +1335,24 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                   ? "invisible pointer-events-none"
                   : isDraggingRange
                     ? "pointer-events-none"
-                    : !readOnly && b.movable
+                    : !isRoomBlock && !readOnly && b.movable
                       ? "cursor-pointer active:cursor-grabbing hover:ring-2 hover:ring-purple-300"
-                      : "cursor-pointer hover:ring-2 hover:ring-slate-300"
+                      : "cursor-pointer hover:ring-2 hover:ring-slate-400"
               }`}
-              title={`${b.guestName}${b.reservationCode ? ` • Mã: #${b.reservationCode}` : ""}${b.guestCount && b.guestCount > 1 ? ` (${b.guestCount} khách)` : ""}${b.groupCode ? ` • Khách đoàn #${b.groupCode}` : ""}${!isDirect ? ` • ${channelBadge.label}` : ""}${
-                isSpilloverToNext ? " • Kéo dài sang tuần sau (bấm '>' để xem tiếp)" : ""
-              }${
-                isSpilloverFromPast ? " • Bắt đầu từ tuần trước (bấm '<' để xem)" : ""
-              } • Bấm xem chi tiết${!readOnly && b.movable ? " • Kéo thả để đổi phòng" : ""}${!readOnly && canResizeRight && !isSpilloverToNext ? " • Kéo mép phải để gia hạn lưu trú" : ""}`}
+              title={
+                isRoomBlock
+                  ? `${roomBlockLabel} (${b.startDate} → ${b.endDate})${roomBlockReason ? ` • ${roomBlockReason}` : ""} • Bấm xem chi tiết`
+                  : `${b.guestName}${b.reservationCode ? ` • Mã: #${b.reservationCode}` : ""}${b.guestCount && b.guestCount > 1 ? ` (${b.guestCount} khách)` : ""}${b.groupCode ? ` • Khách đoàn #${b.groupCode}` : ""}${!isDirect ? ` • ${channelBadge.label}` : ""}${
+                      isSpilloverToNext ? " • Kéo dài sang tuần sau (bấm '>' để xem tiếp)" : ""
+                    }${
+                      isSpilloverFromPast ? " • Bắt đầu từ tuần trước (bấm '<' để xem)" : ""
+                    } • Bấm xem chi tiết${!readOnly && b.movable ? " • Kéo thả để đổi phòng" : ""}${!readOnly && canResizeRight && !isSpilloverToNext ? " • Kéo mép phải để gia hạn lưu trú" : ""}`
+              }
             >
               {/* Spillover from previous week indicator */}
               {isSpilloverFromPast && (
                 <span
-                  className="text-amber-200 text-xs shrink-0 font-bold select-none"
+                  className={`${isRoomBlock ? "text-slate-600" : "text-amber-200"} text-xs shrink-0 font-bold select-none`}
                   title="Bắt đầu từ tuần trước (bấm '<' để xem)"
                 >
                   ⬅
@@ -1356,22 +1385,37 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 </div>
               )}
 
-              {/* Chỉ hiển thị badge kênh nếu là đơn OTA (Booking.com, Agoda, Airbnb,...). Bỏ tag Trực tiếp to đùng */}
-              {!isDirect && (
-                <span
-                  className={`px-1.5 py-0.5 rounded text-xs font-black uppercase tracking-wider shrink-0 whitespace-nowrap ${channelBadge.bg} ${channelBadge.text}`}
-                >
-                  {channelBadge.label}
-                </span>
+              {isRoomBlock ? (
+                <>
+                  <VsIcon
+                    name={isMaintenanceBlock ? "build" : "lock"}
+                    className="text-sm shrink-0"
+                  />
+                  <span className="truncate font-black whitespace-nowrap text-left flex-1 min-w-0">
+                    {roomBlockLabel}
+                    {roomBlockReason ? ` · ${roomBlockReason}` : ""}
+                  </span>
+                </>
+              ) : (
+                <>
+                  {/* Chỉ hiển thị badge kênh nếu là đơn OTA (Booking.com, Agoda, Airbnb,...). Bỏ tag Trực tiếp to đùng */}
+                  {!isDirect && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-xs font-black uppercase tracking-wider shrink-0 whitespace-nowrap ${channelBadge.bg} ${channelBadge.text}`}
+                    >
+                      {channelBadge.label}
+                    </span>
+                  )}
+                  <span className="truncate font-black whitespace-nowrap text-left flex-1 min-w-0">
+                    {cleanBlockGuestName(b.guestName)}
+                  </span>
+                </>
               )}
-              <span className="truncate font-black whitespace-nowrap text-left flex-1 min-w-0">
-                {cleanBlockGuestName(b.guestName)}
-              </span>
 
               {/* Spillover to next week indicator */}
               {isSpilloverToNext && (
                 <span
-                  className="text-amber-200 text-xs shrink-0 font-black ml-auto pl-1 select-none"
+                  className={`${isRoomBlock ? "text-slate-600" : "text-amber-200"} text-xs shrink-0 font-black ml-auto pl-1 select-none`}
                   title="Còn tiếp sang tuần sau (bấm '>' để xem tiếp)"
                 >
                   ➔
@@ -2116,13 +2160,6 @@ export function TapeChartView({
   const [isSecondaryMenuOpen, setIsSecondaryMenuOpen] = useState(false);
   const [isKeyboardHelpOpen, setIsKeyboardHelpOpen] = useState(false);
 
-  const handleSelectBlock = useCallback(
-    (block: RoomPlanBlock | null) => {
-      setSelectedBlock(block);
-    },
-    [],
-  );
-
   // Pressing Escape clears active search query when no modal is open
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2167,6 +2204,90 @@ export function TapeChartView({
     enabled: Boolean(hotelId),
     staleTime: 10_000,
   });
+
+  const handleOpenRoomBlockDetail = useCallback(
+    async (block: RoomPlanBlock) => {
+      const roomBlockId =
+        block.roomBlockId ||
+        (block.id.startsWith("block-") ? block.id.slice("block-".length) : "");
+      const isMaintenance =
+        block.blockKind === "MAINTENANCE" || block.status === "MAINTENANCE";
+      const kindLabel = isMaintenance
+        ? "Bảo trì kỹ thuật"
+        : block.blockKind === "OUT_OF_SERVICE"
+          ? "Ngừng phục vụ"
+          : "Khóa phòng";
+      const reasonText = (block.reason || block.notes || "").trim();
+      const canRelease = Boolean(!isReadOnly && canManageRooms && roomBlockId);
+
+      const res = await SwalVietSage.fire({
+        icon: "info",
+        title: `P.${block.roomNumber} · ${kindLabel}`,
+        html: `
+          <div class="space-y-2.5 text-left text-sm text-slate-700">
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500 font-medium">Loại lịch:</span>
+                <span class="font-bold text-slate-900">${escapeHtml(kindLabel)}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-slate-500 font-medium">Thời gian:</span>
+                <span class="font-bold text-slate-900 tabular-nums">${escapeHtml(block.startDate)} → ${escapeHtml(block.endDate)} (${block.nights} đêm)</span>
+              </div>
+              ${
+                reasonText
+                  ? `<div class="pt-1.5 border-t border-slate-200">
+                      <span class="text-slate-500 font-medium block text-xs">Lý do:</span>
+                      <p class="font-semibold text-slate-800 mt-0.5 text-pretty">${escapeHtml(reasonText)}</p>
+                    </div>`
+                  : ""
+              }
+            </div>
+          </div>
+        `,
+        showCancelButton: canRelease,
+        confirmButtonText: canRelease ? "Mở khóa lịch này" : "Đóng",
+        cancelButtonText: "Đóng",
+        reverseButtons: false,
+      });
+
+      if (!canRelease || !res.isConfirmed || !roomBlockId) return;
+
+      try {
+        await staffRoomsRepository.releaseRoomBlock(
+          hotelId,
+          block.roomId,
+          roomBlockId,
+        );
+        await invalidateHotelRealtimeQueries(queryClient, hotelId);
+        void refetchPlan();
+        onRefresh?.();
+        await showSuccessAlert(
+          "Đã mở khóa lịch phòng",
+          `Đã gỡ lịch ${kindLabel.toLowerCase()} cho phòng ${block.roomNumber} (${block.startDate} → ${block.endDate}).`,
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Không thể mở khóa lịch phòng. Vui lòng thử lại.";
+        await showErrorAlert("Lỗi mở khóa lịch phòng", msg);
+      }
+    },
+    [canManageRooms, hotelId, isReadOnly, onRefresh, queryClient, refetchPlan],
+  );
+
+  const handleSelectBlock = useCallback(
+    (block: RoomPlanBlock | null) => {
+      if (block?.kind === "ROOM_BLOCK") {
+        setSelectedBlock(null);
+        void handleOpenRoomBlockDetail(block);
+        return;
+      }
+      setSelectedBlock(block);
+    },
+    [handleOpenRoomBlockDetail],
+  );
 
   useEffect(() => {
     if (!selectedBlock) return;
@@ -2250,10 +2371,23 @@ export function TapeChartView({
           ? Math.max(1, Math.round((endMs - startMs) / (1000 * 60 * 60 * 24)))
           : (raw.nights ?? 1);
 
-      const guestName =
-        raw.guestName ||
-        raw.guestDisplayName ||
-        "Khách lưu trú";
+      const normalizedKind: RoomPlanBlock["kind"] =
+        raw.kind === "ROOM_BLOCK"
+          ? "ROOM_BLOCK"
+          : raw.kind === "STAY"
+            ? "STAY"
+            : "RESERVATION";
+
+      const isRoomBlockItem = normalizedKind === "ROOM_BLOCK";
+
+      const guestName = isRoomBlockItem
+        ? raw.guestName ||
+          (raw.blockKind === "MAINTENANCE" || raw.status === "MAINTENANCE"
+            ? "Bảo trì"
+            : raw.blockKind === "OUT_OF_SERVICE"
+              ? "Ngừng phục vụ"
+              : "Khóa phòng")
+        : raw.guestName || raw.guestDisplayName || "Khách lưu trú";
 
       const channel =
         raw.channel ||
@@ -2294,7 +2428,14 @@ export function TapeChartView({
 
       return {
         id: String(raw.id),
-        kind: (raw.kind as "RESERVATION" | "STAY") || "RESERVATION",
+        kind: normalizedKind,
+        roomBlockId:
+          raw.roomBlockId ??
+          (isRoomBlockItem && String(raw.id).startsWith("block-")
+            ? String(raw.id).slice("block-".length)
+            : null),
+        blockKind: raw.blockKind ?? null,
+        reason: raw.reason ?? null,
         reservationId: raw.reservationId ?? null,
         guestStayId: raw.guestStayId ?? raw.stayId ?? null,
         reservationCode: raw.reservationCode ?? null,
@@ -2326,11 +2467,14 @@ export function TapeChartView({
         serviceSubtotal,
         totalAmount,
         services: Array.isArray(raw.services) ? raw.services : [],
-        movable: Boolean(
-          raw.movable !== undefined
-            ? (raw.movable || (raw.status !== "CHECKED_OUT" && raw.status !== "CANCELLED"))
-            : (raw.status !== "CHECKED_OUT" && raw.status !== "CANCELLED")
-        ),
+        movable: isRoomBlockItem
+          ? false
+          : Boolean(
+              raw.movable !== undefined
+                ? raw.movable ||
+                  (raw.status !== "CHECKED_OUT" && raw.status !== "CANCELLED")
+                : raw.status !== "CHECKED_OUT" && raw.status !== "CANCELLED",
+            ),
         expectedUpdatedAt:
           raw.expectedUpdatedAt || raw.updatedAt || new Date().toISOString(),
         notes: raw.notes || null,
@@ -3500,6 +3644,14 @@ export function TapeChartView({
     );
 
     if (conflictBlock) {
+      if (conflictBlock.kind === "ROOM_BLOCK") {
+        void showErrorAlert(
+          "Phòng đang có lịch khóa / bảo trì",
+          `Phòng ${targetRoom.roomNumber} có lịch khóa/bảo trì từ ${conflictBlock.startDate} đến ${conflictBlock.endDate}.`,
+        );
+        return;
+      }
+
       const conflictResId = conflictBlock.reservationId || conflictBlock.guestStayId || conflictBlock.id;
       if (conflictBlock.movable && conflictResId) {
         // Offer swap
@@ -3538,12 +3690,14 @@ export function TapeChartView({
       return;
     }
 
-    // Simple Move with dirty room warning
+    // Simple Move with dirty room warning (only when check-in is today or earlier)
+    const isTodayOrPastMove = payload.startDate <= todayYmd;
     const isDirtyOrCleaning =
-      targetRoom.status === "PROCESSING" ||
-      targetRoom.status === "DIRTY" ||
-      targetRoom.status === "CLEANING" ||
-      targetRoom.status === "INSPECTION";
+      isTodayOrPastMove &&
+      (targetRoom.status === "PROCESSING" ||
+        targetRoom.status === "DIRTY" ||
+        targetRoom.status === "CLEANING" ||
+        targetRoom.status === "INSPECTION");
 
     const dirtyStatusLabels: Record<string, string> = {
       PROCESSING: "chờ dọn dẹp",
@@ -4070,14 +4224,17 @@ export function TapeChartView({
   const handleConfirmDraft = useCallback(
     async (draft: DraftBookingSelection) => {
       if (isReadOnly) return;
-      // Yêu cầu xác nhận / cảnh báo dọn phòng trước khi đặt nếu phòng đang chờ dọn
-      const dirtyRooms = draft.rooms.filter(
-        (r) =>
-          r.status === "PROCESSING" ||
-          r.status === "DIRTY" ||
-          r.status === "CLEANING" ||
-          r.status === "INSPECTION",
-      );
+      // Yêu cầu xác nhận / cảnh báo dọn phòng trước khi đặt nếu check-in hôm nay (hoặc trước đó) và phòng đang chờ dọn
+      const dirtyRooms =
+        draft.startDay <= todayYmd
+          ? draft.rooms.filter(
+              (r) =>
+                r.status === "PROCESSING" ||
+                r.status === "DIRTY" ||
+                r.status === "CLEANING" ||
+                r.status === "INSPECTION",
+            )
+          : [];
 
       if (dirtyRooms.length > 0) {
         const confirm = await showConfirmDialog({

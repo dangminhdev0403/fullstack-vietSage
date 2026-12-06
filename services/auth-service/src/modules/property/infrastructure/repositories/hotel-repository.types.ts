@@ -1,4 +1,4 @@
-import { GuestStayStatus, Prisma, RoomStatus } from "@prisma/client";
+import { GuestStayStatus, Prisma, RoomBlockKind, RoomStatus } from "@prisma/client";
 
 export const hotelDetailInclude = {
   tenant: {
@@ -50,6 +50,18 @@ export type RoomListRow = Prisma.RoomGetPayload<{ include: typeof roomListInclud
   activeGuestDeviceCount: number;
   projectedStay?: any;
   projectedReservation?: any;
+  projectedBlock?: {
+    id: string;
+    hotelId?: string;
+    roomId?: string;
+    kind: RoomBlockKind | string;
+    startAt: Date;
+    endAt: Date;
+    reason?: string | null;
+    createdByUserId?: string | null;
+    createdAt?: Date;
+    updatedAt?: Date;
+  } | null;
   upcomingReservation?: any;
   projectedStatus?: RoomStatus;
   physicalStatus?: RoomStatus;

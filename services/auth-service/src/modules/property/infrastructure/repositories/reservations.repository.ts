@@ -45,6 +45,8 @@ import {
   checkStayHasUnpaidOrPendingFolio,
   closeActiveGuestSessionsForStay,
   findUsableRoomQr,
+  hasOverdueActiveStayOnRoom,
+  hasOverlappingRoomBlock,
   lockHotelRoomForUpdate,
   lockReservationForUpdate,
   runSerializableTransaction,
@@ -221,6 +223,58 @@ export class ReservationsRepository {
             : "Một hoặc nhiều phòng không khả dụng để đặt phòng.",
           conflictRoomIds: unavailableRoomIds,
           unavailableRoomIds,
+        });
+      }
+
+      // Check overlapping active RoomBlocks [checkInDate, checkOutDate)
+      let conflictingBlocks: Array<{ id: string; roomId: string | null }> = [];
+      if (typeof (tx as any).roomBlock?.findMany === "function") {
+        conflictingBlocks = await (tx as any).roomBlock.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: sortedRoomIds },
+            releasedAt: null,
+            startAt: { lt: input.checkOutDate },
+            endAt: { gt: input.checkInDate },
+          },
+          select: { id: true, roomId: true },
+        });
+      } else if (typeof (tx as any).roomBlock?.findFirst === "function") {
+        const first = await (tx as any).roomBlock.findFirst({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: sortedRoomIds },
+            releasedAt: null,
+            startAt: { lt: input.checkOutDate },
+            endAt: { gt: input.checkInDate },
+          },
+          select: { id: true, roomId: true },
+        });
+        if (first) conflictingBlocks = [first];
+      }
+
+      const blockedConflictRoomIds = Array.from(
+        new Set(
+          conflictingBlocks.map((b) => b.roomId).filter((id): id is string => Boolean(id)),
+        ),
+      );
+      if (blockedConflictRoomIds.length > 0) {
+        const roomNumbersLabel = blockedConflictRoomIds
+          .map((id) => {
+            const found = rooms.find((r) => r.id === id);
+            return found?.roomNumber ? `P.${found.roomNumber}` : null;
+          })
+          .filter(Boolean)
+          .join(", ");
+
+        throw new ConflictException({
+          message: "ROOM_NOT_AVAILABLE",
+          code: "ROOM_NOT_AVAILABLE",
+          detail: roomNumbersLabel
+            ? `Các phòng sau đang có lịch khóa hoặc bảo trì trong khoảng thời gian này: ${roomNumbersLabel}.`
+            : "Một hoặc nhiều phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này.",
+          conflictRoomIds: blockedConflictRoomIds,
+          unavailableRoomIds: blockedConflictRoomIds,
         });
       }
 
@@ -633,6 +687,26 @@ export class ReservationsRepository {
           : null;
         if (stayOverlap) {
           throw new ConflictException("ROOM_RESERVATION_OVERLAP");
+        }
+
+        const hasOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
+        if (hasOverdueStay) {
+          throw new ConflictException("ROOM_OVERDUE_STAY_CONFLICT");
+        }
+
+        const hasBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
+        if (hasBlockOverlap) {
+          throw new ConflictException("ROOM_NOT_AVAILABLE");
         }
 
         const effectiveBaseRate = room.price ?? (room as any)?.roomType?.basePrice ?? null;
@@ -1356,6 +1430,16 @@ export class ReservationsRepository {
           if (stayOverlap) {
             throw new ConflictException("ROOM_RESERVATION_OVERLAP");
           }
+        }
+
+        const hasBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          checkInAt: reservation.plannedCheckInAt,
+          checkOutAt: reservation.plannedCheckOutAt,
+        });
+        if (hasBlockOverlap) {
+          throw new ConflictException("ROOM_NOT_AVAILABLE");
         }
       }
 
@@ -2239,7 +2323,7 @@ export class ReservationsRepository {
 
     const now = new Date();
 
-    const [reservations, stays, currentActiveStays] = await Promise.all([
+    const [reservations, stays, currentActiveStays, roomBlocks] = await Promise.all([
       this.prisma.reservation.findMany({
         where: {
           hotelId: input.hotelId,
@@ -2357,6 +2441,25 @@ export class ReservationsRepository {
           plannedCheckOutAt: true,
         },
       }),
+      typeof (this.prisma as any).roomBlock?.findMany === "function"
+        ? (this.prisma as any).roomBlock.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: roomIds },
+              releasedAt: null,
+              startAt: { lte: input.to },
+              endAt: { gte: input.from },
+            },
+            include: {
+              room: {
+                include: {
+                  roomType: true,
+                },
+              },
+            },
+            orderBy: { startAt: "asc" },
+          })
+        : Promise.resolve([]),
     ]);
 
     const staysByResId = new Set(
@@ -2393,7 +2496,10 @@ export class ReservationsRepository {
 
     const blocks: Array<{
       id: string;
-      kind: "RESERVATION" | "STAY";
+      kind: "RESERVATION" | "STAY" | "ROOM_BLOCK";
+      roomBlockId?: string | null;
+      blockKind?: string | null;
+      reason?: string | null;
       reservationId: string | null;
       stayId: string | null;
       guestStayId: string | null;
@@ -2657,6 +2763,63 @@ export class ReservationsRepository {
       });
     }
 
+    for (const b of roomBlocks as any[]) {
+      const startAt = b.startAt instanceof Date ? b.startAt : new Date(b.startAt);
+      const endAt = b.endAt instanceof Date ? b.endAt : new Date(b.endAt);
+      const updatedAt = b.updatedAt instanceof Date ? b.updatedAt : new Date(b.updatedAt);
+      const blockLabel =
+        b.kind === "MAINTENANCE"
+          ? "Bảo trì phòng"
+          : b.kind === "OUT_OF_SERVICE"
+            ? "Ngừng khai thác"
+            : "Khóa phòng";
+
+      blocks.push({
+        id: `block-${b.id}`,
+        kind: "ROOM_BLOCK",
+        roomBlockId: b.id,
+        blockKind: b.kind,
+        reason: b.reason ?? null,
+        reservationId: null,
+        stayId: null,
+        guestStayId: null,
+        roomId: b.roomId,
+        roomNumber: b.room?.roomNumber ?? "",
+        roomTypeId: b.room?.roomTypeId ?? null,
+        roomTypeName: b.room?.roomType?.name ?? b.room?.type ?? null,
+        reservationCode: null,
+        groupCode: null,
+        guestName: blockLabel,
+        guestDisplayName: blockLabel,
+        phone: null,
+        guestPhone: null,
+        guestCount: null,
+        status: b.kind,
+        source: "BLOCK",
+        channel: "Nội bộ",
+        channelName: "Nội bộ",
+        sourceCategory: null,
+        sourcePartnerId: null,
+        sourcePartnerName: null,
+        bookingOwnerUserId: b.createdByUserId ?? null,
+        bookingOwnerName: null,
+        startDate: toYmd(startAt, timeZone),
+        endDate: toYmd(endAt, timeZone),
+        startAt: startAt.toISOString(),
+        endAt: endAt.toISOString(),
+        nights: Math.max(1, diffCalendarDays(startAt, endAt, timeZone)),
+        nightlyRate: null,
+        nightlyRateSnapshot: null,
+        roomSubtotal: null,
+        serviceSubtotal: null,
+        totalAmount: null,
+        notes: b.reason ?? null,
+        updatedAt: updatedAt.toISOString(),
+        expectedUpdatedAt: updatedAt.toISOString(),
+        movable: false,
+      });
+    }
+
     return {
       hotelId: input.hotelId,
       timezone: timeZone,
@@ -2818,6 +2981,9 @@ export class ReservationsRepository {
       if (NON_SELLABLE_ROOM_STATUSES.includes(targetRoom.status)) {
         throw new ConflictException("Phòng đích đang ở trạng thái không thể sử dụng");
       }
+      if (mode === "SWAP" && NON_SELLABLE_ROOM_STATUSES.includes(sourceRoom.status)) {
+        throw new ConflictException("Phòng nguồn đang ở trạng thái không thể sử dụng");
+      }
 
       const sameType =
         (sourceRoom.roomTypeId &&
@@ -2846,6 +3012,18 @@ export class ReservationsRepository {
           throw new ConflictException("Phòng đã có khách lưu trú trong khoảng thời gian này");
         }
 
+        const targetOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: input.targetRoomId,
+          now,
+          checkInAt: sourceRes.plannedCheckInAt,
+          checkOutAt: sourceRes.plannedCheckOutAt,
+          excludedReservationId: sourceRes.id,
+        });
+        if (targetOverdueStay) {
+          throw new ConflictException("Phòng đích đang có khách lưu trú quá giờ chưa trả phòng");
+        }
+
         const resOverlap = await tx.reservation.findFirst({
           where: {
             hotelId: input.hotelId,
@@ -2859,6 +3037,18 @@ export class ReservationsRepository {
         });
         if (resOverlap) {
           throw new ConflictException("Phòng đã có đặt phòng khác trong khoảng thời gian này");
+        }
+
+        const targetBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: input.targetRoomId,
+          checkInAt: sourceRes.plannedCheckInAt,
+          checkOutAt: sourceRes.plannedCheckOutAt,
+        });
+        if (targetBlockOverlap) {
+          throw new ConflictException(
+            "Phòng đích đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+          );
         }
 
         const updatedSource = await tx.reservation.update({
@@ -2924,6 +3114,30 @@ export class ReservationsRepository {
           );
         }
 
+        const sourceOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: sourceRoomId,
+          now,
+          checkInAt: swapRes.plannedCheckInAt,
+          checkOutAt: swapRes.plannedCheckOutAt,
+          excludedReservationId: swapRes.id,
+        });
+        if (sourceOverdueStay) {
+          throw new ConflictException("Phòng nguồn đang có khách lưu trú quá giờ chưa trả phòng");
+        }
+
+        const targetOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: input.targetRoomId,
+          now,
+          checkInAt: sourceRes.plannedCheckInAt,
+          checkOutAt: sourceRes.plannedCheckOutAt,
+          excludedReservationId: sourceRes.id,
+        });
+        if (targetOverdueStay) {
+          throw new ConflictException("Phòng đích đang có khách lưu trú quá giờ chưa trả phòng");
+        }
+
         const sourceResOverlap = await tx.reservation.findFirst({
           where: {
             hotelId: input.hotelId,
@@ -2952,6 +3166,30 @@ export class ReservationsRepository {
         });
         if (targetResOverlap) {
           throw new ConflictException("Xung đột lịch đặt phòng tại phòng đích khi tráo đổi");
+        }
+
+        const sourceBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: sourceRoomId,
+          checkInAt: swapRes.plannedCheckInAt,
+          checkOutAt: swapRes.plannedCheckOutAt,
+        });
+        if (sourceBlockOverlap) {
+          throw new ConflictException(
+            "Phòng nguồn đang có lịch khóa hoặc bảo trì trùng với lịch của đặt phòng đối ứng",
+          );
+        }
+
+        const targetBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: input.targetRoomId,
+          checkInAt: sourceRes.plannedCheckInAt,
+          checkOutAt: sourceRes.plannedCheckOutAt,
+        });
+        if (targetBlockOverlap) {
+          throw new ConflictException(
+            "Phòng đích đang có lịch khóa hoặc bảo trì trùng với lịch của đặt phòng nguồn",
+          );
         }
 
         const [updatedSource, updatedSwap] = await Promise.all([
@@ -3061,8 +3299,24 @@ export class ReservationsRepository {
         throw new BadRequestException("Ngày trả phòng phải sau ngày nhận phòng");
       }
 
-      // If room is assigned, verify no collisions
+      // If room is assigned, lock room, verify sellability and check collisions
       if (res.roomId) {
+        await lockHotelRoomForUpdate(tx, input.hotelId, res.roomId);
+        if (typeof tx.room?.findFirst === "function") {
+          const lockedRoom = await tx.room.findFirst({
+            where: { id: res.roomId, hotelId: input.hotelId },
+            select: { id: true, status: true },
+          });
+          if (!lockedRoom) {
+            throw new NotFoundException("Không tìm thấy phòng");
+          }
+          if (NON_SELLABLE_ROOM_STATUSES.includes(lockedRoom.status)) {
+            throw new ConflictException("Phòng hiện không khả dụng để đặt");
+          }
+        } else if (res.room && NON_SELLABLE_ROOM_STATUSES.includes(res.room.status)) {
+          throw new ConflictException("Phòng hiện không khả dụng để đặt");
+        }
+
         const stayOverlap = await tx.guestStay.findFirst({
           where: {
             hotelId: input.hotelId,
@@ -3075,6 +3329,17 @@ export class ReservationsRepository {
         });
         if (stayOverlap) {
           throw new ConflictException("Phòng đã có khách lưu trú trùng khoảng thời gian mới");
+        }
+
+        const hasOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: res.roomId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+          excludedReservationId: res.id,
+        });
+        if (hasOverdueStay) {
+          throw new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng");
         }
 
         const resOverlap = await tx.reservation.findFirst({
@@ -3090,6 +3355,18 @@ export class ReservationsRepository {
         });
         if (resOverlap) {
           throw new ConflictException("Phòng đã có đơn đặt phòng khác trùng khoảng thời gian mới");
+        }
+
+        const blockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: res.roomId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+        });
+        if (blockOverlap) {
+          throw new ConflictException(
+            "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian mới",
+          );
         }
       }
 
@@ -3288,6 +3565,17 @@ export class ReservationsRepository {
           throw new ConflictException("Phòng đã có khách lưu trú trùng khoảng thời gian này");
         }
 
+        const hasOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: newRoomId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+          excludedReservationId: res.id,
+        });
+        if (hasOverdueStay) {
+          throw new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng");
+        }
+
         const resOverlap = await tx.reservation.findFirst({
           where: {
             hotelId: input.hotelId,
@@ -3301,6 +3589,18 @@ export class ReservationsRepository {
         });
         if (resOverlap) {
           throw new ConflictException("Phòng đã có đơn đặt phòng khác trùng khoảng thời gian này");
+        }
+
+        const blockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId: input.hotelId,
+          roomId: newRoomId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+        });
+        if (blockOverlap) {
+          throw new ConflictException(
+            "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+          );
         }
       }
 

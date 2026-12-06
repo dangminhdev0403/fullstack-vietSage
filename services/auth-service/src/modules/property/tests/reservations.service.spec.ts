@@ -516,6 +516,41 @@ describe("ReservationsService front-desk lifecycle", () => {
     );
   });
 
+  it("F2: normalizes midnight check-in/check-out dates to hotel standard 14:00 / 12:00 in hotel timezone", async () => {
+    const { service, repository } = createService();
+
+    await service.createReservation("actor-1", "active-role", "hotel-1", {
+      guestDisplayName: "Nguyen Van Midnight",
+      plannedCheckInAt: new Date("2026-08-01T00:00:00.000Z"),
+      plannedCheckOutAt: new Date("2026-08-03T00:00:00.000Z"),
+    });
+
+    // Asia/Ho_Chi_Minh (UTC+7): 2026-08-01 14:00 = 07:00Z, 2026-08-03 12:00 = 05:00Z
+    expect(repository.createReservation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+      }),
+    );
+  });
+
+  it("F2: normalizes hotel local midnight dates and preserves explicit non-midnight timestamps", async () => {
+    const { service, repository } = createService();
+
+    await service.createReservation("actor-1", "active-role", "hotel-1", {
+      guestDisplayName: "Nguyen Van LocalMidnight",
+      plannedCheckInAt: new Date("2026-07-31T17:00:00.000Z"), // 2026-08-01 00:00+07:00
+      plannedCheckOutAt: new Date("2026-08-03T08:30:00.000Z"), // explicit 15:30+07:00
+    });
+
+    expect(repository.createReservation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-03T08:30:00.000Z"),
+      }),
+    );
+  });
+
   it("maps early check-in conflict from repository to 409", async () => {
     const { service } = createService(
       createRepository({

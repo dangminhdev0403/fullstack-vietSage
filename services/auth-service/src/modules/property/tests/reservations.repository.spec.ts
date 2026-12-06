@@ -18,6 +18,10 @@ import {
   RoomStatus,
 } from "@prisma/client";
 import { ReservationsRepository } from "../infrastructure/repositories/reservations.repository";
+import {
+  assertRoomClearForCheckIn,
+  hasOverdueActiveStayOnRoom,
+} from "../infrastructure/repositories/room-checkin-guard.helper";
 import { ReservationsService } from "../application/reservations.service";
 
 function createRepository(tx: Record<string, unknown>) {
@@ -2909,6 +2913,990 @@ describe("ReservationsRepository transactional lifecycle", () => {
 
       // Verify no write on denial
       expect(tx.reservation.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("F6 & F8: Walk-in NULL guard, overdue stay guards, and updateReservationDates locking", () => {
+    it("F6: assertRoomClearForCheckIn catches walk-in stay (reservationId: null) when excludeReservationId is provided", async () => {
+      const walkInStay = {
+        id: "stay-walkin-1",
+        status: GuestStayStatus.ACTIVE,
+        reservationId: null,
+      };
+      const tx = {
+        folio: {
+          findMany: jest.fn().mockResolvedValue([]),
+          count: jest.fn().mockResolvedValue(0),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+            if (where.OR) {
+              const matched = where.OR.some((cond: any) =>
+                cond.reservationId === null
+                  ? walkInStay.reservationId === null
+                  : walkInStay.reservationId != null &&
+                    walkInStay.reservationId !== cond.reservationId?.not,
+              );
+              return matched ? walkInStay : null;
+            }
+            // Simulate SQL NULL <> x evaluating to falsy
+            if (where.reservationId?.not !== undefined && walkInStay.reservationId == null) {
+              return null;
+            }
+            return walkInStay;
+          }),
+        },
+      };
+
+      await expect(
+        assertRoomClearForCheckIn(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          excludeReservationId: "res-1",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO"));
+
+      expect(tx.guestStay.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ reservationId: null }, { reservationId: { not: "res-1" } }],
+          }),
+        }),
+      );
+    });
+
+    it("F8: hasOverdueActiveStayOnRoom short-circuits for future checkInAt >= now and detects walk-in overdue stays", async () => {
+      const now = new Date("2026-08-01T12:00:00.000Z");
+      const tx = {
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue({ id: "stay-overdue-walkin" }),
+        },
+      };
+
+      await expect(
+        hasOverdueActiveStayOnRoom(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          now,
+          checkInAt: new Date("2026-08-02T07:00:00.000Z"),
+          checkOutAt: new Date("2026-08-04T05:00:00.000Z"),
+          excludedReservationId: "res-1",
+        }),
+      ).resolves.toBe(false);
+      expect(tx.guestStay.findFirst).not.toHaveBeenCalled();
+
+      await expect(
+        hasOverdueActiveStayOnRoom(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          now,
+          checkInAt: new Date("2026-08-01T07:00:00.000Z"),
+          checkOutAt: new Date("2026-08-03T05:00:00.000Z"),
+          excludedReservationId: "res-1",
+        }),
+      ).resolves.toBe(true);
+      expect(tx.guestStay.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            hotelId: "hotel-1",
+            roomId: "room-1",
+            checkedOutAt: null,
+            plannedCheckOutAt: { lt: now },
+            OR: [{ reservationId: null }, { reservationId: { not: "res-1" } }],
+          }),
+        }),
+      );
+    });
+
+    it("F8: createReservation rejects direct room booking when room has an overdue active stay", async () => {
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-1",
+            status: RoomStatus.OCCUPIED,
+            price: new Prisma.Decimal(500000),
+            roomTypeId: "rt-1",
+          }),
+        },
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn(),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null) // interval overlap check
+            .mockResolvedValueOnce({ id: "stay-overdue" }), // overdue check
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.createReservation({
+          hotelId: "hotel-1",
+          reservationCode: "RES-OVERDUE",
+          guestDisplayName: "Immediate Guest",
+          plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"), // < fake now 12:00Z
+          plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+          createdByUserId: "actor-1",
+          roomId: "room-1",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_OVERDUE_STAY_CONFLICT"));
+
+      expect(tx.reservation.create).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservationDates locks room row and rejects NON_SELLABLE_ROOM_STATUSES", async () => {
+      const res = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.CONFIRMED,
+        plannedCheckInAt: new Date("2026-10-21T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-10-23T05:00:00.000Z"),
+        updatedAt: new Date("2026-10-21T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(res),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-1",
+            status: RoomStatus.MAINTENANCE,
+          }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationDates({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          endDate: "2026-10-25",
+          expectedUpdatedAt: "2026-10-21T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(new ConflictException("Phòng hiện không khả dụng để đặt"));
+
+      expect(tx.$queryRawUnsafe).toHaveBeenCalledWith(
+        'SELECT id FROM "Room" WHERE id = $1 AND "hotelId" = $2 FOR UPDATE',
+        "room-1",
+        "hotel-1",
+      );
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservationDates rejects when an overdue active stay conflicts with updated immediate check-in", async () => {
+      const res = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-02T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-04T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(res),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-1",
+            status: RoomStatus.OCCUPIED,
+          }),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null) // overlap check
+            .mockResolvedValueOnce({ id: "stay-overdue" }), // overdue check
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationDates({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          startDate: "2026-08-01", // 07:00Z < fake now 12:00Z
+          endDate: "2026-08-03",
+          expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"));
+
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservation rejects when target room has an overdue active stay", async () => {
+      const res = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(res),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-2",
+            status: RoomStatus.OCCUPIED,
+            roomType: { id: "rt-1", name: "Deluxe", maxOccupancy: 2 },
+          }),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce({ id: "stay-overdue-2" }),
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservation({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          roomId: "room-2",
+          expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"));
+
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservationPlacement MOVE rejects when targetRoomId has an overdue active stay", async () => {
+      const sourceRes = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(sourceRes),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
+            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED }),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null) // sourceStay check
+            .mockResolvedValueOnce(null) // target interval stayOverlap
+            .mockResolvedValueOnce({ id: "stay-overdue-target" }), // target overdue check
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationPlacement({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          targetRoomId: "room-2",
+          expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException("Phòng đích đang có khách lưu trú quá giờ chưa trả phòng"),
+      );
+
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservationPlacement SWAP rejects when sourceRoomId has an overdue active stay", async () => {
+      const sourceRes = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-02T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-08-04T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const swapRes = {
+        id: "res-2",
+        hotelId: "hotel-1",
+        roomId: "room-2",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"), // immediate < fake now 12:00Z
+        plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(sourceRes)
+            .mockResolvedValueOnce(swapRes),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED })
+            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null) // sourceStay
+            .mockResolvedValueOnce(null) // swapStay
+            .mockResolvedValueOnce(null) // sourceStayOverlap
+            .mockResolvedValueOnce(null) // targetStayOverlap
+            .mockResolvedValueOnce({ id: "stay-overdue-source" }), // sourceOverdueStay
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationPlacement({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          targetRoomId: "room-2",
+          expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          swapWithReservationId: "res-2",
+          swapExpectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException("Phòng nguồn đang có khách lưu trú quá giờ chưa trả phòng"),
+      );
+
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("F8: updateReservationPlacement SWAP rejects when targetRoomId has an overdue active stay", async () => {
+      const sourceRes = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-01T07:00:00.000Z"), // immediate < fake now 12:00Z
+        plannedCheckOutAt: new Date("2026-08-03T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const swapRes = {
+        id: "res-2",
+        hotelId: "hotel-1",
+        roomId: "room-2",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-08-02T07:00:00.000Z"), // future >= fake now
+        plannedCheckOutAt: new Date("2026-08-04T05:00:00.000Z"),
+        updatedAt: new Date("2026-08-01T00:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(sourceRes)
+            .mockResolvedValueOnce(swapRes),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
+            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED }),
+        },
+        guestStay: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(null) // sourceStay
+            .mockResolvedValueOnce(null) // swapStay
+            .mockResolvedValueOnce(null) // sourceStayOverlap
+            .mockResolvedValueOnce(null) // targetStayOverlap
+            .mockResolvedValueOnce({ id: "stay-overdue-target" }), // targetOverdueStay (sourceOverdueStay skipped as swapRes is future)
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationPlacement({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          targetRoomId: "room-2",
+          expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          swapWithReservationId: "res-2",
+          swapExpectedUpdatedAt: "2026-08-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException("Phòng đích đang có khách lưu trú quá giờ chưa trả phòng"),
+      );
+
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("RoomBlock date-ranged conflicts and getRoomPlan emission", () => {
+    it("createBulkReservations rejects overlapping RoomBlock with ROOM_NOT_AVAILABLE error shape and allows non-overlapping dates", async () => {
+      const activeBlock = {
+        id: "block-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        kind: "MAINTENANCE",
+        startAt: new Date("2026-11-05T07:00:00.000Z"),
+        endAt: new Date("2026-11-08T05:00:00.000Z"),
+        releasedAt: null,
+      };
+      const buildTx = () => ({
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        room: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "room-1",
+              status: RoomStatus.AVAILABLE,
+              price: new Prisma.Decimal(500000),
+              roomNumber: "101",
+              roomTypeId: "rt-1",
+              type: "Deluxe",
+              roomType: { id: "rt-1", name: "Deluxe", basePrice: new Prisma.Decimal(500000) },
+            },
+          ]),
+        },
+        roomBlock: {
+          findMany: jest.fn().mockImplementation(async ({ where }: any) => {
+            if (
+              where.roomId?.in?.includes(activeBlock.roomId) &&
+              where.releasedAt === null &&
+              activeBlock.startAt < where.startAt.lt &&
+              activeBlock.endAt > where.endAt.gt
+            ) {
+              return [{ id: activeBlock.id, roomId: activeBlock.roomId }];
+            }
+            return [];
+          }),
+        },
+        reservation: {
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn().mockResolvedValue({ id: "res-created", roomId: "room-1" }),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      });
+
+      const conflictTx = buildTx();
+      const { repository: conflictRepo } = createRepository(conflictTx);
+      try {
+        await conflictRepo.createBulkReservations({
+          hotelId: "hotel-1",
+          groupCode: "GRP-BLOCK",
+          leadGuestName: "Khach A",
+          checkInDate: new Date("2026-11-06T07:00:00.000Z"),
+          checkOutDate: new Date("2026-11-09T05:00:00.000Z"),
+          roomIds: ["room-1"],
+          createdByUserId: "actor-1",
+          generateReservationCode: jest.fn().mockResolvedValue("RES-001"),
+        });
+        fail("Expected ConflictException");
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(ConflictException);
+        expect(err.getResponse()).toEqual(
+          expect.objectContaining({
+            message: "ROOM_NOT_AVAILABLE",
+            code: "ROOM_NOT_AVAILABLE",
+            conflictRoomIds: ["room-1"],
+            unavailableRoomIds: ["room-1"],
+          }),
+        );
+      }
+      expect(conflictTx.reservation.create).not.toHaveBeenCalled();
+
+      // Non-overlapping dates on the SAME room succeed
+      const okTx = buildTx();
+      const { repository: okRepo } = createRepository(okTx);
+      const okResult = await okRepo.createBulkReservations({
+        hotelId: "hotel-1",
+        groupCode: "GRP-OK",
+        leadGuestName: "Khach B",
+        checkInDate: new Date("2026-11-08T05:00:00.000Z"),
+        checkOutDate: new Date("2026-11-10T05:00:00.000Z"),
+        roomIds: ["room-1"],
+        createdByUserId: "actor-1",
+        generateReservationCode: jest.fn().mockResolvedValue("RES-002"),
+      });
+      expect(okResult.reservations).toHaveLength(1);
+      expect(okTx.reservation.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("createReservation (direct roomId) blocks overlapping RoomBlock and succeeds on non-overlapping dates", async () => {
+      const block = {
+        id: "block-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        kind: "BLOCKED",
+        startAt: new Date("2026-11-05T07:00:00.000Z"),
+        endAt: new Date("2026-11-07T05:00:00.000Z"),
+        reason: "Khóa phòng",
+      };
+      const buildTx = () => ({
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-1",
+            status: RoomStatus.AVAILABLE,
+            price: new Prisma.Decimal(500000),
+            roomTypeId: "rt-1",
+            type: "Deluxe",
+            roomType: { id: "rt-1", name: "Deluxe", maxOccupancy: 2, basePrice: new Prisma.Decimal(500000) },
+          }),
+        },
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({ id: "res-ok", roomId: "room-1" }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+            if (
+              where.roomId === block.roomId &&
+              block.startAt < where.startAt.lt &&
+              block.endAt > where.endAt.gt
+            ) {
+              return block;
+            }
+            return null;
+          }),
+        },
+      });
+
+      const tx1 = buildTx();
+      const { repository: repo1 } = createRepository(tx1);
+      await expect(
+        repo1.createReservation({
+          hotelId: "hotel-1",
+          reservationCode: "RES-BLK-1",
+          guestDisplayName: "Guest A",
+          plannedCheckInAt: new Date("2026-11-06T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-11-08T05:00:00.000Z"),
+          createdByUserId: "actor-1",
+          roomId: "room-1",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
+      expect(tx1.reservation.create).not.toHaveBeenCalled();
+
+      const tx2 = buildTx();
+      const { repository: repo2 } = createRepository(tx2);
+      const created = await repo2.createReservation({
+        hotelId: "hotel-1",
+        reservationCode: "RES-BLK-2",
+        guestDisplayName: "Guest B",
+        plannedCheckInAt: new Date("2026-11-08T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-11-10T05:00:00.000Z"),
+        createdByUserId: "actor-1",
+        roomId: "room-1",
+      });
+      expect(created.id).toBe("res-ok");
+    });
+
+    it("assignRoom (fallback branch) rejects overlapping RoomBlock with ROOM_NOT_AVAILABLE", async () => {
+      const reservation = {
+        id: "res-assign-1",
+        hotelId: "hotel-1",
+        roomId: null,
+        status: ReservationStatus.CONFIRMED,
+        plannedCheckInAt: new Date("2026-11-05T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-11-07T05:00:00.000Z"),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn(),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(reservation)
+            .mockResolvedValueOnce(null),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({ id: "room-1", status: RoomStatus.AVAILABLE }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "block-1",
+            kind: "MAINTENANCE",
+            startAt: new Date("2026-11-05T07:00:00.000Z"),
+            endAt: new Date("2026-11-06T05:00:00.000Z"),
+            reason: "Sửa ống nước",
+          }),
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.assignRoom({
+          hotelId: "hotel-1",
+          reservationId: "res-assign-1",
+          roomId: "room-1",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("updateReservationPlacement MOVE and SWAP reject overlapping RoomBlocks", async () => {
+      const sourceRes = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-11-05T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-11-07T05:00:00.000Z"),
+        updatedAt: new Date("2026-11-01T00:00:00.000Z"),
+      };
+      const moveTx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(sourceRes)
+            .mockResolvedValueOnce(null),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
+            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "block-target",
+            kind: "MAINTENANCE",
+            startAt: new Date("2026-11-06T07:00:00.000Z"),
+            endAt: new Date("2026-11-08T05:00:00.000Z"),
+            reason: "Bảo trì điều hòa",
+          }),
+        },
+      };
+      const { repository: moveRepo } = createRepository(moveTx);
+
+      await expect(
+        moveRepo.updateReservationPlacement({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          targetRoomId: "room-2",
+          expectedUpdatedAt: "2026-11-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException(
+          "Phòng đích đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+        ),
+      );
+      expect(moveTx.reservation.update).not.toHaveBeenCalled();
+
+      // SWAP: sourceRoomId has a block overlapping swapRes interval
+      const swapRes = {
+        id: "res-2",
+        hotelId: "hotel-1",
+        roomId: "room-2",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-11-10T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-11-12T05:00:00.000Z"),
+        updatedAt: new Date("2026-11-01T00:00:00.000Z"),
+      };
+      const swapTx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(sourceRes)
+            .mockResolvedValueOnce(swapRes)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
+            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+            if (where.roomId === "room-1") {
+              return {
+                id: "block-src",
+                kind: "BLOCKED",
+                startAt: new Date("2026-11-10T07:00:00.000Z"),
+                endAt: new Date("2026-11-11T05:00:00.000Z"),
+                reason: "Khóa phòng",
+              };
+            }
+            return null;
+          }),
+        },
+      };
+      const { repository: swapRepo } = createRepository(swapTx);
+
+      await expect(
+        swapRepo.updateReservationPlacement({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          targetRoomId: "room-2",
+          expectedUpdatedAt: "2026-11-01T00:00:00.000Z",
+          swapWithReservationId: "res-2",
+          swapExpectedUpdatedAt: "2026-11-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException(
+          "Phòng nguồn đang có lịch khóa hoặc bảo trì trùng với lịch của đặt phòng đối ứng",
+        ),
+      );
+      expect(swapTx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("updateReservationDates and updateReservation reject overlapping RoomBlock dates", async () => {
+      const res = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-11-01T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2026-11-03T05:00:00.000Z"),
+        updatedAt: new Date("2026-11-01T00:00:00.000Z"),
+      };
+      const block = {
+        id: "block-1",
+        kind: "OUT_OF_SERVICE",
+        startAt: new Date("2026-11-04T07:00:00.000Z"),
+        endAt: new Date("2026-11-06T05:00:00.000Z"),
+        reason: "Ngừng khai thác",
+      };
+
+      const datesTx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(res)
+            .mockResolvedValueOnce(null),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({ id: "room-1", status: RoomStatus.AVAILABLE }),
+        },
+        guestStay: { findFirst: jest.fn().mockResolvedValue(null) },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue(block),
+        },
+      };
+      const { repository: datesRepo } = createRepository(datesTx);
+
+      await expect(
+        datesRepo.updateReservationDates({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          startDate: "2026-11-03",
+          endDate: "2026-11-05",
+          expectedUpdatedAt: "2026-11-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException("Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian mới"),
+      );
+      expect(datesTx.reservation.update).not.toHaveBeenCalled();
+
+      const updateTx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        reservation: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce(res)
+            .mockResolvedValueOnce(null),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "room-1",
+            status: RoomStatus.AVAILABLE,
+            roomType: { id: "rt-1", name: "Deluxe", maxOccupancy: 2 },
+          }),
+        },
+        guestStay: { findFirst: jest.fn().mockResolvedValue(null) },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue(block),
+        },
+      };
+      const { repository: updateRepo } = createRepository(updateTx);
+
+      await expect(
+        updateRepo.updateReservation({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          startDate: "2026-11-03",
+          endDate: "2026-11-05",
+          expectedUpdatedAt: "2026-11-01T00:00:00.000Z",
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(
+        new ConflictException("Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này"),
+      );
+      expect(updateTx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("getRoomPlan emits kind ROOM_BLOCK entries with roomBlockId, blockKind, reason, and movable false", async () => {
+      const prisma = {
+        room: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "room-101",
+              roomNumber: "101",
+              floor: "1",
+              roomTypeId: "rt-1",
+              type: "Deluxe",
+              status: RoomStatus.AVAILABLE,
+              price: new Prisma.Decimal(1000000),
+              roomType: { id: "rt-1", name: "Deluxe" },
+            },
+          ]),
+        },
+        reservation: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        roomBlock: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: "rb-1",
+              hotelId: "hotel-1",
+              roomId: "room-101",
+              kind: "MAINTENANCE",
+              startAt: new Date("2026-11-05T07:00:00.000Z"),
+              endAt: new Date("2026-11-07T05:00:00.000Z"),
+              reason: "Thay điều hòa",
+              createdByUserId: "user-1",
+              updatedAt: new Date("2026-11-01T00:00:00.000Z"),
+              room: {
+                id: "room-101",
+                roomNumber: "101",
+                roomTypeId: "rt-1",
+                type: "Deluxe",
+                roomType: { id: "rt-1", name: "Deluxe" },
+              },
+            },
+            {
+              id: "rb-2",
+              hotelId: "hotel-1",
+              roomId: "room-101",
+              kind: "OUT_OF_SERVICE",
+              startAt: new Date("2026-11-08T07:00:00.000Z"),
+              endAt: new Date("2026-11-09T05:00:00.000Z"),
+              reason: null,
+              createdByUserId: null,
+              updatedAt: new Date("2026-11-01T00:00:00.000Z"),
+              room: {
+                id: "room-101",
+                roomNumber: "101",
+                roomTypeId: "rt-1",
+                type: "Deluxe",
+                roomType: { id: "rt-1", name: "Deluxe" },
+              },
+            },
+          ]),
+        },
+      };
+      const repository = new ReservationsRepository(prisma as never);
+
+      const plan = await repository.getRoomPlan({
+        hotelId: "hotel-1",
+        from: new Date("2026-11-01T00:00:00.000Z"),
+        to: new Date("2026-11-15T23:59:59.000Z"),
+        timezone: "Asia/Ho_Chi_Minh",
+      });
+
+      expect(plan.blocks).toHaveLength(2);
+      expect(plan.blocks[0]).toEqual(
+        expect.objectContaining({
+          id: "block-rb-1",
+          kind: "ROOM_BLOCK",
+          roomBlockId: "rb-1",
+          blockKind: "MAINTENANCE",
+          reason: "Thay điều hòa",
+          guestName: "Bảo trì phòng",
+          guestDisplayName: "Bảo trì phòng",
+          status: "MAINTENANCE",
+          source: "BLOCK",
+          channel: "Nội bộ",
+          channelName: "Nội bộ",
+          reservationId: null,
+          stayId: null,
+          guestStayId: null,
+          roomId: "room-101",
+          roomNumber: "101",
+          startDate: "2026-11-05",
+          endDate: "2026-11-07",
+          nights: 2,
+          notes: "Thay điều hòa",
+          movable: false,
+        }),
+      );
+      expect(plan.blocks[1]).toEqual(
+        expect.objectContaining({
+          id: "block-rb-2",
+          kind: "ROOM_BLOCK",
+          roomBlockId: "rb-2",
+          blockKind: "OUT_OF_SERVICE",
+          reason: null,
+          guestName: "Ngừng khai thác",
+          guestDisplayName: "Ngừng khai thác",
+          movable: false,
+        }),
+      );
     });
   });
 });

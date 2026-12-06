@@ -1,16 +1,12 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import Link from "next/link";
 import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 
-const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet", "unpaid"] as const;
+const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet"] as const;
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
-import type {
-  RevenueBook,
-  RevenueBookEntry,
-} from "../types/revenue-book-contract";
+import type { RevenueBook } from "../types/revenue-book-contract";
 import {
   addMoney,
   buildActivities,
@@ -35,6 +31,11 @@ function dateLabel(value: string): string {
   return `${day}/${month}/${year}`;
 }
 
+function formatMonthLabel(ym: string): string {
+  const [year, month] = ym.split("-");
+  return year && month ? `${month}/${year}` : ym;
+}
+
 interface RevenueBookSpreadsheetProps {
   book: RevenueBook;
   currency: string;
@@ -42,7 +43,6 @@ interface RevenueBookSpreadsheetProps {
   onFilterChange?: (value: string) => void;
   canManage: boolean;
   onSelectEntry: (id: string) => void;
-  onCollectEntry?: (entry: RevenueBookEntry) => void;
   onUpdateNote?: (
     accountKey: string,
     notes: string,
@@ -66,7 +66,7 @@ type DayGroup = {
     paidTotal: number;
     closingBalance: number;
     priorDebtCollected: number;
-    carryForwardBalance: number;
+    deferredOutAmount: number;
     hasClosing: boolean;
   };
 };
@@ -138,7 +138,6 @@ export function RevenueBookSpreadsheet({
   onFilterChange,
   canManage,
   onSelectEntry,
-  onCollectEntry,
   onUpdateNote,
 }: RevenueBookSpreadsheetProps) {
   const showChannelRevenue = useRevenueBookCustomStore((state) =>
@@ -147,23 +146,17 @@ export function RevenueBookSpreadsheet({
   const setShowChannelRevenue = useRevenueBookCustomStore(
     (state) => state.setShowChannelRevenue,
   );
-  const showPriorDebt = useRevenueBookCustomStore((state) =>
-    Boolean(state.showPriorDebtByHotel[book.hotelId]),
+  const showPriorDebt = useMemo(
+    () => book.entries.some((entry) => (entry.priorDebtCollected ?? 0) > 0),
+    [book.entries],
   );
-  const setShowPriorDebt = useRevenueBookCustomStore(
-    (state) => state.setShowPriorDebt,
-  );
-  const showCarryForward = useRevenueBookCustomStore((state) =>
-    Boolean(state.showCarryForwardByHotel[book.hotelId]),
-  );
-  const setShowCarryForward = useRevenueBookCustomStore(
-    (state) => state.setShowCarryForward,
-  );
-  const showCarryoverAccounts = useRevenueBookCustomStore((state) =>
-    Boolean(state.showCarryoverAccountsByHotel[book.hotelId]),
-  );
-  const setShowCarryoverAccounts = useRevenueBookCustomStore(
-    (state) => state.setShowCarryoverAccounts,
+  const showDeferredOut = useMemo(
+    () =>
+      book.entries.some(
+        (entry) =>
+          Boolean(entry.deferredToMonth) || (entry.deferredOutAmount ?? 0) > 0,
+      ),
+    [book.entries],
   );
   const hiddenServiceCategoryIds = useRevenueBookCustomStore(
     (state) => state.hiddenServiceCategoryIdsByHotel[book.hotelId],
@@ -190,7 +183,7 @@ export function RevenueBookSpreadsheet({
     () => new Set(visibleServiceCategories.map((category) => category.id)),
     [visibleServiceCategories],
   );
-  const [view, setView] = useUrlTabState<"summary" | "spreadsheet" | "unpaid">({
+  const [view, setView] = useUrlTabState<"summary" | "spreadsheet">({
     param: "bookView",
     values: REVENUE_BOOK_VIEWS,
     defaultValue: "summary",
@@ -209,47 +202,11 @@ export function RevenueBookSpreadsheet({
   const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
-  const unpaidEntries = useMemo(() => {
-    const list = book.entries.filter(
-      (entry) =>
-        !entry.voidedAt &&
-        (entry.carryForwardBalance ?? entry.closingBalance) > 0,
-    );
-    const trimmed = filter.trim().toLocaleLowerCase("vi");
-    const filtered = trimmed
-      ? list.filter((entry) =>
-          `${entry.description} ${entry.roomNumber ?? ""} ${entry.documentNumber ?? ""} ${entry.notes ?? ""} ${entry.date}`
-            .toLocaleLowerCase("vi")
-            .includes(trimmed),
-        )
-      : list;
-    return [...filtered].sort(
-      (a, b) =>
-        (b.carryForwardBalance ?? b.closingBalance) -
-        (a.carryForwardBalance ?? a.closingBalance),
-    );
-  }, [book.entries, filter]);
-  const totalUnpaidAmount = useMemo(
-    () =>
-      unpaidEntries.reduce(
-        (sum, entry) =>
-          addMoney(sum, entry.carryForwardBalance ?? entry.closingBalance),
-        0,
-      ),
-    [unpaidEntries],
-  );
-  const visibleBaseActivities = useMemo(
-    () =>
-      showCarryoverAccounts
-        ? allActivities
-        : allActivities.filter((act) => act.hasInPeriodActivity !== false),
-    [allActivities, showCarryoverAccounts],
-  );
 
   const filteredActivities = useMemo(() => {
-    if (!filter.trim()) return visibleBaseActivities;
+    if (!filter.trim()) return allActivities;
     const lower = filter.trim().toLocaleLowerCase("vi");
-    return visibleBaseActivities.filter((act) => {
+    return allActivities.filter((act) => {
       const { entry } = act;
       const text =
         `${entry.description} ${entry.roomNumber ?? ""} ${entry.documentNumber ?? ""} ${entry.notes ?? ""} ${act.date}`.toLocaleLowerCase(
@@ -257,7 +214,7 @@ export function RevenueBookSpreadsheet({
         );
       return text.includes(lower);
     });
-  }, [visibleBaseActivities, filter]);
+  }, [allActivities, filter]);
 
   const pageCount = Math.max(1, Math.ceil(filteredActivities.length / 25));
   const activePage = Math.min(page, pageCount);
@@ -284,7 +241,7 @@ export function RevenueBookSpreadsheet({
             paidTotal: 0,
             closingBalance: 0,
             priorDebtCollected: 0,
-            carryForwardBalance: 0,
+            deferredOutAmount: 0,
             hasClosing: false,
           },
         };
@@ -347,9 +304,9 @@ export function RevenueBookSpreadsheet({
           currentGroup.subtotal.priorDebtCollected,
           act.priorDebtCollected ?? 0,
         );
-        currentGroup.subtotal.carryForwardBalance = addMoney(
-          currentGroup.subtotal.carryForwardBalance,
-          act.carryForwardBalance ?? act.closing,
+        currentGroup.subtotal.deferredOutAmount = addMoney(
+          currentGroup.subtotal.deferredOutAmount,
+          act.entry.deferredOutAmount ?? 0,
         );
       }
     }
@@ -358,13 +315,6 @@ export function RevenueBookSpreadsheet({
 
   // Period totals: authoritative backend summary when unfiltered; exact filtered sum when searching.
   const grandTotals = useMemo(() => {
-    const visibleCarryForward = visibleBaseActivities.reduce(
-      (sum, act) =>
-        act.closing !== undefined
-          ? addMoney(sum, act.carryForwardBalance ?? act.closing)
-          : sum,
-      0,
-    );
     if (!filter.trim()) {
       const s = book.summary;
       const serviceCategoryRevenues: Record<string, number> = {};
@@ -392,9 +342,7 @@ export function RevenueBookSpreadsheet({
         otherPaidTotal: s.otherCollectedTotal,
         closingBalance: s.closingBalance,
         priorDebtCollected: s.priorDebtCollected ?? 0,
-        carryForwardBalance: showCarryoverAccounts
-          ? (s.carryForwardBalance ?? s.closingBalance)
-          : visibleCarryForward,
+        deferredOutTotal: s.deferredOutTotal ?? 0,
       };
     }
 
@@ -409,7 +357,7 @@ export function RevenueBookSpreadsheet({
     let otherPaidTotal = 0;
     let closingBalance = 0;
     let priorDebtCollected = 0;
-    let carryForwardBalance = 0;
+    let deferredOutTotal = 0;
 
     for (const group of dayGroups) {
       roomRevenue = addMoney(roomRevenue, group.subtotal.roomRevenue);
@@ -433,9 +381,9 @@ export function RevenueBookSpreadsheet({
         priorDebtCollected,
         group.subtotal.priorDebtCollected,
       );
-      carryForwardBalance = addMoney(
-        carryForwardBalance,
-        group.subtotal.carryForwardBalance,
+      deferredOutTotal = addMoney(
+        deferredOutTotal,
+        group.subtotal.deferredOutAmount,
       );
     }
 
@@ -451,15 +399,13 @@ export function RevenueBookSpreadsheet({
       otherPaidTotal,
       closingBalance,
       priorDebtCollected,
-      carryForwardBalance,
+      deferredOutTotal,
     };
   }, [
     filter,
     book.summary,
     dayGroups,
     showChannelRevenue,
-    showCarryoverAccounts,
-    visibleBaseActivities,
     visibleServiceCategoryIds,
   ]);
 
@@ -480,7 +426,7 @@ export function RevenueBookSpreadsheet({
     (visibleColumns.otherPayment ? 1 : 0) +
     1 +
     (showPriorDebt ? 1 : 0) +
-    (showCarryForward ? 1 : 0) +
+    (showDeferredOut ? 1 : 0) +
     (visibleColumns.declaration ? 1 : 0) +
     1;
 
@@ -617,7 +563,6 @@ export function RevenueBookSpreadsheet({
           {([
             ["summary", "Tóm tắt"],
             ["spreadsheet", "Bảng tính"],
-            ["unpaid", `Khách chưa trả (${unpaidEntries.length})`],
           ] as const).map(([key, label]) => (
             <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
               className={`min-h-11 rounded-lg border px-3 text-sm font-semibold whitespace-nowrap focus-visible:outline-2 ${view === key ? "border-emerald-900 bg-emerald-900 text-white" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
@@ -723,50 +668,6 @@ export function RevenueBookSpreadsheet({
 
           <button
             type="button"
-            onClick={() => setShowPriorDebt(book.hotelId, !showPriorDebt)}
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              showPriorDebt
-                ? "bg-emerald-50 text-emerald-800 border border-emerald-200 shadow-xs"
-                : "bg-white text-slate-500 border border-slate-200 hover:bg-slate-50"
-            }`}
-            title="Bật/Tắt cột Thu nợ tháng trước"
-          >
-            <span>{showPriorDebt ? "✓" : "+"}</span>
-            <span>Thu nợ tháng trước</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowCarryForward(book.hotelId, !showCarryForward)}
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              showCarryForward
-                ? "bg-amber-50 text-amber-900 border border-amber-200 shadow-xs"
-                : "bg-white text-slate-500 border border-slate-200 hover:bg-slate-50"
-            }`}
-            title="Bật/Tắt cột + Cộng nợ tháng sau (lũy kế chuyển kỳ)"
-          >
-            <span>{showCarryForward ? "✓" : "+"}</span>
-            <span>+ Cộng nợ tháng sau</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setShowCarryoverAccounts(book.hotelId, !showCarryoverAccounts)
-            }
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-              showCarryoverAccounts
-                ? "bg-amber-100 text-amber-950 border border-amber-300 font-semibold shadow-xs"
-                : "bg-white text-slate-500 border border-slate-200 hover:bg-slate-50"
-            }`}
-            title="Hiện các hồ sơ còn nợ/dư cọc từ các tháng trước chưa có phát sinh mới trong kỳ"
-          >
-            <span>{showCarryoverAccounts ? "✓" : "+"}</span>
-            <span>Cộng dồn nợ các tháng</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() =>
               setVisibleColumns((p) => ({ ...p, declaration: !p.declaration }))
             }
@@ -842,132 +743,6 @@ export function RevenueBookSpreadsheet({
             </nav>
           ) : null}
         </div>
-      ) : view === "unpaid" ? (
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-rose-50/60 px-4 py-3">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 text-balance">
-                Danh sách khách chưa thanh toán đủ
-              </h2>
-              <p className="text-sm text-slate-600 text-pretty">
-                Tổng hợp các hồ sơ và khoản bổ sung còn phải thu để lễ tân theo dõi và đánh dấu đã thu.
-              </p>
-            </div>
-            <div className="text-right">
-              <span className="block text-xs font-medium text-slate-600">
-                Tổng còn phải thu ({unpaidEntries.length} khoản)
-              </span>
-              <span className="text-lg font-bold tabular-nums text-rose-700">
-                {money(totalUnpaidAmount, currency)}
-              </span>
-            </div>
-          </div>
-
-          {unpaidEntries.length === 0 ? (
-            <p className="p-8 text-center text-sm text-slate-600" role="status">
-              Không có khách chưa trả trong khoảng thời gian đã chọn.
-            </p>
-          ) : (
-            <ul className="divide-y divide-slate-200">
-              {unpaidEntries.map((entry) => {
-                const amountDue =
-                  entry.carryForwardBalance ?? entry.closingBalance;
-                const collectedInPeriod = entry.collections.reduce(
-                  (sum, col) => addMoney(sum, col.amount),
-                  0,
-                );
-                const canQuickCollect =
-                  canManage &&
-                  entry.source === "MANUAL" &&
-                  !entry.voidedAt &&
-                  Boolean(onCollectEntry);
-                return (
-                  <li
-                    key={entry.id}
-                    className="flex flex-col gap-3 px-4 py-3.5 hover:bg-slate-50/80 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-800 whitespace-nowrap">
-                          {entry.roomNumber ? `P. ${entry.roomNumber}` : "Chưa gắn phòng"}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onSelectEntry(entry.id)}
-                          className="text-left text-base font-semibold text-slate-900 hover:text-emerald-900 hover:underline focus-visible:outline-2"
-                        >
-                          {entry.description}
-                        </button>
-                        {entry.documentNumber ? (
-                          <span className="text-xs font-mono text-slate-500 whitespace-nowrap">
-                            {entry.documentNumber}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
-                        <span>Ngày: {dateLabel(entry.date)}</span>
-                        {(entry.openingBalance ?? 0) > 0 ? (
-                          <span className="font-medium text-amber-800">
-                            Nợ kỳ trước: {money(entry.openingBalance ?? 0, currency)}
-                          </span>
-                        ) : null}
-                        <span>
-                          Phát sinh kỳ này: {money(entry.revenueTotal, currency)}
-                        </span>
-                        <span>
-                          Đã thu kỳ này: {money(collectedInPeriod, currency)}
-                        </span>
-                      </div>
-                      {entry.notes ? (
-                        <p className="text-xs text-slate-500 text-pretty">
-                          Ghi chú: {entry.notes}
-                        </p>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-                      <div className="text-left sm:text-right">
-                        <span className="block text-xs text-slate-500">
-                          Còn phải thu
-                        </span>
-                        <span className="text-base font-bold tabular-nums text-rose-700">
-                          {money(amountDue, currency)}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {canQuickCollect ? (
-                          <button
-                            type="button"
-                            onClick={() => onCollectEntry?.(entry)}
-                            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-emerald-800 px-3 text-xs font-semibold text-white whitespace-nowrap hover:bg-emerald-900 focus-visible:outline-2"
-                          >
-                            Thu tiền ngay
-                          </button>
-                        ) : entry.source === "FOLIO" && canManage ? (
-                          <Link
-                            href={`/hotels/${book.hotelId}/billing`}
-                            className="inline-flex min-h-10 items-center justify-center rounded-lg border border-emerald-700 bg-emerald-50 px-3 text-xs font-semibold text-emerald-900 whitespace-nowrap hover:bg-emerald-100 focus-visible:outline-2"
-                          >
-                            Thu tại Thu ngân
-                          </Link>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => onSelectEntry(entry.id)}
-                          className="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50 focus-visible:outline-2"
-                        >
-                          Chi tiết
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
       ) : (
       <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs max-h-[75vh]">
         <table className="w-full min-w-[1200px] border-collapse text-xs text-left">
@@ -1025,19 +800,19 @@ export function RevenueBookSpreadsheet({
               {showPriorDebt && (
                 <th
                   rowSpan={4}
-                  title="Số tiền đã thu trong kỳ được dùng để giải nợ tồn từ kỳ/tháng trước"
+                  title="Số tiền đã thu trong kỳ dùng để giải nợ từ tháng trước"
                   className="px-2 py-2 w-28 bg-emerald-50 text-emerald-950 font-bold"
                 >
                   Thu nợ tháng trước
                 </th>
               )}
-              {showCarryForward && (
+              {showDeferredOut && (
                 <th
                   rowSpan={4}
-                  title="Số dư công nợ lũy kế chuyển sang tháng/kỳ sau (= Đầu kỳ + Còn nợ trong kỳ)"
-                  className="px-2 py-2 w-28 bg-amber-50 text-amber-950 font-bold"
+                  title="Khoản công nợ đã được chốt chuyển sang tháng sau"
+                  className="px-2 py-2 w-32 bg-amber-50 text-amber-950 font-bold"
                 >
-                  + Cộng nợ tháng sau
+                  Chuyển nợ tháng sau
                 </th>
               )}
               {visibleColumns.declaration && (
@@ -1245,6 +1020,11 @@ export function RevenueBookSpreadsheet({
                                 >
                                   {entry.description || "—"}
                                 </span>
+                                {entry.deferredFromMonth && (
+                                  <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap">
+                                    Nợ T{formatMonthLabel(entry.deferredFromMonth)}
+                                  </span>
+                                )}
                                 {entry.source === "MANUAL" && (
                                   <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
                                     {entry.voidedAt ? "Đã hủy" : "Bổ sung"}
@@ -1370,25 +1150,46 @@ export function RevenueBookSpreadsheet({
                             </td>
                           )}
 
-                          {/* Còn nợ (Read-only system calculated) */}
+                          {/* Còn nợ (Click dòng nợ để tất toán hoặc chuyển sang tháng sau) */}
                           <td
                             title={
                               (act.closing ?? 0) < 0
                                 ? "Khách trả trước hoặc dư đặt cọc (chưa cấn trừ hết vào doanh thu trong kỳ)"
-                                : undefined
+                                : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
+                                  ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
+                                  : undefined
                             }
                             className={`px-2 py-2 text-right tabular-nums font-semibold ${
                               (act.closing ?? 0) < 0
                                 ? "text-amber-800 font-bold"
-                                : "text-slate-900"
+                                : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
+                                  ? "text-rose-700"
+                                  : "text-slate-900"
                             }`}
                           >
-                            {act.closing !== undefined
-                              ? money(act.closing, currency)
-                              : "—"}
+                            {act.closing !== undefined ? (
+                              (entry.carryForwardBalance ?? act.closing) > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectEntry(entry.id)}
+                                  className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-semibold text-rose-700 hover:bg-rose-50 hover:underline cursor-pointer focus-visible:outline-2"
+                                >
+                                  {money(
+                                    entry.deferredFromMonth && act.closing === 0
+                                      ? (entry.carryForwardBalance ?? act.closing)
+                                      : act.closing,
+                                    currency,
+                                  )}
+                                </button>
+                              ) : (
+                                money(act.closing, currency)
+                              )
+                            ) : (
+                              "—"
+                            )}
                           </td>
 
-                          {/* Thu nợ tháng trước */}
+                          {/* Thu nợ tháng trước (tự hiện khi có khoản giải nợ kỳ trước) */}
                           {showPriorDebt && (
                             <td className="px-2 py-2 text-right tabular-nums font-medium text-emerald-800">
                               {act.priorDebtCollected !== undefined &&
@@ -1398,20 +1199,28 @@ export function RevenueBookSpreadsheet({
                             </td>
                           )}
 
-                          {/* + Cộng nợ tháng sau */}
-                          {showCarryForward && (
-                            <td
-                              className={`px-2 py-2 text-right tabular-nums font-semibold ${
-                                (act.carryForwardBalance ?? 0) < 0
-                                  ? "text-amber-800"
-                                  : (act.carryForwardBalance ?? 0) > 0
-                                    ? "text-rose-700"
-                                    : "text-slate-700"
-                              }`}
-                            >
-                              {act.carryForwardBalance !== undefined
-                                ? money(act.carryForwardBalance, currency)
-                                : "—"}
+                          {/* Chuyển nợ tháng sau (tự hiện khi có khoản đã chuyển sang tháng sau) */}
+                          {showDeferredOut && (
+                            <td className="px-2 py-2 text-right tabular-nums">
+                              {act.closing !== undefined &&
+                              entry.deferredToMonth &&
+                              (entry.deferredOutAmount ?? 0) > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectEntry(entry.id)}
+                                  className="inline-flex flex-col items-end rounded px-1.5 py-0.5 text-amber-900 hover:bg-amber-50 cursor-pointer"
+                                  title={`Đã chuyển sang tháng ${formatMonthLabel(entry.deferredToMonth)}`}
+                                >
+                                  <span className="font-semibold">
+                                    {money(entry.deferredOutAmount ?? 0, currency)}
+                                  </span>
+                                  <span className="text-xs text-amber-700 whitespace-nowrap">
+                                    → {formatMonthLabel(entry.deferredToMonth)}
+                                  </span>
+                                </button>
+                              ) : (
+                                <span className="text-slate-300">—</span>
+                              )}
                             </td>
                           )}
 
@@ -1515,16 +1324,10 @@ export function RevenueBookSpreadsheet({
                               : "—"}
                           </td>
                         )}
-                        {showCarryForward && (
-                          <td
-                            className={`px-2 py-1.5 text-right tabular-nums font-extrabold ${
-                              sub.hasClosing && sub.carryForwardBalance < 0
-                                ? "text-amber-800"
-                                : ""
-                            }`}
-                          >
-                            {sub.hasClosing
-                              ? money(sub.carryForwardBalance, currency)
+                        {showDeferredOut && (
+                          <td className="px-2 py-1.5 text-right tabular-nums font-extrabold text-amber-900">
+                            {sub.hasClosing && sub.deferredOutAmount > 0
+                              ? money(sub.deferredOutAmount, currency)
                               : "—"}
                           </td>
                         )}
@@ -1612,15 +1415,9 @@ export function RevenueBookSpreadsheet({
                   {money(grandTotals.priorDebtCollected, currency)}
                 </td>
               )}
-              {showCarryForward && (
-                <td
-                  className={`px-2 py-2.5 text-right tabular-nums font-black ${
-                    grandTotals.carryForwardBalance < 0
-                      ? "text-amber-800"
-                      : "text-slate-950"
-                  }`}
-                >
-                  {money(grandTotals.carryForwardBalance, currency)}
+              {showDeferredOut && (
+                <td className="px-2 py-2.5 text-right tabular-nums font-black text-amber-900">
+                  {money(grandTotals.deferredOutTotal, currency)}
                 </td>
               )}
               {visibleColumns.declaration && (

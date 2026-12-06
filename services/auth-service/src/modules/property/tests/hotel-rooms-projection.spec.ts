@@ -9,7 +9,13 @@ process.env.JWT_REFRESH_SECRET =
 process.env.JWT_ACCESS_TTL = process.env.JWT_ACCESS_TTL || "15m";
 process.env.JWT_REFRESH_TTL = process.env.JWT_REFRESH_TTL || "30d";
 
-import { GuestStayStatus, Prisma, ReservationStatus, RoomStatus } from "@prisma/client";
+import {
+  GuestStayStatus,
+  Prisma,
+  ReservationStatus,
+  RoomBlockKind,
+  RoomStatus,
+} from "@prisma/client";
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
 
 function createMockPrisma(overrides: Record<string, any> = {}) {
@@ -44,6 +50,7 @@ function createMockPrisma(overrides: Record<string, any> = {}) {
     },
     reservation: {
       findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     ...overrides,
   };
@@ -576,5 +583,526 @@ describe("Authoritative Selected-Date Room Projection", () => {
     expect(result.totalAvailable).toBe(1);
     expect(result.byStatus.available).toBe(1);
     expect(result.byStatus.reserved).toBe(1);
+  });
+
+  it("excludes departing checkout-day reservation (<= 14:00) and projects arriving turnaround guest on businessDate", async () => {
+    const departingReservation = {
+      id: "res-departing",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      roomTypeSnapshot: "DELUXE",
+      reservationCode: "RES-DEPARTING",
+      groupCode: null,
+      guestDisplayName: "Khach Tra Phong Sang 12",
+      guestPhone: "0901000001",
+      status: ReservationStatus.CONFIRMED,
+      // 2026-12-10 14:00 -> 2026-12-12 12:00 Asia/Ho_Chi_Minh
+      plannedCheckInAt: new Date("2026-12-10T07:00:00.000Z"),
+      plannedCheckOutAt: new Date("2026-12-12T05:00:00.000Z"),
+      nightlyRateSnapshot: new Prisma.Decimal(1200000),
+      assignedAt: new Date(),
+      assignedByUserId: "u-1",
+      checkedInAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    const arrivingReservation = {
+      id: "res-arriving",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      roomTypeSnapshot: "DELUXE",
+      reservationCode: "RES-ARRIVING-TURNAROUND",
+      groupCode: null,
+      guestDisplayName: "Khach Den Chieu 12",
+      guestPhone: "0901000002",
+      status: ReservationStatus.CONFIRMED,
+      // 2026-12-12 14:00 -> 2026-12-14 12:00 Asia/Ho_Chi_Minh
+      plannedCheckInAt: new Date("2026-12-12T07:00:00.000Z"),
+      plannedCheckOutAt: new Date("2026-12-14T05:00:00.000Z"),
+      nightlyRateSnapshot: new Prisma.Decimal(1200000),
+      assignedAt: new Date(),
+      assignedByUserId: "u-1",
+      checkedInAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    // Case 1: Only departing reservation exists -> Dec 12 is FREE (AVAILABLE)
+    const prismaFree = createMockPrisma({
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([departingReservation]),
+      },
+    });
+    const repoFree = new HotelRoomsRepository(prismaFree as any);
+    const freeResult = await repoFree.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-12",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(freeResult.items[0].projectedStatus).toBe(RoomStatus.AVAILABLE);
+    expect(freeResult.items[0].projectedReservation).toBeUndefined();
+    expect(freeResult.items[0].upcomingReservation).toBeUndefined();
+    expect(prismaFree.reservation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { plannedCheckOutAt: { gt: new Date("2026-12-12T07:00:00.000Z") } },
+            { plannedCheckInAt: { gte: new Date("2026-12-11T17:00:00.000Z") } },
+          ],
+        }),
+      }),
+    );
+
+    // Case 2: Both departing and arriving turnaround reservations exist -> projects ARRIVING guest
+    const prismaTurnaround = createMockPrisma({
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([departingReservation, arrivingReservation]),
+      },
+    });
+    const repoTurnaround = new HotelRoomsRepository(prismaTurnaround as any);
+    const turnaroundResult = await repoTurnaround.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-12",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(turnaroundResult.items[0].projectedStatus).toBe(RoomStatus.RESERVED);
+    expect(turnaroundResult.items[0].projectedReservation?.reservationCode).toBe(
+      "RES-ARRIVING-TURNAROUND",
+    );
+    expect(turnaroundResult.items[0].projectedReservation?.guestDisplayName).toBe(
+      "Khach Den Chieu 12",
+    );
+    expect(turnaroundResult.items[0].upcomingReservation?.reservationCode).toBe(
+      "RES-ARRIVING-TURNAROUND",
+    );
+
+    // Case 3: Same-day day-use reservation (08:00 -> 12:00 VN on Dec 12) still occupies Dec 12
+    const dayUseReservation = {
+      ...arrivingReservation,
+      id: "res-day-use",
+      reservationCode: "RES-DAY-USE",
+      plannedCheckInAt: new Date("2026-12-12T01:00:00.000Z"),
+      plannedCheckOutAt: new Date("2026-12-12T05:00:00.000Z"),
+    };
+    const prismaDayUse = createMockPrisma({
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([dayUseReservation]),
+      },
+    });
+    const repoDayUse = new HotelRoomsRepository(prismaDayUse as any);
+    const dayUseResult = await repoDayUse.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-12",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(dayUseResult.items[0].projectedStatus).toBe(RoomStatus.RESERVED);
+    expect(dayUseResult.items[0].projectedReservation?.reservationCode).toBe("RES-DAY-USE");
+  });
+
+  it("queries earliest active future reservation for a room via findActiveFutureReservationsForRoom", async () => {
+    const now = new Date("2026-12-10T03:00:00.000Z");
+    const reservation = {
+      id: "res-1",
+      reservationCode: "VSH_RES_0100",
+      guestDisplayName: "Nguyen Van Dat Truoc",
+      plannedCheckInAt: new Date("2026-12-15T07:00:00.000Z"),
+      plannedCheckOutAt: new Date("2026-12-17T05:00:00.000Z"),
+    };
+    const prisma = createMockPrisma({
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(reservation),
+      },
+    });
+    const repo = new HotelRoomsRepository(prisma as any);
+    const found = await repo.findActiveFutureReservationsForRoom("hotel-1", "room-101", now);
+
+    expect(found).toEqual(reservation);
+    expect(prisma.reservation.findFirst).toHaveBeenCalledWith({
+      where: {
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY] },
+        plannedCheckOutAt: { gt: now },
+      },
+      orderBy: [{ plannedCheckInAt: "asc" }],
+      select: {
+        id: true,
+        reservationCode: true,
+        guestDisplayName: true,
+        plannedCheckInAt: true,
+        plannedCheckOutAt: true,
+      },
+    });
+  });
+
+  it("projects projectedBlock and BLOCKED/MAINTENANCE status on blocked dates, and AVAILABLE on unblocked or end-day 12:00 boundary", async () => {
+    const maintenanceBlock = {
+      id: "blk-1",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      kind: RoomBlockKind.MAINTENANCE,
+      // 2026-12-10 14:00 -> 2026-12-12 12:00 Asia/Ho_Chi_Minh
+      startAt: new Date("2026-12-10T07:00:00.000Z"),
+      endAt: new Date("2026-12-12T05:00:00.000Z"),
+      reason: "Bảo trì điều hòa",
+      createdByUserId: "user-1",
+      createdAt: new Date("2026-12-01T00:00:00.000Z"),
+      updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+    };
+
+    // Day inside block: 2026-12-11 -> projectedStatus = MAINTENANCE, projectedBlock populated
+    const prismaBlocked = createMockPrisma({
+      roomBlock: {
+        findMany: jest.fn().mockResolvedValue([maintenanceBlock]),
+      },
+    });
+    const repoBlocked = new HotelRoomsRepository(prismaBlocked as any);
+    const blockedResult = await repoBlocked.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-11",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(blockedResult.items[0].projectedStatus).toBe(RoomStatus.MAINTENANCE);
+    expect(blockedResult.items[0].projectedBlock).toMatchObject({
+      id: "blk-1",
+      kind: RoomBlockKind.MAINTENANCE,
+      reason: "Bảo trì điều hòa",
+    });
+    expect(blockedResult.byStatus.maintenance).toBe(1);
+    expect(blockedResult.totalAvailable).toBe(0);
+
+    // End-day checkout boundary: 2026-12-12 (endAt = 12:00 <= 14:00) -> AVAILABLE, projectedBlock = null
+    const prismaEndDay = createMockPrisma({
+      roomBlock: {
+        findMany: jest.fn().mockResolvedValue([maintenanceBlock]),
+      },
+    });
+    const repoEndDay = new HotelRoomsRepository(prismaEndDay as any);
+    const endDayResult = await repoEndDay.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-12",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(endDayResult.items[0].projectedStatus).toBe(RoomStatus.AVAILABLE);
+    expect(endDayResult.items[0].projectedBlock).toBeNull();
+    expect(endDayResult.byStatus.available).toBe(1);
+    expect(endDayResult.byStatus.maintenance).toBe(0);
+
+    // Unblocked date: 2026-12-15 -> AVAILABLE
+    const prismaFree = createMockPrisma({
+      roomBlock: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    });
+    const repoFree = new HotelRoomsRepository(prismaFree as any);
+    const freeResult = await repoFree.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-15",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(freeResult.items[0].projectedStatus).toBe(RoomStatus.AVAILABLE);
+    expect(freeResult.items[0].projectedBlock).toBeNull();
+  });
+
+  it("filters by BLOCKED projectedStatus and flags NON_SELLABLE_OCCUPIED_CONFLICT when block overlaps reservation", async () => {
+    const blockedBlock = {
+      id: "blk-2",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      kind: RoomBlockKind.BLOCKED,
+      startAt: new Date("2026-12-20T07:00:00.000Z"),
+      endAt: new Date("2026-12-22T05:00:00.000Z"),
+      reason: "Khóa phòng VIP",
+      createdByUserId: "user-1",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    let roomFindCount = 0;
+    const prismaFilter = createMockPrisma({
+      room: {
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockImplementation(async () => {
+          roomFindCount += 1;
+          if (roomFindCount === 1 || roomFindCount === 2) {
+            return [
+              { id: "room-101", status: RoomStatus.AVAILABLE, floor: "1", type: "DELUXE" },
+              { id: "room-102", status: RoomStatus.AVAILABLE, floor: "1", type: "DELUXE" },
+            ];
+          }
+          return [
+            {
+              id: "room-101",
+              hotelId: "hotel-1",
+              code: "VSH_ROOM_0101",
+              roomNumber: "101",
+              floor: "1",
+              type: "DELUXE",
+              roomTypeId: "rt-deluxe",
+              price: new Prisma.Decimal(1200000),
+              maxActiveGuestDevices: 3,
+              status: RoomStatus.AVAILABLE,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              qrCodes: [],
+              guestStays: [],
+            },
+          ];
+        }),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      roomBlock: {
+        findMany: jest.fn().mockResolvedValue([blockedBlock]),
+      },
+    });
+    const repoFilter = new HotelRoomsRepository(prismaFilter as any);
+    const filtered = await repoFilter.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-20",
+      timezone: "Asia/Ho_Chi_Minh",
+      filterStatus: RoomStatus.BLOCKED,
+    });
+
+    expect(filtered.total).toBe(1);
+    expect(filtered.items.map((r: any) => r.id)).toEqual(["room-101"]);
+    expect(filtered.items[0].projectedStatus).toBe(RoomStatus.BLOCKED);
+    expect(filtered.byStatus.blocked).toBe(1);
+    expect(filtered.byStatus.available).toBe(1);
+
+    // Block + overlapping reservation triggers NON_SELLABLE_OCCUPIED_CONFLICT
+    const prismaConflict = createMockPrisma({
+      roomBlock: {
+        findMany: jest.fn().mockResolvedValue([blockedBlock]),
+      },
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "res-overlap",
+            hotelId: "hotel-1",
+            roomId: "room-101",
+            reservationCode: "RES-OVL",
+            guestDisplayName: "Khach Trung",
+            status: ReservationStatus.CONFIRMED,
+            plannedCheckInAt: new Date("2026-12-20T07:00:00.000Z"),
+            plannedCheckOutAt: new Date("2026-12-22T05:00:00.000Z"),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ]),
+      },
+    });
+    const repoConflict = new HotelRoomsRepository(prismaConflict as any);
+    const conflictRes = await repoConflict.listRooms({ hotelId: "hotel-1" }, 0, 20, {
+      businessDate: "2026-12-20",
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+    expect(conflictRes.items[0].statusConflictCode).toBe("NON_SELLABLE_OCCUPIED_CONFLICT");
+  });
+
+  it("createRoomBlock rejects overlaps with active stay, active reservation, or existing block and succeeds on free dates", async () => {
+    const startAt = new Date("2026-12-10T07:00:00.000Z");
+    const endAt = new Date("2026-12-12T05:00:00.000Z");
+
+    const buildRepo = (txOverrides: Record<string, any> = {}) => {
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([{ id: "room-101" }]),
+        room: {
+          findFirst: jest.fn().mockResolvedValue({ id: "room-101", hotelId: "hotel-1" }),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockImplementation(async ({ data }: any) => ({
+            id: "blk-created",
+            ...data,
+            releasedAt: null,
+            releasedByUserId: null,
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+            updatedAt: new Date("2026-12-01T00:00:00.000Z"),
+          })),
+        },
+        ...txOverrides,
+      };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (client: any) => any) => cb(tx)),
+      };
+      return { repo: new HotelRoomsRepository(prisma as any), tx };
+    };
+
+    // 1. Overlap with active stay
+    const { repo: repoStay, tx: txStay } = buildRepo({
+      guestStay: { findFirst: jest.fn().mockResolvedValue({ id: "stay-1" }) },
+    });
+    await expect(
+      repoStay.createRoomBlock({
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        kind: RoomBlockKind.BLOCKED,
+        startAt,
+        endAt,
+        actorUserId: "user-1",
+      }),
+    ).rejects.toThrow(
+      "Không thể khóa/bảo trì phòng vì trùng với lượt khách đang lưu trú trong khoảng thời gian này",
+    );
+    expect(txStay.roomBlock.create).not.toHaveBeenCalled();
+
+    // 2. Overlap with active reservation
+    const { repo: repoRes, tx: txRes } = buildRepo({
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "res-1",
+          reservationCode: "VSH_RES_0099",
+          guestDisplayName: "Nguyen Van Dat",
+          plannedCheckInAt: new Date("2026-12-11T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-12-13T05:00:00.000Z"),
+        }),
+      },
+    });
+    await expect(
+      repoRes.createRoomBlock({
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        kind: RoomBlockKind.MAINTENANCE,
+        startAt,
+        endAt,
+        actorUserId: "user-1",
+        timezone: "Asia/Ho_Chi_Minh",
+      }),
+    ).rejects.toThrow("VSH_RES_0099 (Nguyen Van Dat, từ 2026-12-11 đến 2026-12-13)");
+    expect(txRes.roomBlock.create).not.toHaveBeenCalled();
+
+    // 3. Overlap with existing block
+    const { repo: repoBlk, tx: txBlk } = buildRepo({
+      roomBlock: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "blk-existing",
+          kind: RoomBlockKind.BLOCKED,
+          startAt,
+          endAt,
+          reason: "Existing",
+        }),
+        create: jest.fn(),
+      },
+    });
+    await expect(
+      repoBlk.createRoomBlock({
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        kind: RoomBlockKind.BLOCKED,
+        startAt,
+        endAt,
+        actorUserId: "user-1",
+      }),
+    ).rejects.toThrow("Phòng đã có lịch khóa hoặc bảo trì trùng khoảng thời gian này");
+    expect(txBlk.roomBlock.create).not.toHaveBeenCalled();
+
+    // 4. Succeeds on free dates
+    const { repo: repoOk, tx: txOk } = buildRepo();
+    const created = await repoOk.createRoomBlock({
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      kind: RoomBlockKind.MAINTENANCE,
+      startAt,
+      endAt,
+      reason: "Sửa ống nước",
+      actorUserId: "user-1",
+    });
+    expect(created).toMatchObject({
+      id: "blk-created",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      kind: RoomBlockKind.MAINTENANCE,
+      reason: "Sửa ống nước",
+      createdByUserId: "user-1",
+    });
+    expect(txOk.roomBlock.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("releaseRoomBlock soft-releases an active block and returns null when absent", async () => {
+    const existing = {
+      id: "blk-1",
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      releasedAt: null,
+    };
+    const prisma = createMockPrisma({
+      roomBlock: {
+        findFirst: jest.fn().mockResolvedValueOnce(existing).mockResolvedValueOnce(null),
+        update: jest.fn().mockImplementation(async ({ data }: any) => ({
+          ...existing,
+          ...data,
+        })),
+      },
+    });
+    const repo = new HotelRoomsRepository(prisma as any);
+
+    const released = await repo.releaseRoomBlock("hotel-1", "room-101", "blk-1", "user-2");
+    expect(released).toMatchObject({
+      id: "blk-1",
+      roomId: "room-101",
+      releasedByUserId: "user-2",
+      releasedAt: expect.any(Date),
+    });
+
+    const missing = await repo.releaseRoomBlock("hotel-1", "room-101", "blk-missing", "user-2");
+    expect(missing).toBeNull();
+  });
+
+  it("createStay rejects booking when an overlapping RoomBlock exists", async () => {
+    const futureCheckIn = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const futureCheckOut = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+    const tx = {
+      room: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "room-101",
+          hotelId: "hotel-1",
+          status: RoomStatus.AVAILABLE,
+          roomTypeId: "rt-deluxe",
+          roomType: { id: "rt-deluxe", maxOccupancy: 2 },
+        }),
+        updateMany: jest.fn(),
+      },
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      roomBlock: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "blk-future",
+          kind: RoomBlockKind.MAINTENANCE,
+          startAt: futureCheckIn,
+          endAt: futureCheckOut,
+          reason: "Bảo trì",
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (cb: (client: any) => any) => cb(tx)),
+    };
+    const repo = new HotelRoomsRepository(prisma as any);
+    await expect(
+      repo.createStay({
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        guestDisplayName: "Future Guest",
+        plannedCheckInAt: futureCheckIn,
+        plannedCheckOutAt: futureCheckOut,
+        createdByUserId: "user-1",
+        tenantId: "tenant-1",
+        generateReservationCode: async () => "VSH_RES_FUT_1",
+        generateFolioNumber: async () => "FOL-001",
+      }),
+    ).rejects.toThrow("Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này");
+    expect(tx.guestStay.create).not.toHaveBeenCalled();
   });
 });

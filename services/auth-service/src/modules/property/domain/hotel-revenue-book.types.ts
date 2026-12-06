@@ -48,6 +48,10 @@ export interface RevenueBookEntry {
   openingBalance: number;
   priorDebtCollected: number;
   carryForwardBalance: number;
+  deferredFromMonth?: string | null;
+  deferredToMonth?: string | null;
+  deferredOutAmount?: number;
+  receivableId?: string | null;
   collections: RevenueBookCollection[];
   notes: string | null;
   declarationStatus: string | null;
@@ -75,6 +79,7 @@ export interface RevenueBookTotals {
   openingBalance: number;
   priorDebtCollected: number;
   carryForwardBalance: number;
+  deferredOutTotal: number;
 }
 export interface RevenueBook {
   hotelId: string;

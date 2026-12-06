@@ -10,10 +10,17 @@ import {
   GuestStayStatus,
   Prisma,
   ReservationStatus,
+  RoomBlockKind,
   RoomQRCodeStatus,
   RoomStatus,
 } from "@prisma/client";
-import { getDayBounds, resolveTimeZone, toYmd, todayYmd } from "../../../common/time/vietnam-temporal";
+import {
+  getDayBounds,
+  plainDateAtTime,
+  resolveTimeZone,
+  toYmd,
+  todayYmd,
+} from "../../../common/time/vietnam-temporal";
 import {
   addHours,
   generateOpaqueToken,
@@ -30,15 +37,18 @@ import {
 import { CodesService } from "../../codes/codes-public";
 import { HotelAccessService } from "./hotel-access.service";
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
+import { NON_SELLABLE_ROOM_STATUSES } from "../infrastructure/repositories/room-checkin-guard.helper";
 import type { RoomListRow } from "../infrastructure/repositories/hotel-repository.types";
 import type {
   CheckOutBodyInput,
   ConfirmRoomReadyBodyInput,
+  CreateRoomBlockBodyInput,
   CreateRoomTypeBodyInput,
   CreateRoomBodyInput,
   CreateRoomsBodyInput,
   CreateStayBodyInput,
   HotelDeparturesQueryInput,
+  ListRoomBlocksQueryInput,
   ListRoomsQueryInput,
   QrReasonBodyInput,
   UpdateRoomBodyInput,
@@ -559,7 +569,11 @@ export class HotelRoomsService {
       totalAvailable: result.totalAvailable,
       byStatus: result.byStatus,
       items: result.items.map((row) =>
-        this.toRoomData(row, { canViewStayContext, canViewReservationContext }),
+        this.toRoomData(
+          row,
+          { canViewStayContext, canViewReservationContext },
+          (scope.hotel as { timezone?: string | null } | undefined)?.timezone,
+        ),
       ),
     };
   }
@@ -920,11 +934,9 @@ export class HotelRoomsService {
     roomId: string,
     dto: UpdateRoomStatusBodyInput,
   ) {
-    if (this.hotelAccessService.assertRoomAccess) {
-      await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
-    } else {
-      await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
-    }
+    const hotel = this.hotelAccessService.assertRoomAccess
+      ? await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId)
+      : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
 
     if (dto.status && !MANUAL_ROOM_STATUSES.has(dto.status)) {
       throw new BadRequestException(
@@ -945,6 +957,21 @@ export class HotelRoomsService {
       throw new ConflictException(
         "Không thể khóa phòng khi khách đang lưu trú. Hãy xử lý hoặc chuyển phòng cho khách trước.",
       );
+    }
+
+    if (dto.status === RoomStatus.BLOCKED || dto.status === RoomStatus.MAINTENANCE) {
+      const conflictingReservation =
+        await this.hotelRoomsRepository.findActiveFutureReservationsForRoom?.(hotelId, roomId);
+      if (conflictingReservation) {
+        const timezone = resolveTimeZone(
+          (hotel as { timezone?: string | null } | undefined)?.timezone,
+        );
+        const fromYmd = toYmd(new Date(conflictingReservation.plannedCheckInAt), timezone);
+        const toYmdStr = toYmd(new Date(conflictingReservation.plannedCheckOutAt), timezone);
+        throw new ConflictException(
+          `Không thể ${dto.status === RoomStatus.BLOCKED ? "khóa" : "chuyển bảo trì"} phòng khi đang có đơn đặt trước hiệu lực (${conflictingReservation.reservationCode} - ${conflictingReservation.guestDisplayName}, từ ${fromYmd} đến ${toYmdStr}). Vui lòng đổi phòng hoặc hủy đơn đặt trước.`,
+        );
+      }
     }
 
     if (!MANUAL_ROOM_STATUS_TRANSITIONS[currentRoom.status]?.has(dto.status)) {
@@ -1023,6 +1050,124 @@ export class HotelRoomsService {
     return this.toRoomData(room);
   }
 
+  async listRoomBlocks(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    roomId: string,
+    query: ListRoomBlocksQueryInput = {},
+  ) {
+    const hotel = this.hotelAccessService.assertRoomAccess
+      ? await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId)
+      : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    await this.assertRoomInHotel(hotelId, roomId);
+    const timezone = resolveTimeZone((hotel as { timezone?: string | null } | undefined)?.timezone);
+    const from = query.from ? getDayBounds(query.from, timezone).start : undefined;
+    const to = query.to ? getDayBounds(query.to, timezone).end : undefined;
+    const blocks = await this.hotelRoomsRepository.listActiveRoomBlocks(
+      hotelId,
+      roomId,
+      from || to ? { from, to } : undefined,
+    );
+
+    return {
+      items: blocks.map((block: any) => this.toRoomBlockData(block, timezone)),
+    };
+  }
+
+  async createRoomBlock(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    roomId: string,
+    dto: CreateRoomBlockBodyInput,
+  ) {
+    const hotel = this.hotelAccessService.assertRoomAccess
+      ? await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId)
+      : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    await this.assertRoomInHotel(hotelId, roomId);
+    const timezone = resolveTimeZone((hotel as { timezone?: string | null } | undefined)?.timezone);
+    const startAt = dto.startAt
+      ? new Date(dto.startAt)
+      : plainDateAtTime(dto.startDate!, "14:00:00", timezone);
+    const endAt = dto.endAt
+      ? new Date(dto.endAt)
+      : plainDateAtTime(dto.endDate!, "12:00:00", timezone);
+
+    if (endAt <= startAt) {
+      throw new BadRequestException("Thời điểm kết thúc phải sau thời điểm bắt đầu");
+    }
+
+    const created = await this.hotelRoomsRepository.createRoomBlock({
+      hotelId,
+      roomId,
+      kind: dto.kind ?? RoomBlockKind.BLOCKED,
+      startAt,
+      endAt,
+      reason: dto.reason ?? null,
+      actorUserId,
+      timezone,
+    });
+
+    this.logBusinessEvent("Room block created", "ROOM_BLOCK_CREATED", "createRoomBlock", {
+      actorUserId,
+      hotelId,
+      roomId,
+      blockId: created.id,
+      kind: created.kind,
+    });
+
+    await this.emitRoomStatusUpdated({
+      hotelId,
+      roomId,
+    });
+
+    return this.toRoomBlockData(created, timezone);
+  }
+
+  async releaseRoomBlock(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    roomId: string,
+    blockId: string,
+  ) {
+    if (this.hotelAccessService.assertRoomAccess) {
+      await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
+    } else {
+      await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    }
+    await this.assertRoomInHotel(hotelId, roomId);
+
+    const released = await this.hotelRoomsRepository.releaseRoomBlock(
+      hotelId,
+      roomId,
+      blockId,
+      actorUserId,
+    );
+    if (!released) {
+      throw new NotFoundException("Không tìm thấy lịch khóa/bảo trì đang hiệu lực");
+    }
+
+    this.logBusinessEvent("Room block released", "ROOM_BLOCK_RELEASED", "releaseRoomBlock", {
+      actorUserId,
+      hotelId,
+      roomId,
+      blockId: released.id,
+    });
+
+    await this.emitRoomStatusUpdated({
+      hotelId,
+      roomId,
+    });
+
+    return {
+      id: released.id,
+      roomId: released.roomId,
+      releasedAt: released.releasedAt,
+    };
+  }
+
   async createStay(
     actorUserId: string,
     activeRoleId: string,
@@ -1041,7 +1186,11 @@ export class HotelRoomsService {
       throw new NotFoundException("Không tìm thấy phòng");
     }
 
-    if (room.status !== RoomStatus.AVAILABLE) {
+    if (dto.plannedCheckInAt > new Date()) {
+      if (NON_SELLABLE_ROOM_STATUSES.includes(room.status)) {
+        throw new ConflictException("Phòng đang bảo trì hoặc tạm khóa");
+      }
+    } else if (room.status !== RoomStatus.AVAILABLE) {
       throw new BadRequestException("Phòng không khả dụng để đặt giữ chỗ");
     }
 
@@ -1474,11 +1623,13 @@ export class HotelRoomsService {
       canViewStayContext: true,
       canViewReservationContext: true,
     },
+    timezone?: string | null,
   ) {
     const latestQr = row.qrCodes[0] ?? null;
     const activeStay = row.guestStays[0] ?? null;
     const projectedStay = row.projectedStay ?? null;
     const projectedReservation = row.projectedReservation ?? null;
+    const projectedBlock = row.projectedBlock ?? null;
     const upcomingReservation = row.upcomingReservation ?? null;
 
     return {
@@ -1514,10 +1665,45 @@ export class HotelRoomsService {
         visibility.canViewReservationContext && projectedReservation
           ? this.toReservationData(projectedReservation)
           : null,
+      projectedBlock: projectedBlock ? this.toRoomBlockData(projectedBlock, timezone) : null,
       upcomingReservation:
         visibility.canViewReservationContext && upcomingReservation
           ? this.toReservationData(upcomingReservation)
           : null,
+    };
+  }
+
+  private toRoomBlockData(
+    row: {
+      id: string;
+      hotelId?: string;
+      roomId?: string;
+      kind: RoomBlockKind | string;
+      startAt: Date;
+      endAt: Date;
+      reason?: string | null;
+      createdByUserId?: string | null;
+      createdAt?: Date;
+      updatedAt?: Date;
+    },
+    timezone?: string | null,
+  ) {
+    const tz = resolveTimeZone(timezone);
+    const startAt = new Date(row.startAt);
+    const endAt = new Date(row.endAt);
+    return {
+      id: row.id,
+      hotelId: row.hotelId ?? null,
+      roomId: row.roomId ?? null,
+      kind: row.kind,
+      startAt,
+      endAt,
+      startDate: toYmd(startAt, tz),
+      endDate: toYmd(endAt, tz),
+      reason: row.reason ?? null,
+      createdByUserId: row.createdByUserId ?? null,
+      createdAt: row.createdAt ?? null,
+      updatedAt: row.updatedAt ?? null,
     };
   }
 

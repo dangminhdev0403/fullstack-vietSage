@@ -8,6 +8,7 @@ import type {
   CreateHotelRequestEventInput,
   CreateHotelRoomInput,
   CreateHotelStayInput,
+  CreateRoomBlockInput,
   CreateServiceCategoryInput,
   CreateServiceItemInput,
   HotelCheckInResult,
@@ -16,8 +17,10 @@ import type {
   HotelArrival,
   HotelArrivalGroup,
   HotelOpsPage,
+  HotelRoomBlock,
   HotelRoomSummary,
   HotelRoomType,
+  ReleaseRoomBlockResult,
   HotelRequestEvent,
   HotelReservationCheckInResult,
   HotelReservationInput,
@@ -562,6 +565,62 @@ export class HotelOpsService {
     });
 
     return unwrapApiEnvelope<HotelRoomSummary>(payload).data;
+  }
+
+  async listRoomBlocks(
+    hotelId: string,
+    roomId: string,
+    query?: { from?: string; to?: string },
+    accessToken?: string,
+    accessTokenExpiresAt?: number | null,
+  ): Promise<{ items: HotelRoomBlock[] }> {
+    const payload = await this.httpClient.request<unknown>({
+      method: "GET",
+      path: hotelPath(hotelId, `/rooms/${encodeURIComponent(roomId)}/blocks`),
+      query: query as HttpQuery,
+      accessToken,
+      accessTokenExpiresAt,
+    });
+
+    return unwrapApiEnvelope<{ items: HotelRoomBlock[] }>(payload).data;
+  }
+
+  async createRoomBlock(
+    hotelId: string,
+    roomId: string,
+    body: CreateRoomBlockInput,
+    accessToken?: string,
+    accessTokenExpiresAt?: number | null,
+  ): Promise<HotelRoomBlock> {
+    const payload = await this.httpClient.request<unknown, CreateRoomBlockInput>({
+      method: "POST",
+      path: hotelPath(hotelId, `/rooms/${encodeURIComponent(roomId)}/blocks`),
+      body,
+      accessToken,
+      accessTokenExpiresAt,
+    });
+
+    return unwrapApiEnvelope<HotelRoomBlock>(payload).data;
+  }
+
+  async releaseRoomBlock(
+    hotelId: string,
+    roomId: string,
+    blockId: string,
+    accessToken?: string,
+    accessTokenExpiresAt?: number | null,
+  ): Promise<ReleaseRoomBlockResult> {
+    const payload = await this.httpClient.request<unknown>({
+      method: "DELETE",
+      path: hotelPath(
+        hotelId,
+        `/rooms/${encodeURIComponent(roomId)}/blocks/${encodeURIComponent(blockId)}`,
+      ),
+      accessToken,
+      accessTokenExpiresAt,
+    });
+
+    return unwrapApiEnvelope<ReleaseRoomBlockResult>(payload).data;
   }
 
   async markRoomReady(

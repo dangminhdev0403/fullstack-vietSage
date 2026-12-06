@@ -35,24 +35,12 @@ interface RevenueBookCustomState {
   textOverrides: Record<string, string>;
   // key: `${hotelId}` -> whether "Doanh thu kênh bán" column is enabled (default false)
   showChannelRevenueByHotel: Record<string, boolean>;
-  // key: `${hotelId}` -> whether "Thu nợ tháng trước" column is enabled (default false)
-  showPriorDebtByHotel: Record<string, boolean>;
-  // key: `${hotelId}` -> whether "+ Cộng nợ tháng sau" column is enabled (default false)
-  showCarryForwardByHotel: Record<string, boolean>;
-  // key: `${hotelId}` -> whether prior-period open-balance rows with no in-period activity are shown
-  showCarryoverAccountsByHotel: Record<string, boolean>;
   // key: `${hotelId}` -> active service category IDs explicitly hidden by user
   hiddenServiceCategoryIdsByHotel: Record<string, string[]>;
 
   // Actions
   setShowChannelRevenue: (hotelId: string, show: boolean) => void;
   getShowChannelRevenue: (hotelId: string) => boolean;
-  setShowPriorDebt: (hotelId: string, show: boolean) => void;
-  getShowPriorDebt: (hotelId: string) => boolean;
-  setShowCarryForward: (hotelId: string, show: boolean) => void;
-  getShowCarryForward: (hotelId: string) => boolean;
-  setShowCarryoverAccounts: (hotelId: string, show: boolean) => void;
-  getShowCarryoverAccounts: (hotelId: string) => boolean;
   toggleServiceCategoryColumn: (hotelId: string, categoryId: string) => void;
   setNote: (hotelId: string, rowKey: string, note: string) => void;
   getNote: (hotelId: string, rowKey: string) => string | undefined;
@@ -81,9 +69,6 @@ export const useRevenueBookCustomStore = create<RevenueBookCustomState>()(
       descriptionsByRow: {},
       textOverrides: {},
       showChannelRevenueByHotel: {},
-      showPriorDebtByHotel: {},
-      showCarryForwardByHotel: {},
-      showCarryoverAccountsByHotel: {},
       hiddenServiceCategoryIdsByHotel: {},
 
       setShowChannelRevenue: (hotelId, show) => {
@@ -97,45 +82,6 @@ export const useRevenueBookCustomStore = create<RevenueBookCustomState>()(
 
       getShowChannelRevenue: (hotelId) => {
         return Boolean(get().showChannelRevenueByHotel[hotelId]);
-      },
-
-      setShowPriorDebt: (hotelId, show) => {
-        set((state) => ({
-          showPriorDebtByHotel: {
-            ...state.showPriorDebtByHotel,
-            [hotelId]: show,
-          },
-        }));
-      },
-
-      getShowPriorDebt: (hotelId) => {
-        return Boolean(get().showPriorDebtByHotel[hotelId]);
-      },
-
-      setShowCarryForward: (hotelId, show) => {
-        set((state) => ({
-          showCarryForwardByHotel: {
-            ...state.showCarryForwardByHotel,
-            [hotelId]: show,
-          },
-        }));
-      },
-
-      getShowCarryForward: (hotelId) => {
-        return Boolean(get().showCarryForwardByHotel[hotelId]);
-      },
-
-      setShowCarryoverAccounts: (hotelId, show) => {
-        set((state) => ({
-          showCarryoverAccountsByHotel: {
-            ...state.showCarryoverAccountsByHotel,
-            [hotelId]: show,
-          },
-        }));
-      },
-
-      getShowCarryoverAccounts: (hotelId) => {
-        return Boolean(get().showCarryoverAccountsByHotel[hotelId]);
       },
 
       toggleServiceCategoryColumn: (hotelId, categoryId) => {
@@ -266,24 +212,21 @@ export const useRevenueBookCustomStore = create<RevenueBookCustomState>()(
           descriptionsByRow?: Record<string, string>;
           textOverrides?: Record<string, string>;
           showChannelRevenueByHotel?: Record<string, boolean>;
-          showPriorDebtByHotel?: Record<string, boolean>;
-          showCarryForwardByHotel?: Record<string, boolean>;
-          showCarryoverAccountsByHotel?: Record<string, boolean>;
           hiddenServiceCategoryIdsByHotel?: Record<string, string[]>;
         };
-        const sanitizeBoolMap = (raw?: Record<string, boolean>) => {
-          const out: Record<string, boolean> = {};
-          if (raw && typeof raw === "object") {
-            for (const [hotelId, enabled] of Object.entries(raw)) {
-              if (typeof enabled === "boolean") out[hotelId] = enabled;
+        const showChannelRevenueByHotel: Record<string, boolean> = {};
+        if (
+          legacy.showChannelRevenueByHotel &&
+          typeof legacy.showChannelRevenueByHotel === "object"
+        ) {
+          for (const [hotelId, enabled] of Object.entries(
+            legacy.showChannelRevenueByHotel,
+          )) {
+            if (typeof enabled === "boolean") {
+              showChannelRevenueByHotel[hotelId] = enabled;
             }
           }
-          return out;
-        };
-        const showChannelRevenueByHotel = sanitizeBoolMap(legacy.showChannelRevenueByHotel);
-        const showPriorDebtByHotel = sanitizeBoolMap(legacy.showPriorDebtByHotel);
-        const showCarryForwardByHotel = sanitizeBoolMap(legacy.showCarryForwardByHotel);
-        const showCarryoverAccountsByHotel = sanitizeBoolMap(legacy.showCarryoverAccountsByHotel);
+        }
         const hiddenServiceCategoryIdsByHotel: Record<string, string[]> = {};
         if (
           legacy.hiddenServiceCategoryIdsByHotel &&
@@ -311,9 +254,6 @@ export const useRevenueBookCustomStore = create<RevenueBookCustomState>()(
               : {},
           textOverrides: sanitizeTextOverrides(legacy.textOverrides),
           showChannelRevenueByHotel,
-          showPriorDebtByHotel,
-          showCarryForwardByHotel,
-          showCarryoverAccountsByHotel,
           hiddenServiceCategoryIdsByHotel,
         };
       },

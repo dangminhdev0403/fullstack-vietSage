@@ -5,8 +5,16 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
-import { GuestStayStatus, Prisma, ReservationStatus, RoomStatus } from "@prisma/client";
+import { Prisma, RoomStatus } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
+import {
+  ACTIVE_IN_HOUSE_STAY_STATUSES,
+  ACTIVE_RESERVATION_STATUSES,
+  ACTIVE_STAY_STATUSES,
+  NON_SELLABLE_ROOM_STATUSES,
+  hasOverdueActiveStayOnRoom,
+  hasOverlappingRoomBlock,
+} from "../infrastructure/repositories/room-checkin-guard.helper";
 
 export type RoomAllocationMode = "manual" | "auto";
 
@@ -48,25 +56,6 @@ export interface AllocatedRoomResult {
   floor: string | null;
   room: any;
 }
-
-const ACTIVE_RESERVATION_STATUSES: ReservationStatus[] = [
-  ReservationStatus.CONFIRMED,
-  ReservationStatus.ARRIVAL_READY,
-  ReservationStatus.CHECKED_IN,
-];
-
-const ACTIVE_STAY_STATUSES: GuestStayStatus[] = [
-  GuestStayStatus.CHECKED_IN,
-  GuestStayStatus.ACTIVE,
-  GuestStayStatus.CHECKOUT_PENDING,
-  GuestStayStatus.RESERVED,
-];
-
-const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
-  RoomStatus.BLOCKED,
-  RoomStatus.MAINTENANCE,
-  RoomStatus.OUT_OF_SERVICE,
-];
 
 @Injectable()
 export class ReservationRoomAllocationService {
@@ -196,6 +185,7 @@ export class ReservationRoomAllocationService {
         now,
         checkInAt,
         checkOutAt,
+        input.excludedReservationId,
       );
       if (isOverdue) {
         throw new ConflictException("ROOM_OVERDUE_STAY_CONFLICT");
@@ -211,6 +201,16 @@ export class ReservationRoomAllocationService {
       );
       if (hasResOverlap) {
         throw new ConflictException("ROOM_RESERVATION_OVERLAP");
+      }
+
+      const hasBlockOverlap = await hasOverlappingRoomBlock(tx, {
+        hotelId,
+        roomId: room.id,
+        checkInAt,
+        checkOutAt,
+      });
+      if (hasBlockOverlap) {
+        throw new ConflictException("ROOM_NOT_AVAILABLE");
       }
 
       return this.formatAllocatedRoom(room);
@@ -247,53 +247,78 @@ export class ReservationRoomAllocationService {
       typeof tx.reservation?.findMany === "function";
     let blockedRoomIds: Set<string> | null = null;
     if (canBatchPrefetch) {
-      const [overdueRows, overlappingStayRows, overlappingResRows] = await Promise.all([
-        checkInAt < now
-          ? tx.guestStay.findMany({
-              where: {
-                hotelId,
-                roomId: { in: candidateIds },
-                status: {
-                  in: [
-                    GuestStayStatus.ACTIVE,
-                    GuestStayStatus.CHECKED_IN,
-                    GuestStayStatus.CHECKOUT_PENDING,
-                  ],
+      const [overdueRows, overlappingStayRows, overlappingResRows, overlappingBlockRows] =
+        await Promise.all([
+          checkInAt < now
+            ? tx.guestStay.findMany({
+                where: {
+                  hotelId,
+                  roomId: { in: candidateIds },
+                  status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+                  ...(input.excludedReservationId
+                    ? {
+                        OR: [
+                          { reservationId: null },
+                          { reservationId: { not: input.excludedReservationId } },
+                        ],
+                      }
+                    : {}),
+                  checkedOutAt: null,
+                  plannedCheckOutAt: { lt: now },
+                  plannedCheckInAt: { lt: checkOutAt },
                 },
-                checkedOutAt: null,
-                plannedCheckOutAt: { lt: now },
-                plannedCheckInAt: { lt: checkOutAt },
-              },
-              select: { roomId: true },
-            })
-          : Promise.resolve([]),
-        tx.guestStay.findMany({
-          where: {
-            hotelId,
-            roomId: { in: candidateIds },
-            status: { in: ACTIVE_STAY_STATUSES },
-            ...(input.excludedReservationId
-              ? { reservationId: { not: input.excludedReservationId } }
-              : {}),
-            plannedCheckInAt: { lt: checkOutAt },
-            plannedCheckOutAt: { gt: checkInAt },
-          },
-          select: { roomId: true },
-        }),
-        tx.reservation.findMany({
-          where: {
-            hotelId,
-            roomId: { in: candidateIds },
-            status: { in: ACTIVE_RESERVATION_STATUSES },
-            ...(input.excludedReservationId ? { id: { not: input.excludedReservationId } } : {}),
-            plannedCheckInAt: { lt: checkOutAt },
-            plannedCheckOutAt: { gt: checkInAt },
-          },
-          select: { roomId: true },
-        }),
-      ]);
+                select: { roomId: true },
+              })
+            : Promise.resolve([]),
+          tx.guestStay.findMany({
+            where: {
+              hotelId,
+              roomId: { in: candidateIds },
+              status: { in: ACTIVE_STAY_STATUSES },
+              ...(input.excludedReservationId
+                ? {
+                    OR: [
+                      { reservationId: null },
+                      { reservationId: { not: input.excludedReservationId } },
+                    ],
+                  }
+                : {}),
+              plannedCheckInAt: { lt: checkOutAt },
+              plannedCheckOutAt: { gt: checkInAt },
+            },
+            select: { roomId: true },
+          }),
+          tx.reservation.findMany({
+            where: {
+              hotelId,
+              roomId: { in: candidateIds },
+              status: { in: ACTIVE_RESERVATION_STATUSES },
+              ...(input.excludedReservationId ? { id: { not: input.excludedReservationId } } : {}),
+              plannedCheckInAt: { lt: checkOutAt },
+              plannedCheckOutAt: { gt: checkInAt },
+            },
+            select: { roomId: true },
+          }),
+          typeof (tx as any).roomBlock?.findMany === "function"
+            ? (tx as any).roomBlock.findMany({
+                where: {
+                  hotelId,
+                  roomId: { in: candidateIds },
+                  releasedAt: null,
+                  startAt: { lt: checkOutAt },
+                  endAt: { gt: checkInAt },
+                },
+                select: { roomId: true },
+              })
+            : Promise.resolve([]),
+        ]);
       blockedRoomIds = new Set<string>(
-        [...overdueRows, ...overlappingStayRows, ...overlappingResRows]
+        [
+          ...overdueRows,
+          ...overlappingStayRows,
+          ...overlappingResRows,
+          ...(overlappingBlockRows as Array<{ roomId: string | null }>),
+        ]
           .map((row) => row.roomId)
           .filter((roomId): roomId is string => Boolean(roomId)),
       );
@@ -313,6 +338,7 @@ export class ReservationRoomAllocationService {
           now,
           checkInAt,
           checkOutAt,
+          input.excludedReservationId,
         );
         if (isOverdue) {
           continue;
@@ -341,6 +367,17 @@ export class ReservationRoomAllocationService {
           input.excludedReservationId,
         );
         if (hasResOverlap) {
+          continue;
+        }
+
+        // Overlapping active room blocks (maintenance / blocked / out of service) block inventory
+        const hasBlockOverlap = await hasOverlappingRoomBlock(tx, {
+          hotelId,
+          roomId: candidate.id,
+          checkInAt,
+          checkOutAt,
+        });
+        if (hasBlockOverlap) {
           continue;
         }
       }
@@ -399,8 +436,19 @@ export class ReservationRoomAllocationService {
         now,
         checkInAt,
         checkOutAt,
+        input.excludedReservationId,
       );
       if (recheckOverdue) {
+        continue;
+      }
+
+      const recheckBlock = await hasOverlappingRoomBlock(tx, {
+        hotelId,
+        roomId: lockedRoom.id,
+        checkInAt,
+        checkOutAt,
+      });
+      if (recheckBlock) {
         continue;
       }
 
@@ -610,34 +658,16 @@ export class ReservationRoomAllocationService {
     now: Date,
     checkInAt?: Date,
     checkOutAt?: Date,
+    excludedReservationId?: string,
   ): Promise<boolean> {
-    if (!tx.guestStay?.findFirst) return false;
-    // An overdue active stay physically blocks the room until `now`.
-    // Future non-overlapping intervals (checkInAt >= now) are permitted,
-    // unifying interval availability with direct reservation creation.
-    if (checkInAt && checkInAt >= now) {
-      return false;
-    }
-
-    const overdue = await tx.guestStay.findFirst({
-      where: {
-        hotelId,
-        roomId,
-        status: {
-          in: [
-            GuestStayStatus.ACTIVE,
-            GuestStayStatus.CHECKED_IN,
-            GuestStayStatus.CHECKOUT_PENDING,
-          ],
-        },
-        checkedOutAt: null,
-        plannedCheckOutAt: { lt: now },
-        ...(checkOutAt ? { plannedCheckInAt: { lt: checkOutAt } } : {}),
-      },
-      select: { id: true },
+    return hasOverdueActiveStayOnRoom(tx, {
+      hotelId,
+      roomId,
+      now,
+      checkInAt,
+      checkOutAt,
+      excludedReservationId,
     });
-
-    return Boolean(overdue);
   }
 
   private async hasOverlappingActiveStay(
@@ -655,7 +685,14 @@ export class ReservationRoomAllocationService {
         hotelId,
         roomId,
         status: { in: ACTIVE_STAY_STATUSES },
-        ...(excludedReservationId ? { reservationId: { not: excludedReservationId } } : {}),
+        ...(excludedReservationId
+          ? {
+              OR: [
+                { reservationId: null },
+                { reservationId: { not: excludedReservationId } },
+              ],
+            }
+          : {}),
         plannedCheckInAt: { lt: checkOutAt },
         plannedCheckOutAt: { gt: checkInAt },
       },

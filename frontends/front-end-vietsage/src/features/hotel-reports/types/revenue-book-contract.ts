@@ -16,6 +16,10 @@ export type RevenueBookEntry = Omit<RawRevenueBookEntry, "collections"> & {
   openingBalance?: number;
   priorDebtCollected?: number;
   carryForwardBalance?: number;
+  deferredFromMonth?: string | null;
+  deferredToMonth?: string | null;
+  deferredOutAmount?: number;
+  receivableId?: string | null;
   hasOpenReceivable?: boolean;
   receivableStatus?: string | null;
   receivableNotes?: string | null;
@@ -24,6 +28,7 @@ export type RevenueBookTotals = RevenueBook["summary"] & {
   openingBalance?: number;
   priorDebtCollected?: number;
   carryForwardBalance?: number;
+  deferredOutTotal?: number;
 };
 export type RevenueBook = Omit<RawRevenueBook, "entries" | "summary"> & {
   entries: RevenueBookEntry[];
@@ -80,4 +85,16 @@ export type UpsertRevenueTargetResponse = {
   month: string;
   targetAmount: number | null;
   revenueTargets: Record<string, number>;
+};
+export type DeferRevenueDebtInput = {
+  accountKey: string;
+  sourceMonth: string;
+  targetMonth: string;
+  amount: number;
+  roomId?: string | null;
+  notes?: string | null;
+};
+export type CancelDeferRevenueDebtInput = {
+  accountKey: string;
+  sourceMonth: string;
 };
