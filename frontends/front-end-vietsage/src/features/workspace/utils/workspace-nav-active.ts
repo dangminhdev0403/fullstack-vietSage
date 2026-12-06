@@ -192,6 +192,13 @@ function getSubNavCandidatesForItem(
         icon: "receipt_long",
       },
       {
+        key: "inventory",
+        label: "Sổ xuất nhập kho",
+        tabValue: "inventory",
+        matchTabValues: ["inventory"],
+        icon: "inventory_2",
+      },
+      {
         key: "sources",
         label: "Kênh & Thị trường",
         tabValue: "sources",

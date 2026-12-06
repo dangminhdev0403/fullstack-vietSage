@@ -1,0 +1,174 @@
+export interface InventoryCategorySummary {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
+export type InventoryTransactionType =
+  | "IMPORT"
+  | "EXPORT_SALE"
+  | "EXPORT_FREE"
+  | "ADJUSTMENT";
+
+export interface InventoryItemSummary {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  categoryId: string | null;
+  category: string;
+  defaultImportPrice: number;
+  defaultExportPrice: number;
+  minStockAlert: number;
+  sortOrder: number;
+  isActive: boolean;
+  openingQty: number;
+  openingAmount: number;
+  periodImportQty: number;
+  periodImportAmount: number;
+  periodExportQty: number;
+  periodExportAmount: number;
+  closingQty: number;
+  closingAmount: number;
+  isLowStock: boolean;
+  isLocked: boolean;
+}
+
+export interface InventoryLedgerRow {
+  id: string;
+  stt: number;
+  itemId: string;
+  itemName: string;
+  itemCode: string;
+  type: InventoryTransactionType;
+  recordDate: string;
+  importVoucherNo: string | null;
+  exportVoucherNo: string | null;
+  voucherDate: string | null;
+  roomId: string | null;
+  roomNumber: string | null;
+  description: string;
+  unit: string;
+  importQty: number | null;
+  importUnitPrice: number | null;
+  importAmount: number | null;
+  exportQty: number | null;
+  exportUnitPrice: number | null;
+  exportAmount: number | null;
+  balanceQty: number;
+  balanceAmount: number;
+  notes: string | null;
+  createdByName: string | null;
+  version: number;
+  voidedAt: string | null;
+  voidReason: string | null;
+}
+
+export interface InventoryLedgerResponse {
+  hotelId: string;
+  hotelName: string;
+  timeZone: string;
+  currency: "VND";
+  from: string;
+  to: string;
+  periodMonth: string;
+  canManageItems: boolean;
+  canLockPeriod: boolean;
+  canInsertTransactions: boolean;
+  selectedItemId: string | null;
+  categories: InventoryCategorySummary[];
+  items: InventoryItemSummary[];
+  rooms: Array<{ id: string; number: string }>;
+  ledger: {
+    itemId: string;
+    itemCode: string;
+    itemName: string;
+    unit: string;
+    openingQty: number;
+    openingAmount: number;
+    rows: InventoryLedgerRow[];
+    periodImportQty: number;
+    periodImportAmount: number;
+    periodExportQty: number;
+    periodExportAmount: number;
+    closingQty: number;
+    closingAmount: number;
+    isLocked: boolean;
+  } | null;
+}
+
+export interface InventoryLedgerQuery {
+  from?: string;
+  to?: string;
+  itemId?: string;
+  type?: InventoryTransactionType;
+  includeInactive?: boolean;
+}
+
+export interface CreateInventoryCategoryInput {
+  name: string;
+  sortOrder?: number;
+}
+
+export interface UpdateInventoryCategoryInput {
+  name?: string;
+  sortOrder?: number;
+}
+
+export interface CreateInventoryItemInput {
+  code?: string;
+  name: string;
+  unit: string;
+  categoryId?: string | null;
+  category?: string;
+  defaultImportPrice: number;
+  defaultExportPrice: number;
+  minStockAlert: number;
+  sortOrder?: number;
+}
+
+export interface UpdateInventoryItemInput extends Partial<CreateInventoryItemInput> {
+  isActive?: boolean;
+}
+
+export interface CreateInventoryBatchInput {
+  recordDate: string;
+  voucherNo?: string | null;
+  voucherDate?: string | null;
+  roomId?: string | null;
+  idempotencyKey: string;
+  lines: Array<{
+    itemId: string;
+    type: InventoryTransactionType;
+    description: string;
+    quantity: number;
+    unitPrice: number;
+    notes?: string | null;
+  }>;
+}
+
+export interface UpdateInventoryTransactionInput {
+  type: InventoryTransactionType;
+  recordDate: string;
+  voucherNo?: string | null;
+  voucherDate?: string | null;
+  roomId?: string | null;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  notes?: string | null;
+  version: number;
+}
+
+export interface VoidInventoryTransactionInput {
+  reason: string;
+  version: number;
+}
+
+export interface UpsertInventoryOpeningBalanceInput {
+  itemId: string;
+  periodMonth: string;
+  openingQty: number;
+  openingAmount: number;
+  isLocked?: boolean;
+}

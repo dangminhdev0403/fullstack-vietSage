@@ -10,6 +10,8 @@ import { HotelReportsController } from "./api/hotel-reports.controller";
 import { HotelReportsService } from "./application/hotel-reports.service";
 import { HotelRevenueBookController } from "./api/hotel-revenue-book.controller";
 import { HotelRevenueBookService } from "./application/hotel-revenue-book.service";
+import { HotelInventoryLedgerController } from "./api/hotel-inventory-ledger.controller";
+import { HotelInventoryLedgerService } from "./application/hotel-inventory-ledger.service";
 import { HotelExpenseController } from "./api/hotel-expense.controller";
 import { HotelExpenseService } from "./application/hotel-expense.service";
 import { HotelRoomsController } from "./api/hotel-rooms.controller";
@@ -43,6 +45,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelDashboardController,
     HotelReportsController,
     HotelRevenueBookController,
+    HotelInventoryLedgerController,
     HotelExpenseController,
     ReservationsController,
     HotelStaffAssignmentsController,
@@ -54,6 +57,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelDashboardService,
     HotelReportsService,
     HotelRevenueBookService,
+    HotelInventoryLedgerService,
     HotelExpenseService,
     HotelAccessService,
     HotelCoreRepository,

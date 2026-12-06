@@ -190,7 +190,7 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
       },
       {
         key: "staff.billing",
-        href: "/hotels/hotel-1/billing",
+        href: "/owner/hotels/hotel-1/checkout",
         label: "Thanh toán & Doanh thu",
       },
       {
@@ -266,6 +266,13 @@ test("builds full-featured owner sidebar including all front-desk operations and
   assert.ok(!keys.includes("owner.hotel.staff"));
   assert.ok(keys.includes("owner.hotel.profile"));
   assert.ok(keys.includes("owner.hotel.settings"));
+
+  for (const item of navigation) {
+    assert.ok(
+      !item.href.startsWith("/hotels/"),
+      `Owner navigation item ${item.key} must not point to staff route ${item.href}`,
+    );
+  }
 });
 
 test("toggles channel manager in owner and staff navigation based on hotel feature flag", () => {

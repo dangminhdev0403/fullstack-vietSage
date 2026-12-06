@@ -171,9 +171,10 @@ export type ReportWorkspaceTab =
   | "monthly"
   | "sources"
   | "staff"
-  | "demographics";
+  | "demographics"
+  | "inventory";
 
-export type ReportClientTab = Exclude<ReportWorkspaceTab, "book">;
+export type ReportClientTab = Exclude<ReportWorkspaceTab, "book" | "inventory">;
 
 export type ReportsNavigationProps = {
   activeTab: ReportWorkspaceTab;
@@ -212,6 +213,12 @@ const PRIMARY_MOBILE_GROUPS: ReadonlyArray<{
     label: "Sổ doanh thu",
     icon: "receipt_long",
     matches: REVENUE_GROUP_TABS,
+  },
+  {
+    target: "inventory",
+    label: "Sổ xuất nhập kho",
+    icon: "inventory_2",
+    matches: ["inventory"],
   },
   {
     target: "sources",
@@ -295,7 +302,9 @@ export function ReportsPrimaryMobileNav({
 
         if (
           group.target === "book" ||
+          group.target === "inventory" ||
           activeTab === "book" ||
+          activeTab === "inventory" ||
           !onSelectClientTab
         ) {
           return (
@@ -376,7 +385,9 @@ export function ReportsGroupSegmentedBar({
 
           if (
             segment.id === "book" ||
+            segment.id === "inventory" ||
             activeTab === "book" ||
+            activeTab === "inventory" ||
             !onSelectClientTab
           ) {
             return (

@@ -6,6 +6,7 @@ import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 import { ownerAccessMessage } from "@/app/(vietsage)/owner/_components/owner-auth";
 import { HotelReportsWorkspaceClient } from "@/features/hotel-reports/components/hotel-reports-workspace-client";
 import { RevenueBookWorkspace } from "@/features/hotel-reports/components/revenue-book-workspace";
+import { InventoryLedgerWorkspace } from "@/features/hotel-reports/components/inventory-ledger-workspace";
 import type { GetHotelReportsQuery } from "@/features/hotel-reports/types/hotel-reports-contract";
 
 type PageProps = {
@@ -34,6 +35,11 @@ export default async function OwnerHotelReportsPage({
   if (resolvedSearchParams.tab === "book") {
     if (!session?.user) redirect(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
     return <RevenueBookWorkspace hotelId={hotelId} />;
+  }
+
+  if (resolvedSearchParams.tab === "inventory") {
+    if (!session?.user) redirect(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+    return <InventoryLedgerWorkspace hotelId={hotelId} />;
   }
 
   let reports;
