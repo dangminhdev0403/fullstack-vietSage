@@ -236,19 +236,20 @@ export function parseLocalMrzResult(value: unknown): IdentityDocumentOcrResult {
   const dateOfBirth = normalizeIdentityDate(optional("dateOfBirth"));
   const resPlace =
     optional("residencePlace") || optional("guestResidencePlace");
+  const upperFullName = result.fullName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
   return {
     documentKind: result.documentKind,
     format: optional("format"),
     mrzValid:
       typeof result.mrzValid === "boolean" ? result.mrzValid : undefined,
     identityNumber: result.identityNumber,
-    fullName: result.fullName.trim(),
+    fullName: upperFullName,
     dateOfBirth,
     gender: optional("gender"),
     nationality: natText,
     residencePlace: resPlace,
     expiryDate: optional("expiryDate"),
-    guestDisplayName: result.fullName.trim(),
+    guestDisplayName: upperFullName,
     guestIdentityNumber: result.identityNumber,
     guestDateOfBirth: dateOfBirth,
     guestGender: optional("gender"),
@@ -343,18 +344,19 @@ async function tryDecodeQrFromFile(
     // Dynamic import avoids bundling cccd-qr-parser when QR is not used
     const { parseCccdQr } = await import("./cccd-qr-parser");
     const qr = parseCccdQr(qrText);
+    const upperName = qr.displayName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
     return {
       success: true,
       index,
       filename: file.name,
       documentKind: "passport" as const, // CCCD maps to the same guest structure
       identityNumber: qr.identityNumber,
-      fullName: qr.displayName,
+      fullName: upperName,
       dateOfBirth: qr.dateOfBirth,
       gender: qr.gender,
       nationality: "Việt Nam",
       residencePlace: qr.residencePlace,
-      guestDisplayName: qr.displayName,
+      guestDisplayName: upperName,
       guestIdentityNumber: qr.identityNumber,
       guestDateOfBirth: qr.dateOfBirth,
       guestGender: qr.gender,

@@ -678,7 +678,7 @@ export function getKbttSubmissionIssue(
 ): string | null {
   if (declaration.status === "SUBMITTED") return null;
   if (declaration.providerMessage) return sanitizeErrorMessage(declaration.providerMessage);
-  if (declaration.status === "UNKNOWN") return "Chưa xác định kết quả gửi BCA. Cần đối soát trước khi gửi lại.";
+  if (declaration.status === "UNKNOWN") return null;
   if (declaration.status === "FAILED") return "Chưa gửi được hồ sơ BCA. Vui lòng kiểm tra lý do trong hồ sơ.";
   if (declaration.status === "CANCELLED") return "Hồ sơ đã hủy, chưa gửi BCA.";
   return "Chưa thể bắt đầu gửi BCA. Vui lòng làm mới để kiểm tra.";

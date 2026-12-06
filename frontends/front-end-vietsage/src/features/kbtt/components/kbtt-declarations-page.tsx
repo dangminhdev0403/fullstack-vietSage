@@ -812,6 +812,7 @@ export function KbttDeclarationsPage({
 
   const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
   const [submissionIssues, setSubmissionIssues] = useState<string[]>([]);
+  const [submissionNotice, setSubmissionNotice] = useState<string | null>(null);
 
   // Modal edit state
   const [selectedOccupant, setSelectedOccupant] =
@@ -1252,6 +1253,7 @@ export function KbttDeclarationsPage({
         : selectableRows;
     if (rows.length === 0) return;
     setSubmissionIssues([]);
+    setSubmissionNotice(null);
     setIsSubmittingBatch(true);
     try {
       const results = await Promise.allSettled(rows.map(async (row) => {
@@ -1260,6 +1262,7 @@ export function KbttDeclarationsPage({
         const record = await submitMutation.mutateAsync({ occupantId: row.occupantId });
         const issue = getKbttSubmissionIssue(record);
         if (issue) throw new Error(issue);
+        setSubmissionNotice(`Đã gửi BCA cho ${row.fullName}. Hệ thống đang đồng bộ trạng thái ngầm.`);
         return row.occupantId;
       }));
       const succeededIds = results.flatMap((result) =>
@@ -1268,6 +1271,7 @@ export function KbttDeclarationsPage({
       if (succeededIds.length > 0) {
         const done = new Set(succeededIds);
         setSelectedOccupantIds((prev) => prev.filter((id) => !done.has(id)));
+        setSubmissionNotice(`Đã gửi BCA (${succeededIds.length} hồ sơ). Hệ thống đang đồng bộ trạng thái ngầm.`);
       }
       setSubmissionIssues(results.flatMap((result, index) => result.status === "rejected"
         ? [`Phòng ${rows[index].roomNumber ?? "—"} · ${rows[index].fullName}: ${errorText(result.reason)}`] : []));
@@ -1293,6 +1297,7 @@ export function KbttDeclarationsPage({
     async (row: KbttDeclarationListItem) => {
       if (!canManage || !isListReady || isSubmittingBatch || submitMutation.isPending || !canSelectKbttDeclaration(row)) return;
       setSubmissionIssues([]);
+      setSubmissionNotice(null);
       if (connectionIssue) {
         setSubmissionIssues([connectionIssue]);
         return;
@@ -1303,6 +1308,7 @@ export function KbttDeclarationsPage({
         const record = await submitMutation.mutateAsync({ occupantId: row.occupantId });
         const issue = getKbttSubmissionIssue(record);
         if (issue) throw new Error(issue);
+        setSubmissionNotice(`Đã gửi BCA cho ${row.fullName}. Hệ thống đang đồng bộ trạng thái ngầm.`);
       } catch (err) {
         setSubmissionIssues([`${row.fullName}: ${errorText(err)}`]);
       } finally {
@@ -1486,6 +1492,14 @@ export function KbttDeclarationsPage({
       />
       {connectionQuery.isError && (
         <p role="alert" className="text-base text-amber-900">{connectionIssue}</p>
+      )}
+      {submissionNotice && (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900"
+        >
+          {submissionNotice}
+        </div>
       )}
       {submissionIssues.length > 0 && (
         <ul role="alert" className="space-y-1 text-base text-amber-900">
@@ -1787,6 +1801,9 @@ export function KbttDeclarationsPage({
           isDevMode={isDevMode}
           onClose={() => setSelectedOccupant(null)}
           onUpdated={handleRefresh}
+          onSubmittedNotice={() =>
+            setSubmissionNotice(`Đã gửi BCA cho ${selectedOccupant.fullName}. Hệ thống đang đồng bộ trạng thái ngầm.`)
+          }
         />
       )}
 
@@ -1827,6 +1844,7 @@ export function DeclarationModal({
   verifyBeforeSubmit,
   onClose,
   onUpdated,
+  onSubmittedNotice,
 }: {
   hotelId: string;
   occupantId: string;
@@ -1839,6 +1857,7 @@ export function DeclarationModal({
   verifyBeforeSubmit?: () => Promise<void>;
   onClose: () => void;
   onUpdated: () => void;
+  onSubmittedNotice?: () => void;
 }) {
   const boundResource = useMemo(
     () => kbttResource.bind({ hotelId }),
@@ -2105,6 +2124,7 @@ export function DeclarationModal({
         "Đã lưu thông tin chi tiết hồ sơ thành công.",
       );
       onUpdated();
+      onSubmittedNotice?.();
       onClose();
     } catch (error) {
       if (retryFailedOnly) setSubmissionError(errorText(error));
@@ -2173,6 +2193,7 @@ export function DeclarationModal({
         return;
       }
       onUpdated();
+      onSubmittedNotice?.();
       onClose();
     } catch (error) {
       setSubmissionError(errorText(error));

@@ -73,7 +73,7 @@ function parseMrz(lines: string[]): CccdQrData | null {
       if (docNum && namePart) {
         return {
           identityNumber: docNum,
-          displayName: namePart,
+          displayName: namePart.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
           dateOfBirth: dateOfBirth || "2000-01-01",
           gender,
           residencePlace: "Việt Nam",
@@ -104,7 +104,7 @@ function parseMrz(lines: string[]): CccdQrData | null {
   if (!identityNumber || !displayName) return null;
   return {
     identityNumber,
-    displayName,
+    displayName: displayName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
     dateOfBirth: dateOfBirth || "2000-01-01",
     gender,
     residencePlace: "Việt Nam",
@@ -209,7 +209,7 @@ export function parseCccdQr(raw: string): CccdQrData {
 
   return {
     identityNumber,
-    displayName,
+    displayName: displayName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
     dateOfBirth,
     gender,
     residencePlace,

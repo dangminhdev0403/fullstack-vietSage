@@ -486,8 +486,15 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
   };
 
   const handleCapture = useCallback(
-    (nextCapture: CccdCheckInCapture | null) => {
-      if (!nextCapture) return;
+    (rawCapture: CccdCheckInCapture | null) => {
+      if (!rawCapture) return;
+      const normalizedCaptureName = rawCapture.guestDisplayName
+        ?.trim()
+        .replace(/\s+/g, " ")
+        .toLocaleUpperCase("vi");
+      const nextCapture: CccdCheckInCapture = normalizedCaptureName
+        ? { ...rawCapture, guestDisplayName: normalizedCaptureName }
+        : rawCapture;
 
       // Check if duplicate of primary guest
       const matchesPrimary = isSameIdentity(
@@ -596,8 +603,15 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
   );
 
   const handleDocumentCaptures = useCallback(
-    (captures: CccdCheckInCapture[]) => {
-      if (!captures.length) return;
+    (rawCaptures: CccdCheckInCapture[]) => {
+      if (!rawCaptures.length) return;
+      const captures = rawCaptures.map((cap) => {
+        const normalizedName = cap.guestDisplayName
+          ?.trim()
+          .replace(/\s+/g, " ")
+          .toLocaleUpperCase("vi");
+        return normalizedName ? { ...cap, guestDisplayName: normalizedName } : cap;
+      });
 
       const primaryEmpty =
         !fields.guestDisplayName?.trim() && !fields.guestIdentityNumber?.trim();
@@ -1337,7 +1351,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                     : undefined);
                 return {
                   ...occupant,
-                  fullName: occupant.fullName.trim().replace(/\s+/g, " "),
+                  fullName: occupant.fullName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
                   identityNumber: cleanOccId,
                   dateOfBirth: normalizeCheckInBirthDate(occupant.dateOfBirth) || undefined,
                   gender: resolvedOccGender,
@@ -1392,7 +1406,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
               onSubmit({
                 ...fields,
-                guestDisplayName: fields.guestDisplayName.trim().replace(/\s+/g, " "),
+                guestDisplayName: fields.guestDisplayName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
                 guestIdentityNumber: cleanPrimaryId,
                 guestDateOfBirth: normalizedPrimaryDob || undefined,
                 guestGender: resolvedPrimaryGender ?? fields.guestGender,

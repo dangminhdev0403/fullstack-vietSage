@@ -507,8 +507,8 @@ export function InHouseReconciliation({
       await refreshBoth();
       if (failures.length === 0) {
         await showSuccessAlert(
-          "Đã gửi BCA thành công",
-          `Đã gửi thành công ${succeededIds.length}/${targets.length} hồ sơ khách đã chọn lên Cổng BCA.`,
+          "Đã gửi BCA",
+          `Đã gửi ${succeededIds.length}/${targets.length} hồ sơ khách đã chọn lên BCA. Hệ thống sẽ tự động đồng bộ trạng thái.`,
         );
       } else if (succeededIds.length > 0) {
         setIssue(failures.join(" | "));

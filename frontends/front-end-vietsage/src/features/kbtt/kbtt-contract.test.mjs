@@ -1036,14 +1036,14 @@ test("draft payload keeps only the selected citizenship fields while retaining u
 
 
 test("BCA submit distinguishes immediate dispatch from failed, uncertain, and legacy unsent results", () => {
-  for (const status of ["SUBMITTED"]) {
+  for (const status of ["SUBMITTED", "UNKNOWN"]) {
     assert.equal(getKbttSubmissionIssue({ status, providerMessage: null }), null);
   }
-  for (const status of ["DRAFT", "READY", "FAILED", "UNKNOWN", "CANCELLED"]) {
+  for (const status of ["DRAFT", "READY", "FAILED", "CANCELLED"]) {
     assert.equal(typeof getKbttSubmissionIssue({ status, providerMessage: null }), "string");
   }
   assert.equal(getKbttSubmissionIssue({ status: "FAILED", providerMessage: "Luồng gửi BCA đang tạm dừng." }), "Luồng gửi BCA đang tạm dừng.");
-  assert.match(getKbttSubmissionIssue({ status: "UNKNOWN", providerMessage: null }), /đối soát/);
+  assert.match(getKbttSubmissionIssue({ status: "UNKNOWN", providerMessage: "Lần gửi chưa rõ kết quả; cần đối soát." }), /đối soát/);
   assert.equal(getKbttSubmissionIssue({ status: "FAILED", providerMessage: "password=secret" }), kbttErrorMessage(null));
 });
 
