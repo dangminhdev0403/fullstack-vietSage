@@ -79,13 +79,12 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
         <div class="text-left text-sm space-y-2">
           <p>Hệ thống sẽ thực hiện các thao tác sau:</p>
           <ul class="list-disc pl-5 space-y-1 text-slate-700">
-            <li><strong>Xoá sạch hoá đơn</strong>, thanh toán và đặt doanh thu về 0.</li>
-            <li><strong>Xoá toàn bộ người dùng truy cập</strong>, các lượt khách lưu trú và tin nhắn/yêu cầu.</li>
+            <li><strong>Đưa toàn bộ tính toán về 0</strong>: xoá hoá đơn, folio, thanh toán, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</li>
+            <li><strong>Xoá dữ liệu lưu trú & đặt phòng</strong>: đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, tin nhắn, yêu cầu và công việc buồng phòng.</li>
             <li><strong>Xoá đơn hàng marketplace</strong>, giỏ hàng, voucher dịch vụ và đối soát liên kết.</li>
-            <li><strong>Xoá bản khai báo KBTT</strong>, nhật ký đối tác, trạm sinh trắc và sự cố khẩn cấp.</li>
-            <li><strong>Đưa toàn bộ trạng thái phòng về Trống</strong>.</li>
-            <li class="text-slate-800 font-semibold"><strong>Bảo toàn tài khoản & cấu hình nhân viên</strong>.</li>
-            <li class="text-emerald-800 font-semibold"><strong>Bảo toàn nguyên vẹn danh mục phòng và mã QR Code</strong>.</li>
+            <li><strong>Xoá lượt khai báo BCA/KBTT</strong>, nhật ký đồng bộ, sự kiện camera và sự cố khẩn cấp.</li>
+            <li><strong>Đưa toàn bộ trạng thái phòng về Trống</strong> và gỡ khoá phòng tạm thời.</li>
+            <li class="text-emerald-800 font-semibold"><strong>Bảo toàn toàn bộ cấu hình</strong>: kết nối BCA, kho phòng & mã QR, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc & camera đã ghép nối, nhân sự.</li>
           </ul>
           <p class="mt-3 font-semibold text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200">
             ⚠️ Lưu ý: Thao tác này sẽ làm mới toàn bộ dữ liệu kiểm thử về trạng thái sạch ban đầu và không thể hoàn tác!
@@ -335,50 +334,43 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
               <span className="text-base">🗑️</span>
               <div>
-                <p className="font-semibold text-slate-800">Xoá sạch hoá đơn & Doanh thu</p>
-                <p className="text-xs text-slate-600">Toàn bộ hoá đơn, giao dịch thanh toán và doanh thu phát sinh được đưa về 0.</p>
+                <p className="font-semibold text-slate-800">Đưa hoá đơn, Folio & Sổ sách về 0</p>
+                <p className="text-xs text-slate-600 text-pretty">Xoá toàn bộ hoá đơn, folio, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
               <span className="text-base">👥</span>
               <div>
-                <p className="font-semibold text-slate-800">Xoá người dùng truy cập & Yêu cầu</p>
-                <p className="text-xs text-slate-600">Xoá sạch các phiên khách truy cập, lượt lưu trú và tin nhắn/yêu cầu phục vụ.</p>
+                <p className="font-semibold text-slate-800">Xoá đặt phòng, lưu trú & yêu cầu</p>
+                <p className="text-xs text-slate-600 text-pretty">Xoá sạch đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, buồng phòng và tin nhắn/yêu cầu phục vụ.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
               <span className="text-base">🚪</span>
               <div>
                 <p className="font-semibold text-slate-800">Đưa toàn bộ phòng về TRỐNG</p>
-                <p className="text-xs text-slate-600 text-pretty">Trạng thái toàn bộ phòng được chuyển về Sẵn sàng đón khách.</p>
+                <p className="text-xs text-slate-600 text-pretty">Chuyển toàn bộ phòng về sẵn sàng đón khách và gỡ các khoá phòng tạm thời.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
               <span className="text-base">🛍️</span>
               <div>
-                <p className="font-semibold text-slate-800">Xoá đơn Marketplace & Voucher</p>
-                <p className="text-xs text-slate-600">Toàn bộ đơn hàng dịch vụ, giỏ hàng, voucher và đối soát phát sinh được xoá sạch.</p>
+                <p className="font-semibold text-slate-800">Xoá đơn Marketplace & Khai báo phát sinh</p>
+                <p className="text-xs text-slate-600 text-pretty">Xoá đơn dịch vụ, giỏ hàng, voucher, lượt khai báo BCA/KBTT, sự kiện camera và sự cố khẩn cấp thử nghiệm.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🚨</span>
+              <span className="text-base">⚙️</span>
               <div>
-                <p className="font-semibold text-slate-800">Làm mới sinh trắc & Khẩn cấp</p>
-                <p className="text-xs text-slate-600">Xoá toàn bộ ghép nối trạm sinh trắc, yêu cầu trợ giúp và sự cố khẩn cấp thử nghiệm.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">👤</span>
-              <div>
-                <p className="font-semibold text-slate-800">Bảo toàn nhân viên & Cấu hình</p>
-                <p className="text-xs text-slate-600">Không xoá tài khoản nhân viên; toàn bộ thông tin đăng nhập và phân công nhân sự giữ nguyên.</p>
+                <p className="font-semibold text-slate-800">Bảo toàn kết nối, Mapping & Thiết bị</p>
+                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên cấu hình BCA, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc học và camera đã ghép nối.</p>
               </div>
             </div>
             <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
               <span className="text-base">🛡️</span>
               <div>
-                <p className="font-semibold text-slate-800">Bảo toàn phòng & Giữ nguyên QR Code</p>
-                <p className="text-xs text-slate-600">Không xoá phòng; toàn bộ danh sách phòng và mã QR Code GuestOS được giữ nguyên.</p>
+                <p className="font-semibold text-slate-800">Bảo toàn kho phòng, QR & Nhân sự</p>
+                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên danh mục hạng phòng, phòng, mã QR Code, tài khoản và phân công nhân viên.</p>
               </div>
             </div>
           </div>

@@ -13,6 +13,7 @@ function harness(count = 1) {
   };
   let tail = Promise.resolve();
   const deletes = jest.fn().mockResolvedValue({ count: 1 });
+  const deletedModels: Array<{ model: string; args: unknown }> = [];
   const update = jest.fn();
   const lock = jest.fn();
   const changedRooms = jest.fn().mockResolvedValue([]);
@@ -69,6 +70,7 @@ function harness(count = 1) {
               deleteMany: async (args: unknown) => {
                 expect(locked).toBe(true);
                 expect(JSON.stringify(args)).toContain("hotel-1");
+                deletedModels.push({ model: String(key), args });
                 return deletes(args);
               },
               updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -89,6 +91,7 @@ function harness(count = 1) {
   return {
     repository: new HotelCoreRepository(prisma as never),
     deletes,
+    deletedModels,
     update,
     lock,
     changedRooms,
@@ -332,5 +335,98 @@ describe("hotel operational reset safety", () => {
       h.service.updateHotel("actor", "role", "hotel-1", { brandSettings: null }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(h.repository.resetHotelOperationalData).not.toHaveBeenCalled();
+  });
+
+  it("resets all operational/ledger/inventory/folio calculations to 0 while preserving all configurations", async () => {
+    const h = harness();
+    await h.repository.resetHotelOperationalData("hotel-1");
+
+    const models = h.deletedModels.map((entry) => entry.model);
+
+    // Must clear operational / financial / ledger / inventory / channel-sync calculations
+    for (const requiredModel of [
+      "receivableCollection",
+      "hotelReceivable",
+      "hotelRevenueCollection",
+      "hotelRevenueEntry",
+      "hotelRevenueNote",
+      "hotelRevenueDebtCarryover",
+      "hotelExpensePayment",
+      "hotelExpense",
+      "hotelInventoryTransaction",
+      "hotelInventoryOpeningBalance",
+      "bookingPaymentAllocation",
+      "bookingPayment",
+      "invoice",
+      "payment",
+      "folioItem",
+      "folio",
+      "housekeepingNotification",
+      "housekeepingTaskHistory",
+      "housekeepingTask",
+      "cameraEvent",
+      "bcaSubmissionAuditLog",
+      "bcaSubmissionQueue",
+      "kbttStayOperation",
+      "kbttGuestDeclaration",
+      "kbttAutoSubmitRun",
+      "guestSession",
+      "guestStayOccupant",
+      "guestStay",
+      "reservationChargeLine",
+      "reservation",
+      "reservationGroup",
+      "roomBlock",
+      "channelDailyAvailability",
+      "channelSyncLog",
+      "marketplaceConversation",
+    ]) {
+      expect(models).toContain(requiredModel);
+    }
+
+    // FK safety: BcaSubmissionQueue has onDelete: Restrict on sourceStay & occupant
+    expect(models.indexOf("bcaSubmissionQueue")).toBeLessThan(models.indexOf("guestStayOccupant"));
+    expect(models.indexOf("bcaSubmissionQueue")).toBeLessThan(models.indexOf("guestStay"));
+
+    // Channel/Channex mapping: only booking mappings are cleared; property/room_type/rate_plan mappings are preserved
+    const channexDeletes = h.deletedModels.filter((entry) => entry.model === "channexMapping");
+    expect(channexDeletes).toEqual([
+      { model: "channexMapping", args: { where: { hotelId: "hotel-1", kind: "booking" } } },
+    ]);
+
+    // Must preserve all hotel configurations, hardware pairings, mappings, and catalogs
+    for (const preservedConfigModel of [
+      "kbttHotelConnection",
+      "bcaSubmissionConfig",
+      "bcaCccdException",
+      "roomType",
+      "room",
+      "roomQRCode",
+      "channelConnection",
+      "channelRoomMapping",
+      "channelDailyRestriction",
+      "hotelInventoryCategory",
+      "hotelInventoryItem",
+      "biometricWorkstation",
+      "biometricWorkstationPairing",
+      "hotelCamera",
+      "hotelCameraRoomAssignment",
+      "hotelStaffAssignment",
+      "hotelRoomStaffAssignment",
+      "bookingSourcePartner",
+      "hotelConfirmationTemplate",
+      "hotelServiceCategory",
+      "hotelServiceItem",
+      "notificationRoute",
+      "localPartner",
+      "hotelServiceLink",
+      "hotelFeatureEntitlement",
+      "emergencyLocation",
+    ]) {
+      expect(models).not.toContain(preservedConfigModel);
+    }
+
+    // Brand settings preserved (only operationalResetCount & lastOperationalResetAt updated)
+    expect(h.settings().color).toBe("blue");
   });
 });

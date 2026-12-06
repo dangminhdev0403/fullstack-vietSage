@@ -1054,7 +1054,7 @@ export function OwnerRoomsClient({
   async function handleOperationalReset() {
     const confirmed = await showConfirmDialog({
       title: "Khởi động lại dữ liệu vận hành?",
-      text: "Hệ thống sẽ làm mới toàn bộ dữ liệu vận hành về trạng thái ban đầu: xoá hoá đơn, lượt lưu trú, đưa phòng về TRỐNG, bảo toàn danh mục phòng và QR.",
+      text: "Hệ thống sẽ đưa toàn bộ tính toán, hoá đơn, folio, sổ doanh thu và sổ xuất nhập kho về 0; xoá đặt phòng, lượt lưu trú và đưa phòng về TRỐNG; đồng thời bảo toàn toàn bộ cấu hình (BCA, kho phòng, QR, mapping BookingVietSage, danh mục hàng kho, thiết bị và nhân sự).",
       confirmText: "Đồng ý khởi động lại",
       cancelText: "Hủy bỏ",
     });

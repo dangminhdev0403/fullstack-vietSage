@@ -217,34 +217,59 @@ export class HotelCoreRepository {
           ? currentSettings.operationalResetCount
           : 0;
 
-      // 1. Delete Marketplace Revenue, Settlements, Vouchers, Carts, and Orders
+      // 1. Delete Marketplace Revenue, Settlements, Vouchers, Carts, Conversations, and Orders
       await tx.marketplaceRevenueEntry.deleteMany({ where: { hotelId } });
       await tx.serviceVoucher.deleteMany({ where: { hotelId } });
       await tx.marketplaceSettlement.deleteMany({ where: { hotelId } });
       await tx.guestCart.deleteMany({ where: { hotelId } });
+      await tx.marketplaceConversation.deleteMany({ where: { hotelId } });
       await tx.marketplaceOrder.deleteMany({ where: { hotelId } });
 
-      // 2. Delete Invoices and payment transactions
+      // 2. Delete Receivables, Revenue Ledger, and Expense Ledger (Sổ doanh thu, Công nợ, Chi phí về 0)
+      await tx.receivableCollection.deleteMany({ where: { hotelId } });
+      await tx.hotelReceivable.deleteMany({ where: { hotelId } });
+      await tx.hotelRevenueCollection.deleteMany({ where: { hotelId } });
+      await tx.hotelRevenueEntry.deleteMany({ where: { hotelId } });
+      await tx.hotelRevenueNote.deleteMany({ where: { hotelId } });
+      await tx.hotelRevenueDebtCarryover.deleteMany({ where: { hotelId } });
+      await tx.hotelExpensePayment.deleteMany({ where: { hotelId } });
+      await tx.hotelExpense.deleteMany({ where: { hotelId } });
+
+      // 3. Delete Inventory Ledger transactions and opening balances (Sổ xuất nhập kho về 0)
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên danh mục nhóm hàng (HotelInventoryCategory) và mặt hàng (HotelInventoryItem)!
+      await tx.hotelInventoryTransaction.deleteMany({ where: { hotelId } });
+      await tx.hotelInventoryOpeningBalance.deleteMany({ where: { hotelId } });
+
+      // 4. Delete Booking Payments, Allocations, Invoices, Payments, Folios, and FolioItems
+      await tx.bookingPaymentAllocation.deleteMany({ where: { hotelId } });
+      await tx.bookingPayment.deleteMany({ where: { hotelId } });
       await tx.paymentTransaction.deleteMany({ where: { hotelId } });
       await tx.payment.deleteMany({ where: { hotelId } });
       await tx.invoice.deleteMany({ where: { hotelId } });
-
-      // 3. Delete Folios and FolioItems
       await tx.folioItem.deleteMany({ where: { hotelId } });
       await tx.folio.deleteMany({ where: { hotelId } });
 
-      // 4. Delete Guest Request Notifications, Events, and Requests
+      // 5. Delete Guest Request Notifications, Events, Requests, Messages, Housekeeping, and Camera Events
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên cấu hình camera (HotelCamera, HotelCameraRoomAssignment)!
       await tx.guestRequestNotification.deleteMany({
         where: { guestRequest: { hotelId } },
       });
       await tx.guestRequestEvent.deleteMany({ where: { hotelId } });
       await tx.guestRequest.deleteMany({ where: { hotelId } });
-
-      // 5. Delete Messages and Threads
       await tx.guestMessage.deleteMany({ where: { hotelId } });
       await tx.guestMessageThread.deleteMany({ where: { hotelId } });
+      await tx.housekeepingNotification.deleteMany({ where: { hotelId } });
+      await tx.housekeepingTaskHistory.deleteMany({
+        where: { task: { hotelId } },
+      });
+      await tx.housekeepingTask.deleteMany({ where: { hotelId } });
+      await tx.cameraEvent.deleteMany({ where: { hotelId } });
 
-      // 6. Delete KBTT declarations and auto submit runs
+      // 6. Delete BCA / KBTT operational queues, declarations, audit logs, and auto submit runs
+      // Must delete BcaSubmissionQueue before GuestStayOccupant / GuestStay (onDelete: Restrict).
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên cấu hình kết nối BCA/KBTT (KbttHotelConnection, BcaSubmissionConfig, BcaCccdException)!
+      await tx.bcaSubmissionAuditLog.deleteMany({ where: { hotelId } });
+      await tx.bcaSubmissionQueue.deleteMany({ where: { hotelId } });
       await tx.kbttStayOperation.deleteMany({ where: { hotelId } });
       await tx.kbttGuestDeclaration.deleteMany({ where: { hotelId } });
       await tx.kbttAutoSubmitRun.deleteMany({ where: { hotelId } });
@@ -254,6 +279,7 @@ export class HotelCoreRepository {
       await tx.localPartnerBookingRequest.deleteMany({ where: { hotelId } });
 
       // 8. Delete Emergency Notifications, Timelines, Incidents, Call Events, and Location Contexts
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên cấu hình vị trí khẩn cấp (EmergencyLocation) và trạm sinh trắc học đã ghép nối (BiometricWorkstation, BiometricWorkstationPairing)!
       await tx.emergencyNotification.deleteMany({
         where: {
           OR: [{ incident: { hotelId } }, { callEvent: { hotelId } }],
@@ -266,30 +292,35 @@ export class HotelCoreRepository {
       await tx.emergencyIncident.deleteMany({ where: { hotelId } });
       await tx.guestLocationContext.deleteMany({ where: { hotelId } });
 
-      // 9. Delete Biometric Workstation Pairings and Registered Workstations
-      await tx.biometricWorkstationPairing.deleteMany({ where: { hotelId } });
-      await tx.biometricWorkstation.deleteMany({ where: { hotelId } });
-
-      // 10. Delete Domain Events queued for this hotel
+      // 9. Delete Domain Events queued for this hotel
       await tx.kbttStayEventReceipt.deleteMany({ where: { event: { hotelId } } });
       await tx.domainEvent.deleteMany({ where: { hotelId } });
 
-      // 12. Delete Guest Sessions, Stays, and Occupants
+      // 10. Delete Guest Sessions, Stays, Occupants, Reservations, Groups, and Room Blocks
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên đối tác nguồn đặt phòng (BookingSourcePartner) và mẫu xác nhận (HotelConfirmationTemplate)!
       await tx.guestSession.deleteMany({ where: { hotelId } });
       await tx.guestStayOccupant.deleteMany({ where: { hotelId } });
       await tx.guestStay.deleteMany({ where: { hotelId } });
-
-      // 13. Delete Reservations
+      await tx.reservationChargeLine.deleteMany({ where: { hotelId } });
       await tx.reservation.deleteMany({ where: { hotelId } });
+      await tx.reservationGroup.deleteMany({ where: { hotelId } });
+      await tx.roomBlock.deleteMany({ where: { hotelId } });
 
-      // 14. Clear Platform Billing daily summaries / usages
+      // 11. Clear Channel Manager / BookingVietSage operational sync state & booking mappings
+      // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên ChannelConnection, ChannelRoomMapping, ChannelDailyRestriction,
+      // và toàn bộ ChannexMapping cấu hình (property, room_type, rate_plan)!
+      await tx.channelDailyAvailability.deleteMany({ where: { hotelId } });
+      await tx.channelSyncLog.deleteMany({ where: { hotelId } });
+      await tx.channexMapping.deleteMany({ where: { hotelId, kind: "booking" } });
+
+      // 12. Clear Platform Billing daily summaries / usages
       // Note: PlatformBillableDay is an immutable ledger table protected by the DB trigger
       // "PlatformBillableDay_immutable" (reject_platform_billing_immutable_mutation), so it must not be deleted.
       await tx.platformBillingDailySummary.deleteMany({ where: { hotelId } });
       await tx.platformUsage.deleteMany({ where: { hotelId } });
 
-      // 14. Reset all Rooms to AVAILABLE status (keeping rooms and QR codes intact!)
-      // BẢO TOÀN NGUYÊN VẸN: Không xoá phòng, không xoá QR Code, không đổi cấu hình phòng!
+      // 13. Reset all Rooms to AVAILABLE status (keeping rooms, room types, and QR codes intact!)
+      // BẢO TOÀN NGUYÊN VẸN: Không xoá phòng, không xoá hạng phòng, không xoá QR Code, không đổi cấu hình phòng!
       // BẢO TOÀN NGUYÊN VẸN: Tuyệt đối không xoá tài khoản nhân viên, không xoá cấu hình phân công nhân viên!
       await tx.$queryRaw`SELECT id FROM "Room" WHERE "hotelId" = ${hotelId} FOR UPDATE`;
       const changedRooms = await tx.room.findMany({
