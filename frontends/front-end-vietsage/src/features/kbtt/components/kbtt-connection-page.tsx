@@ -32,6 +32,8 @@ export function KbttConnectionPage({
   const data = connection.data;
   const isConnected = connection.isSuccess && data?.status === "CONNECTED";
   const isConfigured = Boolean(data?.configured);
+  const canAccessConfigTab = process.env.NODE_ENV !== "production" || isConnected;
+  const effectiveActiveTab = canAccessConfigTab ? activeTab : "connection";
   const disabled = busy || confirming || connection.isFetching;
 
   const username = usernameEdit ?? data?.username ?? "";
@@ -149,10 +151,10 @@ export function KbttConnectionPage({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "connection"}
+          aria-selected={effectiveActiveTab === "connection"}
           onClick={() => setActiveTab("connection")}
           className={`min-h-10 whitespace-nowrap rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
-            activeTab === "connection"
+            effectiveActiveTab === "connection"
               ? "bg-[#0f6756] text-white shadow-xs"
               : "bg-slate-100 text-slate-700 hover:bg-slate-200"
           }`}
@@ -162,10 +164,15 @@ export function KbttConnectionPage({
         <button
           type="button"
           role="tab"
-          aria-selected={activeTab === "config"}
-          onClick={() => setActiveTab("config")}
-          className={`min-h-10 whitespace-nowrap rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 ${
-            activeTab === "config"
+          aria-selected={effectiveActiveTab === "config"}
+          aria-disabled={!canAccessConfigTab}
+          disabled={!canAccessConfigTab}
+          title={!canAccessConfigTab ? "Cần kết nối thành công tài khoản BCA để mở cấu hình gửi" : undefined}
+          onClick={() => {
+            if (canAccessConfigTab) setActiveTab("config");
+          }}
+          className={`min-h-10 whitespace-nowrap rounded-xl px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+            effectiveActiveTab === "config"
               ? "bg-[#0f6756] text-white shadow-xs"
               : "bg-slate-100 text-slate-700 hover:bg-slate-200"
           }`}
@@ -173,7 +180,7 @@ export function KbttConnectionPage({
           Cấu hình gửi BCA
         </button>
       </div>
-      {activeTab === "config" ? (
+      {effectiveActiveTab === "config" ? (
         <KbttSubmissionConfigTab
           hotelId={hotelId}
           canManage={canManage}
