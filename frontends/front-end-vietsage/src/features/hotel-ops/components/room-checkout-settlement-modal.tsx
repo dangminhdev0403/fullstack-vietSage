@@ -276,10 +276,12 @@ function CheckoutSettlementForm({
         room.roomType?.basePrice ??
         0,
     );
+    const isHourlyStay = stay.billingMode === "HOURLY";
     const start = new Date(stay.checkedInAt || stay.plannedCheckInAt || "");
     const end = new Date(stay.plannedCheckOutAt || "");
-    const nights =
-      Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
+    const nights = isHourlyStay
+      ? 1
+      : Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
         ? Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86_400_000))
         : 1;
     const expectedRoomCharge = Number.isFinite(roomRate) && roomRate > 0 ? roomRate * nights : 0;
@@ -716,8 +718,16 @@ function CheckoutSettlementForm({
                 ) : (
                   <div className="flex items-center justify-between px-4 py-3 text-sm sm:text-base">
                     <div>
-                      <p className="font-semibold text-slate-900">Tiền phòng lưu trú</p>
-                      <p className="text-slate-500 text-xs sm:text-sm">Giá niêm yết theo lượt đặt phòng</p>
+                      <p className="font-semibold text-slate-900">
+                        {stay.billingMode === "HOURLY"
+                          ? `Tiền phòng theo giờ${stay.hourlyDurationHours ? ` (${stay.hourlyDurationHours} giờ)` : ""}`
+                          : "Tiền phòng lưu trú"}
+                      </p>
+                      <p className="text-slate-500 text-xs sm:text-sm">
+                        {stay.billingMode === "HOURLY"
+                          ? "Giá thỏa thuận theo giờ"
+                          : "Giá niêm yết theo lượt đặt phòng"}
+                      </p>
                     </div>
                     <div className="font-bold text-slate-900 tabular-nums">
                       {formatVnd(

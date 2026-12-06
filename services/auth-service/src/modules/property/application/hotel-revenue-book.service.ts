@@ -83,6 +83,8 @@ export class HotelRevenueBookService {
               stay: {
                 select: {
                   guestDisplayName: true,
+                  billingMode: true,
+                  hourlyDurationHours: true,
                   kbttGuestDeclarations: { select: { status: true }, take: 1, orderBy: { updatedAt: "desc" } },
                   reservation: {
                     select: {
@@ -278,9 +280,15 @@ export class HotelRevenueBookService {
             rec.status === "WRITTEN_OFF",
         );
         const folioAccountId = `folio:${folio.id}`;
+        const stayModeSuffix =
+          folio.stay.billingMode === "HOURLY"
+            ? folio.stay.hourlyDurationHours
+              ? ` (Theo giờ · ${folio.stay.hourlyDurationHours}h)`
+              : " (Theo giờ)"
+            : "";
         accounts.push({
           id: folioAccountId, source: "FOLIO", date: toYmd(folio.openedAt, timeZone), roomId: folio.roomId, roomNumber: folio.room.roomNumber,
-          documentNumber: folio.folioNumber, description: folio.stay.guestDisplayName, category: null, amount: null, notes: resolveAccountNote(folioAccountId, null),
+          documentNumber: folio.folioNumber, description: `${folio.stay.guestDisplayName}${stayModeSuffix}`, category: null, amount: null, notes: resolveAccountNote(folioAccountId, null),
           declarationStatus: folio.stay.kbttGuestDeclarations[0]?.status ?? null, version: null, voidedAt: folio.voidedAt?.toISOString() ?? null,
           ...(openReceivable
             ? {

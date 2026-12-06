@@ -209,6 +209,8 @@ export type HotelStaySummary = {
   guestNationality?: string | null;
   guestResidencePlace?: string | null;
   status?: string | null;
+  billingMode?: "NIGHTLY" | "HOURLY" | null;
+  hourlyDurationHours?: number | null;
   plannedCheckInAt?: string | null;
   plannedCheckOutAt?: string | null;
   nightlyRateSnapshot?: number | string | null;
@@ -706,6 +708,8 @@ export type CreateHotelStayInput = {
   guestResidencePlace?: string;
   plannedCheckInAt: string;
   plannedCheckOutAt: string;
+  billingMode?: "NIGHTLY" | "HOURLY";
+  hourlyDurationHours?: number;
   nightlyRateSnapshot?: number;
   occupants?: Array<{
     fullName: string;

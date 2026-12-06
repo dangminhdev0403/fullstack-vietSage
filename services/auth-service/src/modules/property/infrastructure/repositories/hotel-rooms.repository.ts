@@ -893,6 +893,8 @@ export class HotelRoomsRepository {
                   guestNationality: true,
                   guestResidencePlace: true,
                   status: true,
+                  billingMode: true,
+                  hourlyDurationHours: true,
                   plannedCheckInAt: true,
                   plannedCheckOutAt: true,
                   nightlyRateSnapshot: true,
@@ -966,6 +968,8 @@ export class HotelRoomsRepository {
                   guestNationality: true,
                   guestResidencePlace: true,
                   status: true,
+                  billingMode: true,
+                  hourlyDurationHours: true,
                   plannedCheckInAt: true,
                   plannedCheckOutAt: true,
                   nightlyRateSnapshot: true,
@@ -2109,6 +2113,8 @@ export class HotelRoomsRepository {
     guestResidencePlace?: string;
     plannedCheckInAt: Date;
     plannedCheckOutAt: Date;
+    billingMode?: "NIGHTLY" | "HOURLY";
+    hourlyDurationHours?: number | null;
     nightlyRateSnapshot?: Prisma.Decimal | number | string | null;
     createdByUserId: string;
     tenantId: string;
@@ -2245,6 +2251,8 @@ export class HotelRoomsRepository {
             guestResidencePlace: input.guestResidencePlace,
             plannedCheckInAt: input.plannedCheckInAt,
             plannedCheckOutAt: input.plannedCheckOutAt,
+            billingMode: input.billingMode ?? "NIGHTLY",
+            hourlyDurationHours: input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
             baseNightlyRateSnapshot: room.price,
             nightlyRateSnapshot: appliedNightlyRate,
             createdByUserId: input.createdByUserId,
@@ -2561,6 +2569,8 @@ export class HotelRoomsRepository {
     guestResidencePlace?: string;
     plannedCheckInAt: Date;
     plannedCheckOutAt: Date;
+    billingMode?: "NIGHTLY" | "HOURLY";
+    hourlyDurationHours?: number | null;
     nightlyRateSnapshot?: Prisma.Decimal | number | string | null;
     createdByUserId: string;
     accessCodeHash: string;
@@ -2730,6 +2740,8 @@ export class HotelRoomsRepository {
             guestResidencePlace: input.guestResidencePlace,
             plannedCheckInAt: input.plannedCheckInAt,
             plannedCheckOutAt: input.plannedCheckOutAt,
+            billingMode: input.billingMode ?? "NIGHTLY",
+            hourlyDurationHours: input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
             baseNightlyRateSnapshot: room.price,
             nightlyRateSnapshot: appliedNightlyRate,
             createdByUserId: input.createdByUserId,

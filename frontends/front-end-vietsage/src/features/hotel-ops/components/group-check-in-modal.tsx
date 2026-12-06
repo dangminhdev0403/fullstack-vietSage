@@ -205,6 +205,29 @@ export type GroupGuestItem = {
   isPrimary?: boolean;
 };
 
+const HOURLY_QUICK_PRESETS = [2, 3, 4] as const;
+
+function formatHourlyPriceInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  const num = Number.parseInt(digits, 10);
+  if (!Number.isFinite(num)) return "";
+  return new Intl.NumberFormat("vi-VN").format(num);
+}
+
+function parseHourlyPriceInput(raw?: string): number | null {
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return null;
+  const num = Number.parseInt(digits, 10);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+function computeHourlyCheckOutIso(hours: number): string {
+  const safeHours = Math.max(1, Math.min(72, Math.round(hours || 2)));
+  return new Date(Date.now() + safeHours * 60 * 60 * 1000).toISOString();
+}
+
 export type GroupRoomCheckInState = {
   reservationId: string;
   reservationCode: string;
@@ -213,6 +236,10 @@ export type GroupRoomCheckInState = {
   roomType?: string;
   plannedCheckInAt: string;
   plannedCheckOutAt: string;
+  billingMode?: "NIGHTLY" | "HOURLY";
+  hourlyDurationHours?: number;
+  hourlyPriceInput?: string;
+  nightlyCheckOutAtBackup?: string;
   updatedAt?: string | null;
   guests: GroupGuestItem[];
   capturesByGuest: Record<number, CccdCheckInCapture>;
@@ -1326,6 +1353,27 @@ function GroupCheckInForm({
         return;
       }
 
+      if (r.reservationId.startsWith("walkin-") && r.billingMode === "HOURLY") {
+        const hours = Number(r.hourlyDurationHours ?? 0);
+        if (!Number.isInteger(hours) || hours < 1 || hours > 72) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Số giờ chưa hợp lệ",
+            `Vui lòng nhập số giờ lưu trú từ 1 đến 72 giờ cho Phòng ${r.roomNumber}.`,
+          );
+          return;
+        }
+        const hourlyPrice = parseHourlyPriceInput(r.hourlyPriceInput);
+        if (hourlyPrice === null) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Thiếu giá theo giờ",
+            `Vui lòng nhập giá phòng theo giờ cho Phòng ${r.roomNumber}.`,
+          );
+          return;
+        }
+      }
+
       for (let gIdx = 0; gIdx < r.guests.length; gIdx++) {
         const g = r.guests[gIdx];
         const guestLabel = gIdx === 0 ? "khách chính" : `khách đi cùng ${gIdx}`;
@@ -1499,6 +1547,14 @@ function GroupCheckInForm({
               label: "Số CCCD",
               value: roomsState[0]?.guests[0]?.identityNumber || "Chưa có",
             },
+            ...(roomsState[0]?.billingMode === "HOURLY"
+              ? [
+                  {
+                    label: "Lưu trú",
+                    value: `Theo giờ · ${roomsState[0]?.hourlyDurationHours || 2} giờ · ${roomsState[0]?.hourlyPriceInput || "0"} đ`,
+                  },
+                ]
+              : []),
           ]
         : [
             ...(isDirectWalkIn ? [] : [{ label: "Đoàn", value: groupCode || "" }]),
@@ -1574,6 +1630,8 @@ function GroupCheckInForm({
       });
 
       if (room.reservationId.startsWith("walkin-")) {
+        const isHourly = room.billingMode === "HOURLY";
+        const parsedHourlyPrice = isHourly ? parseHourlyPriceInput(room.hourlyPriceInput) : null;
         try {
           const stayData = await staffRoomsRepository.createAndCheckInStay(hotelId, {
             roomId: room.roomId,
@@ -1587,6 +1645,9 @@ function GroupCheckInForm({
             plannedCheckInAt: new Date().toISOString(),
             plannedCheckOutAt:
               parseHotelDatetimeToIso(room.plannedCheckOutAt) || room.plannedCheckOutAt,
+            billingMode: isHourly ? "HOURLY" : "NIGHTLY",
+            hourlyDurationHours: isHourly ? Math.max(1, Math.round(room.hourlyDurationHours || 2)) : undefined,
+            nightlyRateSnapshot: isHourly && parsedHourlyPrice !== null ? parsedHourlyPrice : undefined,
             groupCode: effectiveGroupCode,
             groupLeadGuestName: effectiveGroupCode ? (roomsState[0]?.guests[0]?.fullName?.trim() || undefined) : undefined,
             groupLeadGuestPhone: effectiveGroupCode ? (roomsState[0]?.guests[0]?.phone?.trim() || undefined) : undefined,
@@ -2241,91 +2302,240 @@ function GroupCheckInForm({
             </div>
           </div>
 
-          {/* STAY CONTACT & CHECKOUT DATE BAR */}
-          <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                <VsIcon name="calendar_today" className="text-base" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-800 block leading-tight">
-                  Liên hệ & Hạn trả phòng
-                </span>
-                <span className="text-xs text-slate-500">
-                  Thông tin lưu trú của Phòng {activeRoom.roomNumber}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              {/* SĐT khách */}
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-xs">
-                <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">SĐT:</span>
-                <input
-                  type="tel"
-                  placeholder="09xx..."
-                  value={activeRoom.guests[0]?.phone || ""}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setRoomsState((prev) => {
-                      const next = [...prev];
-                      const r = { ...next[activeRoomIndex] };
-                      const guests = [...r.guests];
-                      if (guests[0]) {
-                        guests[0] = { ...guests[0], phone: val };
-                      }
-                      r.guests = guests;
-                      next[activeRoomIndex] = r;
-                      return next;
-                    });
-                  }}
-                  className="w-28 sm:w-32 bg-transparent text-xs font-semibold text-slate-900 outline-none"
-                />
-              </div>
-
-              {/* Hạn trả phòng */}
-              <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1 text-xs">
-                <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">Hạn trả:</span>
-                <input
-                  type="datetime-local"
-                  value={toVietnamDatetimeLocal(activeRoom.plannedCheckOutAt)}
-                  onChange={(e) => {
-                    const val = parseHotelDatetimeToIso(e.target.value) || "";
-                    setRoomsState((prev) => {
-                      const next = [...prev];
-                      next[activeRoomIndex] = {
-                        ...next[activeRoomIndex],
-                        plannedCheckOutAt: val,
-                      };
-                      return next;
-                    });
-                  }}
-                  className="bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
-                />
-              </div>
-
-              {/* Nút áp dụng ngày trả phòng cho tất cả phòng nếu đoàn có > 1 phòng */}
-              {roomsState.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentOut = activeRoom.plannedCheckOutAt;
-                    if (!currentOut) return;
-                    setRoomsState((prev) =>
-                      prev.map((r) => ({ ...r, plannedCheckOutAt: currentOut })),
-                    );
-                    void showSuccessAlert(
-                      "Đã áp dụng",
-                      `Đã đồng bộ hạn trả phòng cho tất cả ${roomsState.length} phòng trong đoàn.`,
-                    );
-                  }}
-                  className="text-xs font-bold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2 py-1 rounded-lg transition cursor-pointer whitespace-nowrap"
-                  title="Đồng bộ thời hạn trả phòng này cho tất cả các phòng trong đoàn"
+          {/* STAY CONTACT, BILLING MODE & CHECKOUT DATE BAR */}
+          <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              {activeRoom.reservationId.startsWith("walkin-") ? (
+                <div
+                  role="group"
+                  aria-label="Hình thức lưu trú"
+                  className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 self-start sm:self-auto"
                 >
-                  Áp dụng cho cả đoàn
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if ((activeRoom.billingMode ?? "NIGHTLY") === "NIGHTLY") return;
+                      setRoomsState((prev) => {
+                        const next = [...prev];
+                        const r = next[activeRoomIndex];
+                        next[activeRoomIndex] = {
+                          ...r,
+                          billingMode: "NIGHTLY",
+                          plannedCheckOutAt: r.nightlyCheckOutAtBackup || r.plannedCheckOutAt,
+                        };
+                        return next;
+                      });
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      (activeRoom.billingMode ?? "NIGHTLY") === "NIGHTLY"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Theo đêm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (activeRoom.billingMode === "HOURLY") return;
+                      const defaultHours = activeRoom.hourlyDurationHours || 2;
+                      setRoomsState((prev) => {
+                        const next = [...prev];
+                        const r = next[activeRoomIndex];
+                        next[activeRoomIndex] = {
+                          ...r,
+                          billingMode: "HOURLY",
+                          hourlyDurationHours: defaultHours,
+                          nightlyCheckOutAtBackup: r.nightlyCheckOutAtBackup || r.plannedCheckOutAt,
+                          plannedCheckOutAt: computeHourlyCheckOutIso(defaultHours),
+                        };
+                        return next;
+                      });
+                    }}
+                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      activeRoom.billingMode === "HOURLY"
+                        ? "bg-blue-600 text-white shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Theo giờ
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                    <VsIcon name="calendar_today" className="text-base" />
+                  </div>
+                  <span className="text-xs font-bold text-slate-800 whitespace-nowrap">
+                    Liên hệ & Hạn trả phòng
+                  </span>
+                </div>
               )}
+
+              <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+                {/* SĐT khách */}
+                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">SĐT:</span>
+                  <input
+                    type="tel"
+                    placeholder="09xx..."
+                    value={activeRoom.guests[0]?.phone || ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setRoomsState((prev) => {
+                        const next = [...prev];
+                        const r = { ...next[activeRoomIndex] };
+                        const guests = [...r.guests];
+                        if (guests[0]) {
+                          guests[0] = { ...guests[0], phone: val };
+                        }
+                        r.guests = guests;
+                        next[activeRoomIndex] = r;
+                        return next;
+                      });
+                    }}
+                    className="w-28 sm:w-32 bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                  />
+                </div>
+
+                {/* Hạn trả phòng */}
+                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">Hạn trả:</span>
+                  <input
+                    type="datetime-local"
+                    value={toVietnamDatetimeLocal(activeRoom.plannedCheckOutAt)}
+                    onChange={(e) => {
+                      const val = parseHotelDatetimeToIso(e.target.value) || "";
+                      setRoomsState((prev) => {
+                        const next = [...prev];
+                        next[activeRoomIndex] = {
+                          ...next[activeRoomIndex],
+                          plannedCheckOutAt: val,
+                        };
+                        return next;
+                      });
+                    }}
+                    className="bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
+                  />
+                </div>
+
+                {/* Nút áp dụng cho tất cả phòng nếu đoàn có > 1 phòng */}
+                {roomsState.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentOut = activeRoom.plannedCheckOutAt;
+                      if (!currentOut) return;
+                      setRoomsState((prev) =>
+                        prev.map((r) => ({
+                          ...r,
+                          plannedCheckOutAt: currentOut,
+                          ...(r.reservationId.startsWith("walkin-") && activeRoom.reservationId.startsWith("walkin-")
+                            ? {
+                                billingMode: activeRoom.billingMode ?? "NIGHTLY",
+                                hourlyDurationHours: activeRoom.hourlyDurationHours,
+                                hourlyPriceInput: activeRoom.hourlyPriceInput,
+                              }
+                            : {}),
+                        })),
+                      );
+                      void showSuccessAlert(
+                        "Đã áp dụng",
+                        `Đã đồng bộ thời hạn lưu trú cho tất cả ${roomsState.length} phòng trong đoàn.`,
+                      );
+                    }}
+                    className="text-xs font-bold text-purple-700 hover:text-purple-900 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap"
+                    title="Đồng bộ thời hạn trả phòng này cho tất cả các phòng trong đoàn"
+                  >
+                    Áp dụng cho cả đoàn
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* HOURLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
+            {activeRoom.reservationId.startsWith("walkin-") && activeRoom.billingMode === "HOURLY" && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-600 whitespace-nowrap">Số giờ:</span>
+                  {HOURLY_QUICK_PRESETS.map((preset) => {
+                    const isSelected = (activeRoom.hourlyDurationHours || 2) === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setRoomsState((prev) => {
+                            const next = [...prev];
+                            next[activeRoomIndex] = {
+                              ...next[activeRoomIndex],
+                              hourlyDurationHours: preset,
+                              plannedCheckOutAt: computeHourlyCheckOutIso(preset),
+                            };
+                            return next;
+                          });
+                        }}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-bold tabular-nums transition cursor-pointer whitespace-nowrap ${
+                          isSelected
+                            ? "border-blue-600 bg-blue-600 text-white"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        {preset}h
+                      </button>
+                    );
+                  })}
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-xs">
+                    <input
+                      type="number"
+                      min={1}
+                      max={72}
+                      inputMode="numeric"
+                      aria-label="Số giờ tùy chỉnh"
+                      value={activeRoom.hourlyDurationHours ?? ""}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const parsed = raw === "" ? undefined : Math.max(1, Math.min(72, Number.parseInt(raw, 10) || 1));
+                        setRoomsState((prev) => {
+                          const next = [...prev];
+                          next[activeRoomIndex] = {
+                            ...next[activeRoomIndex],
+                            hourlyDurationHours: parsed,
+                            ...(parsed ? { plannedCheckOutAt: computeHourlyCheckOutIso(parsed) } : {}),
+                          };
+                          return next;
+                        });
+                      }}
+                      className="w-10 bg-transparent text-center text-xs font-bold text-slate-900 tabular-nums outline-none"
+                    />
+                    <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">giờ</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-2.5 py-1.5 text-xs">
+                  <span className="font-bold text-slate-700 whitespace-nowrap">Giá phòng:</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="VD: 250.000"
+                    value={activeRoom.hourlyPriceInput || ""}
+                    onChange={(e) => {
+                      const formatted = formatHourlyPriceInput(e.target.value);
+                      setRoomsState((prev) => {
+                        const next = [...prev];
+                        next[activeRoomIndex] = {
+                          ...next[activeRoomIndex],
+                          hourlyPriceInput: formatted,
+                        };
+                        return next;
+                      });
+                    }}
+                    className="w-28 bg-transparent text-right text-xs font-bold text-blue-700 tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400"
+                  />
+                  <span className="text-xs font-bold text-slate-500 whitespace-nowrap">đ</span>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* SCANNER TABS & WORKSPACE */}

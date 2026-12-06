@@ -216,6 +216,8 @@ export async function checkStayHasUnpaidOrPendingFolio(
   hotelId: string,
   stayId: string,
   stayContext?: {
+    billingMode?: string | null;
+    hourlyDurationHours?: number | null;
     nightlyRateSnapshot?: Prisma.Decimal | number | null;
     baseNightlyRateSnapshot?: Prisma.Decimal | number | null;
     plannedCheckInAt?: Date | null;
@@ -306,6 +308,8 @@ export async function checkStayHasUnpaidOrPendingFolio(
       where: { id: stayId },
       select: {
         id: true,
+        billingMode: true,
+        hourlyDurationHours: true,
         nightlyRateSnapshot: true,
         baseNightlyRateSnapshot: true,
         plannedCheckInAt: true,
@@ -324,11 +328,15 @@ export async function checkStayHasUnpaidOrPendingFolio(
         0,
     );
     if (rate > 0) {
-      const start = stay.checkedInAt ?? stay.plannedCheckInAt ?? new Date();
-      const end = stay.plannedCheckOutAt ?? new Date();
-      const diffMs = Math.max(0, new Date(end).getTime() - new Date(start).getTime());
-      const nights = Math.max(1, Math.round(diffMs / (24 * 60 * 60 * 1000)));
-      unpostedRoomCharge = rate * nights;
+      if (stay.billingMode === "HOURLY") {
+        unpostedRoomCharge = rate;
+      } else {
+        const start = stay.checkedInAt ?? stay.plannedCheckInAt ?? new Date();
+        const end = stay.plannedCheckOutAt ?? new Date();
+        const diffMs = Math.max(0, new Date(end).getTime() - new Date(start).getTime());
+        const nights = Math.max(1, Math.round(diffMs / (24 * 60 * 60 * 1000)));
+        unpostedRoomCharge = rate * nights;
+      }
     }
   }
 

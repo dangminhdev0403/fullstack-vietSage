@@ -477,6 +477,8 @@ export class HotelRoomsController {
         groupLeadGuestPhone: { type: "string" },
         plannedCheckInAt: { type: "string", format: "date-time" },
         plannedCheckOutAt: { type: "string", format: "date-time" },
+        billingMode: { type: "string", enum: ["NIGHTLY", "HOURLY"] },
+        hourlyDurationHours: { type: "number", minimum: 1, maximum: 72 },
         nightlyRateSnapshot: { type: "number", minimum: 0 },
         occupants: { type: "array", items: { type: "object" } },
       },

@@ -285,6 +285,13 @@ export const createStayBodySchema = z
     guestResidencePlace: z.string().trim().max(500, "Địa chỉ tối đa 500 ký tự").optional(),
     plannedCheckInAt: z.coerce.date({ message: "Ngày nhận phòng không hợp lệ" }),
     plannedCheckOutAt: z.coerce.date({ message: "Ngày trả phòng không hợp lệ" }),
+    billingMode: z.enum(["NIGHTLY", "HOURLY"]).optional(),
+    hourlyDurationHours: z.coerce
+      .number()
+      .int("Số giờ lưu trú phải là số nguyên")
+      .min(1, "Số giờ lưu trú tối thiểu là 1 giờ")
+      .max(72, "Số giờ lưu trú tối đa là 72 giờ")
+      .optional(),
     nightlyRateSnapshot: z.coerce
       .number()
       .finite()

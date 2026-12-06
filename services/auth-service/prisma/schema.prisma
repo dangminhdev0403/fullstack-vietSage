@@ -124,6 +124,11 @@ enum GuestStayStatus {
   CANCELLED
 }
 
+enum StayBillingMode {
+  NIGHTLY
+  HOURLY
+}
+
 enum CitizenshipKind {
   VIETNAMESE
   FOREIGN
@@ -1360,6 +1365,8 @@ model GuestStay {
   guestNationality            String?                      @db.VarChar(80)
   guestResidencePlace         String?                      @db.VarChar(500)
   status                      GuestStayStatus              @default(RESERVED)
+  billingMode                 StayBillingMode              @default(NIGHTLY)
+  hourlyDurationHours         Int?
   plannedCheckInAt            DateTime
   plannedCheckOutAt           DateTime
   baseNightlyRateSnapshot     Decimal?                     @db.Decimal(12, 2)

@@ -3131,6 +3131,8 @@ export class BillingService {
         checkedOutAt?: Date | string | null;
         plannedCheckInAt?: Date | string | null;
         plannedCheckOutAt?: Date | string | null;
+        billingMode?: string | null;
+        hourlyDurationHours?: number | null;
         baseNightlyRateSnapshot?: Prisma.Decimal | number | string | null;
         nightlyRateSnapshot?: Prisma.Decimal | number | string | null;
         roomNightChargeLines?: Array<{
@@ -3190,6 +3192,34 @@ export class BillingService {
         ? rawPlannedEnd
         : new Date(rawPlannedEnd)
       : chargeStart;
+    const isHourlyStay = folio.stay?.billingMode === "HOURLY";
+    const hourlyDurationHours =
+      isHourlyStay && folio.stay?.hourlyDurationHours && folio.stay.hourlyDurationHours > 0
+        ? folio.stay.hourlyDurationHours
+        : null;
+
+    if (isHourlyStay) {
+      if (unitPrice == null) {
+        throw new ConflictException("MISSING_AGREED_ROOM_RATE_SNAPSHOT");
+      }
+      const subtotal = isVnd
+        ? unitPrice.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+        : unitPrice;
+      const chargeEnd = committedEnd;
+      return {
+        nights: 1,
+        nightlyRate: subtotal,
+        subtotal,
+        roomNumber: folio.room?.roomNumber ?? null,
+        rateComparison: null,
+        plannedNights: 1,
+        plannedSubtotal: subtotal,
+        chargeEnd,
+        billingMode: "HOURLY" as const,
+        hourlyDurationHours,
+      };
+    }
+
     const plannedNights = this.calculateVietnamNights(plannedStart, committedEnd);
 
     const actualEndRaw = folio.stay?.checkedOutAt;
@@ -3445,6 +3475,16 @@ export class BillingService {
     const unitPrice = est.nightlyRate;
     const nights = est.nights;
     const subtotal = est.subtotal;
+    const isHourlyStay = folio.stay.billingMode === "HOURLY";
+    const hourlyDurationHours =
+      isHourlyStay && folio.stay.hourlyDurationHours && folio.stay.hourlyDurationHours > 0
+        ? folio.stay.hourlyDurationHours
+        : null;
+    const roomChargeName = isHourlyStay
+      ? hourlyDurationHours
+        ? `Tiền phòng theo giờ (${hourlyDurationHours} giờ) - ${folio.room.roomNumber}`
+        : `Tiền phòng theo giờ - ${folio.room.roomNumber}`
+      : `Room charge - ${folio.room.roomNumber}`;
     const chargeData = {
       quantity: nights,
       unitPriceSnapshot: unitPrice,
@@ -3457,6 +3497,8 @@ export class BillingService {
           stayId: folio.stayId,
           roomId: folio.roomId,
           roomNumber: folio.room.roomNumber,
+          billingMode: isHourlyStay ? "HOURLY" : "NIGHTLY",
+          hourlyDurationHours,
           baseNightlyRate: est.rateComparison?.baseNightlyRate ?? null,
           nightlyRate: unitPrice,
           nightlyDifference: est.rateComparison?.nightlyDifference ?? null,
@@ -3470,7 +3512,10 @@ export class BillingService {
     };
 
     const itemResult = existing
-      ? await tx.folioItem.update({ where: { id: existing.id }, data: chargeData })
+      ? await tx.folioItem.update({
+          where: { id: existing.id },
+          data: { ...chargeData, nameSnapshot: roomChargeName },
+        })
       : await tx.folioItem.create({
           data: {
             hotelId: folio.hotelId,
@@ -3481,7 +3526,7 @@ export class BillingService {
             sourceId: folio.stayId,
             roomId: folio.roomId,
             codeSnapshot: folio.room.roomNumber,
-            nameSnapshot: `Room charge - ${folio.room.roomNumber}`,
+            nameSnapshot: roomChargeName,
             currency: folio.currency,
             ...chargeData,
             postedByUserId: actorUserId,
