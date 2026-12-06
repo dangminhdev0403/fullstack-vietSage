@@ -63,6 +63,54 @@ function formatDateTime(value?: string | Date | null): string {
   }).format(date);
 }
 
+function formatNumberInput(value: string | number): string {
+  if (value === "" || value === null || value === undefined) return "";
+  const rawDigits = String(value).replace(/\D/g, "");
+  if (!rawDigits) return "";
+  const num = parseInt(rawDigits, 10);
+  if (Number.isNaN(num)) return "";
+  return new Intl.NumberFormat("vi-VN").format(num);
+}
+
+function formatNumberOrPercentInput(value: string | number): string {
+  if (value === "" || value === null || value === undefined) return "";
+  const str = String(value).trim();
+  if (str.includes("%")) {
+    const rawDigits = str.replace(/\D/g, "");
+    return rawDigits ? `${rawDigits}%` : "";
+  }
+  return formatNumberInput(str);
+}
+
+function parseAmountOrPercentage(
+  input: string | number,
+  subtotal: number,
+): { amount: number; isPercentage: boolean; percentage: number } {
+  if (input === "" || input === null || input === undefined) {
+    return { amount: 0, isPercentage: false, percentage: 0 };
+  }
+  if (typeof input === "number") {
+    return { amount: input, isPercentage: false, percentage: 0 };
+  }
+  const str = input.trim();
+  if (str.includes("%")) {
+    const rawDigits = str.replace(/\D/g, "");
+    const percentage = rawDigits ? parseInt(rawDigits, 10) : 0;
+    return {
+      amount: Math.round((subtotal * percentage) / 100),
+      isPercentage: true,
+      percentage,
+    };
+  }
+  const cleanDigits = str.replace(/[^\d]/g, "");
+  const amount = cleanDigits ? parseInt(cleanDigits, 10) : 0;
+  return {
+    amount: Number.isNaN(amount) ? 0 : amount,
+    isPercentage: false,
+    percentage: 0,
+  };
+}
+
 export function RoomCheckoutSettlementModal(props: RoomCheckoutSettlementModalProps) {
   return props.isOpen ? <CheckoutSettlementForm key={props.stay.id} {...props} /> : null;
 }
@@ -85,7 +133,12 @@ function CheckoutSettlementForm({
   const submittingRef = useRef(false);
   const paymentAttempt = useRef<string | null>(null);
 
-  // Form states for Payment, Refund, and Unpaid Guest
+  // Form states for Surcharge, Discount, Payment, Refund, and Unpaid Guest
+  const [surchargeInput, setSurchargeInput] = useState("");
+  const [surchargeNote, setSurchargeNote] = useState("");
+  const [discountInput, setDiscountInput] = useState("");
+  const [discountNote, setDiscountNote] = useState("");
+  const adjustmentAttemptIdsRef = useRef<Record<string, string>>({});
   const [paymentAmount, setPaymentAmount] = useState<string | undefined>(undefined);
   const [paymentSplit, setPaymentSplit] = useState<PaymentSplitState>(() =>
     createPaymentSplitState("CASH"),
@@ -199,6 +252,19 @@ function CheckoutSettlementForm({
     return baseFolioTotal + reconciledServiceTotal;
   }, [baseFolioTotal, currentInvoice, reconciledServiceTotal]);
 
+  const surchargeParsed = useMemo(
+    () => (currentInvoice ? { amount: 0, isPercentage: false, percentage: 0 } : parseAmountOrPercentage(surchargeInput, folioTotal)),
+    [currentInvoice, surchargeInput, folioTotal],
+  );
+  const discountParsed = useMemo(
+    () => (currentInvoice ? { amount: 0, isPercentage: false, percentage: 0 } : parseAmountOrPercentage(discountInput, folioTotal)),
+    [currentInvoice, discountInput, folioTotal],
+  );
+  const adjustedFolioTotal = useMemo(() => {
+    if (currentInvoice?.totalAmount != null) return Number(currentInvoice.totalAmount);
+    return Math.max(0, folioTotal + surchargeParsed.amount - discountParsed.amount);
+  }, [currentInvoice, folioTotal, surchargeParsed.amount, discountParsed.amount]);
+
   const folioMissingRoomCharge = useMemo(() => {
     const items = effectiveFolioContext?.items ?? [];
     if (isFolioLoading || isFolioError) return false;
@@ -229,10 +295,10 @@ function CheckoutSettlementForm({
 
   // Remaining balance & excess deposit refund due
   const remainingDue = checkoutRemainingBalance({
-    invoice: currentInvoice, total: folioTotal, deposits: paidDepositsTotal,
+    invoice: currentInvoice, total: adjustedFolioTotal, deposits: paidDepositsTotal,
   });
   const refundDue = checkoutRefundDue({
-    invoice: currentInvoice, total: folioTotal, deposits: paidDepositsTotal,
+    invoice: currentInvoice, total: adjustedFolioTotal, deposits: paidDepositsTotal,
   });
   const isRefundToGuest = remainingDue === 0 && (refundOverride ?? refundDue > 0);
 
@@ -255,10 +321,72 @@ function CheckoutSettlementForm({
   async function handleSettlePaymentAndCheckout() {
     if (submittingRef.current || isCheckoutBlocked || !effectiveFolioContext) return;
 
+    if (!currentInvoice && folioTotal + surchargeParsed.amount - discountParsed.amount < 0) {
+      await showWarningAlert(
+        "Giảm giá vượt quá tổng tiền",
+        "Số tiền giảm giá không được làm tổng tiền trở thành số âm.",
+      );
+      return;
+    }
+
     const reconciliations = activeServiceRequests.map((req) => ({
       requestId: req.id,
       action: serviceDecisions[req.id] ?? "provided",
     }));
+
+    const folioIdForAdjustments = effectiveFolioContext.folio?.id ?? "no-folio";
+    const adjustments: Array<{
+      clientRequestId: string;
+      itemType: "MANUAL_CHARGE" | "DISCOUNT";
+      name: string;
+      description?: string;
+      amount: number;
+      quantity?: number;
+    }> = [];
+    if (!currentInvoice) {
+      if (surchargeParsed.amount > 0) {
+        const noteText = surchargeNote.trim();
+        const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${noteText}`;
+        if (!adjustmentAttemptIdsRef.current[key]) {
+          adjustmentAttemptIdsRef.current[key] = `surcharge-${crypto.randomUUID()}`;
+        }
+        adjustments.push({
+          clientRequestId: adjustmentAttemptIdsRef.current[key],
+          itemType: "MANUAL_CHARGE",
+          name: noteText
+            ? `Phụ thu: ${noteText}`
+            : surchargeParsed.isPercentage
+              ? `Phụ thu ${surchargeParsed.percentage}%`
+              : "Phụ thu thủ công",
+          description: surchargeParsed.isPercentage
+            ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatVnd(folioTotal)})`
+            : noteText || undefined,
+          amount: surchargeParsed.amount,
+          quantity: 1,
+        });
+      }
+      if (discountParsed.amount > 0) {
+        const noteText = discountNote.trim();
+        const key = `${folioIdForAdjustments}:discount:${discountParsed.amount}:${noteText}`;
+        if (!adjustmentAttemptIdsRef.current[key]) {
+          adjustmentAttemptIdsRef.current[key] = `discount-${crypto.randomUUID()}`;
+        }
+        adjustments.push({
+          clientRequestId: adjustmentAttemptIdsRef.current[key],
+          itemType: "DISCOUNT",
+          name: noteText
+            ? `Giảm giá: ${noteText}`
+            : discountParsed.isPercentage
+              ? `Giảm giá ${discountParsed.percentage}%`
+              : "Giảm giá",
+          description: discountParsed.isPercentage
+            ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatVnd(folioTotal)})`
+            : noteText || undefined,
+          amount: discountParsed.amount,
+          quantity: 1,
+        });
+      }
+    }
 
     if (remainingDue > 0 && isGuestUnpaid) {
       submittingRef.current = true;
@@ -275,6 +403,7 @@ function CheckoutSettlementForm({
               effectiveFolioContext.folio!.id,
               remainingDue,
               reconciliations,
+              adjustments,
             ),
           transferToReceivable: () =>
             staffRoomsRepository.transferStayToReceivable(hotelId, stay.id, {
@@ -338,6 +467,7 @@ function CheckoutSettlementForm({
               effectiveFolioContext.folio!.id,
               remainingDue,
               reconciliations,
+              adjustments,
             ),
           refundCheckout: (amount) =>
             staffRoomsRepository.refundCheckout(hotelId, effectiveFolioContext.folio!.id, {
@@ -473,7 +603,7 @@ function CheckoutSettlementForm({
     >
       <div
         ref={modalRef}
-        className="my-auto flex flex-col w-full max-w-4xl lg:max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-900 overflow-hidden max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
+        className="my-auto flex flex-col w-full max-w-5xl lg:max-w-6xl rounded-2xl bg-white shadow-2xl border border-slate-200 text-slate-900 overflow-hidden max-h-[92vh] animate-in fade-in zoom-in-95 duration-200"
       >
         {/* Header */}
         <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4 bg-slate-50 shrink-0">
@@ -507,324 +637,497 @@ function CheckoutSettlementForm({
           </p>
         ) : null}
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-5">
-          <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
-            <div className="min-w-0 px-2.5 py-2">
-              <dt className="text-sm sm:text-base font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>
-              <dd className="mt-0.5 text-xl sm:text-2xl font-black tabular-nums text-slate-900 wrap-anywhere">
-                {formatVnd(folioTotal)}
-              </dd>
-            </div>
-            <div className="min-w-0 px-2.5 py-2">
-              <dt className="text-sm sm:text-base font-semibold text-slate-700">
-                {currentInvoice ? "Đã thanh toán" : "Đã đặt cọc / Trả trước"}
-              </dt>
-              <dd className="mt-0.5 text-xl sm:text-2xl font-black tabular-nums text-emerald-700 wrap-anywhere">
-                {formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
-              </dd>
-            </div>
-            <div
-              className={`min-w-0 rounded-lg px-3 py-2 ${
-                refundDue > 0
-                  ? "bg-sky-50 text-sky-950"
-                  : remainingDue === 0
-                    ? "bg-emerald-50 text-emerald-900"
-                    : "bg-amber-100 text-amber-950"
-              }`}
-            >
-              <dt className="text-sm sm:text-base font-semibold">
-                {refundDue > 0 ? "Cần trả lại khách" : "Còn phải thu"}
-              </dt>
-              <dd className="mt-0.5 text-2xl sm:text-[26px] font-black tabular-nums wrap-anywhere">
-                {formatVnd(refundDue > 0 ? refundDue : remainingDue)}
-              </dd>
-            </div>
-          </dl>
+        <div className="p-5 sm:p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Cột trái: Tổng quan KPI, bảng kê chi phí & dịch vụ đang chờ */}
+          <div className="lg:col-span-7 space-y-4 min-w-0">
+            <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
+              <div className="min-w-0 px-2.5 py-2">
+                <dt className="text-xs sm:text-sm font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-black tabular-nums text-slate-900 wrap-anywhere">
+                  {formatVnd(adjustedFolioTotal)}
+                </dd>
+              </div>
+              <div className="min-w-0 px-2.5 py-2">
+                <dt className="text-xs sm:text-sm font-semibold text-slate-700">
+                  {currentInvoice ? "Đã thanh toán" : "Đã đặt cọc / Trả trước"}
+                </dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-black tabular-nums text-emerald-700 wrap-anywhere">
+                  {formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
+                </dd>
+              </div>
+              <div
+                className={`min-w-0 rounded-lg px-3 py-2 ${
+                  refundDue > 0
+                    ? "bg-sky-50 text-sky-950"
+                    : remainingDue === 0
+                      ? "bg-emerald-50 text-emerald-900"
+                      : "bg-amber-100 text-amber-950"
+                }`}
+              >
+                <dt className="text-xs sm:text-sm font-semibold">
+                  {refundDue > 0 ? "Khách sạn trả lại" : "Còn phải thu"}
+                </dt>
+                <dd className="mt-0.5 text-xl sm:text-2xl font-black tabular-nums wrap-anywhere">
+                  {formatVnd(refundDue > 0 ? refundDue : remainingDue)}
+                </dd>
+              </div>
+            </dl>
 
-          {/* Bảng rà soát chi tiết bảng kê tiền phòng & dịch vụ */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <VsIcon name="receipt_long" className="text-lg text-slate-600" />
-                <span className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  Rà soát bảng kê chi phí
-                </span>
-                {effectiveFolioContext?.folio?.folioNumber && (
-                  <span className="rounded-md bg-slate-200/80 px-2.5 py-0.5 text-sm font-mono font-bold text-slate-700 whitespace-nowrap">
-                    Hóa đơn: {effectiveFolioContext.folio.folioNumber}
+            {/* Bảng rà soát chi tiết bảng kê tiền phòng & dịch vụ */}
+            <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <VsIcon name="receipt_long" className="text-lg text-slate-600" />
+                  <span className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                    Rà soát bảng kê chi phí
                   </span>
+                  {effectiveFolioContext?.folio?.folioNumber && (
+                    <span className="rounded-md bg-slate-200/80 px-2.5 py-0.5 text-xs font-mono font-bold text-slate-700 whitespace-nowrap">
+                      Hóa đơn: {effectiveFolioContext.folio.folioNumber}
+                    </span>
+                  )}
+                </div>
+                {Number(effectiveFolioContext?.summary?.discount ?? 0) > 0 ? (
+                  <span className="rounded-md bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-xs font-bold text-rose-700 whitespace-nowrap">
+                    Giảm trừ: -{formatVnd(effectiveFolioContext?.summary?.discount)}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                {isFolioLoading ? (
+                  <div className="py-5 text-center text-sm text-slate-500 font-medium">
+                    Đang tải chi tiết bảng kê chi phí...
+                  </div>
+                ) : effectiveFolioContext?.items && effectiveFolioContext.items.length > 0 ? (
+                  effectiveFolioContext.items.map((item, idx) => (
+                    <div key={item.id || idx} className="flex items-center justify-between px-4 py-3 text-sm sm:text-base">
+                      <div className="min-w-0 pr-3">
+                        <p className="font-semibold text-slate-900 truncate">{item.nameSnapshot || "Dịch vụ"}</p>
+                        <p className="text-slate-500 text-xs sm:text-sm">
+                          Số lượng: {item.quantity} · Đơn giá: {formatVnd(item.unitPriceSnapshot)}
+                        </p>
+                      </div>
+                      <div className="font-bold text-slate-900 tabular-nums shrink-0">
+                        {formatVnd(item.totalSnapshot)}
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex items-center justify-between px-4 py-3 text-sm sm:text-base">
+                    <div>
+                      <p className="font-semibold text-slate-900">Tiền phòng lưu trú</p>
+                      <p className="text-slate-500 text-xs sm:text-sm">Giá niêm yết theo lượt đặt phòng</p>
+                    </div>
+                    <div className="font-bold text-slate-900 tabular-nums">
+                      {formatVnd(
+                        effectiveFolioContext?.summary?.total != null
+                          ? effectiveFolioContext.summary.total
+                          : stay.nightlyRateSnapshot || 0,
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
-              {Number(effectiveFolioContext?.summary?.discount ?? 0) > 0 ? (
-                <span className="rounded-md bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-sm font-bold text-rose-700 whitespace-nowrap">
-                  Giảm trừ: -{formatVnd(effectiveFolioContext?.summary?.discount)}
-                </span>
-              ) : null}
             </div>
 
-            <div className="max-h-52 overflow-y-auto divide-y divide-slate-100">
-              {isFolioLoading ? (
-                <div className="py-5 text-center text-sm text-slate-500 font-medium">
-                  Đang tải chi tiết bảng kê chi phí...
+            {activeServiceRequests.length > 0 ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-amber-950">
+                  <VsIcon name="room_service" className="text-lg text-amber-700 shrink-0" />
+                  <span>Xác nhận yêu cầu dịch vụ đang chờ trước khi trả phòng</span>
                 </div>
-              ) : effectiveFolioContext?.items && effectiveFolioContext.items.length > 0 ? (
-                effectiveFolioContext.items.map((item, idx) => (
-                  <div key={item.id || idx} className="flex items-center justify-between px-4 py-3 text-base">
-                    <div className="min-w-0 pr-3">
-                      <p className="font-semibold text-slate-900 truncate">{item.nameSnapshot || "Dịch vụ"}</p>
-                      <p className="text-slate-500 text-sm">
-                        Số lượng: {item.quantity} · Đơn giá: {formatVnd(item.unitPriceSnapshot)}
-                      </p>
-                    </div>
-                    <div className="font-bold text-slate-900 tabular-nums shrink-0">
-                      {formatVnd(item.totalSnapshot)}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="flex items-center justify-between px-4 py-3 text-base">
-                  <div>
-                    <p className="font-semibold text-slate-900">Tiền phòng lưu trú</p>
-                    <p className="text-slate-500 text-sm">Giá niêm yết theo lượt đặt phòng</p>
-                  </div>
-                  <div className="font-bold text-slate-900 tabular-nums">
-                    {formatVnd(
-                      effectiveFolioContext?.summary?.total != null
-                        ? effectiveFolioContext.summary.total
-                        : stay.nightlyRateSnapshot || 0,
-                    )}
-                  </div>
+                <div className="space-y-2.5">
+                  {activeServiceRequests.map((req) => {
+                    const decision = serviceDecisions[req.id];
+                    const lineTotal = Number(req.unitPrice || 0) * Number(req.quantity || 1);
+                    return (
+                      <div
+                        key={req.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm sm:text-base font-semibold text-slate-900">
+                            {req.name} × {req.quantity}
+                          </p>
+                          <p className="text-xs sm:text-sm text-slate-600 tabular-nums">
+                            Thành tiền: {formatVnd(lineTotal)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              paymentAttempt.current = null;
+                              setPaymentAmount(undefined);
+                              setServiceDecisions((prev) => ({ ...prev, [req.id]: "provided" }));
+                            }}
+                            className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                              decision === "provided"
+                                ? "border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/30"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            Đã cung cấp
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              paymentAttempt.current = null;
+                              setPaymentAmount(undefined);
+                              setServiceDecisions((prev) => ({ ...prev, [req.id]: "cancelled" }));
+                            }}
+                            className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                              decision === "cancelled"
+                                ? "border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-600/30"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            Hủy bỏ
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
+              </div>
+            ) : null}
           </div>
 
-          {activeServiceRequests.length > 0 ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-sm sm:text-base font-bold text-amber-950">
-                <VsIcon name="room_service" className="text-lg text-amber-700 shrink-0" />
-                <span>Xác nhận yêu cầu dịch vụ đang chờ trước khi trả phòng</span>
+          {/* Cột phải: Box Quyết toán Vàng đồng nhất với Thanh toán & Doanh thu */}
+          <div className="lg:col-span-5 min-w-0 flex flex-col rounded-2xl border border-[#d4af37]/50 bg-gradient-to-br from-[#2a1b08] via-[#38240b] to-[#1a1004] text-white shadow-2xl overflow-hidden">
+            <div className="border-b border-[#d4af37]/30 bg-[#1c1204]/80 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-black uppercase tracking-wider text-[#fce8b3]">
+                  {refundDue > 0
+                    ? "Khách sạn trả lại"
+                    : paidDepositsTotal > 0
+                      ? "Còn phải thu"
+                      : "Tổng tiền"}
+                </p>
+                <span className="rounded-full bg-[#f59e0b]/30 px-3 py-1 text-xs font-black text-[#ffe270] border border-[#f59e0b]/60 shadow-xs whitespace-nowrap">
+                  VND
+                </span>
               </div>
-              <div className="space-y-2.5">
-                {activeServiceRequests.map((req) => {
-                  const decision = serviceDecisions[req.id];
-                  const lineTotal = Number(req.unitPrice || 0) * Number(req.quantity || 1);
-                  return (
-                    <div
-                      key={req.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-base font-semibold text-slate-900">
-                          {req.name} × {req.quantity}
-                        </p>
-                        <p className="text-sm text-slate-600 tabular-nums">
-                          Thành tiền: {formatVnd(lineTotal)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            paymentAttempt.current = null;
-                            setPaymentAmount(undefined);
-                            setServiceDecisions((prev) => ({ ...prev, [req.id]: "provided" }));
-                          }}
-                          className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
-                            decision === "provided"
-                              ? "border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/30"
-                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          Đã cung cấp
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            paymentAttempt.current = null;
-                            setPaymentAmount(undefined);
-                            setServiceDecisions((prev) => ({ ...prev, [req.id]: "cancelled" }));
-                          }}
-                          className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
-                            decision === "cancelled"
-                              ? "border-rose-600 bg-rose-50 text-rose-900 ring-1 ring-rose-600/30"
-                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                          }`}
-                        >
-                          Hủy bỏ
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <p
+                className={`vs-display text-3xl font-black tracking-tight drop-shadow-md break-words mt-1 ${
+                  refundDue > 0 ? "text-sky-300" : "text-[#ffe270]"
+                }`}
+              >
+                {formatVnd(refundDue > 0 ? refundDue : remainingDue)}
+              </p>
             </div>
-          ) : null}
 
-          <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-5">
-              {remainingDue === 0 ? (
-                <div className="space-y-4">
-                  {refundDue > 0 ? (
-                    <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm sm:text-base font-semibold text-sky-900 flex items-center gap-2.5 text-pretty">
-                      <VsIcon name="account_balance_wallet" className="text-xl text-sky-600 shrink-0" />
-                      <span>
-                        Khách đã đặt cọc/trả trước dư {formatVnd(refundDue)} so với tổng chi phí.
+            <div className="p-4 space-y-3.5">
+              <dl className="space-y-2 text-xs sm:text-sm text-[#fff3d1]">
+                <div className="flex justify-between items-center">
+                  <dt className="text-amber-100 font-bold">🏨 Tạm tính phòng &amp; dịch vụ</dt>
+                  <dd className="font-black text-white tabular-nums">{formatVnd(folioTotal)}</dd>
+                </div>
+
+                {paidDepositsTotal > 0 ? (
+                  <div className="flex justify-between items-center border-t border-[#d4af37]/20 pt-2">
+                    <dt className="text-emerald-300 font-extrabold">💳 Đã đặt cọc / Đã trả</dt>
+                    <dd className="font-black text-emerald-400 tabular-nums">
+                      -{formatVnd(currentInvoice ? currentInvoice.paidAmount : paidDepositsTotal)}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              {/* Phụ thu & Giảm giá (chỉ áp dụng trước khi xuất hóa đơn) */}
+              {!currentInvoice ? (
+                <div className="space-y-3 border-t border-[#d4af37]/25 pt-3">
+                  {/* Phụ thu */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-amber-100 font-extrabold text-xs sm:text-sm">
+                        Phụ thu (Tăng giá)
                       </span>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm sm:text-base font-semibold text-emerald-800 flex items-center gap-2.5 text-pretty">
-                      <VsIcon name="check_circle" className="text-xl text-emerald-600 shrink-0" />
-                      <span>Khách đã thanh toán đủ 100% tiền cọc/trả trước. Không còn số dư nợ cần thu thêm.</span>
-                    </div>
-                  )}
-
-                  <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm sm:text-base font-bold text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={isRefundToGuest}
-                      onChange={(e) => {
-                        paymentAttempt.current = null;
-                        setRefundOverride(e.target.checked);
-                      }}
-                      disabled={isSubmitting}
-                      className="h-5 w-5 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-                    />
-                    <span>Trả lại khách</span>
-                  </label>
-
-                  {isRefundToGuest && (
-                    <div className="grid grid-cols-1 gap-4 rounded-xl border border-sky-200 bg-white p-4">
-                      <div>
-                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                          Số tiền trả lại khách (VND) <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={refundAmount ?? (refundDue > 0 ? String(refundDue) : "")}
-                          onChange={(e) => {
-                            paymentAttempt.current = null;
-                            setRefundAmount(e.target.value);
-                          }}
-                          placeholder={refundDue > 0 ? String(refundDue) : "Nhập số tiền hoàn trả"}
-                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-sky-600 focus:outline-hidden"
-                        />
-                      </div>
-
-                      <PaymentMethodSplitInput
-                        label="Phương thức trả lại"
-                        required
-                        value={refundSplit}
-                        onChange={(next) => {
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={surchargeInput}
+                        onChange={(e) => {
                           paymentAttempt.current = null;
-                          setRefundSplit(next);
+                          setSurchargeInput(formatNumberOrPercentInput(e.target.value));
                         }}
-                        totalAmount={Number(refundAmount ?? (refundDue > 0 ? refundDue : 0)) || 0}
-                        allowedMethods={["CASH", "BANK_TRANSFER"]}
+                        placeholder="0 hoặc 10%"
                         disabled={isSubmitting}
-                        idPrefix="checkout-refund-payment"
+                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                       />
+                    </div>
+                    <input
+                      type="text"
+                      value={surchargeNote}
+                      onChange={(e) => setSurchargeNote(e.target.value)}
+                      placeholder="Lý do phụ thu..."
+                      disabled={isSubmitting}
+                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                    />
+                    <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSurchargeInput("5%");
+                          if (!surchargeNote) setSurchargeNote("Phụ thu 5%");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        +5%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSurchargeInput("10%");
+                          if (!surchargeNote) setSurchargeNote("Phụ thu 10%");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        +10%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSurchargeInput(formatNumberInput("50000"));
+                          setSurchargeNote("Phụ thu nhận phòng sớm");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        +50k Sớm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSurchargeInput(formatNumberInput("100000"));
+                          setSurchargeNote("Phụ thu trả phòng muộn");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        +100k Muộn
+                      </button>
+                    </div>
+                  </div>
 
-                      <div>
-                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                          Ghi chú hoàn tiền
-                        </label>
+                  {/* Giảm giá */}
+                  <div className="space-y-1.5 border-t border-[#d4af37]/25 pt-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-amber-100 font-extrabold text-xs sm:text-sm">
+                        Giảm giá
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={discountInput}
+                        onChange={(e) => {
+                          paymentAttempt.current = null;
+                          setDiscountInput(formatNumberOrPercentInput(e.target.value));
+                        }}
+                        placeholder="0 hoặc 10%"
+                        disabled={isSubmitting}
+                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={discountNote}
+                      onChange={(e) => setDiscountNote(e.target.value)}
+                      placeholder="Lý do giảm giá..."
+                      disabled={isSubmitting}
+                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                    />
+                    <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountInput("5%");
+                          setDiscountNote("Giảm giá 5% Khách VIP");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        -5% VIP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountInput("10%");
+                          setDiscountNote("Giảm giá 10% Khách VIP");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        -10% VIP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiscountInput("15%");
+                          setDiscountNote("Ưu đãi voucher -15%");
+                        }}
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                      >
+                        -15% Voucher
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Khu vực Thanh toán / Công nợ / Hoàn tiền */}
+              <div className="border-t border-[#d4af37]/25 pt-3 space-y-3">
+                {remainingDue === 0 ? (
+                  <div className="space-y-3">
+                    {refundDue > 0 ? (
+                      <div className="rounded-xl border border-sky-400/50 bg-sky-950/50 p-3 text-xs font-semibold text-sky-200 flex items-center gap-2 text-pretty">
+                        <VsIcon name="account_balance_wallet" className="text-lg text-sky-300 shrink-0" />
+                        <span>
+                          Khách đã đặt cọc / trả trước dư {formatVnd(refundDue)} so với tổng chi phí.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-3 text-xs font-semibold text-emerald-200 flex items-center gap-2 text-pretty">
+                        <VsIcon name="check_circle" className="text-lg text-emerald-300 shrink-0" />
+                        <span>Khách đã thanh toán đủ 100% tiền cọc / trả trước. Không còn số dư cần thu thêm.</span>
+                      </div>
+                    )}
+
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-sky-200">
+                      <input
+                        type="checkbox"
+                        checked={isRefundToGuest}
+                        onChange={(e) => {
+                          paymentAttempt.current = null;
+                          setRefundOverride(e.target.checked);
+                        }}
+                        disabled={isSubmitting}
+                        className="h-4 w-4 rounded border-sky-400/70 bg-[#1c1204] text-sky-500 focus:ring-sky-400"
+                      />
+                      <span>Khách sạn trả lại khách</span>
+                    </label>
+
+                    {isRefundToGuest ? (
+                      <div className="space-y-2.5 rounded-xl border border-sky-400/50 bg-sky-950/40 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-sky-100">
+                            Số tiền trả lại (VND)
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            value={refundAmount ?? (refundDue > 0 ? String(refundDue) : "")}
+                            onChange={(e) => {
+                              paymentAttempt.current = null;
+                              setRefundAmount(e.target.value);
+                            }}
+                            placeholder={refundDue > 0 ? String(refundDue) : "Nhập số tiền"}
+                            className="h-9 w-36 rounded-xl border border-sky-400/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                          />
+                        </div>
+
+                        <PaymentMethodSplitInput
+                          label="Phương thức trả lại"
+                          required
+                          value={refundSplit}
+                          onChange={(next) => {
+                            paymentAttempt.current = null;
+                            setRefundSplit(next);
+                          }}
+                          totalAmount={Number(refundAmount ?? (refundDue > 0 ? refundDue : 0)) || 0}
+                          allowedMethods={["CASH", "BANK_TRANSFER"]}
+                          variant="gold-dark"
+                          compact
+                          disabled={isSubmitting}
+                          idPrefix="checkout-refund-payment"
+                        />
+
                         <input
                           type="text"
                           value={paymentNote}
                           onChange={(e) => setPaymentNote(e.target.value)}
-                          placeholder="VD: Trả lại tiền cọc dư tại quầy"
-                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-600 focus:outline-hidden"
+                          placeholder="Ghi chú hoàn tiền (VD: Trả lại tiền cọc dư)..."
+                          className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                         />
                       </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm sm:text-base font-bold text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={isGuestUnpaid}
-                      onChange={(e) => {
-                        paymentAttempt.current = null;
-                        setIsGuestUnpaid(e.target.checked);
-                      }}
-                      disabled={isSubmitting}
-                      className="h-5 w-5 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
-                    />
-                    <span>Khách không trả tiền (ghi nhận công nợ)</span>
-                  </label>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                      <input
+                        type="checkbox"
+                        checked={isGuestUnpaid}
+                        onChange={(e) => {
+                          paymentAttempt.current = null;
+                          setIsGuestUnpaid(e.target.checked);
+                        }}
+                        disabled={isSubmitting}
+                        className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                      />
+                      <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                    </label>
 
-                  {isGuestUnpaid ? (
-                    <div className="grid grid-cols-1 gap-4 rounded-xl border border-rose-200 bg-rose-50/60 p-4">
-                      <p className="text-sm sm:text-base font-semibold text-rose-900 text-pretty">
-                        Số tiền chưa thanh toán ({formatVnd(remainingDue)}) sẽ được ghi nhận vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
-                      </p>
-                      <div>
-                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                          Ghi chú lý do
-                        </label>
+                    {isGuestUnpaid ? (
+                      <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
+                        <p className="text-xs font-semibold text-rose-200 text-pretty">
+                          Số tiền chưa thanh toán ({formatVnd(remainingDue)}) sẽ được ghi nhận vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
+                        </p>
                         <input
                           type="text"
                           value={unpaidNote}
                           onChange={(e) => setUnpaidNote(e.target.value)}
-                          placeholder="VD: Khách rời đi chưa thanh toán, hẹn chuyển khoản sau"
-                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-rose-600 focus:outline-hidden"
+                          placeholder="Lý do chưa trả (VD: Hẹn chuyển khoản sau)..."
+                          className="h-9 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
                         />
                       </div>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 gap-4">
-                      <div>
-                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                          Số tiền thực thu (VND) <span className="text-rose-600">*</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={paymentAmount ?? (remainingDue > 0 ? String(remainingDue) : "0")}
-                          onChange={(e) => {
+                    ) : (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-amber-100">
+                            Số tiền thực thu (VND)
+                          </span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            value={paymentAmount ?? (remainingDue > 0 ? String(remainingDue) : "0")}
+                            onChange={(e) => {
+                              paymentAttempt.current = null;
+                              setPaymentAmount(e.target.value);
+                            }}
+                            placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
+                            className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          />
+                        </div>
+
+                        <PaymentMethodSplitInput
+                          label="Phương thức thanh toán"
+                          required
+                          value={paymentSplit}
+                          onChange={(next) => {
                             paymentAttempt.current = null;
-                            setPaymentAmount(e.target.value);
+                            setPaymentSplit(next);
                           }}
-                          placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
-                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-lg font-bold tabular-nums text-slate-900 focus:border-blue-600 focus:outline-hidden"
+                          totalAmount={Number(paymentAmount ?? remainingDue) || 0}
+                          allowedMethods={["CASH", "BANK_TRANSFER"]}
+                          variant="gold-dark"
+                          compact
+                          disabled={isSubmitting}
+                          idPrefix="checkout-settlement-payment"
                         />
-                      </div>
 
-                      <PaymentMethodSplitInput
-                        label="Phương thức thanh toán"
-                        required
-                        value={paymentSplit}
-                        onChange={(next) => {
-                          paymentAttempt.current = null;
-                          setPaymentSplit(next);
-                        }}
-                        totalAmount={Number(paymentAmount ?? remainingDue) || 0}
-                        allowedMethods={["CASH", "BANK_TRANSFER"]}
-                        disabled={isSubmitting}
-                        idPrefix="checkout-settlement-payment"
-                      />
-
-                      <div>
-                        <label className="block text-sm sm:text-base font-bold text-slate-800 mb-1.5">
-                          Ghi chú thanh toán
-                        </label>
                         <input
                           type="text"
                           value={paymentNote}
                           onChange={(e) => setPaymentNote(e.target.value)}
-                          placeholder="VD: Thu tiền tại quầy"
-                          className="min-h-[46px] w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-hidden"
+                          placeholder="Ghi chú thanh toán (VD: Thu tiền tại quầy)..."
+                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                         />
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 

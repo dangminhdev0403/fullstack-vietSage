@@ -1235,6 +1235,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                 nameId: string,
                 id: string,
                 dobId: string,
+                isActiveGuest: boolean,
               ) => {
                 const natCode = matchBcaNationalityCode(nationality || "Việt Nam", nationalities);
                 const isForeign = Boolean(natCode && natCode !== "VNM");
@@ -1248,13 +1249,17 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                   } else if (!/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u.test(cleanName)) {
                     errors[nameId] = "Họ tên khách nước ngoài chỉ gồm chữ cái, khoảng trắng hoặc dấu gạch nối (VD: HAO JIAZHONG).";
                   }
+                } else if (isActiveGuest && mode !== "draft") {
+                  errors[nameId] = "Họ và tên khách là bắt buộc để check-in và khai báo BCA.";
                 }
-                const number = identity?.trim().replace(/[\s-]+/g, "").toUpperCase();
-                if (isForeign && mode !== "draft" && !number) {
-                  errors[id] = "Khách nước ngoài bắt buộc nhập số hộ chiếu để khai báo BCA (VD: EG3688804).";
+                const number = identity?.trim().replace(/[\s.-]+/g, "").toUpperCase();
+                if (isActiveGuest && mode !== "draft" && !number) {
+                  errors[id] = isForeign
+                    ? "Khách nước ngoài bắt buộc nhập số hộ chiếu để khai báo BCA (VD: EG3688804)."
+                    : "Bắt buộc nhập số CCCD (12 số), CMND (9 số) hoặc hộ chiếu để khai báo BCA.";
                 } else if (number && !intakeGuestV2Schema.shape.identityNumber.safeParse(number).success) {
                   errors[id] = "Số giấy tờ chỉ gồm chữ và số, tối đa 32 ký tự.";
-                } else if (number && shouldValidateAsCccd(number, nationality)) {
+                } else if (!isForeign && number && shouldValidateAsCccd(number, nationality)) {
                   const cccdCheck = validateCccdNumber(number, {
                     dateOfBirth: birthDate,
                     gender,
@@ -1262,10 +1267,16 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                   if (!cccdCheck.valid) {
                     errors[id] = cccdCheck.reason;
                   }
+                } else if (!isForeign && number && !/^\d{9}$|^\d{12}$|^[A-Za-z0-9]{1,20}$/.test(number)) {
+                  errors[id] = "Số giấy tờ Việt Nam không đúng định dạng BCA (CCCD 12 số, CMND 9 số hoặc hộ chiếu tối đa 10 ký tự).";
                 }
-                const requireDob = Boolean(number) || (isForeign && mode !== "draft");
+                const requireDob = Boolean(number) || (isActiveGuest && mode !== "draft");
                 const dobError = checkInBirthDateError(birthDate || "", requireDob);
-                if (dobError) errors[dobId] = dobError;
+                if (dobError) {
+                  errors[dobId] = dobError;
+                } else if (!isForeign && birthDate?.trim() && normalizeCheckInBirthDate(birthDate).length === 4) {
+                  errors[dobId] = "Khách Việt Nam cần nhập đầy đủ ngày/tháng/năm sinh (VD: 15/01/1990).";
+                }
               };
               validateGuest(
                 fields.guestDisplayName,
@@ -1276,8 +1287,16 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                 "ciw-name",
                 "ciw-id",
                 "ciw-dob",
+                true,
               );
-              occupants.forEach((occupant, index) =>
+              occupants.forEach((occupant, index) => {
+                const hasAnyData = Boolean(
+                  occupant.fullName?.trim() ||
+                    occupant.identityNumber?.trim() ||
+                    occupant.dateOfBirth?.trim() ||
+                    occupant.phone?.trim(),
+                );
+                if (!hasAnyData) return;
                 validateGuest(
                   occupant.fullName,
                   occupant.identityNumber,
@@ -1287,8 +1306,9 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                   `occ-name-${index + 1}`,
                   `occ-id-${index + 1}`,
                   `occ-dob-${index + 1}`,
-                ),
-              );
+                  true,
+                );
+              });
               setValidationErrors(errors);
               if (Object.keys(errors).length) {
                 setSearchQuery("");
@@ -1298,13 +1318,32 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
               const normalizedPrimaryDob = normalizeCheckInBirthDate(fields.guestDateOfBirth);
               const guestNationality = matchBcaNationalityCode(fields.guestNationality, nationalities);
-              const normalizedOccupants = filterExtraOccupants(occupants, fields).map((occupant) => ({
-                ...occupant,
-                fullName: occupant.fullName.trim().replace(/\s+/g, " "),
-                identityNumber: occupant.identityNumber?.trim().replace(/[\s-]+/g, "").toUpperCase() || undefined,
-                dateOfBirth: normalizeCheckInBirthDate(occupant.dateOfBirth) || undefined,
-                nationality: matchBcaNationalityCode(occupant.nationality, nationalities),
-              }));
+              const cleanPrimaryId = fields.guestIdentityNumber?.trim().replace(/[\s.-]+/g, "").toUpperCase() || undefined;
+              const resolvedPrimaryGender =
+                fields.guestGender?.trim() ||
+                (cleanPrimaryId && /^\d{12}$/.test(cleanPrimaryId)
+                  ? Number(cleanPrimaryId[3]) % 2 === 0
+                    ? "Nam"
+                    : "Nữ"
+                  : undefined);
+              const normalizedOccupants = filterExtraOccupants(occupants, fields).map((occupant) => {
+                const cleanOccId = occupant.identityNumber?.trim().replace(/[\s.-]+/g, "").toUpperCase() || undefined;
+                const resolvedOccGender =
+                  occupant.gender?.trim() ||
+                  (cleanOccId && /^\d{12}$/.test(cleanOccId)
+                    ? Number(cleanOccId[3]) % 2 === 0
+                      ? "Nam"
+                      : "Nữ"
+                    : undefined);
+                return {
+                  ...occupant,
+                  fullName: occupant.fullName.trim().replace(/\s+/g, " "),
+                  identityNumber: cleanOccId,
+                  dateOfBirth: normalizeCheckInBirthDate(occupant.dateOfBirth) || undefined,
+                  gender: resolvedOccGender,
+                  nationality: matchBcaNationalityCode(occupant.nationality, nationalities),
+                };
+              });
               const missingNationality = normalizedOccupants.findIndex((occupant) => !occupant.nationality);
               if (!guestNationality || missingNationality >= 0) {
                 void showErrorAlert(
@@ -1314,6 +1353,17 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                     : `Vui lòng chọn quốc tịch BCA cho khách ${missingNationality + 2}.`,
                 );
                 return;
+              }
+              if (mode !== "draft") {
+                if (!resolvedPrimaryGender) {
+                  void showErrorAlert("Thiếu giới tính", "Vui lòng chọn giới tính (Nam/Nữ) cho khách 1 để khai báo BCA.");
+                  return;
+                }
+                const missingGenderIdx = normalizedOccupants.findIndex((occ) => !occ.gender);
+                if (missingGenderIdx >= 0) {
+                  void showErrorAlert("Thiếu giới tính", `Vui lòng chọn giới tính (Nam/Nữ) cho khách ${missingGenderIdx + 2} để khai báo BCA.`);
+                  return;
+                }
               }
 
               const confirmed = mode === "draft" ? { isConfirmed: true } : await showConfirmDialog({
@@ -1342,8 +1392,10 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
               onSubmit({
                 ...fields,
-                guestIdentityNumber: fields.guestIdentityNumber?.trim().toUpperCase() || undefined,
+                guestDisplayName: fields.guestDisplayName.trim().replace(/\s+/g, " "),
+                guestIdentityNumber: cleanPrimaryId,
                 guestDateOfBirth: normalizedPrimaryDob || undefined,
+                guestGender: resolvedPrimaryGender ?? fields.guestGender,
                 guestNationality,
                 occupants: normalizedOccupants,
               });

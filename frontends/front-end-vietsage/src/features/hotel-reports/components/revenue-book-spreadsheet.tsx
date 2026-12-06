@@ -1,9 +1,6 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
-
-const REVENUE_BOOK_VIEWS = ["summary", "spreadsheet"] as const;
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type { RevenueBook } from "../types/revenue-book-contract";
@@ -183,12 +180,6 @@ export function RevenueBookSpreadsheet({
     () => new Set(visibleServiceCategories.map((category) => category.id)),
     [visibleServiceCategories],
   );
-  const [view, setView] = useUrlTabState<"summary" | "spreadsheet">({
-    param: "bookView",
-    values: REVENUE_BOOK_VIEWS,
-    defaultValue: "summary",
-  });
-  const [page, setPage] = useState(1);
   const [visibleColumns, setVisibleColumns] = useState({
     docNumber: true,
     otherRevenue: true,
@@ -216,11 +207,7 @@ export function RevenueBookSpreadsheet({
     });
   }, [allActivities, filter]);
 
-  const pageCount = Math.max(1, Math.ceil(filteredActivities.length / 25));
-  const activePage = Math.min(page, pageCount);
-  const visibleActivities = filteredActivities.slice((activePage - 1) * 25, activePage * 25);
   const dayGroups = useMemo<DayGroup[]>(() => {
-    if (view !== "spreadsheet" && !filter.trim()) return [];
     const groups: DayGroup[] = [];
     let currentGroup: DayGroup | null = null;
 
@@ -311,7 +298,7 @@ export function RevenueBookSpreadsheet({
       }
     }
     return groups;
-  }, [filteredActivities, filter, showChannelRevenue, view, visibleServiceCategoryIds]);
+  }, [filteredActivities, showChannelRevenue, visibleServiceCategoryIds]);
 
   // Period totals: authoritative backend summary when unfiltered; exact filtered sum when searching.
   const grandTotals = useMemo(() => {
@@ -552,25 +539,13 @@ export function RevenueBookSpreadsheet({
               id="revenue-book-search"
               type="search"
               value={filter}
-              onChange={(event) => { onFilterChange(event.target.value); setPage(1); }}
+              onChange={(event) => onFilterChange(event.target.value)}
               className="min-h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/20"
               placeholder="Tìm số phòng, tên khách, chứng từ..."
             />
           </div>
         ) : null}
 
-        <div role="group" aria-label="Chế độ sổ doanh thu" className="flex flex-wrap gap-2">
-          {([
-            ["summary", "Tóm tắt"],
-            ["spreadsheet", "Bảng tính"],
-          ] as const).map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
-              className={`min-h-11 rounded-lg border px-3 text-sm font-semibold whitespace-nowrap focus-visible:outline-2 ${view === key ? "border-emerald-900 bg-emerald-900 text-white" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-        {view === "spreadsheet" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap">
             Cột:
@@ -681,69 +656,8 @@ export function RevenueBookSpreadsheet({
             <span>Khai báo tạm trú</span>
           </button>
         </div>
-        ) : null}
       </div>
 
-      {view === "summary" ? (
-        <div className="rounded-xl border border-slate-200 bg-white">
-          <table className="w-full text-left text-sm text-slate-800">
-            <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
-              <tr>
-                <th scope="col" className="px-3 py-3 sm:px-4">Khoản doanh thu</th>
-                <th scope="col" className="px-3 py-3 text-right sm:hidden">Số tiền</th>
-                <th scope="col" className="hidden px-4 py-3 text-right sm:table-cell">Doanh thu</th>
-                <th scope="col" className="hidden px-4 py-3 text-right sm:table-cell">Thực thu</th>
-                <th scope="col" className="hidden px-4 py-3 text-right sm:table-cell">Số dư</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {visibleActivities.map(({ entry, date, revenue, payment, collection, closing }) => {
-                const collected = payment?.totalAmount ?? collection?.amount;
-                const figures = [
-                  ["Doanh thu", revenue?.revenueTotal],
-                  ["Thực thu", collected],
-                  ["Số dư", closing],
-                ] as const;
-                return (
-                  <tr key={`${entry.id}:${date}:${collection?.id ?? "revenue"}`} className="align-middle hover:bg-slate-50">
-                    <td className="min-w-0 px-3 py-2 sm:px-4">
-                      <button type="button" onClick={() => onSelectEntry(entry.id)} className="min-h-11 w-full text-left font-semibold text-emerald-900 wrap-anywhere hover:underline focus-visible:outline-2">
-                        <span className="block">{entry.description}</span>
-                        <span className="block font-normal text-slate-600">{[date ? dateLabel(date) : null, entry.roomNumber ? `P. ${entry.roomNumber}` : null].filter(Boolean).join(" · ")}</span>
-                      </button>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums sm:hidden">
-                      {figures.filter(([, amount]) => amount !== undefined).map(([label, amount]) => (
-                        <span key={label} className="block"><span className="text-slate-600">{label} </span><strong className="whitespace-nowrap">{money(amount ?? 0, currency)}</strong></span>
-                      ))}
-                    </td>
-                    {figures.map(([label, amount]) => (
-                      <td key={label} className="hidden whitespace-nowrap px-4 py-2 text-right tabular-nums sm:table-cell">{amount === undefined ? "—" : money(amount, currency)}</td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {visibleActivities.length === 0 ? <p className="p-6 text-center text-sm text-slate-600" role="status">Không có khoản doanh thu phù hợp.</p> : null}
-          {filter.trim() && filteredActivities.length > 0 ? (
-            <dl className="flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-200 bg-slate-50 px-3 py-3 text-sm sm:px-4">
-              <div><dt className="inline text-slate-600">Doanh thu tìm thấy </dt><dd className="inline font-semibold tabular-nums">{money(grandTotals.revenueTotal, currency)}</dd></div>
-              <div><dt className="inline text-slate-600">Thực thu </dt><dd className="inline font-semibold tabular-nums">{money(grandTotals.paidTotal, currency)}</dd></div>
-              <div><dt className="inline text-slate-600">Số dư </dt><dd className="inline font-semibold tabular-nums">{money(grandTotals.closingBalance, currency)}</dd></div>
-            </dl>
-          ) : null}
-          {pageCount > 1 ? (
-            <nav aria-label="Phân trang sổ doanh thu" className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-2 text-sm">
-              <span>Trang {activePage}/{pageCount} · {filteredActivities.length} dòng</span>
-              <div className="flex gap-3">
-                <button type="button" disabled={activePage <= 1} onClick={() => setPage(activePage - 1)} className="min-h-11 px-2 font-semibold text-emerald-900 disabled:text-slate-500">Trang trước</button>
-                <button type="button" disabled={activePage >= pageCount} onClick={() => setPage(activePage + 1)} className="min-h-11 px-2 font-semibold text-emerald-900 disabled:text-slate-500">Trang sau</button>
-              </div>
-            </nav>
-          ) : null}
-        </div>
-      ) : (
       <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs max-h-[75vh]">
         <table className="w-full min-w-[1200px] border-collapse text-xs text-left">
           {/* Header 4 Tiers */}
@@ -1432,7 +1346,6 @@ export function RevenueBookSpreadsheet({
           </tbody>
         </table>
       </div>
-      )}
     </div>
   );
 }

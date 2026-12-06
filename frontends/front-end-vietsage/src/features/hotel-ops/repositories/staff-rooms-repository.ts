@@ -257,6 +257,14 @@ export const staffRoomsRepository = {
       action: "provided" | "cancelled";
       cancelReason?: string;
     }>,
+    adjustments?: Array<{
+      clientRequestId: string;
+      itemType: "MANUAL_CHARGE" | "DISCOUNT";
+      name: string;
+      description?: string;
+      amount: number;
+      quantity?: number;
+    }>,
   ) {
     const response = await requestInternalApiEnvelope<{ id: string; balanceAmount: number | string }>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/folios/${encodeURIComponent(folioId)}/invoice`,
@@ -265,6 +273,7 @@ export const staffRoomsRepository = {
         body: {
           expectedBalanceAmount,
           ...(reconciliations && reconciliations.length > 0 ? { reconciliations } : {}),
+          ...(adjustments && adjustments.length > 0 ? { adjustments } : {}),
         },
       },
     );

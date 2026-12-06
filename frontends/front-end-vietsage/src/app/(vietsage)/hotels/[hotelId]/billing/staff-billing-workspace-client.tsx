@@ -365,6 +365,14 @@ export function StaffBillingWorkspaceClient({
   const [surchargeInput, setSurchargeInput] = useState<string>("");
   const [discountNote, setDiscountNote] = useState<string>("");
   const [surchargeNote, setSurchargeNote] = useState<string>("");
+  const [isGuestUnpaid, setIsGuestUnpaid] = useState(false);
+  const [unpaidNote, setUnpaidNote] = useState("");
+  const [refundOverride, setRefundOverride] = useState<boolean | null>(null);
+  const [refundAmountInput, setRefundAmountInput] = useState<string | undefined>(undefined);
+  const [refundNote, setRefundNote] = useState("");
+  const [refundSplit, setRefundSplit] = useState<PaymentSplitState>(() =>
+    createPaymentSplitState("CASH"),
+  );
   const [paymentSplit, setPaymentSplit] = useState<PaymentSplitState>(() =>
     createPaymentSplitState("CASH"),
   );
@@ -385,6 +393,12 @@ export function StaffBillingWorkspaceClient({
       setSurchargeInput("");
       setDiscountNote("");
       setSurchargeNote("");
+      setIsGuestUnpaid(false);
+      setUnpaidNote("");
+      setRefundOverride(null);
+      setRefundAmountInput(undefined);
+      setRefundNote("");
+      setRefundSplit(createPaymentSplitState("CASH"));
       setPaymentSplit(createPaymentSplitState("CASH"));
       setReconciliations({});
       setCheckoutError("");
@@ -530,15 +544,31 @@ export function StaffBillingWorkspaceClient({
     return Math.abs(toNumber(activeSummary?.discount ?? 0));
   }, [activeItems, activeSummary]);
 
-  const alreadyPaidAmount = useMemo(() => {
-    return toNumber(
-      (activeSummary as { invoice?: { paidAmount?: number | string | null } } | null)?.invoice
-        ?.paidAmount ??
-        (selectedFolio as { invoice?: { paidAmount?: number | string | null } } | null)?.invoice
-          ?.paidAmount ??
-        0,
+  const currentInvoice = useMemo(() => {
+    return (
+      (activeSummary as { invoice?: FolioSummary["invoice"] } | null)?.invoice ??
+      (selectedFolio as { invoice?: FolioSummary["invoice"] } | null)?.invoice ??
+      null
     );
   }, [activeSummary, selectedFolio]);
+
+  const estimatedDepositAmount = useMemo(() => {
+    return Math.max(
+      0,
+      toNumber(
+        activeSummary?.estimatedDepositAmount ??
+          selectedFolio?.estimatedDepositAmount ??
+          0,
+      ),
+    );
+  }, [activeSummary, selectedFolio]);
+
+  const alreadyPaidAmount = useMemo(() => {
+    const invoicePaid = toNumber(currentInvoice?.paidAmount ?? 0);
+    return currentInvoice
+      ? Math.max(invoicePaid, estimatedDepositAmount)
+      : estimatedDepositAmount;
+  }, [currentInvoice, estimatedDepositAmount]);
 
   const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
   const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
@@ -547,6 +577,10 @@ export function StaffBillingWorkspaceClient({
   const surchargeVal = Math.max(0, surchargeParsed.amount);
 
   const isClosedFolio = selectedFolio?.status === "CLOSED";
+
+  const grossTotal = useMemo(() => {
+    return Math.max(0, subtotal + tax - existingDiscountTotal + surchargeVal - discountVal);
+  }, [subtotal, tax, existingDiscountTotal, surchargeVal, discountVal]);
 
   const computedTotal = (() => {
     if (isClosedFolio) {
@@ -558,11 +592,20 @@ export function StaffBillingWorkspaceClient({
       }
       return Math.max(0, subtotal + tax - existingDiscountTotal);
     }
-    return Math.max(
-      0,
-      subtotal + tax - existingDiscountTotal + surchargeVal - discountVal - alreadyPaidAmount,
-    );
+    return Math.max(0, grossTotal - alreadyPaidAmount);
   })();
+
+  const refundDue = useMemo(() => {
+    if (isClosedFolio) return 0;
+    return Math.max(0, alreadyPaidAmount - grossTotal);
+  }, [isClosedFolio, alreadyPaidAmount, grossTotal]);
+
+  const isRefundToGuest =
+    !isClosedFolio && computedTotal === 0 && (refundOverride ?? refundDue > 0);
+  const effectiveRefundAmount =
+    refundAmountInput !== undefined
+      ? toNumber(refundAmountInput)
+      : refundDue;
 
   // Prefer server quotes, including zero, over immutable agreed-rate fallback.
   const getFolioRoomCharge = useCallback((f: FolioListItem): number => {
@@ -796,9 +839,37 @@ export function StaffBillingWorkspaceClient({
 
     setCheckoutError("");
     const isZeroBalance = computedTotal <= 0;
-    const splitCheck = !isZeroBalance
-      ? resolvePaymentSplit(paymentSplit, computedTotal, currency)
+    const unpaidMode = computedTotal > 0 && isGuestUnpaid;
+    const refundMode = !unpaidMode && isRefundToGuest;
+    const stayId = activeSummary?.stayId ?? selectedFolio.stayId ?? selectedFolio.stay?.id;
+
+    if (unpaidMode && !stayId) {
+      const msg = "Không tìm thấy lượt lưu trú để chuyển công nợ.";
+      setCheckoutError(msg);
+      await showWarningAlert("Thiếu thông tin lưu trú", msg);
+      return;
+    }
+
+    if (refundMode && (!Number.isFinite(effectiveRefundAmount) || effectiveRefundAmount <= 0)) {
+      const msg = "Vui lòng nhập số tiền trả lại khách lớn hơn 0.";
+      setCheckoutError(msg);
+      await showWarningAlert("Kiểm tra số tiền trả lại", msg);
+      return;
+    }
+
+    const refundSplitCheck = refundMode
+      ? resolvePaymentSplit(refundSplit, effectiveRefundAmount, currency)
       : null;
+    if (refundSplitCheck && !refundSplitCheck.ok) {
+      setCheckoutError(refundSplitCheck.error);
+      await showWarningAlert("Kiểm tra phân bổ hoàn tiền", refundSplitCheck.error);
+      return;
+    }
+
+    const splitCheck =
+      !unpaidMode && !refundMode && !isZeroBalance
+        ? resolvePaymentSplit(paymentSplit, computedTotal, currency)
+        : null;
     if (splitCheck && !splitCheck.ok) {
       setCheckoutError(splitCheck.error);
       await showWarningAlert("Kiểm tra phân bổ thanh toán", splitCheck.error);
@@ -807,7 +878,13 @@ export function StaffBillingWorkspaceClient({
 
     const confirmation = await showConfirmDialog({
       icon: "question",
-      title: isZeroBalance ? "Xác nhận trả phòng" : "Xác nhận thanh toán & Trả phòng",
+      title: unpaidMode
+        ? "Xác nhận ghi nhận công nợ & Trả phòng"
+        : refundMode
+          ? "Xác nhận trả lại khách & Trả phòng"
+          : isZeroBalance
+            ? "Xác nhận trả phòng"
+            : "Xác nhận thanh toán & Trả phòng",
       details: [
         { label: "Phòng", value: displayRoom(selectedFolio) },
         { label: "Khách lưu trú", value: displayGuest(selectedFolio) },
@@ -836,15 +913,45 @@ export function StaffBillingWorkspaceClient({
               value: `-${formatMoney(discountParsed.amount, currency)}`,
             }]
           : []),
-        { label: "Tổng thanh toán", value: formatMoney(computedTotal, currency) },
-        ...(splitCheck && splitCheck.ok
-          ? [{ label: "Phương thức thanh toán", value: splitCheck.summaryLabel }]
+        ...(alreadyPaidAmount > 0
+          ? [{ label: "Đã đặt cọc / Đã trả", value: `-${formatMoney(alreadyPaidAmount, currency)}` }]
           : []),
+        ...(unpaidMode
+          ? [
+              { label: "Ghi nhận công nợ", value: formatMoney(computedTotal, currency) },
+              {
+                label: "Lý do công nợ",
+                value: unpaidNote.trim() || "Khách chưa trả tiền khi trả phòng",
+              },
+            ]
+          : refundMode
+            ? [
+                { label: "Khách sạn trả lại", value: formatMoney(effectiveRefundAmount, currency) },
+                ...(refundSplitCheck && refundSplitCheck.ok
+                  ? [{ label: "Phương thức trả lại", value: refundSplitCheck.summaryLabel }]
+                  : []),
+              ]
+            : [
+                { label: "Tổng thanh toán", value: formatMoney(computedTotal, currency) },
+                ...(splitCheck && splitCheck.ok
+                  ? [{ label: "Phương thức thanh toán", value: splitCheck.summaryLabel }]
+                  : []),
+              ]),
       ],
-      text: isZeroBalance
-        ? "Không còn số dư phải thu. Phòng sẽ chuyển sang trạng thái chờ dọn dẹp."
-        : undefined,
-      confirmText: isZeroBalance ? "Trả phòng" : "Thanh toán ngay",
+      text: unpaidMode
+        ? "Số tiền chưa thanh toán sẽ được chuyển sang Công nợ phải thu và phòng chuyển sang trạng thái chờ dọn."
+        : refundMode
+          ? "Hệ thống sẽ ghi nhận hoàn tiền cho khách và chuyển phòng sang trạng thái chờ dọn."
+          : isZeroBalance
+            ? "Không còn số dư phải thu. Phòng sẽ chuyển sang trạng thái chờ dọn dẹp."
+            : undefined,
+      confirmText: unpaidMode
+        ? "Xác nhận công nợ"
+        : refundMode
+          ? "Xác nhận trả lại"
+          : isZeroBalance
+            ? "Trả phòng"
+            : "Thanh toán ngay",
       cancelText: "Hủy bỏ",
     });
     if (!confirmation.isConfirmed) return;
@@ -931,7 +1038,69 @@ export function StaffBillingWorkspaceClient({
       checkoutAttemptIdsRef.current = {};
 
       const invoiceBalance = toNumber(invoice.balanceAmount ?? invoice.totalAmount);
-      if (invoiceBalance > 0) {
+      if (unpaidMode && stayId) {
+        await requestInternalApiEnvelope(
+          `${apiBase}/stays/${encodeURIComponent(stayId)}/transfer-to-receivable`,
+          {
+            method: "POST",
+            body: {
+              debtorName:
+                selectedFolio.stay?.guestDisplayName ||
+                selectedFolio.stay?.guestNameSnapshot ||
+                "Khách lưu trú",
+              debtorType: "GUEST",
+              amount: invoiceBalance > 0 ? invoiceBalance : computedTotal,
+              notes: unpaidNote.trim() || "Khách chưa trả tiền khi trả phòng",
+            },
+          },
+        );
+        checkoutPaymentAttemptRef.current = null;
+        checkoutAttemptIdsRef.current = {};
+        setIsGuestUnpaid(false);
+        setUnpaidNote("");
+        publishHotelRoomChange(hotelId);
+        await showSuccessAlert(
+          "Đã ghi nhận công nợ & Trả phòng",
+          `Đã chuyển ${formatMoney(invoiceBalance > 0 ? invoiceBalance : computedTotal, currency)} vào công nợ khách hàng. Phòng đang chờ dọn.`,
+        );
+      } else if (refundMode) {
+        if (invoiceBalance > 0) {
+          throw new Error("Số dư hóa đơn chưa về 0 nên chưa thể hoàn tiền trả lại khách.");
+        }
+        const refundKey = `${selectedFolioId}:refund:${effectiveRefundAmount}`;
+        if (!checkoutAttemptIdsRef.current[refundKey]) {
+          checkoutAttemptIdsRef.current[refundKey] = generateFallbackAttemptId("refund");
+        }
+        const resolvedRefundMethod =
+          refundSplitCheck && refundSplitCheck.ok && refundSplitCheck.method !== "OTHER"
+            ? refundSplitCheck.method
+            : "CASH";
+        await requestInternalApiEnvelope(
+          `${apiBase}/folios/${encodeURIComponent(selectedFolioId)}/refund`,
+          {
+            method: "POST",
+            body: {
+              amount: effectiveRefundAmount,
+              method: resolvedRefundMethod,
+              ...(refundSplitCheck && refundSplitCheck.ok && refundSplitCheck.splits
+                ? { splits: refundSplitCheck.splits }
+                : {}),
+              note: refundNote.trim() || "Khách sạn trả lại tiền khi trả phòng",
+              clientRequestId: checkoutAttemptIdsRef.current[refundKey],
+            },
+          },
+        );
+        checkoutPaymentAttemptRef.current = null;
+        checkoutAttemptIdsRef.current = {};
+        setRefundOverride(null);
+        setRefundAmountInput(undefined);
+        setRefundNote("");
+        publishHotelRoomChange(hotelId);
+        await showSuccessAlert(
+          "Đã trả lại khách & Trả phòng",
+          `Đã hoàn ${formatMoney(effectiveRefundAmount, currency)} cho khách. Phòng đang chờ dọn.`,
+        );
+      } else if (invoiceBalance > 0) {
         const appliedAmount = invoiceBalance;
         const previousAttempt = checkoutPaymentAttemptRef.current;
         const paymentAttempt =
@@ -2497,14 +2666,22 @@ export function StaffBillingWorkspaceClient({
               <div className="shrink-0 border-b border-[#d4af37]/30 bg-[#1c1204]/80 p-4">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-black uppercase tracking-wider text-[#fce8b3]">
-                    Tổng tiền
+                    {!isClosedFolio && refundDue > 0
+                      ? "Khách sạn trả lại"
+                      : !isClosedFolio && alreadyPaidAmount > 0
+                        ? "Còn phải thu"
+                        : "Tổng tiền"}
                   </p>
                   <span className="rounded-full bg-[#f59e0b]/30 px-3 py-1 text-xs font-black text-[#ffe270] border border-[#f59e0b]/60 shadow-xs whitespace-nowrap">
                     {currency}
                   </span>
                 </div>
-                <p className="vs-display text-3xl font-black text-[#ffe270] tracking-tight drop-shadow-md break-words mt-1">
-                  {formatMoney(computedTotal, currency)}
+                <p
+                  className={`vs-display text-3xl font-black tracking-tight drop-shadow-md break-words mt-1 ${
+                    !isClosedFolio && refundDue > 0 ? "text-sky-300" : "text-[#ffe270]"
+                  }`}
+                >
+                  {formatMoney(!isClosedFolio && refundDue > 0 ? refundDue : computedTotal, currency)}
                 </p>
               </div>
 
@@ -2638,6 +2815,18 @@ export function StaffBillingWorkspaceClient({
                     </dt>
                     <dd className="font-black text-sm sm:text-base text-emerald-400">
                       -{formatMoney(existingDiscountTotal, currency)}
+                    </dd>
+                  </div>
+                ) : null}
+
+                {/* Đã đặt cọc / Đã trả trước */}
+                {alreadyPaidAmount > 0 && !isClosedFolio ? (
+                  <div className="flex justify-between items-center border-t border-[#d4af37]/20 pt-2">
+                    <dt className="text-emerald-300 font-extrabold text-xs sm:text-sm flex items-center gap-1">
+                      <span>💳 Đã đặt cọc / Đã trả</span>
+                    </dt>
+                    <dd className="font-black text-sm sm:text-base text-emerald-400">
+                      -{formatMoney(alreadyPaidAmount, currency)}
                     </dd>
                   </div>
                 ) : null}
@@ -2816,22 +3005,128 @@ export function StaffBillingWorkspaceClient({
                     </div>
 
                     {canManage && computedTotal > 0 ? (
-                      <div className="border-t border-[#d4af37]/25 pt-2.5">
-                        <PaymentMethodSplitInput
-                          label="Phương thức thanh toán"
-                          value={paymentSplit}
-                          onChange={(next) => {
-                            checkoutPaymentAttemptRef.current = null;
-                            setPaymentSplit(next);
-                          }}
-                          totalAmount={computedTotal}
-                          allowedMethods={["CASH", "BANK_TRANSFER"]}
-                          currency={currency}
-                          variant="gold-dark"
-                          compact
-                          disabled={saving}
-                          idPrefix="billing-single-payment"
-                        />
+                      <div className="space-y-3 border-t border-[#d4af37]/25 pt-2.5">
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                          <input
+                            type="checkbox"
+                            checked={isGuestUnpaid}
+                            onChange={(e) => {
+                              checkoutPaymentAttemptRef.current = null;
+                              setIsGuestUnpaid(e.target.checked);
+                            }}
+                            disabled={saving}
+                            className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                          />
+                          <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                        </label>
+
+                        {isGuestUnpaid ? (
+                          <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
+                            <p className="text-xs font-semibold text-rose-200 text-pretty">
+                              Số tiền chưa thanh toán ({formatMoney(computedTotal, currency)}) sẽ được chuyển vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
+                            </p>
+                            <input
+                              type="text"
+                              value={unpaidNote}
+                              onChange={(e) => setUnpaidNote(e.target.value)}
+                              placeholder="Lý do chưa trả (VD: Hẹn chuyển khoản sau)..."
+                              disabled={saving}
+                              className="h-9 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                            />
+                          </div>
+                        ) : (
+                          <PaymentMethodSplitInput
+                            label="Phương thức thanh toán"
+                            value={paymentSplit}
+                            onChange={(next) => {
+                              checkoutPaymentAttemptRef.current = null;
+                              setPaymentSplit(next);
+                            }}
+                            totalAmount={computedTotal}
+                            allowedMethods={["CASH", "BANK_TRANSFER"]}
+                            currency={currency}
+                            variant="gold-dark"
+                            compact
+                            disabled={saving}
+                            idPrefix="billing-single-payment"
+                          />
+                        )}
+                      </div>
+                    ) : canManage && computedTotal === 0 ? (
+                      <div className="space-y-3 border-t border-[#d4af37]/25 pt-2.5">
+                        {refundDue > 0 ? (
+                          <div className="rounded-xl border border-sky-400/50 bg-sky-950/50 p-2.5 text-xs font-semibold text-sky-200 text-pretty">
+                            Khách đã đặt cọc / trả trước dư {formatMoney(refundDue, currency)} so với tổng chi phí.
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/50 p-2.5 text-xs font-semibold text-emerald-200 text-pretty">
+                            Khách đã thanh toán đủ 100% chi phí. Không còn số dư cần thu thêm.
+                          </div>
+                        )}
+
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-sky-200">
+                          <input
+                            type="checkbox"
+                            checked={isRefundToGuest}
+                            onChange={(e) => {
+                              checkoutPaymentAttemptRef.current = null;
+                              setRefundOverride(e.target.checked);
+                            }}
+                            disabled={saving}
+                            className="h-4 w-4 rounded border-sky-400/70 bg-[#1c1204] text-sky-500 focus:ring-sky-400"
+                          />
+                          <span>Khách sạn trả lại khách</span>
+                        </label>
+
+                        {isRefundToGuest ? (
+                          <div className="space-y-2.5 rounded-xl border border-sky-400/50 bg-sky-950/40 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-sky-100">
+                                Số tiền trả lại
+                              </span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={
+                                  refundAmountInput ??
+                                  (refundDue > 0 ? formatNumberInput(refundDue) : "")
+                                }
+                                onChange={(e) => {
+                                  checkoutPaymentAttemptRef.current = null;
+                                  setRefundAmountInput(formatNumberInput(e.target.value));
+                                }}
+                                placeholder={refundDue > 0 ? formatNumberInput(refundDue) : "Nhập số tiền"}
+                                disabled={saving}
+                                className="h-9 w-36 rounded-xl border border-sky-400/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                              />
+                            </div>
+
+                            <PaymentMethodSplitInput
+                              label="Phương thức trả lại"
+                              value={refundSplit}
+                              onChange={(next) => {
+                                checkoutPaymentAttemptRef.current = null;
+                                setRefundSplit(next);
+                              }}
+                              totalAmount={effectiveRefundAmount}
+                              allowedMethods={["CASH", "BANK_TRANSFER"]}
+                              currency={currency}
+                              variant="gold-dark"
+                              compact
+                              disabled={saving}
+                              idPrefix="billing-single-refund"
+                            />
+
+                            <input
+                              type="text"
+                              value={refundNote}
+                              onChange={(e) => setRefundNote(e.target.value)}
+                              placeholder="Ghi chú hoàn tiền (VD: Trả lại tiền cọc dư)..."
+                              disabled={saving}
+                              className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                            />
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
                   </>
@@ -2889,13 +3184,27 @@ export function StaffBillingWorkspaceClient({
                     !activeSummary ||
                     saving
                   }
-                  className="w-full inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fbbf24] via-[#f59e0b] to-[#d97706] px-4 text-sm sm:text-base font-black text-[#1c1204] shadow-xl shadow-amber-950/60 transition hover:from-[#f59e0b] hover:to-[#b45309] active:scale-[0.99] disabled:opacity-50 cursor-pointer text-balance"
+                  className={`w-full inline-flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm sm:text-base font-black shadow-xl transition active:scale-[0.99] disabled:opacity-50 cursor-pointer text-balance ${
+                    computedTotal > 0 && isGuestUnpaid
+                      ? "bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-rose-950/60 hover:from-rose-700 hover:to-rose-800"
+                      : isRefundToGuest
+                        ? "bg-gradient-to-r from-sky-500 to-sky-600 text-white shadow-sky-950/60 hover:from-sky-600 hover:to-sky-700"
+                        : "bg-gradient-to-r from-[#fbbf24] via-[#f59e0b] to-[#d97706] text-[#1c1204] shadow-amber-950/60 hover:from-[#f59e0b] hover:to-[#b45309]"
+                  }`}
                 >
                   <VsIcon
                     name={saving ? "sync" : "payments"}
                     className={`text-xl ${saving ? "animate-spin" : ""}`}
                   />
-                  {saving ? "Đang xử lý trả phòng..." : "Thanh toán & Trả phòng"}
+                  {saving
+                    ? "Đang xử lý trả phòng..."
+                    : computedTotal > 0 && isGuestUnpaid
+                      ? "Xác nhận công nợ & Trả phòng"
+                      : isRefundToGuest
+                        ? "Xác nhận trả lại khách & Trả phòng"
+                        : computedTotal === 0
+                          ? "Hoàn tất trả phòng"
+                          : "Thanh toán & Trả phòng"}
                 </button>
               )}
             </div>

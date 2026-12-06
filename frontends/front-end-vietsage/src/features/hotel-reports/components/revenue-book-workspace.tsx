@@ -770,25 +770,74 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             onSelectEntry={(id) => setSelectedId(id)}
             onUpdateNote={handleUpdateNote}
           />
-          <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[var(--on-surface-variant)]">
-            <div>
-              <dt className="inline">Tiền mặt: </dt>
-              <dd className="inline tabular-nums">
-                {money(book.summary.cashTotal, currency)}
-              </dd>
-            </div>
-            <div>
-              <dt className="inline">Chuyển khoản: </dt>
-              <dd className="inline tabular-nums">
-                {money(book.summary.bankTransferTotal, currency)}
-              </dd>
-            </div>
-            <div>
-              <dt className="inline">Thẻ / Khác: </dt>
-              <dd className="inline tabular-nums">
-                {money(book.summary.otherCollectedTotal, currency)}
-              </dd>
-            </div>
+          <dl
+            aria-label="Cơ cấu phương thức thu tiền"
+            className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200/90 bg-white shadow-xs sm:grid-cols-3 sm:divide-y-0 sm:divide-x dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 print:hidden"
+          >
+            {[
+              {
+                key: "cash",
+                label: "Tiền mặt",
+                amount: book.summary.cashTotal,
+                icon: "payments",
+                badgeClass:
+                  "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+                amountClass: "text-emerald-800 dark:text-emerald-300",
+              },
+              {
+                key: "bank",
+                label: "Chuyển khoản",
+                amount: book.summary.bankTransferTotal,
+                icon: "account_balance",
+                badgeClass:
+                  "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
+                amountClass: "text-sky-800 dark:text-sky-300",
+              },
+              {
+                key: "other",
+                label: "Thẻ / Khác",
+                amount: book.summary.otherCollectedTotal,
+                icon: "credit_card",
+                badgeClass:
+                  "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+                amountClass: "text-slate-900 dark:text-white",
+              },
+            ].map((item) => {
+              const totalCollected = book.summary.collectedTotal;
+              const pct =
+                totalCollected > 0
+                  ? Math.round((item.amount / totalCollected) * 1000) / 10
+                  : null;
+              return (
+                <div
+                  key={item.key}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.badgeClass}`}
+                    >
+                      <VsIcon name={item.icon} className="text-lg" />
+                    </span>
+                    <div>
+                      <dt className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                        {item.label}
+                      </dt>
+                      <dd
+                        className={`text-base font-bold tabular-nums ${item.amountClass}`}
+                      >
+                        {money(item.amount, currency)}
+                      </dd>
+                    </div>
+                  </div>
+                  {pct !== null && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700 whitespace-nowrap dark:bg-slate-800 dark:text-slate-300">
+                      {pct.toLocaleString("vi-VN")}%
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </dl>
         </>
       )}
