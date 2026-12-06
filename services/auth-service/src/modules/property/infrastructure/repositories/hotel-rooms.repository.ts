@@ -3595,6 +3595,7 @@ export class HotelRoomsRepository {
             reservationCode: true,
             reservation: { select: { groupCode: true } },
             status: true,
+            billingMode: true,
             plannedCheckInAt: true,
             plannedCheckOutAt: true,
             checkedInAt: true,
