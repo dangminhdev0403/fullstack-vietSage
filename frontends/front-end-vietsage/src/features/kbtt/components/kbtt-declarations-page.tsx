@@ -1641,7 +1641,7 @@ export function KbttDeclarationsPage({
                         onClick={() => setSelectedOccupant(row)}
                         className="flex min-h-11 w-full flex-col justify-center rounded-md text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                       >
-                        <span className="break-words">{row.fullName}</span>
+                        <span className="break-words">{row.fullName.toLocaleUpperCase("vi")}</span>
                         {row.roomNumber ? <span className="font-normal text-slate-600">Phòng {row.roomNumber}</span> : null}
                       </button>
                     </td>
@@ -1890,7 +1890,7 @@ export function DeclarationModal({
         unknown
       >),
     };
-    if (!initial.hoTen && occupant.fullName) initial.hoTen = occupant.fullName;
+    if (!initial.hoTen && occupant.fullName) initial.hoTen = occupant.fullName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
     if (!initial.soPhong && occupantSummary.roomNumber)
       initial.soPhong = occupantSummary.roomNumber;
     if (!initial.ngayDenCsltStr) {
@@ -2502,7 +2502,12 @@ export function DeclarationModal({
                         value={String(formData.hoTen ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("hoTen", e.target.value)}
-                        className={fieldControlClass(inputClass, "hoTen")}
+                        onBlur={(e) => {
+                          if (e.target.value.trim()) {
+                            updateField("hoTen", e.target.value.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"));
+                          }
+                        }}
+                        className={`${fieldControlClass(inputClass, "hoTen")} uppercase`}
                         placeholder="NGUYỄN VĂN AN"
                       />
                       {renderFieldError("hoTen")}
@@ -2931,7 +2936,12 @@ export function DeclarationModal({
                         value={String(formData.hoTen ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("hoTen", e.target.value)}
-                        className={fieldControlClass(inputClass, "hoTen")}
+                        onBlur={(e) => {
+                          if (e.target.value.trim()) {
+                            updateField("hoTen", e.target.value.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"));
+                          }
+                        }}
+                        className={`${fieldControlClass(inputClass, "hoTen")} uppercase`}
                         placeholder="JOHN DOE"
                       />
                       {renderFieldError("hoTen")}

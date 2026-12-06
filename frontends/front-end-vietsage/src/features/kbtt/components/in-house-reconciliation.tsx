@@ -389,26 +389,30 @@ export function InHouseReconciliation({
   const currentPage = Math.min(page, totalPages);
   const visible = sorted.slice((currentPage - 1) * 20, currentPage * 20);
   const selectedCurrent = selected ? rows.find((row) => row.id === selected.id) : null;
-  const ready = connected && query.isSuccess && !query.isError && !refresh.isError && !pending
-    && query.data.sources.VIETNAMESE.state === "COMPLETE" && query.data.sources.FOREIGN.state === "COMPLETE";
+  const ready = connected && query.isSuccess && !query.isError && !refresh.isError && !pending;
+  const isRowSendable = (row: KbttReconciliationRow): boolean => {
+    if (!ready || !canManage || !row.occupantId || !canRetryReconciledGuest(row)) return false;
+    const sourceState = query.data?.sources?.[row.kind]?.state;
+    return sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED";
+  };
 
   const sendableFilteredRows = useMemo(
     () =>
       canManage && ready
         ? sorted.filter((row): row is KbttReconciliationRow & { occupantId: string } =>
-            Boolean(row.occupantId) && canRetryReconciledGuest(row),
+            isRowSendable(row),
           )
         : [],
-    [canManage, ready, sorted],
+    [canManage, ready, sorted, query.data],
   );
   const sendableVisibleRows = useMemo(
     () =>
       canManage && ready
         ? visible.filter((row): row is KbttReconciliationRow & { occupantId: string } =>
-            Boolean(row.occupantId) && canRetryReconciledGuest(row),
+            isRowSendable(row),
           )
         : [],
-    [canManage, ready, visible],
+    [canManage, ready, visible, query.data],
   );
   const sendableIdSet = useMemo(
     () => new Set(sendableFilteredRows.map((row) => row.occupantId)),
@@ -846,12 +850,13 @@ export function InHouseReconciliation({
           hotelId={hotelId}
           row={selectedCurrent ?? selected}
           canManage={canManage && Boolean(selectedCurrent)}
-          sendBlockedReason={!ready ? "Cần đối soát đầy đủ BCA trước khi gửi." : !selectedCurrent || !canRetryReconciledGuest(selectedCurrent) ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc khung ngày chấp nhận của BCA." : null}
+          sendBlockedReason={!ready ? "Cần kết nối BCA trước khi gửi." : !selectedCurrent || !isRowSendable(selectedCurrent) ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc khung ngày chấp nhận của BCA." : null}
           verifyBeforeSubmit={async () => {
             if (!connected) throw new Error("Cần kết nối BCA trước khi gửi.");
             const result = await queryClient.fetchQuery({ ...resource.queries.reconciliation.options(), staleTime: 0 });
             const current = result.items.find((row) => row.occupantId === selected.occupantId);
-            if (result.sources.VIETNAMESE.state !== "COMPLETE" || result.sources.FOREIGN.state !== "COMPLETE" || !current || !canRetryReconciledGuest(current)) throw new Error("Chưa thể gửi: cần xác nhận hồ sơ chưa có trên BCA và nằm trong khung ngày hợp lệ.");
+            const sourceState = current ? result.sources[current.kind]?.state : undefined;
+            if (sourceState === "NEEDS_LOGIN" || sourceState === "NOT_CONNECTED" || !current || !canRetryReconciledGuest(current)) throw new Error("Chưa thể gửi: cần kết nối BCA và nằm trong khung ngày hợp lệ.");
           }}
           onClose={closeDetail}
           onUpdated={() => { void refreshBoth(); }}
@@ -907,7 +912,7 @@ export function InHouseReconciliation({
             <tbody className="divide-y divide-slate-100 bg-white">
               {visible.map((row) => {
                 const badge = getReconciliationRowStatusBadge(row);
-                const canSend = canManage && ready && canRetryReconciledGuest(row);
+                const canSend = isRowSendable(row);
                 const isChecked = Boolean(row.occupantId && effectiveSelectedSet.has(row.occupantId));
                 const canClear = canManage && row.occupantId
                   && (row.declarationStatus === "FAILED" || (row.status !== "MATCHED" && row.providerMessage))
@@ -946,7 +951,7 @@ export function InHouseReconciliation({
                         onClick={(event) => openDetail(row, event.currentTarget)}
                         className="flex min-h-11 w-full flex-col justify-center rounded-md text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                       >
-                        <span className="break-words">{row.fullName}</span>
+                        <span className="break-words">{row.fullName.toLocaleUpperCase("vi")}</span>
                         {row.roomNumber ? <span className="font-normal text-slate-600">Phòng {row.roomNumber}</span> : null}
                       </button>
                     </td>

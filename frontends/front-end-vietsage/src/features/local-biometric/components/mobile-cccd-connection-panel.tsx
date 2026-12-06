@@ -1,21 +1,50 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useMobileCccdScan } from "../hooks/use-mobile-cccd-scan";
 
 const ignoreCapture = () => {};
 
-export function MobileCccdConnectionPanel({ hotelId }: { hotelId: string }) {
-  const { view, code, busy, error, create, approve, revoke } = useMobileCccdScan({
+export function MobileCccdConnectionPanel({
+  hotelId,
+  autoCreate = false,
+  inModal = false,
+}: {
+  hotelId: string;
+  autoCreate?: boolean;
+  inModal?: boolean;
+}) {
+  const { view, code, busy, isDeskLoaded, error, create, approve, revoke } = useMobileCccdScan({
     hotelId,
     targetContext: "",
     targetLabel: "",
     onCapture: ignoreCapture,
   });
   const [copied, setCopied] = useState(false);
+  const autoCreatedRef = useRef(false);
+  const autoApprovedSessionRef = useRef<string | null>(null);
   const origin = process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : "");
   const mobileUrl = code ? `${origin}/cccd-mobile#${code}` : "";
+
+  useEffect(() => {
+    if (!autoCreate || !isDeskLoaded || autoCreatedRef.current || busy || error || view) return;
+    autoCreatedRef.current = true;
+    void create();
+  }, [autoCreate, isDeskLoaded, busy, error, view, create]);
+
+  useEffect(() => {
+    if (
+      view?.phase !== "pending" ||
+      !view.comparisonCode ||
+      busy ||
+      autoApprovedSessionRef.current === view.sessionId
+    ) {
+      return;
+    }
+    autoApprovedSessionRef.current = view.sessionId;
+    void approve();
+  }, [view?.phase, view?.sessionId, view?.comparisonCode, busy, approve]);
 
   const copyUrl = () => {
     if (!mobileUrl) return;
@@ -140,7 +169,7 @@ export function MobileCccdConnectionPanel({ hotelId }: { hotelId: string }) {
             <div className="flex flex-1 flex-col items-center justify-center text-center py-2 space-y-6">
               <div>
                 <p className="text-base sm:text-lg font-bold text-stone-800">
-                  Đối chiếu mã trên điện thoại:
+                  Đang tự động xác nhận kết nối điện thoại…
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2.5 sm:gap-3.5">
@@ -154,7 +183,7 @@ export function MobileCccdConnectionPanel({ hotelId }: { hotelId: string }) {
                 ))}
               </div>
               <p className="text-xs sm:text-sm font-medium text-stone-500 max-w-sm">
-                Xác nhận đúng 6 chữ số hiển thị trên điện thoại lễ tân.
+                Hệ thống đang tự động ghép nối. Nếu chưa tự chuyển sau vài giây, bấm nút bên dưới.
               </p>
               <div className="w-full max-w-md pt-2">
                 <button
@@ -190,15 +219,17 @@ export function MobileCccdConnectionPanel({ hotelId }: { hotelId: string }) {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <a
-                  href={`/hotels/${hotelId}/rooms`}
-                  className="inline-flex min-h-12 items-center gap-2.5 rounded-xl bg-[#000080] px-6 py-3 text-sm sm:text-base font-semibold text-white shadow-2xs transition-colors hover:bg-[#000060]"
-                >
-                  <span>Đi tới Phòng & Check-in</span>
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                  </svg>
-                </a>
+                {!inModal ? (
+                  <a
+                    href={`/hotels/${hotelId}/rooms`}
+                    className="inline-flex min-h-12 items-center gap-2.5 rounded-xl bg-[#000080] px-6 py-3 text-sm sm:text-base font-semibold text-white shadow-2xs transition-colors hover:bg-[#000060]"
+                  >
+                    <span>Đi tới Phòng & Check-in</span>
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                  </a>
+                ) : null}
                 <button
                   type="button"
                   disabled={busy}

@@ -287,7 +287,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
   });
   const nationalities = nationalitiesQuery.data ?? [];
   const [fields, setFields] = useState<CheckInStayFields>({
-    guestDisplayName: initialStayFields?.guestDisplayName || "",
+    guestDisplayName: (initialStayFields?.guestDisplayName || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
     guestPhone: initialStayFields?.guestPhone || "",
     plannedCheckOutAt: initialStayFields?.plannedCheckOutAt || "",
     guestIdentityNumber: initialStayFields?.guestIdentityNumber || "",

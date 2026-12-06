@@ -298,12 +298,12 @@ test("logged-out in-house view reads local guests without scheduling BCA reconci
   }
 });
 
-test("in-house view exposes only two BCA labels and blocks retries when either country is incomplete", () => {
+test("in-house view exposes only two BCA labels and blocks retries when row country needs login or is disconnected", () => {
   const source = readFileSync(new URL("./components/in-house-reconciliation.tsx", import.meta.url), "utf8");
   assert.match(source, /MATCHED: \{ label: "Đã có(?: BCA)?"/);
   assert.match(source, /NOT_FOUND: \{ label: "Chưa có(?: BCA)?"/);
   assert.doesNotMatch(source, /REVIEW: \{ label:/);
-  assert.match(source, /query\.data\.sources\.VIETNAMESE\.state === "COMPLETE" && query\.data\.sources\.FOREIGN\.state === "COMPLETE"/);
+  assert.match(source, /sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED"/);
   assert.match(source, /row\.checkedOutAt \? "Đã trả phòng" : "Đang ở"/);
 });
 

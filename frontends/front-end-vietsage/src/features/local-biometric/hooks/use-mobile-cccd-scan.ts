@@ -24,7 +24,8 @@ export function useMobileCccdScan({ hotelId, targetContext, targetLabel, onCaptu
     refetchInterval: (q) => {
       const data = q.state.data as (ShiftResult & { session?: null }) | undefined;
       const phase = data && "phase" in data ? data.phase : undefined;
-      return phase === "pairing" || phase === "pending" || phase === "active" ? 2000 : false;
+      if (phase === "pairing" || phase === "pending") return 1000;
+      return phase === "active" ? 2000 : false;
     },
     refetchOnWindowFocus: false,
     retry: false,
@@ -154,7 +155,7 @@ export function useMobileCccdScan({ hotelId, targetContext, targetLabel, onCaptu
     } catch (e) { report(e); } finally { if (latest.current.mounted) setBusy(false); }
   };
   return {
-    view, code, busy, error: error || (query.error instanceof Error ? query.error.message : ""),
+    view, code, busy, isDeskLoaded: Boolean(deskId) && query.isFetched, error: error || (query.error instanceof Error ? query.error.message : ""),
     create: () => perform({ action: "create", deskId }),
     approve: () => view?.comparisonCode && perform({ action: "approve", deskId, sessionId: view.sessionId, comparisonCode: view.comparisonCode }),
     revoke: () => view && perform({ action: "revoke", deskId, sessionId: view.sessionId }),

@@ -479,7 +479,7 @@ export function formatKbttDraftForProvider(
   for (const field of oppositeFields) delete formatted[field];
 
   if (typeof formatted.hoTen === "string") {
-    formatted.hoTen = formatted.hoTen.trim().replace(/\s+/g, " ");
+    formatted.hoTen = formatted.hoTen.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
   }
   if (typeof formatted.soGiayTo === "string") {
     formatted.soGiayTo = formatted.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();

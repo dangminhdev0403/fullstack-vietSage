@@ -11,7 +11,13 @@ export function useMobilePhone() {
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
   const started = useRef(false);
-  const query = useQuery({ ...resource.queries.phone.options(), enabled: ready && !ended, refetchInterval: 2000, retry: false, staleTime: 1000 });
+  const query = useQuery({
+    ...resource.queries.phone.options(),
+    enabled: ready && !ended,
+    refetchInterval: (q) => (q.state.data?.phase === "pending" ? 1000 : 2000),
+    retry: false,
+    staleTime: 1000,
+  });
   const mutate = mutation.mutateAsync;
   const reset = mutation.reset;
   const refetch = query.refetch;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WorkstationConnectionPanel } from "./workstation-connection-panel";
 import { MobileCccdConnectionPanel } from "./mobile-cccd-connection-panel";
 import { useWorkstationScan } from "../hooks/use-workstation-scan";
@@ -50,6 +50,21 @@ export function DeviceConnectionModal({
     "expired",
   ].includes(workstationState.phase);
   const mobileActive = mobileView?.phase === "active";
+  const wasMobileActiveOnOpenRef = useRef(false);
+  const wasOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      wasMobileActiveOnOpenRef.current = mobileActive;
+    }
+    wasOpenRef.current = isOpen;
+  }, [isOpen, mobileActive]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === "mobile" && mobileActive && !wasMobileActiveOnOpenRef.current) {
+      onClose();
+    }
+  }, [isOpen, activeTab, mobileActive, onClose]);
 
   if (!isOpen) return null;
 
@@ -195,7 +210,7 @@ export function DeviceConnectionModal({
           {activeTab === "scanner" ? (
             <WorkstationConnectionPanel hotelId={hotelId} />
           ) : (
-            <MobileCccdConnectionPanel hotelId={hotelId} />
+            <MobileCccdConnectionPanel hotelId={hotelId} autoCreate inModal />
           )}
         </div>
 
