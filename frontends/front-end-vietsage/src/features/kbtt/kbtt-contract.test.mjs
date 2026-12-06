@@ -586,10 +586,9 @@ test("KBTT UI exposes one edit-to-submit action and no local status workflow", (
   assert.match(pageSource, /Hồ sơ của lần lưu trú này đã gửi BCA/);
   assert.match(pageSource, /[" >]Xem(?: chi tiết)?[" <]/);
   assert.match(pageSource, /handleSubmitAll/);
-  assert.doesNotMatch(
-    pageSource,
-    /type="checkbox"|selectedOccupantIds|handleSubmitSelected|Upload BCA đã chọn/,
-  );
+  assert.match(pageSource, /type="checkbox"/);
+  assert.match(pageSource, /selectedOccupantIds/);
+  assert.doesNotMatch(pageSource, /Upload BCA đã chọn/);
   assert.match(pageSource, /const isSelectable = canManage && isListReady && canSelectKbttDeclaration\(row\)/);
   assert.match(pageSource, /formatStayDateTimeForForm/);
   assert.match(pageSource, /HH:mm:ss DD\/MM\/YYYY/);

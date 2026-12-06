@@ -22,6 +22,13 @@ export function getReconciliationRowStatusBadge(row: KbttReconciliationRow): {
   dotColor: string;
   badgeClass: string;
 } | null {
+  if (row.source === "BCA_ONLY") {
+    return {
+      label: "Chưa trên VietSage",
+      dotColor: "bg-sky-600",
+      badgeClass: "border-sky-200 bg-sky-50 text-sky-800",
+    };
+  }
   const code = row.reason ?? row.providerMessage ?? "";
   if (row.status === "MATCHED" || row.declarationStatus === "SUBMITTED") {
     return {

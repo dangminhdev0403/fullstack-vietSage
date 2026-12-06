@@ -167,7 +167,7 @@ test("bcaSubmissionResource isolates cache keys per hotel and invalidates scoped
   }
 });
 
-test("KbttConnectionPage exposes both tabs and new components enforce centered modals (no side drawers)", () => {
+test("KbttConnectionPage and lawful simplified BCA surfaces enforce centered modals, no unlawful limits/exemptions, and select-box manual submit", () => {
   const connectionPage = readFileSync(
     new URL("./components/kbtt-connection-page.tsx", import.meta.url),
     "utf8",
@@ -176,14 +176,38 @@ test("KbttConnectionPage exposes both tabs and new components enforce centered m
   assert.match(connectionPage, /Cấu hình gửi BCA/);
   assert.doesNotMatch(connectionPage, /type="time"|Lưu giờ gửi/);
 
+  const configTab = readFileSync(
+    new URL("./components/kbtt-submission-config-tab.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(configTab, /KbttAutoSubmitSwitch/);
+  assert.match(configTab, /Chế độ gửi khai báo lưu trú BCA/);
+  assert.doesNotMatch(configTab, /KbttCccdExceptionsSection/);
+  assert.doesNotMatch(configTab, /Giới hạn số lượng\/ngày|dailyLimitText|batchSizeText/);
+
+  const reconciliation = readFileSync(
+    new URL("./components/in-house-reconciliation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(reconciliation, /type="checkbox"/);
+  assert.match(reconciliation, /submitSelectedBatch/);
+  assert.match(reconciliation, /Chế độ gửi BCA thủ công đang bật/);
+
+  const declarationsPage = readFileSync(
+    new URL("./components/kbtt-declarations-page.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(declarationsPage, /type="checkbox"/);
+  assert.match(declarationsPage, /Gửi BCA đã chọn/);
+
   for (const file of [
     "./components/kbtt-submission-config-tab.tsx",
     "./components/kbtt-submission-history-table.tsx",
     "./components/kbtt-submission-detail-modal.tsx",
-    "./components/kbtt-cccd-exceptions-section.tsx",
+    "./components/in-house-reconciliation.tsx",
   ]) {
     const src = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.doesNotMatch(src, /inset-y-0 right-0/, `${file} must not use a right side drawer`);
+    assert.doesNotMatch(src, /fixed\s+inset-y-0\s+right-0/, `${file} must not use a right side drawer`);
     assert.doesNotMatch(src, /window\.(alert|confirm)\(/, `${file} must use SwalVietSage`);
     assert.doesNotMatch(src, /localStorage|sessionStorage/, `${file} must use Zustand store`);
   }

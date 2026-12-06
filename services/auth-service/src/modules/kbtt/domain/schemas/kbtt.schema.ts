@@ -375,6 +375,74 @@ export function normalizeKbttSubmissionDates(
   return normalized;
 }
 
+/**
+ * Normalizes recoverable outbound departure/residence dates WITHOUT falsifying arrival dates.
+ * - Preserves `ngayDenCsltStr` truthfully so D-2+ ("ngày kia") arrivals are cleanly rejected
+ *   with OUT_OF_DATE_WINDOW rather than silently shifted.
+ * - Raises outbound `ngayDiDuKienStr` (>= yesterday and >= arrival) and Foreign `thoiHanTamTruStr`
+ *   (defaulting to departure, >= today and >= arrival) so valid check-ins within [yesterday, today]
+ *   never fail BCA on checkout/residence timestamp edge cases.
+ */
+export function normalizeKbttOutboundPayloadDates(
+  kind: "VIETNAMESE" | "FOREIGN",
+  payload: Record<string, unknown>,
+  nowOrContext: Date | string | KbttSubmissionDateContext = new Date(),
+): Record<string, unknown> {
+  const normalized = { ...payload };
+  const context =
+    typeof nowOrContext === "object" &&
+    nowOrContext !== null &&
+    !(nowOrContext instanceof Date) &&
+    "todayYmd" in nowOrContext
+      ? nowOrContext
+      : getKbttSubmissionDateContext(nowOrContext);
+  const validDateTime = (value: unknown): value is string =>
+    typeof value === "string" && isValidCalendarDateTime(value);
+  const arrival = normalized.ngayDenCsltStr;
+
+  if (validDateTime(arrival)) {
+    const rawDeparture = normalized.ngayDiDuKienStr;
+    if (!validDateTime(rawDeparture)) {
+      const [y, m, d] = arrival.slice(0, 10).split("-").map(Number);
+      const nextDay = new Date(Date.UTC(y, m - 1, d + 1));
+      const nextYmd = `${nextDay.getUTCFullYear()}-${String(nextDay.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDay.getUTCDate()).padStart(2, "0")}`;
+      normalized.ngayDiDuKienStr = `${nextYmd} 12:00:00`;
+    } else {
+      let raised =
+        rawDeparture.slice(0, 10) < context.yesterdayYmd
+          ? `${context.yesterdayYmd}${rawDeparture.slice(10)}`
+          : rawDeparture;
+      if (raised < arrival) {
+        raised = arrival;
+      }
+      normalized.ngayDiDuKienStr = raised;
+    }
+
+    if (kind === "FOREIGN") {
+      const baseResidence = validDateTime(normalized.thoiHanTamTruStr)
+        ? (normalized.thoiHanTamTruStr as string)
+        : validDateTime(normalized.ngayDiDuKienStr)
+          ? (normalized.ngayDiDuKienStr as string)
+          : `${context.todayYmd} 23:59:59`;
+      let raisedResidence =
+        baseResidence.slice(0, 10) < context.todayYmd
+          ? `${context.todayYmd}${baseResidence.slice(10)}`
+          : baseResidence;
+      if (raisedResidence < arrival) {
+        raisedResidence = arrival;
+      }
+      if (
+        validDateTime(normalized.ngayDiDuKienStr) &&
+        raisedResidence < (normalized.ngayDiDuKienStr as string)
+      ) {
+        raisedResidence = normalized.ngayDiDuKienStr as string;
+      }
+      normalized.thoiHanTamTruStr = raisedResidence;
+    }
+  }
+  return normalized;
+}
+
 export interface KbttSubmissionDateValidationIssue {
   field: "ngayDenCsltStr" | "ngayDiDuKienStr" | "thoiHanTamTruStr";
   code:

@@ -119,7 +119,7 @@ describe("both-country read-only in-house reconciliation", () => {
     const f = fixture(); const result = await f.service.get("owner", "role", "hotel-1", true);
     expect(f.provider.readAllResidents.mock.calls.map((c) => c[0])).toEqual(["VIETNAMESE", "FOREIGN"]);
     expect(f.provider.readAllHistory.mock.calls.map((c) => c[0])).toEqual(["VIETNAMESE", "FOREIGN"]);
-    for (const kind of ["VIETNAMESE", "FOREIGN"]) expect(f.provider.readAllHistory).toHaveBeenCalledWith(kind, f.session.AccessToken, { dateFrom: "2026-11-16", dateTo: "2026-11-16" }, expect.any(AbortSignal));
+    for (const kind of ["VIETNAMESE", "FOREIGN"]) expect(f.provider.readAllHistory).toHaveBeenCalledWith(kind, f.session.AccessToken, { dateFrom: "2026-11-01", dateTo: "2026-11-30" }, expect.any(AbortSignal));
     expect(result.sources.VIETNAMESE.state).toBe("COMPLETE"); expect(result.sources.FOREIGN.state).toBe("COMPLETE");
     expect(result.items[0]).toMatchObject({ status: "MATCHED", groupCode: "GROUP-1", bcaRecordId: "bca-1" });
     expect(kbttReconciliationResponseSchema.safeParse(result).success).toBe(true);
@@ -309,11 +309,11 @@ describe("both-country read-only in-house reconciliation", () => {
     const result = await f.service.get("owner", "role", "hotel-1", true);
     const byOccId = new Map(result.items.map((r) => [r.occupantId, r]));
 
-    // History was queried ONLY for the 3 days within the rolling 30-day window: 2026-11-06, 2026-11-15, 2026-11-16
-    const vnHistoryDays = f.provider.readAllHistory.mock.calls
+    // History was queried for the full current month (2026-11-01..2026-11-30), covering D, D-1, and D-10 while excluding >30d
+    const vnHistoryRanges = f.provider.readAllHistory.mock.calls
       .filter((c) => c[0] === "VIETNAMESE")
-      .map((c) => (c[2] as { dateFrom: string }).dateFrom);
-    expect(vnHistoryDays).toEqual(["2026-11-06", "2026-11-15", "2026-11-16"]);
+      .map((c) => c[2]);
+    expect(vnHistoryRanges).toEqual([{ dateFrom: "2026-11-01", dateTo: "2026-11-30" }]);
 
     // 1. Today (D) & Yesterday (D+1) are covered by history and within [yesterday, today] -> NOT_FOUND + canRetry: true
     expect(byOccId.get("occ-today")).toMatchObject({
@@ -347,6 +347,31 @@ describe("both-country read-only in-house reconciliation", () => {
       bcaRecordId: "bca-resident-45d",
       canRetry: false,
     });
+  });
+
+  it("scans from month start to month end when VietSage has zero local guests so prior-day BCA records still load", async () => {
+    const f = fixture();
+    f.occupants.getActiveStayOccupants.mockResolvedValue([]);
+    f.provider.readAllHistory.mockImplementation(async (kind) =>
+      kind === "VIETNAMESE"
+        ? [{ ...f.record, id: "bca-earlier-in-month", ngayDenCslt: "2026-11-05T14:00:00+07:00", ngayDiCslt: null }]
+        : [],
+    );
+
+    const result = await f.service.get("owner", "role", "hotel-1", true);
+
+    expect(result.range).toEqual({ dateFrom: "2026-11-01", dateTo: "2026-11-30" });
+    for (const kind of ["VIETNAMESE", "FOREIGN"]) {
+      expect(f.provider.readAllHistory).toHaveBeenCalledWith(
+        kind,
+        f.session.AccessToken,
+        { dateFrom: "2026-11-01", dateTo: "2026-11-30" },
+        expect.any(AbortSignal),
+      );
+    }
+    expect(result.sources.VIETNAMESE.state).toBe("COMPLETE");
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({ source: "BCA_ONLY", bcaRecordId: "bca-earlier-in-month" });
   });
 
 });

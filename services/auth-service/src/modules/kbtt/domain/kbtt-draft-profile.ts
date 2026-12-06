@@ -50,63 +50,26 @@ function formatVietnamDateTime(date: Date | string): string {
   return Number.isNaN(value.getTime()) ? '' : formatLocalDateTime(value, VIETNAM_TIME_ZONE);
 }
 
-const COMMON_COUNTRY_NAME_TO_CODE: Record<string, string> = {
-  "VIET NAM": "VNM",
-  "HAN QUOC": "KOR",
-  "CH HAN QUOC": "KOR",
-  "CONG HOA HAN QUOC": "KOR",
-  "KOREA": "KOR",
-  "SOUTH KOREA": "KOR",
-  "KOREAN": "KOR",
-  "HOA KY": "USA",
-  "MY": "USA",
-  "UNITED STATES": "USA",
-  "TRUNG QUOC": "CHN",
-  "CHINA": "CHN",
-  "NHAT BAN": "JPN",
-  "JAPAN": "JPN",
-  "DAI LOAN": "TWN",
-  "TAIWAN": "TWN",
-  "NGA": "RUS",
-  "LIEN BANG NGA": "RUS",
-  "RUSSIA": "RUS",
-  "RUSSIAN FEDERATION": "RUS",
-  "VUONG QUOC ANH": "GBR",
-  "ANH": "GBR",
-  "UNITED KINGDOM": "GBR",
-  "PHAP": "FRA",
-  "FRANCE": "FRA",
-  "DUC": "DEU",
-  "CHLB DUC": "DEU",
-  "GERMANY": "DEU",
-  "UC": "AUS",
-  "AUSTRALIA": "AUS",
-  "CANADA": "CAN",
-  "SINGAPORE": "SGP",
-  "THAI LAN": "THA",
-  "THAILAND": "THA",
-  "MALAYSIA": "MYS",
-  "INDONESIA": "IDN",
-  "PHILIPPINES": "PHL",
-  "AN DO": "IND",
-  "INDIA": "IND",
-  "CAMPUCHIA": "KHM",
-  "CAMBODIA": "KHM",
-  "LAO": "LAO",
-  "LAOS": "LAO",
-  "MYANMAR": "MMR",
-  "HONG KONG": "HKG",
-  "TRIEU TIEN": "PRK",
-  "CHDCND TRIEU TIEN": "PRK",
-};
+export interface KbttNationalityCatalogOption {
+  code: string;
+  nameVi: string;
+  nameEn?: string | null;
+}
 
-export function resolveKbttNationalityCode(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  const upper = trimmed.toUpperCase();
-  // Hỗ trợ cả mã 1 ký tự từ danh mục BCA API 6 (VD: "D" = Đức)
-  if (/^[A-Z0-9_-]{1,32}$/.test(upper)) return upper;
-  const normalized = trimmed
+const VIETNAMESE_NATIONALITY_TOKENS = new Set([
+  "VN",
+  "VNM",
+  "VIET NAM",
+  "VIETNAM",
+  "CHXHCN VIET NAM",
+  "CONG HOA XA HOI CHU NGHIA VIET NAM",
+  "SOCIALIST REPUBLIC OF VIETNAM",
+  "VIETNAMESE",
+]);
+
+function normalizeCountryLookupText(raw: string): string {
+  return raw
+    .trim()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
@@ -114,21 +77,290 @@ export function resolveKbttNationalityCode(raw: string | null | undefined): stri
     .replace(/[^A-Za-z0-9]+/g, " ")
     .trim()
     .toUpperCase();
+}
+
+export function isVietnameseNationalityValue(raw: string | null | undefined): boolean {
+  if (!raw || !raw.trim()) return false;
+  const normalized = normalizeCountryLookupText(raw);
+  return VIETNAMESE_NATIONALITY_TOKENS.has(normalized);
+}
+
+/**
+ * Deterministically infers VIETNAMESE vs FOREIGN from explicit declarationKind,
+ * occupant.citizenshipKind, occupant.nationality, or occupant.identityNumber so
+ * valid checked-in stays never fail with "chưa xác định khách Việt Nam hay người nước ngoài".
+ */
+export function inferKbttCitizenshipKind(
+  occupant: Pick<KbttDraftOccupant, "nationality" | "identityNumber"> & {
+    citizenshipKind?: "VIETNAMESE" | "FOREIGN" | null;
+  },
+  existingKind?: "VIETNAMESE" | "FOREIGN" | null,
+): "VIETNAMESE" | "FOREIGN" {
+  if (existingKind) return existingKind;
+  if (occupant.citizenshipKind) return occupant.citizenshipKind;
+  const rawNat = occupant.nationality?.trim();
+  if (rawNat) {
+    return isVietnameseNationalityValue(rawNat) ? "VIETNAMESE" : "FOREIGN";
+  }
+  const cleanId = occupant.identityNumber?.trim().replace(/[\s.-]+/g, "").toUpperCase() ?? "";
+  if (/^\d{9}$|^\d{12}$/.test(cleanId)) {
+    return "VIETNAMESE";
+  }
+  if (/^(?=.*[A-Za-z])[A-Za-z0-9]{4,32}$/.test(cleanId)) {
+    return "FOREIGN";
+  }
+  return "VIETNAMESE";
+}
+
+const COMMON_COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  "VIET NAM": "VNM",
+  "VIETNAM": "VNM",
+  "VN": "VNM",
+  "HAN QUOC": "KOR",
+  "CH HAN QUOC": "KOR",
+  "CONG HOA HAN QUOC": "KOR",
+  "KOREA": "KOR",
+  "SOUTH KOREA": "KOR",
+  "REPUBLIC OF KOREA": "KOR",
+  "KOREAN": "KOR",
+  "KR": "KOR",
+  "HOA KY": "USA",
+  "MY": "USA",
+  "UNITED STATES": "USA",
+  "UNITED STATES OF AMERICA": "USA",
+  "US": "USA",
+  "TRUNG QUOC": "CHN",
+  "CHINA": "CHN",
+  "CN": "CHN",
+  "NHAT BAN": "JPN",
+  "JAPAN": "JPN",
+  "JP": "JPN",
+  "DAI LOAN": "TWN",
+  "TAIWAN": "TWN",
+  "TW": "TWN",
+  "NGA": "RUS",
+  "LIEN BANG NGA": "RUS",
+  "RUSSIA": "RUS",
+  "RUSSIAN FEDERATION": "RUS",
+  "RU": "RUS",
+  "VUONG QUOC ANH": "GBR",
+  "ANH": "GBR",
+  "UNITED KINGDOM": "GBR",
+  "GREAT BRITAIN": "GBR",
+  "UK": "GBR",
+  "GB": "GBR",
+  "PHAP": "FRA",
+  "FRANCE": "FRA",
+  "FR": "FRA",
+  "DUC": "DEU",
+  "CHLB DUC": "DEU",
+  "GERMANY": "DEU",
+  "DE": "DEU",
+  "UC": "AUS",
+  "AUSTRALIA": "AUS",
+  "AU": "AUS",
+  "CANADA": "CAN",
+  "CA": "CAN",
+  "SINGAPORE": "SGP",
+  "XINGAPO": "SGP",
+  "SG": "SGP",
+  "THAI LAN": "THA",
+  "THAILAND": "THA",
+  "TH": "THA",
+  "MALAYSIA": "MYS",
+  "MA LAI XI A": "MYS",
+  "MYS": "MYS",
+  "INDONESIA": "IDN",
+  "IN DO NE XI A": "IDN",
+  "ID": "IDN",
+  "PHILIPPINES": "PHL",
+  "PHI LIP PIN": "PHL",
+  "PH": "PHL",
+  "AN DO": "IND",
+  "INDIA": "IND",
+  "IN": "IND",
+  "CAMPUCHIA": "KHM",
+  "CAMBODIA": "KHM",
+  "KH": "KHM",
+  "LAO": "LAO",
+  "LAOS": "LAO",
+  "LA": "LAO",
+  "MYANMAR": "MMR",
+  "MM": "MMR",
+  "HONG KONG": "HKG",
+  "HONG KONG TRUNG QUOC": "HKG",
+  "HK": "HKG",
+  "MACAO": "MAC",
+  "MACAU": "MAC",
+  "TRIEU TIEN": "PRK",
+  "CHDCND TRIEU TIEN": "PRK",
+  "NORTH KOREA": "PRK",
+  "Y": "ITA",
+  "ITALIA": "ITA",
+  "ITALY": "ITA",
+  "IT": "ITA",
+  "TAY BAN NHA": "ESP",
+  "SPAIN": "ESP",
+  "ES": "ESP",
+  "BO DAO NHA": "PRT",
+  "PORTUGAL": "PRT",
+  "HA LAN": "NLD",
+  "NETHERLANDS": "NLD",
+  "HOLLAND": "NLD",
+  "NL": "NLD",
+  "BI": "BEL",
+  "BELGIUM": "BEL",
+  "BE": "BEL",
+  "THUY SI": "CHE",
+  "THUY SY": "CHE",
+  "SWITZERLAND": "CHE",
+  "CH": "CHE",
+  "THUY DIEN": "SWE",
+  "SWEDEN": "SWE",
+  "SE": "SWE",
+  "NA UY": "NOR",
+  "NORWAY": "NOR",
+  "NO": "NOR",
+  "DAN MACH": "DNK",
+  "DENMARK": "DNK",
+  "DK": "DNK",
+  "PHAN LAN": "FIN",
+  "FINLAND": "FIN",
+  "FI": "FIN",
+  "AO": "AUT",
+  "AUSTRIA": "AUT",
+  "AT": "AUT",
+  "BA LAN": "POL",
+  "POLAND": "POL",
+  "PL": "POL",
+  "SEC": "CZE",
+  "CH SEC": "CZE",
+  "CZECH": "CZE",
+  "CZECH REPUBLIC": "CZE",
+  "CZECHIA": "CZE",
+  "NEW ZEALAND": "NZL",
+  "NIU DI LAN": "NZL",
+  "NZ": "NZL",
+  "IRELAND": "IRL",
+  "AI LEN": "IRL",
+  "IE": "IRL",
+  "HY LAP": "GRC",
+  "GREECE": "GRC",
+  "THO NHI KY": "TUR",
+  "TURKEY": "TUR",
+  "TURKIYE": "TUR",
+  "ISRAEL": "ISR",
+  "IXRAEN": "ISR",
+  "UAE": "ARE",
+  "CAC TIEU VUONG QUOC A RAP THONG NHAT": "ARE",
+  "UNITED ARAB EMIRATES": "ARE",
+  "A RAP XE UT": "SAU",
+  "SAUDI ARABIA": "SAU",
+  "BRUNEI": "BRN",
+  "BRU NAY": "BRN",
+  "BRAZIL": "BRA",
+  "BRA XIN": "BRA",
+  "MEXICO": "MEX",
+  "ME HI CO": "MEX",
+  "ARGENTINA": "ARG",
+  "NAM PHI": "ZAF",
+  "SOUTH AFRICA": "ZAF",
+  "UKRAINE": "UKR",
+  "U CRAI NA": "UKR",
+  "BELARUS": "BLR",
+  "KAZAKHSTAN": "KAZ",
+  "MONG CO": "MNG",
+  "MONGOLIA": "MNG",
+  "PAKISTAN": "PAK",
+  "BANGLADESH": "BGD",
+  "SRI LANKA": "LKA",
+  "NEPAL": "NPL",
+  "HUNGARY": "HUN",
+  "HUNG GA RI": "HUN",
+  "ROMANIA": "ROU",
+  "RU MA NI": "ROU",
+  "BULGARIA": "BGR",
+  "SLOVAKIA": "SVK",
+};
+
+export function resolveKbttNationalityCode(
+  raw: string | null | undefined,
+  catalog?: readonly KbttNationalityCatalogOption[],
+): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const upper = trimmed.toUpperCase();
+  const normalized = normalizeCountryLookupText(trimmed);
+  const stripped = normalized
+    .replace(/^(CH|CHLB|CHDCND|CHXHCN|CONG HOA|LIEN BANG|VUONG QUOC)\s+/g, "")
+    .trim();
+
+  // 1. Prefer exact match from live cached BCA NATIONALITY catalog when provided
+  if (catalog && catalog.length > 0) {
+    const byCode = catalog.find((item) => item.code.trim().toUpperCase() === upper);
+    if (byCode) return byCode.code.trim();
+
+    const byName = catalog.find((item) => {
+      const vi = normalizeCountryLookupText(item.nameVi);
+      const viStripped = vi
+        .replace(/^(CH|CHLB|CHDCND|CHXHCN|CONG HOA|LIEN BANG|VUONG QUOC)\s+/g, "")
+        .trim();
+      const en = item.nameEn ? normalizeCountryLookupText(item.nameEn) : "";
+      return (
+        vi === normalized ||
+        viStripped === normalized ||
+        vi === stripped ||
+        viStripped === stripped ||
+        (en && (en === normalized || en === stripped))
+      );
+    });
+    if (byName) return byName.code.trim();
+
+    // Map via ISO-2 / common alias to canonical ISO-3, then match against catalog code
+    const mappedCode = COMMON_COUNTRY_NAME_TO_CODE[normalized] ?? COMMON_COUNTRY_NAME_TO_CODE[stripped];
+    if (mappedCode) {
+      const byMapped = catalog.find((item) => item.code.trim().toUpperCase() === mappedCode);
+      if (byMapped) return byMapped.code.trim();
+      // Special BCA quirk: e.g. Germany is sometimes "D" in BCA API 6 while ISO-3 is "DEU"
+      if (mappedCode === "DEU") {
+        const germanyBySingle = catalog.find((item) => item.code.trim().toUpperCase() === "D");
+        if (germanyBySingle) return germanyBySingle.code.trim();
+      }
+      return mappedCode;
+    }
+  }
+
+  // 2. Fallback to ISO/common map BEFORE accepting raw 2-letter aliases (e.g. "US" -> "USA", "KR" -> "KOR")
   if (COMMON_COUNTRY_NAME_TO_CODE[normalized]) return COMMON_COUNTRY_NAME_TO_CODE[normalized];
-  const stripped = normalized.replace(/^(CH|CHLB|CHDCND|CONG HOA|LIEN BANG|VUONG QUOC)\s+/g, "").trim();
   if (COMMON_COUNTRY_NAME_TO_CODE[stripped]) return COMMON_COUNTRY_NAME_TO_CODE[stripped];
+
+  // 3. Support raw BCA catalog codes (including 1-char codes like "D" = Đức from BCA API 6)
+  if (/^[A-Z0-9_-]{1,32}$/.test(upper)) return upper;
   return null;
+}
+
+function sanitizeBcaGuestName(raw: string, citizenshipKind: "VIETNAMESE" | "FOREIGN"): string {
+  const collapsed = raw
+    .trim()
+    .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")
+    .replace(/\s+/g, " ");
+  if (citizenshipKind === "VIETNAMESE") {
+    return collapsed.slice(0, 160);
+  }
+  return collapsed.slice(0, 160);
 }
 
 export function composeKbttDraft(
   citizenshipKind: 'VIETNAMESE' | 'FOREIGN',
   data: Record<string, unknown>,
   occupant: KbttDraftOccupant,
+  options?: { nationalityCatalog?: readonly KbttNationalityCatalogOption[] },
 ): Record<string, unknown> {
     const draft = { ...data };
     if (!draft.hoTen && occupant.fullName) draft.hoTen = occupant.fullName;
     if (typeof draft.hoTen === "string") {
-      draft.hoTen = draft.hoTen.trim().replace(/\s+/g, " ");
+      draft.hoTen = sanitizeBcaGuestName(draft.hoTen, citizenshipKind);
     }
     const stay = "stay" in occupant ? occupant.stay : null;
     const roomNumber = "roomNumber" in occupant ? occupant.roomNumber : stay?.room?.roomNumber;
@@ -138,7 +370,9 @@ export function composeKbttDraft(
     const plannedCheckOutAt =
       "plannedCheckOutAt" in occupant ? occupant.plannedCheckOutAt : stay?.plannedCheckOutAt;
     if (roomNumber) {
-      draft.soPhong = roomNumber;
+      draft.soPhong = roomNumber.trim().slice(0, 32);
+    } else if (typeof draft.soPhong === "string") {
+      draft.soPhong = draft.soPhong.trim().slice(0, 32);
     }
     if (checkedInAt || plannedCheckInAt) {
       draft.ngayDenCsltStr = formatVietnamDateTime(checkedInAt || plannedCheckInAt!);
@@ -176,25 +410,30 @@ export function composeKbttDraft(
           draft.loaiNgayThangNamSinh = "Y";
         }
       } else {
-        const normalizedDob = normalizeDateStringToIso(birthDate);
+        const isoPrefix = /^(\d{4}-\d{2}-\d{2})T/.exec(birthDate)?.[1] ?? birthDate;
+        const normalizedDob = normalizeDateStringToIso(isoPrefix);
         if (normalizedDob && isValidCalendarDate(normalizedDob)) draft.ngayThangNamSinhStr = normalizedDob;
       }
     }
     if (!draft.gioiTinh && occupant.gender) {
-      const gender = occupant.gender.trim().toUpperCase();
+      const gender = occupant.gender
+        .trim()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase();
       if (["M", "MALE", "NAM", "MALE [M]"].includes(gender)) draft.gioiTinh = "M";
-      if (["F", "FEMALE", "NỮ", "NU", "FEMALE [F]"].includes(gender)) {
+      if (["F", "FEMALE", "NU", "FEMALE [F]"].includes(gender)) {
         draft.gioiTinh = "F";
       }
     }
 
     const rawIdentityNumber = occupant.identityNumber?.trim();
     const identityNumber = rawIdentityNumber
-      ? rawIdentityNumber.replace(/[\s-]+/g, "").toUpperCase()
+      ? rawIdentityNumber.replace(/[\s.-]+/g, "").toUpperCase()
       : undefined;
     if (citizenshipKind === "VIETNAMESE") {
       if (typeof draft.soGiayTo === "string") {
-        draft.soGiayTo = draft.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+        draft.soGiayTo = draft.soGiayTo.trim().replace(/[\s.-]+/g, "").toUpperCase();
       }
       if (!draft.soGiayTo && identityNumber && /^[A-Za-z0-9]{1,32}$/.test(identityNumber)) {
         draft.soGiayTo = identityNumber;
@@ -204,10 +443,22 @@ export function composeKbttDraft(
         else if (/^\d{9}$/.test(draft.soGiayTo)) draft.loaiGiayTo = 2;
         else if (/^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(draft.soGiayTo)) {
           draft.loaiGiayTo = 4;
+        } else if (/^[A-Za-z0-9]{1,20}$/.test(draft.soGiayTo)) {
+          draft.loaiGiayTo = 6;
         }
       }
       if (!draft.gioiTinh && typeof draft.soGiayTo === "string" && /^\d{12}$/.test(draft.soGiayTo)) {
         draft.gioiTinh = Number(draft.soGiayTo[3]) % 2 === 0 ? "M" : "F";
+      }
+      if (typeof draft.soDienThoai === "string") {
+        const cleanedPhone = draft.soDienThoai.trim().replace(/[\s.-]+/g, "").slice(0, 40);
+        draft.soDienThoai = cleanedPhone || null;
+      }
+      if (typeof draft.diaChi === "string") {
+        draft.diaChi = draft.diaChi.trim().slice(0, 255) || null;
+      }
+      if (typeof draft.ghiChu === "string") {
+        draft.ghiChu = draft.ghiChu.trim().slice(0, 500) || null;
       }
       draft.lyDoCuTru = 1;
       if (draft.lyDoCuTru !== 20 && draft.lyDoChiTiet) {
@@ -215,7 +466,7 @@ export function composeKbttDraft(
       }
     } else {
       if (typeof draft.soHoChieu === "string") {
-        draft.soHoChieu = draft.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+        draft.soHoChieu = draft.soHoChieu.trim().replace(/[\s.-]+/g, "").toUpperCase();
       }
       if (!draft.soHoChieu && identityNumber && /^[A-Za-z0-9]{1,32}$/.test(identityNumber)) {
         draft.soHoChieu = identityNumber;
@@ -239,8 +490,12 @@ export function composeKbttDraft(
       ) {
         draft.thoiHanTamTruStr = draft.ngayDiDuKienStr;
       }
-      if (!draft.quocTich && occupant.nationality) {
-        const resolved = resolveKbttNationalityCode(occupant.nationality);
+      const rawNat =
+        typeof draft.quocTich === "string" && draft.quocTich.trim()
+          ? draft.quocTich
+          : occupant.nationality;
+      if (rawNat) {
+        const resolved = resolveKbttNationalityCode(rawNat, options?.nationalityCatalog);
         if (resolved) {
           draft.quocTich = resolved;
         }

@@ -923,11 +923,50 @@ export function KbttDeclarationsPage({
 
   const filteredRows = allRows;
 
+  const autoSubmitStateQuery = useQuery({
+    ...boundResource.queries.autoSubmitEnabled.options(undefined),
+    enabled: Boolean(hotelId),
+    retry: false,
+  });
+  const isAutoSubmitOff =
+    autoSubmitStateQuery.isSuccess && !autoSubmitStateQuery.data.autoSubmitEnabled;
+  const [selectedOccupantIds, setSelectedOccupantIds] = useState<string[]>([]);
+
   const selectableRows = useMemo(
     () => canManage && declarationsQuery.isSuccess ? filteredRows.filter(canSelectKbttDeclaration) : [],
     [canManage, filteredRows, declarationsQuery.isSuccess],
   );
+  const selectableIdSet = useMemo(
+    () => new Set(selectableRows.map((row) => row.occupantId)),
+    [selectableRows],
+  );
+  const effectiveSelectedIds = useMemo(
+    () => selectedOccupantIds.filter((id) => selectableIdSet.has(id)),
+    [selectedOccupantIds, selectableIdSet],
+  );
+  const effectiveSelectedSet = useMemo(
+    () => new Set(effectiveSelectedIds),
+    [effectiveSelectedIds],
+  );
+  const allSelectableChecked =
+    selectableRows.length > 0 && effectiveSelectedIds.length === selectableRows.length;
+  const someSelectableChecked =
+    effectiveSelectedIds.length > 0 && !allSelectableChecked;
   const unsubmittedCount = selectableRows.length;
+
+  const toggleSelectRow = useCallback((occupantId: string) => {
+    setSelectedOccupantIds((prev) =>
+      prev.includes(occupantId) ? prev.filter((id) => id !== occupantId) : [...prev, occupantId],
+    );
+  }, []);
+
+  const toggleSelectAllRows = useCallback(() => {
+    if (allSelectableChecked) {
+      setSelectedOccupantIds([]);
+    } else {
+      setSelectedOccupantIds(selectableRows.map((row) => row.occupantId));
+    }
+  }, [allSelectableChecked, selectableRows]);
 
   const handleRefresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: boundResource.key });
@@ -1207,7 +1246,10 @@ export function KbttDeclarationsPage({
 
   const handleSubmitAll = useCallback(async () => {
     if (!canManage || !isListReady || isSubmittingBatch || submitMutation.isPending || !isConnected) return;
-    const rows = selectableRows;
+    const rows =
+      effectiveSelectedIds.length > 0
+        ? selectableRows.filter((row) => effectiveSelectedSet.has(row.occupantId))
+        : selectableRows;
     if (rows.length === 0) return;
     setSubmissionIssues([]);
     setIsSubmittingBatch(true);
@@ -1218,14 +1260,34 @@ export function KbttDeclarationsPage({
         const record = await submitMutation.mutateAsync({ occupantId: row.occupantId });
         const issue = getKbttSubmissionIssue(record);
         if (issue) throw new Error(issue);
+        return row.occupantId;
       }));
+      const succeededIds = results.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+      );
+      if (succeededIds.length > 0) {
+        const done = new Set(succeededIds);
+        setSelectedOccupantIds((prev) => prev.filter((id) => !done.has(id)));
+      }
       setSubmissionIssues(results.flatMap((result, index) => result.status === "rejected"
         ? [`Phòng ${rows[index].roomNumber ?? "—"} · ${rows[index].fullName}: ${errorText(result.reason)}`] : []));
     } finally {
       setIsSubmittingBatch(false);
       handleRefresh();
     }
-  }, [canManage, isConnected, selectableRows, validateRowBeforeBcaSubmit, saveInlineRow, submitMutation, handleRefresh, isListReady, isSubmittingBatch]);
+  }, [
+    canManage,
+    isConnected,
+    selectableRows,
+    effectiveSelectedIds.length,
+    effectiveSelectedSet,
+    validateRowBeforeBcaSubmit,
+    saveInlineRow,
+    submitMutation,
+    handleRefresh,
+    isListReady,
+    isSubmittingBatch,
+  ]);
 
   const handleSubmitSingle = useCallback(
     async (row: KbttDeclarationListItem) => {
@@ -1430,8 +1492,32 @@ export function KbttDeclarationsPage({
           {submissionIssues.map((issue, index) => <li key={index} className="break-words">{issue}</li>)}
         </ul>
       )}
+      {isConnected && isAutoSubmitOff && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950"
+        >
+          <p className="font-bold">Chế độ gửi BCA thủ công đang bật (Tự động gửi BCA đang tắt)</p>
+          <p className="mt-0.5 text-xs text-amber-900 text-pretty">
+            Tích chọn khách trong danh sách bên dưới và bấm <strong>Gửi BCA</strong> để khai báo. Cơ sở chịu trách nhiệm pháp lý đối với hồ sơ chưa chủ động gửi.
+          </p>
+        </div>
+      )}
       {canManage && unsubmittedCount > 0 && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-semibold text-slate-800 tabular-nums">
+              Đã chọn {effectiveSelectedIds.length} / {unsubmittedCount} hồ sơ chưa gửi
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllRows}
+              disabled={!isListReady || isSubmittingBatch}
+              className="min-h-9 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              {allSelectableChecked ? "Bỏ chọn tất cả" : `Chọn tất cả (${unsubmittedCount})`}
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => void handleSubmitAll()}
@@ -1440,7 +1526,11 @@ export function KbttDeclarationsPage({
             className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-900 px-4 py-2 text-base font-semibold text-white hover:bg-emerald-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-40"
           >
             <CloudUploadIcon className="h-4 w-4" />
-            {isSubmittingBatch ? "Đang gửi…" : `Gửi BCA (${unsubmittedCount})`}
+            {isSubmittingBatch
+              ? "Đang gửi…"
+              : effectiveSelectedIds.length > 0
+                ? `Gửi BCA đã chọn (${effectiveSelectedIds.length})`
+                : `Gửi BCA (${unsubmittedCount})`}
           </button>
         </div>
       )}
@@ -1478,6 +1568,21 @@ export function KbttDeclarationsPage({
           <table className="w-full border-collapse text-left">
             <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs">
               <tr className="border-b border-slate-200 text-sm font-semibold text-slate-700">
+                {canManage ? (
+                  <th scope="col" className="w-12 px-2 py-3 text-center sm:px-3">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả hồ sơ đủ điều kiện gửi BCA"
+                      checked={allSelectableChecked}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someSelectableChecked;
+                      }}
+                      disabled={selectableRows.length === 0 || isSubmittingBatch}
+                      onChange={toggleSelectAllRows}
+                      className="h-4 w-4 cursor-pointer rounded border-slate-300 text-emerald-900 focus:ring-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    />
+                  </th>
+                ) : null}
                 <th scope="col" className="px-2 py-3 sm:px-3">Khách</th>
                 <th
                   scope="col"
@@ -1497,12 +1602,25 @@ export function KbttDeclarationsPage({
               {filteredRows.map((row) => {
                 const statusInfo = getDeclarationStatus(row);
                 const isSelectable = canManage && isListReady && canSelectKbttDeclaration(row);
+                const isRowChecked = effectiveSelectedSet.has(row.occupantId);
 
                 return (
                   <tr
                     key={row.occupantId}
-                    className="align-middle hover:bg-slate-50/80"
+                    className={`align-middle transition-colors ${isRowChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50/80"}`}
                   >
+                    {canManage ? (
+                      <td className="px-2 py-2 text-center sm:px-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn gửi BCA cho ${row.fullName}`}
+                          checked={isRowChecked}
+                          disabled={!isSelectable || isSubmittingBatch}
+                          onChange={() => toggleSelectRow(row.occupantId)}
+                          className="h-4 w-4 cursor-pointer rounded border-slate-300 text-emerald-900 focus:ring-emerald-800 disabled:cursor-not-allowed disabled:opacity-35"
+                        />
+                      </td>
+                    ) : null}
                     <td className="px-2 py-2 sm:px-3">
                       <button
                         type="button"

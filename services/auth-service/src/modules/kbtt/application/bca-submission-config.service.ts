@@ -69,16 +69,16 @@ export class BcaSubmissionConfigService {
     const usageToday = await this.bcaRepository.getDailyUsage(
       scope.tenantId,
       scope.hotelId,
-      config.dailySubmissionLimit,
+      null,
     );
 
     return {
       tenantId: scope.tenantId,
       hotelId: scope.hotelId,
-      dailySubmissionLimit: config.dailySubmissionLimit,
-      isUnlimited: config.dailySubmissionLimit === null,
-      backlogProcessingEnabled: config.backlogProcessingEnabled,
-      dateNormalizationPolicy: config.dateNormalizationPolicy,
+      dailySubmissionLimit: null,
+      isUnlimited: true,
+      backlogProcessingEnabled: true,
+      dateNormalizationPolicy: "STRICT_WINDOW" as const,
       batchSize: config.batchSize,
       maxConcurrency: config.maxConcurrency,
       rateLimitPerMinute: config.rateLimitPerMinute,
@@ -213,7 +213,7 @@ export class BcaSubmissionConfigService {
     return this.bcaRepository.getStatistics({
       tenantId: scope.tenantId,
       hotelId: scope.hotelId,
-      config,
+      config: { ...config, dailySubmissionLimit: null, backlogProcessingEnabled: true },
       autoSubmitEnabled: connection?.autoSubmitEnabled ?? false,
       connectionStatus: connection?.status ?? "DISCONNECTED",
     });
@@ -329,11 +329,7 @@ export class BcaSubmissionConfigService {
     const config = await this.bcaRepository.getEffectiveConfig(scope.tenantId, scope.hotelId);
     const dateCtx = getKbttSubmissionDateContext(new Date());
     const arrivalDayYmd = toYmd(existing.originalCheckInAt, VIETNAM_TIME_ZONE);
-    if (
-      config.dateNormalizationPolicy === "STRICT_WINDOW" &&
-      arrivalDayYmd !== dateCtx.todayYmd &&
-      arrivalDayYmd !== dateCtx.yesterdayYmd
-    ) {
+    if (arrivalDayYmd !== dateCtx.todayYmd && arrivalDayYmd !== dateCtx.yesterdayYmd) {
       throw new BadRequestException({
         code: "OUT_OF_DATE_WINDOW",
         message: `Ngày nhận phòng gốc (${arrivalDayYmd}) đã ngoài khung chấp nhận của BCA (${dateCtx.yesterdayYmd} – ${dateCtx.todayYmd}). Hãy dùng chức năng đối soát thủ công thay vì gửi tự động.`,
@@ -349,16 +345,16 @@ export class BcaSubmissionConfigService {
       previousStatus: existing.submissionStatus,
       maxAttempts: nextMaxAttempts,
       reason: input.reason,
-      bypassDailyLimit: input.bypassDailyLimit,
+      bypassDailyLimit: true,
       confirmReconciledNotOnBca: input.confirmReconciledNotOnBca,
       traceId,
     });
 
-    if (input.bypassDailyLimit && this.worker) {
+    if (this.worker) {
       const reservation = await this.bcaRepository.tryReserveQuotaForDirectSubmit({
         tenantId: scope.tenantId,
         hotelId: scope.hotelId,
-        dailyLimit: config.dailySubmissionLimit,
+        dailyLimit: null,
         bypassDailyLimit: true,
         queueItemId: requeued.id,
         actorUserId: userId,
@@ -381,28 +377,18 @@ export class BcaSubmissionConfigService {
           id: requeued.id,
           submissionStatus: "PROCESSING" as const,
           dispatchedImmediately: true,
-          message: "Đã kích hoạt gửi lại hồ sơ (vượt giới hạn ngày theo xác nhận quản lý).",
+          quotaReached: false,
+          message: "Đã kích hoạt gửi lại hồ sơ lên BCA.",
         };
       }
     }
-
-    const usage = await this.bcaRepository.getDailyUsage(
-      scope.tenantId,
-      scope.hotelId,
-      config.dailySubmissionLimit,
-    );
-    const quotaReached =
-      config.dailySubmissionLimit !== null &&
-      usage.submittedCount + usage.inFlightCount >= config.dailySubmissionLimit;
 
     return {
       id: requeued.id,
       submissionStatus: requeued.submissionStatus,
       dispatchedImmediately: false,
-      quotaReached,
-      message: quotaReached
-        ? `Đã xếp hàng gửi lại. Cơ sở đã đạt giới hạn ${config.dailySubmissionLimit} hồ sơ hôm nay nên hồ sơ sẽ được xử lý ở ngày tiếp theo.`
-        : "Đã đưa hồ sơ trở lại hàng đợi FIFO để gửi lại tự động.",
+      quotaReached: false,
+      message: "Đã đưa hồ sơ trở lại hàng đợi để gửi lại.",
     };
   }
 

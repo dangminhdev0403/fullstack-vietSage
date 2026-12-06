@@ -4,7 +4,7 @@ import { HotelAccessService, HotelStayOccupantsReadService } from "../../propert
 import { KbttRepository } from "../infrastructure/kbtt.repository";
 import { KbttProviderReadClient, KbttProviderReadError } from "../infrastructure/kbtt-provider-read.client";
 import { KbttService } from "./kbtt.service";
-import { composeKbttDraft } from "../domain/kbtt-draft-profile";
+import { composeKbttDraft, inferKbttCitizenshipKind } from "../domain/kbtt-draft-profile";
 import { reconcileGuests, reconciliationArrivalDay, type LocalReconciliationGuest, type ProviderReconciliationGuest, type ReconciliationKind } from "../domain/kbtt-reconciliation";
 import { type KbttReconciliationResponse, type ReconciliationSource } from "../domain/schemas/kbtt-reconciliation.schema";
 import type { KbttSession } from "../domain/schemas/kbtt.schema";
@@ -72,9 +72,8 @@ export class KbttReconciliationService implements OnModuleDestroy {
         connection?.csltId && declaration.submittedCsltId === connection.csltId &&
         Array.isArray(declaration.submittedPayloadJson)
         ? object(declaration.submittedPayloadJson[0]) : null;
-      const nationality = row.nationality?.trim().toUpperCase();
-      const kind = declaration?.declarationKind ?? row.citizenshipKind ?? (nationality === "VNM" ? "VIETNAMESE" : null);
-      const draft = kind ? composeKbttDraft(kind, object(declaration?.draftPayloadJson) ?? {}, row) : {};
+      const kind = inferKbttCitizenshipKind(row, declaration?.declarationKind);
+      const draft = composeKbttDraft(kind, object(declaration?.draftPayloadJson) ?? {}, row);
       const allowed = kind === "FOREIGN" ? kbttForeignDraftDataSchema.shape : kbttVietnameseDraftDataSchema.shape;
       const draftPayload: Record<string, unknown> = {};
       for (const [key, schema] of Object.entries(allowed)) {
@@ -96,13 +95,16 @@ export class KbttReconciliationService implements OnModuleDestroy {
     });
     const today = toYmd(new Date(), VIETNAM_TIME_ZONE);
     const yesterday = addDaysYmd(today, -1);
+    const todayDate = Temporal.PlainDate.from(today);
+    const monthStart = todayDate.with({ day: 1 }).toString();
+    const monthEnd = todayDate.with({ day: todayDate.daysInMonth }).toString();
     const minWindowDay = addDaysYmd(today, -(MAX_HISTORY_WINDOW_DAYS - 1));
     const arrivalDays = local
       .map((row) => reconciliationArrivalDay(row.submittedArrivalAt ?? row.checkedInAt))
-      .filter((day): day is string => Boolean(day));
-    const historyDays = [...new Set(arrivalDays.filter((day) => day >= minWindowDay && day <= today))].sort();
-    const earliestWindowDay = historyDays[0] ?? today;
-    const range = { dateFrom: earliestWindowDay, dateTo: today };
+      .filter((day): day is string => Boolean(day) && day >= minWindowDay && day <= today)
+      .sort();
+    const earliestWindowDay = arrivalDays[0] && arrivalDays[0] < monthStart ? arrivalDays[0] : monthStart;
+    const range = { dateFrom: earliestWindowDay, dateTo: monthEnd };
     const viewKey = JSON.stringify([hotelId, connection?.csltId, connection?.ciphertext, restrictedRooms?.slice().sort() ?? null]);
     const unavailable = (state: "NOT_CONNECTED" | "NEEDS_LOGIN", message: string): KbttReconciliationResponse => ({
       items: reconcileGuests(local, [], new Set(), connection?.csltId ?? ""), checkedAt: null, range,
@@ -119,11 +121,11 @@ export class KbttReconciliationService implements OnModuleDestroy {
     });
     const session = this.sessions.getCachedReadSession(hotelId, connection);
     if (!session) return this.retainView(viewKey, unavailable("NEEDS_LOGIN", "Phiên BCA chưa sẵn sàng. Kiểm tra kết nối BCA để cập nhật phiên trước khi đối soát."));
-    const snapshot = await this.readBoth(hotelId, session, force, undefined, historyDays);
+    const snapshot = await this.readBoth(hotelId, session, force, undefined, range);
     if (KINDS.some((kind) => snapshot[kind].recoverSession)) {
       this.lastKnown.delete(viewKey);
       await this.sessions.recoverReadSession(hotelId, session, async (signal, retrySession = session) => {
-        const next = await this.readBoth(hotelId, retrySession, true, signal, historyDays);
+        const next = await this.readBoth(hotelId, retrySession, true, signal, range);
         if (KINDS.some((kind) => next[kind].source.state === "NEEDS_LOGIN")) {
           await this.sessions.disconnectFailedSession(hotelId, retrySession);
           return false;
@@ -196,14 +198,16 @@ export class KbttReconciliationService implements OnModuleDestroy {
     session: KbttSession,
     force: boolean,
     parent?: AbortSignal,
-    historyDays?: string[],
+    historyRange?: { dateFrom: string; dateTo: string },
   ): Promise<RemoteSnapshot> {
     const now = Date.now();
     for (const [key, cached] of this.snapshots) if (cached.expiresAt <= now) this.snapshots.delete(key);
-    const normalizedDays = historyDays?.length
-      ? [...new Set(historyDays)].sort()
-      : [toYmd(new Date(), VIETNAM_TIME_ZONE)];
-    const key = JSON.stringify([hotelId, session.CsltId, normalizedDays]);
+    const todayDate = Temporal.PlainDate.from(toYmd(new Date(), VIETNAM_TIME_ZONE));
+    const range = historyRange ?? {
+      dateFrom: todayDate.with({ day: 1 }).toString(),
+      dateTo: todayDate.with({ day: todayDate.daysInMonth }).toString(),
+    };
+    const key = JSON.stringify([hotelId, session.CsltId, range.dateFrom, range.dateTo]);
     const running = this.pending.get(key);
     if (running?.session === session) return running.value;
     const cached = this.snapshots.get(key);
@@ -220,7 +224,7 @@ export class KbttReconciliationService implements OnModuleDestroy {
       signal.addEventListener("abort", onAbort, { once: true });
     });
     // The deadline must settle the service even if a transport ignores AbortSignal.
-    const value = Promise.allSettled(KINDS.map((kind) => Promise.race([this.readKind(kind, session, signal, normalizedDays), deadline]))).then((results) => {
+    const value = Promise.allSettled(KINDS.map((kind) => Promise.race([this.readKind(kind, session, signal, range), deadline]))).then((results) => {
       const reads = results.map((result) =>
         result.status === "fulfilled"
           ? result.value
@@ -249,25 +253,16 @@ export class KbttReconciliationService implements OnModuleDestroy {
     kind: ReconciliationKind,
     session: KbttSession,
     signal: AbortSignal,
-    historyDays: string[],
+    historyRange: { dateFrom: string; dateTo: string },
   ): Promise<KindRead> {
-    const readHistoryByDays = async (): Promise<unknown[]> => {
-      const rows: unknown[] = [];
-      for (const day of historyDays) {
-        signal.throwIfAborted();
-        const dayRows = await this.provider.readAllHistory(
-          kind,
-          session.AccessToken,
-          { dateFrom: day, dateTo: day },
-          signal,
-        );
-        rows.push(...dayRows);
-      }
-      return rows;
-    };
     const responses = await Promise.allSettled([
       this.provider.readAllResidents(kind, session.AccessToken, signal),
-      readHistoryByDays(),
+      this.provider.readAllHistory(
+        kind,
+        session.AccessToken,
+        { dateFrom: historyRange.dateFrom, dateTo: historyRange.dateTo },
+        signal,
+      ),
     ]);
     const guests = new Map<string, ProviderReconciliationGuest>();
     let issue: ReconciliationSource | null = null;
@@ -291,10 +286,16 @@ export class KbttReconciliationService implements OnModuleDestroy {
         } catch (error) { issue ??= this.failure(error, session); }
       }
     }
+    const coveredHistoryDays = new Set<string>();
+    if (!issue) {
+      for (let day = historyRange.dateFrom; day <= historyRange.dateTo; day = addDaysYmd(day, 1)) {
+        coveredHistoryDays.add(day);
+      }
+    }
     return {
       guests: [...guests.values()],
       source: issue ?? { state: "COMPLETE", checkedAt: new Date().toISOString(), error: null },
-      coveredHistoryDays: issue ? new Set<string>() : new Set(historyDays),
+      coveredHistoryDays,
       recoverSession,
     };
   }

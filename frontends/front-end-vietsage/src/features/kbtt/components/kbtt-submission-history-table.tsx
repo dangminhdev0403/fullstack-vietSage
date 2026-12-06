@@ -25,7 +25,6 @@ const STATUS_FILTERS: Array<{ value: BcaSubmissionQueueStatus | "ALL"; label: st
   { value: "SUCCESS", label: "Thành công" },
   { value: "MANUAL_REVIEW", label: "Cần đối soát" },
   { value: "FAILED", label: "Thất bại" },
-  { value: "SKIPPED_EXEMPT", label: "Miễn khai báo" },
 ];
 
 type Props = {

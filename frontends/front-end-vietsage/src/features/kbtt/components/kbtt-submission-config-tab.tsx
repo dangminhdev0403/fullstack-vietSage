@@ -1,14 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import Link from "next/link";
+import { useState } from "react";
+import { useKbttAutoSubmitEnabled } from "../hooks/use-kbtt-auto-submit-enabled";
 import { useKbttSubmissionConfig } from "../hooks/use-kbtt-submission-config";
-import type {
-  BcaDateNormalizationPolicy,
-  BcaSubmissionQueueStatus,
-} from "../types/bca-submission-contract";
+import type { BcaSubmissionQueueStatus } from "../types/bca-submission-contract";
+import { KbttAutoSubmitSwitch } from "./kbtt-auto-submit-switch";
 import { errorText, formatDateTime } from "./kbtt-connection-format";
-import { KbttCccdExceptionsSection } from "./kbtt-cccd-exceptions-section";
 import { KbttSubmissionHistoryTable } from "./kbtt-submission-history-table";
 
 type Props = {
@@ -18,133 +16,25 @@ type Props = {
 };
 
 export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Props) {
-  const { config, statistics, saving, updateConfig } = useKbttSubmissionConfig(hotelId);
+  const { config, statistics } = useKbttSubmissionConfig(hotelId);
+  const { enabled: autoSubmitQuery } = useKbttAutoSubmitEnabled(hotelId);
   const cfg = config.data;
   const stats = statistics.data;
-
-  type ConfigDraft = {
-    limitMode: "unlimited" | "limited";
-    dailyLimitText: string;
-    backlogEnabled: boolean;
-    datePolicy: BcaDateNormalizationPolicy;
-    batchSizeText: string;
-    rateLimitText: string;
-    maxRetryText: string;
-    retryBaseText: string;
-  };
-  const [draft, setDraft] = useState<ConfigDraft | null>(null);
 
   const [historyStatus, setHistoryStatus] = useState<BcaSubmissionQueueStatus | "ALL">("ALL");
   const [historyExpiredOnly, setHistoryExpiredOnly] = useState(false);
 
-  const formState: ConfigDraft = draft ?? {
-    limitMode: cfg?.dailySubmissionLimit === null || cfg?.dailySubmissionLimit === undefined ? "unlimited" : "limited",
-    dailyLimitText: cfg?.dailySubmissionLimit != null ? String(cfg.dailySubmissionLimit) : "50",
-    backlogEnabled: cfg?.backlogProcessingEnabled ?? true,
-    datePolicy: cfg?.dateNormalizationPolicy ?? "STRICT_WINDOW",
-    batchSizeText: String(cfg?.batchSize ?? 50),
-    rateLimitText: String(cfg?.rateLimitPerMinute ?? 30),
-    maxRetryText: String(cfg?.maxRetryAttempts ?? 5),
-    retryBaseText: String(cfg?.retryBaseDelaySeconds ?? 60),
-  };
-  const updateDraft = (patch: Partial<ConfigDraft>) => {
-    setDraft((prev) => ({ ...(prev ?? formState), ...patch }));
-  };
-  const {
-    limitMode,
-    dailyLimitText,
-    backlogEnabled,
-    datePolicy,
-    batchSizeText,
-    rateLimitText,
-    maxRetryText,
-    retryBaseText,
-  } = formState;
-
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canManage || saving) return;
-
-    let dailySubmissionLimit: number | null = null;
-    if (limitMode === "limited") {
-      const parsedLimit = Number(dailyLimitText.trim());
-      if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 100_000) {
-        await showErrorAlert(
-          "Giới hạn ngày chưa hợp lệ",
-          "Vui lòng nhập số nguyên dương từ 1 đến 100.000 hồ sơ mỗi ngày.",
-        );
-        return;
-      }
-      dailySubmissionLimit = parsedLimit;
-    }
-
-    const batchSize = Number(batchSizeText);
-    const rateLimitPerMinute = Number(rateLimitText);
-    const maxRetryAttempts = Number(maxRetryText);
-    const retryBaseDelaySeconds = Number(retryBaseText);
-
-    if (
-      !Number.isInteger(batchSize) ||
-      batchSize < 1 ||
-      batchSize > 200 ||
-      !Number.isInteger(rateLimitPerMinute) ||
-      rateLimitPerMinute < 1 ||
-      rateLimitPerMinute > 120 ||
-      !Number.isInteger(maxRetryAttempts) ||
-      maxRetryAttempts < 1 ||
-      maxRetryAttempts > 10 ||
-      !Number.isInteger(retryBaseDelaySeconds) ||
-      retryBaseDelaySeconds < 5 ||
-      retryBaseDelaySeconds > 3600
-    ) {
-      await showErrorAlert(
-        "Thông số nâng cao chưa hợp lệ",
-        "Kiểm tra lại kích thước lô (1–200), tốc độ gửi (1–120/phút), số lần thử (1–10) và thời gian chờ cơ bản (5–3600 giây).",
-      );
-      return;
-    }
-
-    const confirm = await showConfirmDialog({
-      title: "Lưu cấu hình gửi BCA?",
-      text:
-        dailySubmissionLimit === null
-          ? "Áp dụng chế độ gửi không giới hạn số hồ sơ mỗi ngày cho cơ sở này?"
-          : `Áp dụng giới hạn tối đa ${dailySubmissionLimit} hồ sơ/ngày. Các hồ sơ vượt mức sẽ được giữ trong hàng đợi FIFO cho ngày tiếp theo.`,
-      confirmText: "Lưu cấu hình",
-      cancelText: "Hủy bỏ",
-      reverseButtons: false,
-    });
-    if (!confirm.isConfirmed) return;
-
-    try {
-      await updateConfig({
-        dailySubmissionLimit,
-        backlogProcessingEnabled: backlogEnabled,
-        dateNormalizationPolicy: datePolicy,
-        batchSize,
-        rateLimitPerMinute,
-        maxRetryAttempts,
-        retryBaseDelaySeconds,
-      });
-      setDraft(null);
-      await showSuccessAlert("Cấu hình gửi BCA", "Đã lưu cấu hình gửi BCA cho cơ sở.");
-    } catch (error) {
-      await showErrorAlert("Không thể lưu cấu hình", errorText(error));
-    }
-  }
+  const isAutoSubmitEnabled =
+    autoSubmitQuery.data?.autoSubmitEnabled ??
+    stats?.autoSubmitEnabled ??
+    cfg?.autoSubmitEnabled ??
+    false;
 
   const usedToday = stats?.usedToday ?? cfg?.usageToday.submittedCount ?? 0;
   const inFlightToday = stats?.inFlightToday ?? cfg?.usageToday.inFlightCount ?? 0;
-  const activeLimit = stats?.dailyLimit ?? cfg?.dailySubmissionLimit ?? null;
-  const usagePercent =
-    activeLimit && activeLimit > 0
-      ? Math.min(100, Math.round(((usedToday + inFlightToday) / activeLimit) * 100))
-      : 0;
   const warningTotal = (stats?.failedCount ?? 0) + (stats?.manualReviewCount ?? 0);
   const expiredCount = stats?.expiredWindowCount ?? 0;
-  const autoActive = Boolean(
-    isConnected && (stats?.autoSubmitEnabled ?? cfg?.autoSubmitEnabled) && (stats?.backlogProcessingEnabled ?? cfg?.backlogProcessingEnabled),
-  );
+  const autoActive = Boolean(isConnected && isAutoSubmitEnabled);
 
   return (
     <div className="space-y-5">
@@ -165,35 +55,114 @@ export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Pro
         </div>
       ) : (
         <>
-          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="min-w-0">
+                <h2 className="text-balance text-base font-bold text-slate-900">
+                  Chế độ gửi khai báo lưu trú BCA
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 text-pretty">
+                  Cơ sở chủ động lựa chọn gửi tự động hoặc chọn từng khách để gửi thủ công theo quy định lưu trú.
+                </p>
+              </div>
+              <KbttAutoSubmitSwitch
+                hotelId={hotelId}
+                canManage={canManage}
+                isConnected={isConnected}
+              />
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              <div
+                className={`rounded-xl border p-4 transition-colors ${
+                  isAutoSubmitEnabled
+                    ? "border-emerald-300 bg-emerald-50/70"
+                    : "border-slate-200 bg-slate-50/50"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-balance text-sm font-bold text-slate-900">
+                    Khi BẬT tự động gửi BCA
+                  </h3>
+                  <span
+                    className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                      isAutoSubmitEnabled
+                        ? "border-emerald-300 bg-emerald-100 text-emerald-900"
+                        : "border-slate-200 bg-white text-slate-600"
+                    }`}
+                  >
+                    {isAutoSubmitEnabled ? "Đang áp dụng" : "Khuyến nghị"}
+                  </span>
+                </div>
+                <ul className="mt-2.5 space-y-1.5 text-xs text-slate-700 text-pretty">
+                  <li>• Gửi ngay lên cổng BCA ngay khi lễ tân hoàn tất check-in.</li>
+                  <li>• Tự động quét bổ sung lúc 12:00 và 21:00 (giờ Việt Nam) và gửi bù mỗi 10 phút khi BCA gián đoạn.</li>
+                  <li>• Tự động chuẩn hóa định dạng ngày đi dự kiến, thời hạn tạm trú và mã quốc tịch hợp lệ (trong khung hôm qua – hôm nay).</li>
+                </ul>
+              </div>
+
+              <div
+                className={`rounded-xl border p-4 transition-colors ${
+                  !isAutoSubmitEnabled
+                    ? "border-amber-300 bg-amber-50/80"
+                    : "border-slate-200 bg-slate-50/50"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-balance text-sm font-bold text-slate-900">
+                    Khi TẮT tự động gửi BCA (Gửi thủ công)
+                  </h3>
+                  <span
+                    className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                      !isAutoSubmitEnabled
+                        ? "border-amber-300 bg-amber-100 text-amber-950"
+                        : "border-slate-200 bg-white text-slate-600"
+                    }`}
+                  >
+                    {!isAutoSubmitEnabled ? "Đang áp dụng" : "Chủ động chọn gửi"}
+                  </span>
+                </div>
+                <ul className="mt-2.5 space-y-1.5 text-xs text-slate-700 text-pretty">
+                  <li>• Hệ thống chỉ lưu sẵn hồ sơ hợp lệ sau check-in, không tự động gửi lên cổng BCA.</li>
+                  <li>• Nhân sự tích chọn khách trong màn hình <strong>Khách đang lưu trú</strong> và bấm <strong>Gửi BCA</strong>.</li>
+                  <li>• Cơ sở tự chịu trách nhiệm pháp lý đối với các lượt lưu trú không được chủ động gửi khai báo.</li>
+                </ul>
+              </div>
+            </div>
+
+            {!isAutoSubmitEnabled ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-950"
+                role="status"
+              >
+                <p className="text-xs font-medium text-amber-900 text-pretty">
+                  Tự động gửi BCA đang tắt. Mở danh sách khách đang lưu trú để tích chọn và bấm Gửi BCA thủ công.
+                </p>
+                <Link
+                  href={`/hotels/${encodeURIComponent(hotelId)}/front-desk?tab=in-house`}
+                  className="inline-flex min-h-10 items-center whitespace-nowrap rounded-xl bg-[#0f6756] px-4 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-[#0c5245]"
+                >
+                  Mở Khách đang lưu trú
+                </Link>
+              </div>
+            ) : null}
+          </section>
+
+          <dl className="grid gap-3 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
               <dt className="text-xs font-semibold text-slate-600">
                 Đã gửi hôm nay ({stats?.dayYmd ?? cfg?.usageToday.dayYmd})
               </dt>
-              <dd className="mt-1.5 flex items-baseline gap-1.5 text-xl font-bold text-slate-900 tabular-nums">
-                <span>{usedToday}</span>
-                <span className="text-sm font-medium text-slate-500">
-                  / {activeLimit === null ? "Không giới hạn" : activeLimit}
-                </span>
+              <dd className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
+                {usedToday}
               </dd>
-              {activeLimit !== null ? (
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      stats?.quotaReached ? "bg-amber-500" : "bg-[#0f6756]"
-                    }`}
-                    style={{ width: `${usagePercent}%` }}
-                  />
-                </div>
-              ) : (
-                <p className="mt-1.5 text-xs text-slate-500">
-                  {inFlightToday > 0 ? `${inFlightToday} đang gửi` : "Theo múi giờ Việt Nam (UTC+7)"}
-                </p>
-              )}
+              <p className="mt-1.5 text-xs text-slate-500">
+                {inFlightToday > 0 ? `${inFlightToday} đang gửi · ` : ""}Theo múi giờ Việt Nam (UTC+7)
+              </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <dt className="text-xs font-semibold text-slate-600">Hàng đợi tồn đọng (FIFO)</dt>
+              <dt className="text-xs font-semibold text-slate-600">Đang chờ gửi bù</dt>
               <dd className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
                 {stats?.backlogCount ?? 0}
               </dd>
@@ -203,22 +172,8 @@ export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Pro
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <dt className="text-xs font-semibold text-slate-600">Lỗi &amp; cần đối soát</dt>
-              <dd
-                className={`mt-1.5 text-xl font-bold tabular-nums ${
-                  warningTotal > 0 ? "text-rose-700" : "text-slate-900"
-                }`}
-              >
-                {warningTotal}
-              </dd>
-              <p className="mt-1.5 text-xs text-slate-500">
-                {expiredCount > 0 ? `${expiredCount} ngoài khung ngày BCA` : "Không có hồ sơ quá hạn"}
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <dt className="text-xs font-semibold text-slate-600">Xử lý tự động</dt>
-              <dd className="mt-1.5">
+              <dt className="text-xs font-semibold text-slate-600">Trạng thái luồng gửi</dt>
+              <dd className="mt-1.5 flex flex-wrap items-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${
                     autoActive
@@ -231,7 +186,11 @@ export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Pro
                       autoActive ? "bg-emerald-500" : "bg-amber-500"
                     }`}
                   />
-                  {autoActive ? "Đang hoạt động" : !isConnected ? "Chờ kết nối BCA" : "Đang tạm dừng"}
+                  {autoActive
+                    ? "Tự động đang bật"
+                    : !isConnected
+                      ? "Chờ kết nối BCA"
+                      : "Gửi thủ công"}
                 </span>
               </dd>
               <p className="mt-1.5 text-xs text-slate-500">
@@ -239,7 +198,9 @@ export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Pro
                   ? `Thử lại: ${formatDateTime(stats.nextRetryAt)}`
                   : stats?.lastSubmittedAt
                     ? `Gần nhất: ${formatDateTime(stats.lastSubmittedAt)}`
-                    : "Chưa có lượt gửi từ hàng đợi"}
+                    : warningTotal > 0
+                      ? `${warningTotal} hồ sơ cần kiểm tra`
+                      : "Không có hồ sơ quá hạn"}
               </p>
             </div>
           </dl>
@@ -289,214 +250,15 @@ export function KbttSubmissionConfigTab({ hotelId, canManage, isConnected }: Pro
             </div>
           ) : null}
 
-          <form
-            onSubmit={(e) => void handleSave(e)}
-            className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-balance text-base font-bold text-slate-900">
-                  Hạn mức gửi theo ngày &amp; xử lý tồn đọng
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-600 text-pretty">
-                  Áp dụng cho khai báo nhận phòng ban đầu; cập nhật gia hạn và trả phòng luôn được ưu tiên đồng bộ.
-                </p>
-              </div>
-              {cfg?.updatedAt ? (
-                <span className="whitespace-nowrap text-xs text-slate-500">
-                  Cập nhật: {formatDateTime(cfg.updatedAt)}
-                </span>
-              ) : null}
-            </div>
-
-            <fieldset disabled={!canManage || saving} className="space-y-5">
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-3">
-                  <span className="block text-sm font-semibold text-slate-800">
-                    Giới hạn hồ sơ gửi mỗi ngày
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => updateDraft({ limitMode: "unlimited" })}
-                      className={`min-h-11 whitespace-nowrap rounded-xl border px-4 text-sm font-semibold transition-colors ${
-                        limitMode === "unlimited"
-                          ? "border-[#0f6756] bg-emerald-50 text-[#0f6756]"
-                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      Không giới hạn (mặc định)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updateDraft({ limitMode: "limited" })}
-                      className={`min-h-11 whitespace-nowrap rounded-xl border px-4 text-sm font-semibold transition-colors ${
-                        limitMode === "limited"
-                          ? "border-[#0f6756] bg-emerald-50 text-[#0f6756]"
-                          : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      Giới hạn số lượng/ngày
-                    </button>
-                  </div>
-                  {limitMode === "limited" ? (
-                    <div className="max-w-xs">
-                      <label
-                        htmlFor="bca-daily-limit"
-                        className="mb-1 block text-xs font-semibold text-slate-600"
-                      >
-                        Số hồ sơ tối đa mỗi ngày (00:00 – 23:59 UTC+7)
-                      </label>
-                      <input
-                        id="bca-daily-limit"
-                        type="number"
-                        min={1}
-                        max={100000}
-                        step={1}
-                        value={dailyLimitText}
-                        onChange={(e) => updateDraft({ dailyLimitText: e.target.value })}
-                        className="min-h-11 w-full rounded-xl border border-slate-200 px-3.5 text-base font-semibold text-slate-900 tabular-nums focus:border-[#0f6756] focus:outline-none focus:ring-1 focus:ring-[#0f6756]"
-                      />
-                    </div>
-                  ) : null}
-                </div>
-
-                <div className="space-y-3">
-                  <label
-                    htmlFor="bca-date-policy"
-                    className="block text-sm font-semibold text-slate-800"
-                  >
-                    Chính sách kiểm tra khung ngày BCA
-                  </label>
-                  <select
-                    id="bca-date-policy"
-                    value={datePolicy}
-                    onChange={(e) => updateDraft({ datePolicy: e.target.value as BcaDateNormalizationPolicy })}
-                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 focus:border-[#0f6756] focus:outline-none focus:ring-1 focus:ring-[#0f6756]"
-                  >
-                    <option value="STRICT_WINDOW">
-                      Nghiêm ngặt — giữ nguyên ngày gốc, cảnh báo khi ngoài khung [hôm qua, hôm nay]
-                    </option>
-                    <option value="CLAMP_OUTBOUND_TO_WINDOW">
-                      Chuẩn hóa bản tin gửi đi về hôm qua (giữ nguyên ngày lưu trú gốc)
-                    </option>
-                  </select>
-                  <p className="text-xs text-slate-500 text-pretty">
-                    Thời gian nhận/trả phòng thực tế của khách luôn bất biến trong hệ thống.
-                  </p>
-                </div>
-              </div>
-
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-sm text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={backlogEnabled}
-                  onChange={(e) => updateDraft({ backlogEnabled: e.target.checked })}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0f6756]"
-                />
-                <span>
-                  <strong className="font-semibold text-slate-900">
-                    Tự động xử lý hàng đợi tồn đọng (FIFO)
-                  </strong>
-                  <span className="mt-0.5 block text-xs text-slate-600 text-pretty">
-                    Ưu tiên gửi các hồ sơ hợp lệ cũ nhất trước và tự động thử lại lỗi tạm thời theo độ trễ tăng dần.
-                  </span>
-                </span>
-              </label>
-
-              <details className="rounded-xl border border-slate-200 px-4 py-3">
-                <summary className="cursor-pointer text-sm font-semibold text-slate-700 hover:text-slate-900">
-                  Thông số nâng cao của tiến trình gửi
-                </summary>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <div>
-                    <label htmlFor="bca-batch-size" className="mb-1 block text-xs font-medium text-slate-600">
-                      Kích thước lô (1–200)
-                    </label>
-                    <input
-                      id="bca-batch-size"
-                      type="number"
-                      min={1}
-                      max={200}
-                      value={batchSizeText}
-                      onChange={(e) => updateDraft({ batchSizeText: e.target.value })}
-                      className="min-h-10 w-full rounded-xl border border-slate-200 px-3 text-sm tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bca-rate-limit" className="mb-1 block text-xs font-medium text-slate-600">
-                      Tốc độ tối đa / phút (1–120)
-                    </label>
-                    <input
-                      id="bca-rate-limit"
-                      type="number"
-                      min={1}
-                      max={120}
-                      value={rateLimitText}
-                      onChange={(e) => updateDraft({ rateLimitText: e.target.value })}
-                      className="min-h-10 w-full rounded-xl border border-slate-200 px-3 text-sm tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bca-max-retry" className="mb-1 block text-xs font-medium text-slate-600">
-                      Số lần thử lại (1–10)
-                    </label>
-                    <input
-                      id="bca-max-retry"
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={maxRetryText}
-                      onChange={(e) => updateDraft({ maxRetryText: e.target.value })}
-                      className="min-h-10 w-full rounded-xl border border-slate-200 px-3 text-sm tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="bca-retry-base" className="mb-1 block text-xs font-medium text-slate-600">
-                      Chờ cơ bản (5–3600 giây)
-                    </label>
-                    <input
-                      id="bca-retry-base"
-                      type="number"
-                      min={5}
-                      max={3600}
-                      value={retryBaseText}
-                      onChange={(e) => updateDraft({ retryBaseText: e.target.value })}
-                      className="min-h-10 w-full rounded-xl border border-slate-200 px-3 text-sm tabular-nums"
-                    />
-                  </div>
-                </div>
-              </details>
-
-              {canManage ? (
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="min-h-11 whitespace-nowrap rounded-xl bg-[#0f6756] px-5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-[#0c5245] disabled:opacity-50"
-                  >
-                    {saving ? "Đang lưu…" : "Lưu cấu hình"}
-                  </button>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500">
-                  Liên hệ chủ cơ sở để thay đổi cấu hình gửi BCA.
-                </p>
-              )}
-            </fieldset>
-          </form>
-
           <KbttSubmissionHistoryTable
             hotelId={hotelId}
             canManage={canManage}
-            quotaReached={Boolean(stats?.quotaReached)}
+            quotaReached={false}
             statusFilter={historyStatus}
             expiredOnly={historyExpiredOnly}
             onStatusFilterChange={setHistoryStatus}
             onExpiredOnlyChange={setHistoryExpiredOnly}
           />
-
-          <KbttCccdExceptionsSection hotelId={hotelId} canManage={canManage} />
         </>
       )}
     </div>

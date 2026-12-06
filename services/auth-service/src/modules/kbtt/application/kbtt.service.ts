@@ -39,6 +39,7 @@ import {
   KBTT_DAILY_SCHEDULE_SLOTS,
   KBTT_SCHEDULE_TIMEZONE,
   normalizeDateStringToIso,
+  normalizeKbttOutboundPayloadDates,
   normalizeKbttSubmissionDates,
   kbttForeignReadySchema,
   kbttMetadata,
@@ -75,7 +76,9 @@ import { KbttRepository } from "../infrastructure/kbtt.repository";
 import {
   composeKbttDraft,
   compactKbttDeclarationDraft,
+  inferKbttCitizenshipKind,
   markKbttDeclarationDates,
+  type KbttNationalityCatalogOption,
 } from "../domain/kbtt-draft-profile";
 import {
   reconcileGuests,
@@ -92,10 +95,6 @@ import {
   BcaSubmissionRepository,
   type EffectiveBcaSubmissionConfig,
 } from "../infrastructure/bca-submission.repository";
-import {
-  computeCccdHmac,
-  extractCandidateVietnameseCccd,
-} from "../domain/bca-cccd-exception.util";
 import {
   classifyBcaSubmissionOutcome,
   computeExponentialBackoffMs,
@@ -395,36 +394,47 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     @Optional() private readonly stayRepository?: KbttStayRepository,
   ) {}
 
+  private nationalityCatalogCache: {
+    items: KbttNationalityCatalogOption[];
+    expiresAt: number;
+  } | null = null;
+
+  private async getCachedNationalityCatalog(): Promise<readonly KbttNationalityCatalogOption[]> {
+    const now = Date.now();
+    if (this.nationalityCatalogCache && this.nationalityCatalogCache.expiresAt > now) {
+      return this.nationalityCatalogCache.items;
+    }
+    if (typeof this.repository.listCatalogItems !== "function") {
+      return [];
+    }
+    try {
+      const rows = await this.repository.listCatalogItems({
+        kind: "NATIONALITY",
+        limit: 1000,
+      });
+      const items: KbttNationalityCatalogOption[] = Array.isArray(rows)
+        ? rows.map((row: { code: string; nameVi: string; nameEn?: string | null }) => ({
+            code: row.code,
+            nameVi: row.nameVi,
+            nameEn: row.nameEn ?? null,
+          }))
+        : [];
+      this.nationalityCatalogCache = { items, expiresAt: now + 10 * 60_000 };
+      return items;
+    } catch {
+      return this.nationalityCatalogCache?.items ?? [];
+    }
+  }
+
   private applyOutboundDatePolicy(
     kind: "VIETNAMESE" | "FOREIGN",
     draft: Record<string, unknown>,
     nowOrContext: Date | string | KbttSubmissionDateContext,
-    policy: BcaDateNormalizationPolicy,
+    _policy?: BcaDateNormalizationPolicy,
   ): Record<string, unknown> {
-    if (policy === "CLAMP_OUTBOUND_TO_WINDOW") {
-      return normalizeKbttSubmissionDates(kind, draft, nowOrContext);
-    }
-    return { ...draft };
-  }
-
-  private async findMatchedApprovedCccdException(
-    tenantId: string,
-    declarationKind: "VIETNAMESE" | "FOREIGN",
-    draft: Record<string, unknown> | null | undefined,
-    occupantIdentityNumber: string | null | undefined,
-    now: Date = new Date(),
-  ) {
-    if (!this.bcaSubmission) return null;
-    const hasApproved = await this.bcaSubmission.hasApprovedExceptions(tenantId, now);
-    if (!hasApproved) return null;
-    const candidateCccd = extractCandidateVietnameseCccd({
-      declarationKind,
-      draft,
-      occupantIdentityNumber,
-    });
-    if (!candidateCccd) return null;
-    const { hmac, keyVersion } = computeCccdHmac(candidateCccd, tenantId);
-    return this.bcaSubmission.findActiveApprovedException(tenantId, hmac, keyVersion, now);
+    // Always normalize recoverable outbound departure/residence dates while preserving
+    // truthful arrival dates so D-2+ ("ngày kia") stays cleanly report OUT_OF_DATE_WINDOW.
+    return normalizeKbttOutboundPayloadDates(kind, draft, nowOrContext);
   }
 
   private async settleQueueItemWithOutcome(
@@ -577,11 +587,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       };
     }
 
-    const kind = existing?.declarationKind ?? occupant.citizenshipKind ?? params.declarationKind;
+    const kind = inferKbttCitizenshipKind(occupant, existing?.declarationKind ?? params.declarationKind);
+    const nationalityCatalog =
+      kind === "FOREIGN" ? await this.getCachedNationalityCatalog() : undefined;
     const draft = this.withOccupantDefaults(
       kind,
       (existing?.draftPayloadJson ?? {}) as Record<string, unknown>,
       occupant,
+      nationalityCatalog,
     );
     const now = new Date();
     const stayArrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
@@ -599,8 +612,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       now,
       {
         enforceArrivalWindow: true,
-        authoritativeArrivalYmd:
-          params.dateNormalizationPolicy === "STRICT_WINDOW" ? stayArrivalYmd : null,
+        authoritativeArrivalYmd: stayArrivalYmd,
       },
     );
 
@@ -1130,8 +1142,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     occupant:
       | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
       | ActiveStayOccupantRow,
+    nationalityCatalog?: readonly KbttNationalityCatalogOption[],
   ): Record<string, unknown> {
-    return composeKbttDraft(citizenshipKind, data, occupant);
+    return composeKbttDraft(citizenshipKind, data, occupant, { nationalityCatalog });
   }
 
   private compactDraft(
@@ -3478,44 +3491,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           (await this.bcaSubmission.findHotelScope(hotelId))?.tenantId;
         if (tenantId) {
           const config = await this.bcaSubmission.getEffectiveConfig(tenantId, hotelId);
-          policy = config.dateNormalizationPolicy;
+          policy = "STRICT_WINDOW";
           const existingDecl = await this.repository.findLatestDeclaration(hotelId, occupantId);
-          const kind = existingDecl?.declarationKind ?? occupant.citizenshipKind ?? "VIETNAMESE";
-          const draft = this.withOccupantDefaults(
-            kind,
-            (existingDecl?.draftPayloadJson ?? {}) as Record<string, unknown>,
-            occupant,
-          );
-          const matchedException = await this.findMatchedApprovedCccdException(
-            tenantId,
-            kind,
-            draft,
-            occupant.identityNumber,
-          );
-          if (matchedException) {
-            await this.bcaSubmission.enqueueStayOccupant({
-              tenantId,
-              hotelId,
-              sourceStayId: occupant.stayId,
-              occupantId: occupant.id,
-              declarationId: existingDecl?.id ?? null,
-              declarationKind: kind,
-              originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
-              originalCheckOutAt: occupant.stay.plannedCheckOutAt,
-              revision: existingDecl?.revision ?? 1,
-              maxAttempts: config.maxRetryAttempts,
-              actorUserId: userId,
-              initialStatus: "SKIPPED_EXEMPT",
-              warningCode: "CCCD_EXEMPT_APPROVED",
-              warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedException.maskedCccd}): ${matchedException.reason}`,
-              exceptionId: matchedException.id,
-            });
-            throw new ConflictException({
-              code: "KBTT_CCCD_EXEMPT",
-              message: `Số CCCD (${matchedException.maskedCccd}) đang nằm trong danh sách miễn khai báo BCA đã được phê duyệt. Thu hồi ngoại lệ trước nếu cần gửi thủ công.`,
-            });
-          }
+          const kind = inferKbttCitizenshipKind(occupant, existingDecl?.declarationKind);
 
+          // Lawful residence declaration: never cap daily submissions or skip guests via CCCD lists.
           const { item } = await this.bcaSubmission.enqueueStayOccupant({
             tenantId,
             hotelId,
@@ -3533,17 +3513,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           const reservation = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
             tenantId,
             hotelId,
-            dailyLimit: config.dailySubmissionLimit,
-            bypassDailyLimit: options?.bypassDailyLimit === true,
+            dailyLimit: null,
+            bypassDailyLimit: true,
             queueItemId: item.id,
             actorUserId: userId,
           });
-          if (!reservation.allowed) {
-            throw new ConflictException({
-              code: "KBTT_DAILY_LIMIT_REACHED",
-              message: `Đã đạt giới hạn ${reservation.dailyLimit} hồ sơ gửi BCA hôm nay (${reservation.usedToday}/${reservation.dailyLimit}). Hồ sơ đã được giữ trong hàng đợi FIFO cho ngày tiếp theo.`,
-            });
-          }
           if (reservation.claimToken) {
             queueRef = {
               id: item.id,
@@ -3865,18 +3839,15 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       });
     }
 
-    const declarationKind = declaration?.declarationKind ?? occupant.citizenshipKind;
-    if (!declarationKind) {
-      throw new BadRequestException({
-        code: "KBTT_PAYLOAD_INVALID",
-        message: "Phân loại quốc tịch: chưa xác định khách Việt Nam hay người nước ngoài.",
-      });
-    }
+    const declarationKind = inferKbttCitizenshipKind(occupant, declaration?.declarationKind);
+    const nationalityCatalog =
+      declarationKind === "FOREIGN" ? await this.getCachedNationalityCatalog() : undefined;
 
     const draft = this.withOccupantDefaults(
       declarationKind,
       (declaration?.draftPayloadJson ?? {}) as Record<string, unknown>,
       occupant,
+      nationalityCatalog,
     );
     const now = new Date();
     const candidateOutbound = this.applyOutboundDatePolicy(
@@ -3904,8 +3875,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const stayArrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
     const dateCheck = validateKbttSubmissionDates(declarationKind, wirePayload, now, {
       enforceArrivalWindow: true,
-      authoritativeArrivalYmd:
-        dateNormalizationPolicy === "STRICT_WINDOW" ? stayArrivalYmd : null,
+      authoritativeArrivalYmd: stayArrivalYmd,
     });
     if (!dateCheck.valid) {
       throw new BadRequestException({
@@ -4798,32 +4768,38 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           hasBacklog = true;
         }
 
-        const declarations = candidatesToTake
-          .filter(({ occupant }) => Boolean(occupant.citizenshipKind))
-          .map(
-            ({ occupant, declaration }) =>
-              declaration ??
-              ({
-                id: `pending:${occupant.id}`,
-                hotelId,
-                stayId: occupant.stayId,
-                occupantId: occupant.id,
-                declarationKind: occupant.citizenshipKind!,
-                revision: 1,
-                status: "READY",
-                draftPayloadJson: this.withOccupantDefaults(occupant.citizenshipKind!, {}, occupant),
-                submittedPayloadJson: null,
-                submittedPayloadFingerprint: null,
-                submittedCsltId: null,
-                providerCode: null,
-                providerMessage: null,
-                providerResponseJson: null,
-                submittedAt: null,
-                version: 0,
-                createdAt: new Date(),
-                updatedAt: new Date(),
-              } as KbttGuestDeclaration),
+        const sweepNationalityCatalog = await this.getCachedNationalityCatalog();
+        const declarations = candidatesToTake.map(({ occupant, declaration }) => {
+          const inferredKind = inferKbttCitizenshipKind(occupant, declaration?.declarationKind);
+          return (
+            declaration ??
+            ({
+              id: `pending:${occupant.id}`,
+              hotelId,
+              stayId: occupant.stayId,
+              occupantId: occupant.id,
+              declarationKind: inferredKind,
+              revision: 1,
+              status: "READY",
+              draftPayloadJson: this.withOccupantDefaults(
+                inferredKind,
+                {},
+                occupant,
+                inferredKind === "FOREIGN" ? sweepNationalityCatalog : undefined,
+              ),
+              submittedPayloadJson: null,
+              submittedPayloadFingerprint: null,
+              submittedCsltId: null,
+              providerCode: null,
+              providerMessage: null,
+              providerResponseJson: null,
+              submittedAt: null,
+              version: 0,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            } as KbttGuestDeclaration)
           );
+        });
 
         totalEligibleCount += declarations.length;
 
@@ -4852,6 +4828,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                 decl.declarationKind,
                 (decl.draftPayloadJson ?? {}) as Record<string, unknown>,
                 occupant,
+                decl.declarationKind === "FOREIGN" ? sweepNationalityCatalog : undefined,
               )
             : decl.draftPayloadJson;
           const schema =
@@ -4870,38 +4847,6 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             : typeof (draft as any)?.ngayDenCsltStr === "string"
               ? (draft as any).ngayDenCsltStr.slice(0, 10)
               : null;
-          if (!isDryRun && effectiveBcaConfig && this.bcaSubmission && occupant) {
-            const matchedEx = await this.findMatchedApprovedCccdException(
-              effectiveBcaConfig.tenantId,
-              decl.declarationKind,
-              (draft ?? {}) as Record<string, unknown>,
-              occupant.identityNumber,
-            );
-            if (matchedEx) {
-              await this.bcaSubmission.enqueueStayOccupant({
-                tenantId: effectiveBcaConfig.tenantId,
-                hotelId,
-                sourceStayId: decl.stayId,
-                occupantId: decl.occupantId,
-                declarationId: decl.id.startsWith("pending:") ? null : decl.id,
-                declarationKind: decl.declarationKind,
-                originalCheckInAt:
-                  this.getOccupantArrivalInstant(occupant) ?? new Date(),
-                originalCheckOutAt:
-                  (occupant as { plannedCheckOutAt?: Date; stay?: { plannedCheckOutAt?: Date } })
-                    .plannedCheckOutAt ??
-                  (occupant as { stay?: { plannedCheckOutAt?: Date } }).stay?.plannedCheckOutAt ??
-                  new Date(),
-                revision: decl.revision ?? 1,
-                maxAttempts: effectiveBcaConfig.maxRetryAttempts,
-                initialStatus: "SKIPPED_EXEMPT",
-                warningCode: "CCCD_EXEMPT_APPROVED",
-                warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedEx.maskedCccd}): ${matchedEx.reason}`,
-                exceptionId: matchedEx.id,
-              });
-              continue;
-            }
-          }
           const dateCheck = validateKbttSubmissionDates(
             decl.declarationKind,
             this.applyOutboundDatePolicy(
@@ -4913,8 +4858,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             selectionContext,
             {
               enforceArrivalWindow: true,
-              authoritativeArrivalYmd:
-                runDatePolicy === "STRICT_WINDOW" ? arrivalYmd : null,
+              authoritativeArrivalYmd: arrivalYmd,
             },
           );
           if (!validated.success || !dateCheck.valid) {
@@ -5119,7 +5063,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             const reserved = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
               tenantId: effectiveBcaConfig.tenantId,
               hotelId,
-              dailyLimit: effectiveBcaConfig.dailySubmissionLimit,
+              dailyLimit: null,
+              bypassDailyLimit: true,
               queueItemId: qItem.id,
             });
             if (!reserved.allowed) {
@@ -5545,6 +5490,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         }
       }
 
+      const connection = await this.repository.find(hotelId);
+      const autoSubmitEnabled = Boolean(connection?.autoSubmitEnabled);
+      const isConnected = connection?.status === "CONNECTED";
+
       const checkInScope = this.bcaSubmission
         ? await this.bcaSubmission.findHotelScope(hotelId)
         : null;
@@ -5552,25 +5501,15 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         this.bcaSubmission && checkInScope
           ? await this.bcaSubmission.getEffectiveConfig(checkInScope.tenantId, hotelId)
           : null;
-      const checkInPolicy: BcaDateNormalizationPolicy = checkInConfig
-        ? checkInConfig.dateNormalizationPolicy
-        : "CLAMP_OUTBOUND_TO_WINDOW";
+      const checkInPolicy: BcaDateNormalizationPolicy = "STRICT_WINDOW";
+      const nationalityCatalog = await this.getCachedNationalityCatalog();
 
       for (const occupant of occupants) {
         const existingDecl = declByOccupant.get(occupant.id);
-        const isForeign =
-          occupant.citizenshipKind === "FOREIGN" ||
-          (occupant.nationality &&
-            !["VN", "VNM", "VIET NAM", "VIETNAM"].includes(
-              occupant.nationality.trim().toUpperCase(),
-            )) ||
-          (/^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test((occupant.identityNumber ?? "").trim()) &&
-            !/^\d{9,12}$/.test((occupant.identityNumber ?? "").trim()));
-
-        const citizenshipKind: "VIETNAMESE" | "FOREIGN" =
-          existingDecl?.declarationKind ??
-          occupant.citizenshipKind ??
-          (isForeign ? "FOREIGN" : "VIETNAMESE");
+        const citizenshipKind: "VIETNAMESE" | "FOREIGN" = inferKbttCitizenshipKind(
+          occupant,
+          existingDecl?.declarationKind,
+        );
 
         const previousData =
           existingDecl?.draftPayloadJson &&
@@ -5579,7 +5518,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             ? (existingDecl.draftPayloadJson as Record<string, unknown>)
             : {};
 
-        const draft = this.withOccupantDefaults(citizenshipKind, previousData, occupant);
+        const draft = this.withOccupantDefaults(
+          citizenshipKind,
+          previousData,
+          occupant,
+          citizenshipKind === "FOREIGN" ? nationalityCatalog : undefined,
+        );
 
         try {
           if (occupant.stay.checkedOutAt ||
@@ -5589,40 +5533,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             continue;
           }
 
-          if (checkInConfig && this.bcaSubmission) {
-            const matchedEx = await this.findMatchedApprovedCccdException(
-              checkInConfig.tenantId,
-              citizenshipKind,
-              draft,
-              occupant.identityNumber,
-            );
-            if (matchedEx) {
-              await this.bcaSubmission.enqueueStayOccupant({
-                tenantId: checkInConfig.tenantId,
-                hotelId,
-                sourceStayId: stayId,
-                occupantId: occupant.id,
-                declarationId: existingDecl?.id ?? null,
-                declarationKind: citizenshipKind,
-                originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
-                originalCheckOutAt: occupant.stay.plannedCheckOutAt,
-                revision: existingDecl?.revision ?? 1,
-                maxAttempts: checkInConfig.maxRetryAttempts,
-                initialStatus: "SKIPPED_EXEMPT",
-                warningCode: "CCCD_EXEMPT_APPROVED",
-                warningMessage: `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedEx.maskedCccd}): ${matchedEx.reason}`,
-                exceptionId: matchedEx.id,
-              });
-              continue;
-            }
-          }
-
           const schema =
             citizenshipKind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
+          const now = new Date();
           const outboundCandidate = this.applyOutboundDatePolicy(
             citizenshipKind,
             draft,
-            new Date(),
+            now,
             checkInPolicy,
           );
           const validated = schema.safeParse(outboundCandidate);
@@ -5632,13 +5549,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             this.applyOutboundDatePolicy(
               citizenshipKind,
               (validated.success ? validated.data : draft) as Record<string, unknown>,
-              new Date(),
+              now,
               checkInPolicy,
             ),
-            new Date(),
+            now,
             {
               enforceArrivalWindow: true,
-              authoritativeArrivalYmd: checkInPolicy === "STRICT_WINDOW" ? arrivalYmd : null,
+              authoritativeArrivalYmd: arrivalYmd,
             },
           );
 
@@ -5653,7 +5570,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                 ? "OUT_OF_DATE_WINDOW"
                 : "LOCAL_VALIDATION";
             const draftFp = createHash("sha256")
-              .update(JSON.stringify([normalizeKbttSubmissionDates(citizenshipKind, draft, new Date())]))
+              .update(JSON.stringify([outboundCandidate]))
               .digest("hex");
 
             if (!existingDecl) {
@@ -5687,6 +5604,68 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             continue;
           }
 
+          // When tenant disables auto-submit, prepare and persist a READY declaration locally
+          // without contacting BCA — the property is responsible for manually selecting & submitting.
+          if (!autoSubmitEnabled) {
+            if (!existingDecl) {
+              await this.repository.createDeclaration({
+                hotelId,
+                stayId,
+                occupantId: occupant.id,
+                declarationKind: citizenshipKind,
+                status: "READY",
+                draftPayloadJson: this.compactDraft(citizenshipKind, draft, occupant),
+                providerCode: null,
+                providerMessage: null,
+              });
+            } else if (existingDecl.status !== "READY" || existingDecl.providerMessage) {
+              await this.repository.updateDeclaration({
+                id: existingDecl.id,
+                hotelId,
+                expectedVersion: existingDecl.version,
+                data: {
+                  status: "READY",
+                  claimToken: null,
+                  draftPayloadJson: this.compactDraft(citizenshipKind, draft, occupant),
+                  providerCode: null,
+                  providerMessage: null,
+                  submittedAt: null,
+                },
+              });
+            }
+            continue;
+          }
+
+          if (!isConnected) {
+            // Auto-submit is enabled, but BCA is temporarily disconnected: persist READY and queue for catch-up.
+            if (!existingDecl) {
+              await this.repository.createDeclaration({
+                hotelId,
+                stayId,
+                occupantId: occupant.id,
+                declarationKind: citizenshipKind,
+                status: "READY",
+                draftPayloadJson: this.compactDraft(citizenshipKind, draft, occupant),
+              });
+            }
+            if (checkInConfig && this.bcaSubmission) {
+              await this.bcaSubmission.enqueueStayOccupant({
+                tenantId: checkInConfig.tenantId,
+                hotelId,
+                sourceStayId: stayId,
+                occupantId: occupant.id,
+                declarationId: existingDecl?.id ?? null,
+                declarationKind: citizenshipKind,
+                originalCheckInAt: occupant.stay.checkedInAt ?? occupant.stay.plannedCheckInAt,
+                originalCheckOutAt: occupant.stay.plannedCheckOutAt,
+                revision: existingDecl?.revision ?? 1,
+                maxAttempts: checkInConfig.maxRetryAttempts,
+              });
+            }
+            await this.scheduleEligibleSameDayCatchUp(hotelId, now).catch(() => null);
+            continue;
+          }
+
           let checkInQueueRef: {
             id: string;
             tenantId: string;
@@ -5712,13 +5691,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             const reserved = await this.bcaSubmission.tryReserveQuotaForDirectSubmit({
               tenantId: checkInConfig.tenantId,
               hotelId,
-              dailyLimit: checkInConfig.dailySubmissionLimit,
+              dailyLimit: null,
+              bypassDailyLimit: true,
               queueItemId: qItem.id,
             });
-            if (!reserved.allowed) {
-              // Deferred cleanly in persistent FIFO queue until next eligible day/window.
-              continue;
-            }
             if (reserved.claimToken) {
               checkInQueueRef = {
                 id: qItem.id,

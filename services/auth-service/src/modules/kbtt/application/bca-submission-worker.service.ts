@@ -5,7 +5,6 @@ import {
   classifyBcaSubmissionOutcome,
   computeExponentialBackoffMs,
 } from "../domain/bca-backoff.util";
-import { computeCccdHmac, extractCandidateVietnameseCccd } from "../domain/bca-cccd-exception.util";
 import { getKbttSubmissionDateContext } from "../domain/schemas/kbtt.schema";
 import {
   BcaSubmissionRepository,
@@ -78,20 +77,14 @@ export class BcaSubmissionWorkerService {
       for (const scope of actionable) {
         try {
           const config = await this.bcaRepository.getEffectiveConfig(scope.tenantId, scope.hotelId);
-          // Surface expired date-window warnings immediately even when quota is full or paused.
-          if (config.dateNormalizationPolicy === "STRICT_WINDOW") {
-            expiredFlagged += await this.bcaRepository.markExpiredWindowItemsForTenant({
-              tenantId: scope.tenantId,
-              hotelId: scope.hotelId,
-              yesterdayYmd: dateCtx.yesterdayYmd,
-              todayYmd: dateCtx.todayYmd,
-              traceId,
-            });
-          }
-
-          if (!config.backlogProcessingEnabled) {
-            continue;
-          }
+          // Surface expired date-window warnings immediately (D-2+ arrivals outside [yesterday, today]).
+          expiredFlagged += await this.bcaRepository.markExpiredWindowItemsForTenant({
+            tenantId: scope.tenantId,
+            hotelId: scope.hotelId,
+            yesterdayYmd: dateCtx.yesterdayYmd,
+            todayYmd: dateCtx.todayYmd,
+            traceId,
+          });
 
           const connection = await this.kbttRepository.find(scope.hotelId);
           if (!connection || connection.status !== "CONNECTED" || !connection.autoSubmitEnabled) {
@@ -141,7 +134,7 @@ export class BcaSubmissionWorkerService {
     const batch = await this.bcaRepository.claimNextBatchForTenant({
       tenantId,
       hotelId,
-      dailyLimit: config.dailySubmissionLimit,
+      dailyLimit: null,
       batchSize: config.batchSize,
       now,
       traceId,
@@ -232,82 +225,7 @@ export class BcaSubmissionWorkerService {
         return;
       }
 
-      const hasExceptions = await this.bcaRepository.hasApprovedExceptions(item.tenantId, now);
-      if (hasExceptions) {
-        const candidateCccd = extractCandidateVietnameseCccd({
-          declarationKind: item.declarationKind,
-          draft:
-            latestDecl?.draftPayloadJson &&
-            typeof latestDecl.draftPayloadJson === "object" &&
-            !Array.isArray(latestDecl.draftPayloadJson)
-              ? latestDecl.draftPayloadJson
-              : null,
-          occupantIdentityNumber: occupant.identityNumber,
-        });
-        if (candidateCccd) {
-          let hmacInfo: ReturnType<typeof computeCccdHmac>;
-          try {
-            hmacInfo = computeCccdHmac(candidateCccd, item.tenantId);
-          } catch {
-            // Fail closed: do not send when approved exemptions exist but HMAC key is unavailable.
-            const delayMs = computeExponentialBackoffMs({
-              attemptCount: item.attemptCount,
-              baseDelaySeconds: config.retryBaseDelaySeconds,
-              maxDelaySeconds: config.retryMaxDelaySeconds,
-            });
-            await this.bcaRepository.settleClaimedItem({
-              id: item.id,
-              tenantId: item.tenantId,
-              hotelId: item.hotelId,
-              claimToken,
-              nextStatus: "RETRY_WAIT",
-              auditEvent: "FAILED_TRANSIENT",
-              nextRetryAt: new Date(now.getTime() + delayMs),
-              lastErrorCode: "KBTT_UNAVAILABLE",
-              lastError: "Không thể kiểm tra danh sách miễn trừ CCCD do thiếu khóa HMAC.",
-              warningCode: "KBTT_UNAVAILABLE",
-              warningMessage: "Tạm hoãn gửi để đảm bảo không gửi nhầm hồ sơ thuộc diện miễn trừ.",
-              actorUserId: options?.actorUserId ?? null,
-              traceId: spanTraceId,
-            });
-            return;
-          }
-
-          const matchedException = await this.bcaRepository.findActiveApprovedException(
-            item.tenantId,
-            hmacInfo.hmac,
-            hmacInfo.keyVersion,
-            now,
-          );
-          if (matchedException) {
-            await this.bcaRepository.settleClaimedItem({
-              id: item.id,
-              tenantId: item.tenantId,
-              hotelId: item.hotelId,
-              claimToken,
-              nextStatus: "SKIPPED_EXEMPT",
-              auditEvent: "SKIPPED_CCCD_EXCEPTION",
-              declarationId: latestDecl?.id ?? item.declarationId,
-              exceptionId: matchedException.id,
-              warningCode: "CCCD_EXEMPT_APPROVED",
-              warningMessage:
-                `Bỏ qua gửi theo ngoại lệ CCCD đã duyệt (${matchedException.maskedCccd} · ${matchedException.exemptionCategory}): ${matchedException.reason}`.slice(
-                  0,
-                  500,
-                ),
-              actorUserId: options?.actorUserId ?? null,
-              traceId: spanTraceId,
-              metadataJson: {
-                exceptionId: matchedException.id,
-                maskedCccd: matchedException.maskedCccd,
-                exemptionCategory: matchedException.exemptionCategory,
-              },
-            });
-            return;
-          }
-        }
-      }
-
+      // Lawful residence declaration: never skip reportable stays via CCCD exclusion lists.
       // 2. Per-tenant rate limiting before outbound HTTP dispatch
       if (!this.rateWindow.consumeSlot(item.tenantId, config.rateLimitPerMinute, now.getTime())) {
         const waitMs = this.rateWindow.msUntilNextSlot(

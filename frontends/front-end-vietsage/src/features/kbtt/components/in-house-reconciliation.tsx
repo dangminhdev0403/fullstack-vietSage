@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "rea
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCoreRowModel, getFilteredRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { showConfirmDialog, showErrorAlert, showSuccessAlert, showWarningAlert } from "@/libs/swal";
 import { kbttResource } from "../resources/kbtt-resource";
 import { KbttAutoSubmitSection } from "./kbtt-auto-submit-section";
 import { KbttScheduleInfo } from "./kbtt-schedule-info";
@@ -296,9 +296,18 @@ export function InHouseReconciliation({
     enabled: Boolean(hotelId) && (!connected || query.isError),
     retry: false, refetchOnWindowFocus: false,
   });
+  const autoSubmitState = useQuery({
+    ...resource.queries.autoSubmitEnabled.options(undefined),
+    enabled: Boolean(hotelId),
+    retry: false,
+    refetchOnWindowFocus: "always",
+  });
+  const isAutoSubmitOff = autoSubmitState.isSuccess && !autoSubmitState.data.autoSubmitEnabled;
   const refresh = useMutation(resource.mutations.refreshReconciliation.options());
   const submit = useMutation(resource.mutations.submit.options());
   const clearDeclarationMutation = useMutation(resource.mutations.clearDeclaration.options());
+  const [selectedOccupantIds, setSelectedOccupantIds] = useState<string[]>([]);
+  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [kind, setKind] = useState<"VIETNAMESE" | "FOREIGN">(
     initialTab === "FOREIGN" ? "FOREIGN" : "VIETNAMESE",
   );
@@ -382,6 +391,144 @@ export function InHouseReconciliation({
   const selectedCurrent = selected ? rows.find((row) => row.id === selected.id) : null;
   const ready = connected && query.isSuccess && !query.isError && !refresh.isError && !pending
     && query.data.sources.VIETNAMESE.state === "COMPLETE" && query.data.sources.FOREIGN.state === "COMPLETE";
+
+  const sendableFilteredRows = useMemo(
+    () =>
+      canManage && ready
+        ? sorted.filter((row): row is KbttReconciliationRow & { occupantId: string } =>
+            Boolean(row.occupantId) && canRetryReconciledGuest(row),
+          )
+        : [],
+    [canManage, ready, sorted],
+  );
+  const sendableVisibleRows = useMemo(
+    () =>
+      canManage && ready
+        ? visible.filter((row): row is KbttReconciliationRow & { occupantId: string } =>
+            Boolean(row.occupantId) && canRetryReconciledGuest(row),
+          )
+        : [],
+    [canManage, ready, visible],
+  );
+  const sendableIdSet = useMemo(
+    () => new Set(sendableFilteredRows.map((row) => row.occupantId)),
+    [sendableFilteredRows],
+  );
+  const effectiveSelectedIds = useMemo(
+    () => selectedOccupantIds.filter((id) => sendableIdSet.has(id)),
+    [selectedOccupantIds, sendableIdSet],
+  );
+  const effectiveSelectedSet = useMemo(
+    () => new Set(effectiveSelectedIds),
+    [effectiveSelectedIds],
+  );
+  const allVisibleSelected =
+    sendableVisibleRows.length > 0 &&
+    sendableVisibleRows.every((row) => effectiveSelectedSet.has(row.occupantId));
+  const someVisibleSelected =
+    sendableVisibleRows.some((row) => effectiveSelectedSet.has(row.occupantId)) &&
+    !allVisibleSelected;
+  const allFilteredSelected =
+    sendableFilteredRows.length > 0 &&
+    effectiveSelectedIds.length === sendableFilteredRows.length;
+
+  function toggleRowSelection(occupantId: string) {
+    setSelectedOccupantIds((prev) =>
+      prev.includes(occupantId) ? prev.filter((id) => id !== occupantId) : [...prev, occupantId],
+    );
+  }
+
+  function toggleSelectVisible() {
+    if (sendableVisibleRows.length === 0) return;
+    if (allVisibleSelected) {
+      const visibleIds = new Set(sendableVisibleRows.map((row) => row.occupantId));
+      setSelectedOccupantIds((prev) => prev.filter((id) => !visibleIds.has(id)));
+    } else {
+      setSelectedOccupantIds((prev) => {
+        const next = new Set(prev);
+        for (const row of sendableVisibleRows) next.add(row.occupantId);
+        return [...next];
+      });
+    }
+  }
+
+  function toggleSelectAllFiltered() {
+    if (allFilteredSelected) {
+      setSelectedOccupantIds([]);
+    } else {
+      setSelectedOccupantIds(sendableFilteredRows.map((row) => row.occupantId));
+    }
+  }
+
+  async function submitSelectedBatch() {
+    if (!canManage || !ready || sending.current || batchProgress) return;
+    const targets = sendableFilteredRows.filter((row) => effectiveSelectedSet.has(row.occupantId));
+    if (targets.length === 0) return;
+
+    const confirmed = await showConfirmDialog({
+      icon: "question",
+      title: `Gửi BCA cho ${targets.length} khách đã chọn?`,
+      text: `Hệ thống sẽ gửi hồ sơ khai báo lưu trú của ${targets.length} khách đã tích chọn lên Cổng dịch vụ công Bộ Công an.`,
+      confirmText: `Gửi BCA (${targets.length})`,
+      cancelText: "Hủy bỏ",
+      reverseButtons: false,
+    });
+    if (!confirmed.isConfirmed) return;
+
+    sending.current = true;
+    setIssue(null);
+    setBatchProgress({ current: 0, total: targets.length });
+    const succeededIds: string[] = [];
+    const failures: string[] = [];
+    try {
+      for (let idx = 0; idx < targets.length; idx++) {
+        const target = targets[idx];
+        setBatchProgress({ current: idx + 1, total: targets.length });
+        try {
+          const result = await submit.mutateAsync({ occupantId: target.occupantId });
+          const submitIssue = getKbttSubmissionIssue(result);
+          if (submitIssue) {
+            failures.push(`Phòng ${target.roomNumber ?? "—"} · ${target.fullName}: ${submitIssue}`);
+          } else {
+            succeededIds.push(target.occupantId);
+          }
+        } catch (error) {
+          failures.push(
+            `Phòng ${target.roomNumber ?? "—"} · ${target.fullName}: ${sanitizeErrorMessage(
+              error instanceof Error ? error.message : null,
+            )}`,
+          );
+        }
+      }
+      if (succeededIds.length > 0) {
+        const doneSet = new Set(succeededIds);
+        setSelectedOccupantIds((prev) => prev.filter((id) => !doneSet.has(id)));
+      }
+      await refreshBoth();
+      if (failures.length === 0) {
+        await showSuccessAlert(
+          "Đã gửi BCA thành công",
+          `Đã gửi thành công ${succeededIds.length}/${targets.length} hồ sơ khách đã chọn lên Cổng BCA.`,
+        );
+      } else if (succeededIds.length > 0) {
+        setIssue(failures.join(" | "));
+        await showWarningAlert(
+          `Đã gửi ${succeededIds.length}/${targets.length} hồ sơ`,
+          `Thành công: ${succeededIds.length} khách. Lỗi ${failures.length} khách: ${failures.slice(0, 3).join("; ")}${failures.length > 3 ? "…" : ""}`,
+          { timer: false },
+        );
+      } else {
+        setIssue(failures.join(" | "));
+        await showErrorAlert(
+          "Không gửi được hồ sơ BCA",
+          failures.slice(0, 3).join("; ") + (failures.length > 3 ? "…" : ""),
+        );
+      }
+    } finally {
+      sending.current = false;
+      setBatchProgress(null);
+    }
+  }
 
   async function refreshBoth() {
     if (pending) return;
@@ -578,6 +725,69 @@ export function InHouseReconciliation({
       ) : (
         <>
 
+      {/* Manual Mode Legal Responsibility Banner */}
+      {connected && isAutoSubmitOff ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 shadow-2xs"
+          role="status"
+        >
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <VsIcon name="info" className="mt-0.5 h-4.5 w-4.5 shrink-0 text-amber-700" />
+            <div className="min-w-0">
+              <p className="font-bold text-amber-950">
+                Chế độ gửi BCA thủ công đang bật (Tự động gửi BCA đang tắt)
+              </p>
+              <p className="mt-0.5 text-xs text-amber-900 text-pretty">
+                Hệ thống không tự động gửi khi check-in hoặc theo lịch. Vui lòng tích chọn khách bên dưới và bấm <strong>Gửi BCA</strong>. Cơ sở tự chịu trách nhiệm pháp lý nếu không chủ động gửi khai báo.
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Batch Manual Submit Bar */}
+      {canManage && ready && sendableFilteredRows.length > 0 ? (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 shadow-2xs transition-colors ${
+            effectiveSelectedIds.length > 0 || isAutoSubmitOff
+              ? "border-emerald-300 bg-emerald-50/70"
+              : "border-slate-200 bg-slate-50/70"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-bold text-slate-900 tabular-nums">
+              Đã chọn {effectiveSelectedIds.length} / {sendableFilteredRows.length} khách chưa gửi BCA
+            </span>
+            <button
+              type="button"
+              disabled={Boolean(batchProgress)}
+              onClick={toggleSelectAllFiltered}
+              className="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:bg-slate-50 disabled:opacity-50"
+            >
+              {allFilteredSelected
+                ? "Bỏ chọn tất cả"
+                : `Chọn tất cả (${sendableFilteredRows.length})`}
+            </button>
+          </div>
+          <button
+            type="button"
+            disabled={effectiveSelectedIds.length === 0 || Boolean(batchProgress) || submit.isPending}
+            onClick={() => void submitSelectedBatch()}
+            className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#003B2A] px-4 text-sm font-bold text-white shadow-xs transition-colors hover:bg-[#002a1e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#003B2A] disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            <VsIcon
+              name={batchProgress ? "refresh" : "cloud_upload"}
+              className={`h-4 w-4 ${batchProgress ? "animate-spin" : ""}`}
+            />
+            <span>
+              {batchProgress
+                ? `Đang gửi ${batchProgress.current}/${batchProgress.total}…`
+                : `Gửi BCA (${effectiveSelectedIds.length})`}
+            </span>
+          </button>
+        </div>
+      ) : null}
+
       {/* Structured Status / Alert Banner */}
       {hasIssues ? (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-xs text-amber-900 shadow-2xs">
@@ -636,12 +846,12 @@ export function InHouseReconciliation({
           hotelId={hotelId}
           row={selectedCurrent ?? selected}
           canManage={canManage && Boolean(selectedCurrent)}
-          sendBlockedReason={!ready ? "Cần đối soát đầy đủ BCA trước khi gửi." : !selectedCurrent || !canRetryReconciledGuest(selectedCurrent) ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc cấu hình cho phép gửi BCA." : null}
+          sendBlockedReason={!ready ? "Cần đối soát đầy đủ BCA trước khi gửi." : !selectedCurrent || !canRetryReconciledGuest(selectedCurrent) ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc khung ngày chấp nhận của BCA." : null}
           verifyBeforeSubmit={async () => {
             if (!connected) throw new Error("Cần kết nối BCA trước khi gửi.");
             const result = await queryClient.fetchQuery({ ...resource.queries.reconciliation.options(), staleTime: 0 });
             const current = result.items.find((row) => row.occupantId === selected.occupantId);
-            if (result.sources.VIETNAMESE.state !== "COMPLETE" || result.sources.FOREIGN.state !== "COMPLETE" || !current || !canRetryReconciledGuest(current)) throw new Error("Chưa thể gửi: cần xác nhận hồ sơ chưa có trên BCA và luồng gửi đang được bật.");
+            if (result.sources.VIETNAMESE.state !== "COMPLETE" || result.sources.FOREIGN.state !== "COMPLETE" || !current || !canRetryReconciledGuest(current)) throw new Error("Chưa thể gửi: cần xác nhận hồ sơ chưa có trên BCA và nằm trong khung ngày hợp lệ.");
           }}
           onClose={closeDetail}
           onUpdated={() => { void refreshBoth(); }}
@@ -668,10 +878,25 @@ export function InHouseReconciliation({
           <table className="w-full table-fixed text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
               <tr>
-                <th scope="col" className="w-[38%] px-2 py-2 sm:px-4">
+                {canManage ? (
+                  <th scope="col" className="w-12 px-2 py-2 text-center sm:px-3">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả khách đủ điều kiện gửi BCA trên trang này"
+                      checked={allVisibleSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = someVisibleSelected;
+                      }}
+                      disabled={sendableVisibleRows.length === 0 || Boolean(batchProgress)}
+                      onChange={toggleSelectVisible}
+                      className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#003B2A] focus:ring-[#003B2A] disabled:cursor-not-allowed disabled:opacity-40"
+                    />
+                  </th>
+                ) : null}
+                <th scope="col" className="w-[36%] px-2 py-2 sm:px-4">
                   <SortHeader label="Khách" field="fullName" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
-                <th scope="col" className="w-[24%] px-2 py-2 sm:px-4">
+                <th scope="col" className="w-[22%] px-2 py-2 sm:px-4">
                   <SortHeader label="Trả phòng" field="plannedCheckOutAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
                 <th scope="col" className="px-2 py-2 sm:px-4">
@@ -683,11 +908,38 @@ export function InHouseReconciliation({
               {visible.map((row) => {
                 const badge = getReconciliationRowStatusBadge(row);
                 const canSend = canManage && ready && canRetryReconciledGuest(row);
+                const isChecked = Boolean(row.occupantId && effectiveSelectedSet.has(row.occupantId));
                 const canClear = canManage && row.occupantId
                   && (row.declarationStatus === "FAILED" || (row.status !== "MATCHED" && row.providerMessage))
                   && !["SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
                 return (
-                  <tr key={row.id} className="align-middle hover:bg-slate-50">
+                  <tr
+                    key={row.id}
+                    className={`align-middle transition-colors ${isChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50"}`}
+                  >
+                    {canManage ? (
+                      <td className="px-2 py-2 text-center sm:px-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Chọn gửi BCA cho ${row.fullName}`}
+                          checked={isChecked}
+                          disabled={!canSend || !row.occupantId || Boolean(batchProgress)}
+                          title={
+                            canSend
+                              ? "Tích chọn để gửi BCA"
+                              : row.status === "MATCHED" || row.declarationStatus === "SUBMITTED"
+                                ? "Khách đã có trên BCA"
+                                : row.reason === "OUT_OF_DATE_WINDOW"
+                                  ? "Ngoài khung ngày chấp nhận [hôm qua, hôm nay] của BCA"
+                                  : "Chưa đủ điều kiện gửi BCA"
+                          }
+                          onChange={() => {
+                            if (row.occupantId) toggleRowSelection(row.occupantId);
+                          }}
+                          className="h-4 w-4 cursor-pointer rounded border-slate-300 text-[#003B2A] focus:ring-[#003B2A] disabled:cursor-not-allowed disabled:opacity-35"
+                        />
+                      </td>
+                    ) : null}
                     <td className="px-2 py-2 sm:px-4">
                       <button
                         type="button"
@@ -702,18 +954,18 @@ export function InHouseReconciliation({
                       {row.plannedCheckOutAt ? getVietnamCalendarDate(row.plannedCheckOutAt)?.split("-").reverse().join("/") : "—"}
                     </td>
                     <td className="px-2 py-2 sm:px-4">
-                      <span className={`inline-block rounded-md border px-1.5 py-0.5 font-medium ${badge?.badgeClass ?? "border-slate-200 bg-slate-50"}`}>
+                      <span className={`inline-block rounded-md border px-1.5 py-0.5 font-medium whitespace-nowrap ${badge?.badgeClass ?? "border-slate-200 bg-slate-50"}`}>
                         {badge?.label ?? "Chưa đối soát"}
                       </span>
                       {canSend || canClear ? (
                         <div className="flex flex-wrap items-center gap-x-3">
                           {canSend ? (
-                            <button type="button" disabled={submit.isPending} onClick={() => void retry(row)} className="min-h-11 rounded-md font-semibold text-primary hover:underline focus-visible:outline-2 disabled:opacity-50">
+                            <button type="button" disabled={submit.isPending || Boolean(batchProgress)} onClick={() => void retry(row)} className="min-h-11 rounded-md font-semibold text-primary hover:underline focus-visible:outline-2 disabled:opacity-50 whitespace-nowrap">
                               {row.declarationStatus === "FAILED" ? "Gửi lại" : "Gửi BCA"}
                             </button>
                           ) : null}
                           {canClear ? (
-                            <button type="button" disabled={clearDeclarationMutation.isPending} onClick={() => void handleClearDeclaration(row)} className="min-h-11 rounded-md font-medium text-slate-700 hover:underline focus-visible:outline-2 disabled:opacity-50">
+                            <button type="button" disabled={clearDeclarationMutation.isPending || Boolean(batchProgress)} onClick={() => void handleClearDeclaration(row)} className="min-h-11 rounded-md font-medium text-slate-700 hover:underline focus-visible:outline-2 disabled:opacity-50 whitespace-nowrap">
                               Đánh dấu đã gửi
                             </button>
                           ) : null}

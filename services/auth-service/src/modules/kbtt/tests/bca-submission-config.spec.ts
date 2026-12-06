@@ -24,6 +24,18 @@ import {
 } from "../domain/schemas/bca-submission-config.schema";
 import { BcaSubmissionConfigService } from "../application/bca-submission-config.service";
 import { BcaSubmissionWorkerService } from "../application/bca-submission-worker.service";
+import { KbttService } from "../application/kbtt.service";
+import {
+  composeKbttDraft,
+  inferKbttCitizenshipKind,
+  resolveKbttNationalityCode,
+} from "../domain/kbtt-draft-profile";
+import {
+  kbttForeignReadySchema,
+  kbttVietnameseReadySchema,
+  normalizeKbttOutboundPayloadDates,
+  validateKbttSubmissionDates,
+} from "../domain/schemas/kbtt.schema";
 import {
   buildInitialQueueIdempotencyKey,
   toEffectiveBcaConfig,
@@ -436,17 +448,16 @@ describe("BcaSubmissionWorkerService", () => {
     else process.env.KBTT_CCCD_HMAC_KEY = originalHmac;
   });
 
-  it("skips submission and writes SKIPPED_EXEMPT when an APPROVED CCCD exception matches", async () => {
+  it("never skips reportable stays via CCCD lists and dispatches every eligible guest lawfully", async () => {
     const settleClaimedItem = jest.fn().mockResolvedValue(true);
-    const dispatchQueuedInitialDeclaration = jest.fn();
+    const dispatchQueuedInitialDeclaration = jest.fn().mockResolvedValue({
+      outcome: { outcome: "SUCCESS", code: "200", message: "OK" },
+      declarationId: "decl-1",
+      outboundPayload: [{ hoTen: "NGUYEN VAN AN" }],
+    });
     const bcaRepo = {
       hasApprovedExceptions: jest.fn().mockResolvedValue(true),
-      findActiveApprovedException: jest.fn().mockResolvedValue({
-        id: "exc-approved",
-        maskedCccd: "********5951",
-        exemptionCategory: "PERMANENT_RESIDENT",
-        reason: "Chủ cơ sở thường trú.",
-      }),
+      findActiveApprovedException: jest.fn(),
       settleClaimedItem,
     };
     const kbttRepo = {
@@ -479,64 +490,42 @@ describe("BcaSubmissionWorkerService", () => {
       toEffectiveBcaConfig("tenant-1", "hotel-1", null),
     );
 
-    expect(dispatchQueuedInitialDeclaration).not.toHaveBeenCalled();
+    expect(bcaRepo.hasApprovedExceptions).not.toHaveBeenCalled();
+    expect(dispatchQueuedInitialDeclaration).toHaveBeenCalledTimes(1);
     expect(settleClaimedItem).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "q-1",
-        nextStatus: "SKIPPED_EXEMPT",
-        auditEvent: "SKIPPED_CCCD_EXCEPTION",
-        exceptionId: "exc-approved",
+        nextStatus: "SUCCESS",
+        auditEvent: "SUBMITTED",
       }),
     );
   });
 
-  it("fails closed into RETRY_WAIT when approved exceptions exist but HMAC key is missing", async () => {
-    delete process.env.KBTT_CCCD_HMAC_KEY;
-    const origMaster = process.env.KBTT_CREDENTIAL_ENCRYPTION_KEY;
-    delete process.env.KBTT_CREDENTIAL_ENCRYPTION_KEY;
-    try {
-      const settleClaimedItem = jest.fn().mockResolvedValue(true);
-      const dispatchQueuedInitialDeclaration = jest.fn();
-      const worker = new BcaSubmissionWorkerService(
-        {
-          hasApprovedExceptions: jest.fn().mockResolvedValue(true),
-          settleClaimedItem,
-        } as any,
-        {
-          findOccupant: jest.fn().mockResolvedValue({
-            id: "occ-1",
-            identityNumber: VALID_CCCD,
-          }),
-          findLatestDeclaration: jest.fn().mockResolvedValue(null),
-        } as any,
-        { dispatchQueuedInitialDeclaration } as any,
-      );
-
-      await worker.processClaimedItem(
-        {
-          id: "q-2",
-          tenantId: "tenant-1",
-          hotelId: "hotel-1",
-          sourceStayId: "stay-1",
-          occupantId: "occ-1",
-          declarationKind: "VIETNAMESE",
-          attemptCount: 1,
-          maxAttempts: 5,
-        } as any,
-        "claim-tok-2",
-        toEffectiveBcaConfig("tenant-1", "hotel-1", null),
-      );
-
-      expect(dispatchQueuedInitialDeclaration).not.toHaveBeenCalled();
-      expect(settleClaimedItem).toHaveBeenCalledWith(
-        expect.objectContaining({
-          nextStatus: "RETRY_WAIT",
-          lastErrorCode: "KBTT_UNAVAILABLE",
-        }),
-      );
-    } finally {
-      if (origMaster !== undefined) process.env.KBTT_CREDENTIAL_ENCRYPTION_KEY = origMaster;
-    }
+  it("passes dailyLimit: null (unlimited) when claiming backlog batches for lawful declaration", async () => {
+    const claimNextBatchForTenant = jest.fn().mockResolvedValue({
+      claimed: [],
+      claimToken: "tok",
+      quotaReached: false,
+      usedToday: 10,
+      remainingToday: null,
+    });
+    const worker = new BcaSubmissionWorkerService(
+      { claimNextBatchForTenant } as any,
+      {} as any,
+      {} as any,
+    );
+    const cfg = {
+      ...toEffectiveBcaConfig("t1", "h1", null),
+      dailySubmissionLimit: 5,
+    };
+    await worker.processTenantBatch("t1", "h1", cfg);
+    expect(claimNextBatchForTenant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tenantId: "t1",
+        hotelId: "h1",
+        dailyLimit: null,
+      }),
+    );
   });
 
   it("marks expired PENDING rows under STRICT_WINDOW even when autoSubmit is paused", async () => {
@@ -635,5 +624,168 @@ describe("BcaSubmissionWorkerService", () => {
     const count = await worker.processTenantBatch("t1", "h1", cfg);
     expect(count).toBe(2);
     expect(processedOrder).toEqual(["o-old", "o-new"]);
+  });
+});
+
+describe("Check-in to BCA payload parity & Auto-OFF behavior", () => {
+  it("deterministically infers citizenshipKind even when occupant.citizenshipKind is null", () => {
+    expect(inferKbttCitizenshipKind({ nationality: "Việt Nam", identityNumber: VALID_CCCD })).toBe(
+      "VIETNAMESE",
+    );
+    expect(inferKbttCitizenshipKind({ nationality: null, identityNumber: VALID_CCCD })).toBe(
+      "VIETNAMESE",
+    );
+    expect(inferKbttCitizenshipKind({ nationality: "Đan Mạch", identityNumber: "AB1234567" })).toBe(
+      "FOREIGN",
+    );
+    expect(inferKbttCitizenshipKind({ nationality: null, identityNumber: "EG3688804" })).toBe(
+      "FOREIGN",
+    );
+  });
+
+  it("resolves foreign nationality codes from cached BCA catalog and extended country names", () => {
+    const catalog = [
+      { code: "D", nameVi: "Đức", nameEn: "Germany" },
+      { code: "DNK", nameVi: "Đan Mạch", nameEn: "Denmark" },
+      { code: "CHE", nameVi: "Thụy Sĩ", nameEn: "Switzerland" },
+    ];
+    expect(resolveKbttNationalityCode("Đức", catalog)).toBe("D");
+    expect(resolveKbttNationalityCode("Germany", catalog)).toBe("D");
+    expect(resolveKbttNationalityCode("Đan Mạch", catalog)).toBe("DNK");
+    expect(resolveKbttNationalityCode("Thụy Sĩ")).toBe("CHE");
+    expect(resolveKbttNationalityCode("Mỹ")).toBe("USA");
+    expect(resolveKbttNationalityCode("New Zealand")).toBe("NZL");
+  });
+
+  it("normalizes recoverable checkout/residence dates without falsifying D-2+ arrival dates", () => {
+    const now = new Date("2026-12-06T08:00:00Z"); // 15:00 VN time on 2026-12-06
+
+    // Same-day late check-in (15:00) where plannedCheckOutAt was 12:00 same day -> normalized & passes!
+    const vnDraft = composeKbttDraft(
+      "VIETNAMESE",
+      {},
+      {
+        fullName: "  Nguyễn   Văn  An. ",
+        identityNumber: "034-205 005.951",
+        dateOfBirth: "15/05/2005",
+        gender: null, // derived from CCCD digit 4 = 2 -> M
+        roomNumber: "204",
+        checkedInAt: new Date("2026-12-06T08:00:00Z"),
+        plannedCheckOutAt: new Date("2026-12-06T05:00:00Z"),
+      },
+    );
+    const vnOutbound = normalizeKbttOutboundPayloadDates("VIETNAMESE", vnDraft, now);
+    expect(kbttVietnameseReadySchema.safeParse(vnOutbound).success).toBe(true);
+    expect(validateKbttSubmissionDates("VIETNAMESE", vnOutbound, now).valid).toBe(true);
+
+    // Foreign guest checked in yesterday with year-only DOB and yesterday checkout -> thoiHanTamTruStr raised to today & passes!
+    const foreignDraft = composeKbttDraft(
+      "FOREIGN",
+      {},
+      {
+        fullName: "Mads Mikkelsen",
+        identityNumber: "DK-9988 7766",
+        dateOfBirth: "1990",
+        gender: "Nam",
+        nationality: "Đan Mạch",
+        roomNumber: "305",
+        checkedInAt: new Date("2026-12-05T07:00:00Z"),
+        plannedCheckOutAt: new Date("2026-12-05T10:00:00Z"),
+      },
+    );
+    const foreignOutbound = normalizeKbttOutboundPayloadDates("FOREIGN", foreignDraft, now);
+    expect(foreignOutbound.quocTich).toBe("DNK");
+    expect(foreignOutbound.loaiNgayThangNamSinh).toBe("Y");
+    expect(foreignOutbound.ngayThangNamSinhStr).toBe("1990-01-01");
+    expect(String(foreignOutbound.thoiHanTamTruStr).slice(0, 10)).toBe("2026-12-06");
+    expect(kbttForeignReadySchema.safeParse(foreignOutbound).success).toBe(true);
+    expect(validateKbttSubmissionDates("FOREIGN", foreignOutbound, now).valid).toBe(true);
+
+    // D-2+ ("ngày kia": 2026-12-04) arrival date is NOT shifted and cleanly fails with OUT_OF_DATE_WINDOW
+    const oldDraft = composeKbttDraft(
+      "VIETNAMESE",
+      {},
+      {
+        fullName: "Nguyễn Văn An",
+        identityNumber: VALID_CCCD,
+        dateOfBirth: "2005-05-15",
+        gender: "M",
+        roomNumber: "204",
+        checkedInAt: new Date("2026-12-04T07:00:00Z"),
+        plannedCheckOutAt: new Date("2026-12-07T05:00:00Z"),
+      },
+    );
+    const oldOutbound = normalizeKbttOutboundPayloadDates("VIETNAMESE", oldDraft, now);
+    expect(String(oldOutbound.ngayDenCsltStr).slice(0, 10)).toBe("2026-12-04");
+    const oldDateCheck = validateKbttSubmissionDates("VIETNAMESE", oldOutbound, now);
+    expect(oldDateCheck.valid).toBe(false);
+    expect(oldDateCheck.outOfWindow).toBe(true);
+  });
+
+  it("triggerCheckInBcaPush persists READY draft locally without calling BCA when autoSubmitEnabled is false", async () => {
+    const createDeclaration = jest.fn().mockResolvedValue({ id: "decl-ready", status: "READY", version: 1 });
+    const providerLogin = jest.fn();
+    const providerSubmit = jest.fn();
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 3600_000);
+
+    const repo = {
+      find: jest.fn().mockResolvedValue({
+        hotelId: "hotel-1",
+        status: "CONNECTED",
+        autoSubmitEnabled: false,
+        csltId: "cslt-1",
+        ciphertext: "cipher",
+      }),
+      findOccupantsByStay: jest.fn().mockResolvedValue([
+        {
+          id: "occ-1",
+          stayId: "stay-1",
+          hotelId: "hotel-1",
+          fullName: "Nguyễn Văn An",
+          identityNumber: VALID_CCCD,
+          dateOfBirth: "2005-05-15",
+          gender: "M",
+          nationality: "VNM",
+          citizenshipKind: "VIETNAMESE",
+          stay: {
+            id: "stay-1",
+            status: "ACTIVE",
+            checkedInAt: now,
+            plannedCheckInAt: now,
+            plannedCheckOutAt: tomorrow,
+            checkedOutAt: null,
+            room: { roomNumber: "101" },
+          },
+        },
+      ]),
+      findDeclarationsByHotel: jest.fn().mockResolvedValue([]),
+      listCatalogItems: jest.fn().mockResolvedValue([]),
+      createDeclaration,
+      updateDeclaration: jest.fn(),
+    };
+
+    const service = new KbttService(
+      {} as any,
+      repo as any,
+      { login: providerLogin, submitVietnamese: providerSubmit, submitForeign: providerSubmit } as any,
+      {} as any,
+      {} as any,
+    );
+
+    await service.triggerCheckInBcaPush("hotel-1", "stay-1");
+
+    expect(createDeclaration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hotelId: "hotel-1",
+        stayId: "stay-1",
+        occupantId: "occ-1",
+        status: "READY",
+        providerCode: null,
+        providerMessage: null,
+      }),
+    );
+    expect(providerLogin).not.toHaveBeenCalled();
+    expect(providerSubmit).not.toHaveBeenCalled();
   });
 });
