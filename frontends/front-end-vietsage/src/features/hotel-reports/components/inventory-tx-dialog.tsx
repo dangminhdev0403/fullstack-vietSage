@@ -10,16 +10,7 @@ import type {
   InventoryTransactionType,
   UpdateInventoryTransactionInput,
 } from "../types/inventory-ledger-contract";
-
-const TX_TYPE_OPTIONS: ReadonlyArray<{
-  value: InventoryTransactionType;
-  label: string;
-}> = [
-  { value: "EXPORT_SALE", label: "Xuất bán (Minibar / Khách lẻ)" },
-  { value: "EXPORT_FREE", label: "Xuất miễn phí / Nội bộ" },
-  { value: "IMPORT", label: "Nhập kho từ đại lý" },
-  { value: "ADJUSTMENT", label: "Điều chỉnh kiểm kê" },
-];
+import { FormattedNumberInput } from "./formatted-number-input";
 
 const inputClass =
   "w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 dark:border-slate-700 dark:bg-slate-950 dark:text-white";
@@ -270,7 +261,11 @@ export function InventoryTxDialog({
               id="inventory-tx-dialog-title"
               className="text-xl font-bold text-slate-900 text-balance dark:text-white"
             >
-              {editingRow ? "Chỉnh sửa bút toán kho" : "Ghi phiếu Nhập / Xuất kho"}
+              {editingRow
+                ? "Chỉnh sửa bút toán kho"
+                : defaultType === "IMPORT"
+                  ? "Ghi phiếu Nhập kho"
+                  : "Ghi phiếu Xuất kho"}
             </h2>
             <p className="mt-0.5 text-sm text-slate-600 text-pretty dark:text-slate-400">
               Điền thông tin chứng từ và danh sách hàng hóa phát sinh để cập nhật sổ S2d-HKD.
@@ -369,7 +364,7 @@ export function InventoryTxDialog({
                   key={index}
                   className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12 dark:border-slate-800 dark:bg-slate-950/40"
                 >
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-5">
                     <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Mặt hàng
                     </label>
@@ -382,27 +377,6 @@ export function InventoryTxDialog({
                       {items.map((it) => (
                         <option key={it.id} value={it.id}>
                           {it.name} ({it.unit} · Tồn: {it.closingQty})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Loại nghiệp vụ
-                    </label>
-                    <select
-                      value={line.type}
-                      onChange={(e) =>
-                        updateLine(index, {
-                          type: e.target.value as InventoryTransactionType,
-                        })
-                      }
-                      className={inputClass}
-                    >
-                      {TX_TYPE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
                         </option>
                       ))}
                     </select>
@@ -423,17 +397,14 @@ export function InventoryTxDialog({
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       Đơn giá
                     </label>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
+                    <FormattedNumberInput
                       value={line.type === "EXPORT_FREE" ? "0" : line.unitPrice}
                       disabled={line.type === "EXPORT_FREE"}
-                      onChange={(e) => updateLine(index, { unitPrice: e.target.value })}
+                      onValueChange={(next) => updateLine(index, { unitPrice: next })}
                       className={inputClass}
                     />
                   </div>
@@ -444,7 +415,12 @@ export function InventoryTxDialog({
                     </span>
                     <div className="flex items-center justify-between gap-2 py-2">
                       <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                        {total.toLocaleString("vi-VN")}
+                        {new Intl.NumberFormat("vi-VN", {
+                          style: "currency",
+                          currency: "VND",
+                          minimumFractionDigits: 0,
+                          maximumFractionDigits: 0,
+                        }).format(Math.round(total))}
                       </span>
                       {!editingRow && lines.length > 1 && (
                         <button

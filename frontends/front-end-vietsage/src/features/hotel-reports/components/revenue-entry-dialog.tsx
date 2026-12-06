@@ -19,6 +19,7 @@ import type {
   RevenuePaymentMethod,
   UpdateRevenueEntryInput,
 } from "../types/revenue-book-contract";
+import { FormattedNumberInput } from "./formatted-number-input";
 import { RevenueBookDialog } from "./revenue-book-dialog";
 
 export const REVENUE_CATEGORIES: Partial<Record<RevenueCategory, string>> = {
@@ -274,17 +275,12 @@ export function RevenueEntryDialog({
             {isCollection ? "Số tiền thu" : "Số tiền phát sinh"} (
             {book.currency})
           </span>
-          <input
+          <FormattedNumberInput
             required
-            type="number"
-            inputMode="decimal"
-            min="0.01"
-            max="9999999999.99"
-            step="0.01"
             disabled={busy || isEdit}
             readOnly={isEdit}
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onValueChange={setAmount}
             className={revenueInputClass}
           />
           {isEdit && (

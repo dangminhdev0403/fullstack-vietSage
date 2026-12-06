@@ -1,24 +1,38 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Temporal } from "@js-temporal/polyfill";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { useInventoryLedger } from "../hooks/use-inventory-ledger";
+import {
+  useInventoryLedgerRollbackStore,
+  type InventoryRowSnapshot,
+} from "../store/inventory-ledger-rollback-store";
 import type {
   InventoryLedgerRow,
   InventoryTransactionType,
+  UpdateInventoryTransactionInput,
 } from "../types/inventory-ledger-contract";
 import { exportS2dLedgerCsv } from "../utils/inventory-ledger-export";
 import { InventoryItemDialog } from "./inventory-item-dialog";
-import { InventorySummaryTable, S2dLedgerTable } from "./inventory-ledger-table";
+import { S2dLedgerTable } from "./inventory-ledger-table";
 import { InventoryTxDialog } from "./inventory-tx-dialog";
 import {
   ReportsPrimaryMobileNav,
   ReportsWorkspaceHeader,
   type ReportQuickRange,
 } from "./reports-navigation-bars";
+
+function fmtVnd(amount: number): string {
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Math.round(amount));
+}
 
 function getQuickRangeDates(range: ReportQuickRange): { from: string; to: string } {
   const today = Temporal.Now.plainDateISO("Asia/Ho_Chi_Minh");
@@ -64,13 +78,21 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
   const [selectedItemId, setSelectedItemId] = useState<string | undefined>(
     undefined,
   );
-  const [viewMode, setViewMode] = useState<"s2d" | "summary">("s2d");
 
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] =
     useState<InventoryTransactionType>("EXPORT_SALE");
   const [editingRow, setEditingRow] = useState<InventoryLedgerRow | null>(null);
+  const checkpointsForHotel = useInventoryLedgerRollbackStore(
+    (state) => state.checkpointsByHotel[hotelId],
+  );
+  const pushCheckpoint = useInventoryLedgerRollbackStore(
+    (state) => state.pushCheckpoint,
+  );
+  const popCheckpoint = useInventoryLedgerRollbackStore(
+    (state) => state.popCheckpoint,
+  );
 
   const {
     data,
@@ -87,6 +109,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     createBatchTransactions,
     updateTransaction,
     voidTransaction,
+    restoreTransaction,
     upsertOpeningBalance,
   } = useInventoryLedger(hotelId, {
     from,
@@ -131,27 +154,161 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     setTxDialogOpen(true);
   }
 
-  async function handleVoidRow(row: InventoryLedgerRow) {
-    const confirmed = await showConfirmDialog({
-      title: "Hủy bút toán kho?",
-      text: `Xác nhận hủy dòng "${row.description}"? Dữ liệu tồn kho sẽ được tính lại tự động.`,
-      confirmText: "Xác nhận hủy",
-      cancelText: "Đóng",
-    });
-    if (!confirmed) return;
-    try {
-      await voidTransaction(row.id, {
-        reason: "Hủy thao tác nhập nhầm",
+  const getLatestCheckpoint = useCallback(
+    (txId: string) => {
+      const list = checkpointsForHotel?.[txId];
+      if (!list || list.length === 0) return null;
+      return list[list.length - 1] ?? null;
+    },
+    [checkpointsForHotel],
+  );
+
+  const handleAutoSaveRow = useCallback(
+    async (
+      row: InventoryLedgerRow,
+      patch: Partial<InventoryRowSnapshot>,
+    ) => {
+      const previousSnapshot: InventoryRowSnapshot = {
+        type: row.type,
+        recordDate: row.recordDate,
+        voucherNo: row.importVoucherNo ?? row.exportVoucherNo ?? null,
+        voucherDate: row.voucherDate ?? null,
+        roomId: row.roomId ?? null,
+        description: row.description,
+        quantity: row.importQty ?? row.exportQty ?? 0,
+        unitPrice: row.importUnitPrice ?? row.exportUnitPrice ?? 0,
+        notes: row.notes ?? null,
+      };
+      const nextPayload: UpdateInventoryTransactionInput = {
+        ...previousSnapshot,
+        ...patch,
         version: row.version,
+      };
+
+      if (!nextPayload.description.trim()) {
+        await showErrorAlert("Dữ liệu không hợp lệ", "Diễn giải không được để trống.");
+        throw new Error("Diễn giải không được để trống");
+      }
+      if (!Number.isFinite(nextPayload.quantity) || nextPayload.quantity <= 0) {
+        await showErrorAlert("Dữ liệu không hợp lệ", "Số lượng phải lớn hơn 0.");
+        throw new Error("Số lượng phải lớn hơn 0");
+      }
+      if (!Number.isFinite(nextPayload.unitPrice) || nextPayload.unitPrice < 0) {
+        await showErrorAlert("Dữ liệu không hợp lệ", "Đơn giá không được âm.");
+        throw new Error("Đơn giá không được âm");
+      }
+
+      try {
+        await updateTransaction(row.id, nextPayload);
+        pushCheckpoint(hotelId, row.id, previousSnapshot);
+      } catch (err) {
+        await showErrorAlert(
+          "Không thể tự động lưu",
+          err instanceof Error ? err.message : "Vui lòng thử lại.",
+        );
+        throw err;
+      }
+    },
+    [hotelId, pushCheckpoint, updateTransaction],
+  );
+
+  const handleRollbackRow = useCallback(
+    async (row: InventoryLedgerRow) => {
+      if (row.voidedAt) {
+        try {
+          await restoreTransaction(row.id, { version: row.version });
+          await showSuccessAlert("Đã hoàn tác", "Đã khôi phục bút toán kho.");
+        } catch (err) {
+          await showErrorAlert(
+            "Không thể hoàn tác",
+            err instanceof Error ? err.message : "Vui lòng thử lại.",
+          );
+        }
+        return;
+      }
+
+      const latestCheckpoint = getLatestCheckpoint(row.id);
+      if (latestCheckpoint) {
+        try {
+          await updateTransaction(row.id, {
+            ...latestCheckpoint.snapshot,
+            version: row.version,
+          });
+          popCheckpoint(hotelId, row.id);
+          const timeLabel = new Date(latestCheckpoint.savedAt).toLocaleTimeString(
+            "vi-VN",
+            { hour: "2-digit", minute: "2-digit", second: "2-digit" },
+          );
+          await showSuccessAlert(
+            "Đã hoàn tác",
+            `Đã khôi phục về trạng thái trước đợt lưu ${timeLabel}.`,
+          );
+        } catch (err) {
+          await showErrorAlert(
+            "Không thể hoàn tác",
+            err instanceof Error ? err.message : "Vui lòng thử lại.",
+          );
+        }
+        return;
+      }
+
+      const confirmed = await showConfirmDialog({
+        title: "Hoàn tác bút toán kho?",
+        text: `Xác nhận hủy dòng "${row.description}"? Dữ liệu tồn kho sẽ được tính lại tự động.`,
+        confirmText: "Xác nhận hoàn tác",
+        cancelText: "Đóng",
       });
-      await showSuccessAlert("Đã hủy", "Đã hủy bút toán và cập nhật lại tồn kho.");
-    } catch (err) {
-      await showErrorAlert(
-        "Không thể hủy",
-        err instanceof Error ? err.message : "Vui lòng thử lại.",
-      );
-    }
-  }
+      if (!confirmed) return;
+      try {
+        await voidTransaction(row.id, {
+          reason: "Hoàn tác thao tác nhập nhầm",
+          version: row.version,
+        });
+        await showSuccessAlert("Đã hoàn tác", "Đã hủy bút toán và cập nhật lại tồn kho.");
+      } catch (err) {
+        await showErrorAlert(
+          "Không thể hoàn tác",
+          err instanceof Error ? err.message : "Vui lòng thử lại.",
+        );
+      }
+    },
+    [
+      getLatestCheckpoint,
+      hotelId,
+      popCheckpoint,
+      restoreTransaction,
+      updateTransaction,
+      voidTransaction,
+    ],
+  );
+
+  const handleQuickDeleteItem = useCallback(
+    async (item: { id: string; name: string }) => {
+      const confirmed = await showConfirmDialog({
+        title: `Xóa mặt hàng "${item.name}"?`,
+        text: "Mặt hàng đang có tồn kho bằng 0. Nếu chưa có phát sinh xuất nhập, hệ thống sẽ xóa hẳn; nếu đã có phát sinh, hệ thống sẽ ngưng sử dụng để bảo toàn sổ kế toán.",
+        confirmText: "Xác nhận xóa",
+        cancelText: "Hủy",
+      });
+      if (!confirmed) return;
+      try {
+        await deleteItem(item.id);
+        if (selectedItemId === item.id || data?.selectedItemId === item.id) {
+          setSelectedItemId(undefined);
+        }
+        await showSuccessAlert(
+          "Đã xử lý",
+          `Đã xóa hoặc ngưng sử dụng mặt hàng "${item.name}".`,
+        );
+      } catch (err) {
+        await showErrorAlert(
+          "Không thể xóa",
+          err instanceof Error ? err.message : "Vui lòng thử lại.",
+        );
+      }
+    },
+    [data?.selectedItemId, deleteItem, selectedItemId],
+  );
 
   const lowStockCount =
     data?.items.filter((item) => item.isLowStock).length ?? 0;
@@ -215,7 +372,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <VsIcon name="download" className="text-lg" />
-                <span>Xuất S2d-HKD</span>
+                <span>Xuất Excel</span>
               </button>
             )}
           </div>
@@ -249,7 +406,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 Tổng giá trị tồn kho
               </p>
               <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">
-                {totalClosingAmount.toLocaleString("vi-VN")}
+                {fmtVnd(totalClosingAmount)}
               </p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -257,7 +414,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 Tổng tiền nhập trong kỳ
               </p>
               <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-800 dark:text-emerald-400">
-                {totalImportAmount.toLocaleString("vi-VN")}
+                {fmtVnd(totalImportAmount)}
               </p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -265,7 +422,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 Doanh thu xuất bán trong kỳ
               </p>
               <p className="mt-1 text-2xl font-bold tabular-nums text-amber-800 dark:text-amber-400">
-                {totalExportAmount.toLocaleString("vi-VN")}
+                {fmtVnd(totalExportAmount)}
               </p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -283,81 +440,82 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
               {data.items.map((item) => {
                 const isSelected =
                   (selectedItemId ?? data.selectedItemId) === item.id;
+                const isActivePill = isSelected;
+                const canQuickDelete =
+                  data.canManageItems && item.closingQty === 0 && !item.isLocked;
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedItemId(item.id);
-                      setViewMode("s2d");
-                    }}
-                    className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-1.5 text-sm font-bold transition-colors ${
-                      isSelected && viewMode === "s2d"
+                    className={`inline-flex min-h-10 items-center rounded-xl transition-colors ${
+                      isActivePill
                         ? "bg-emerald-800 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     }`}
                   >
-                    <span>{item.name}</span>
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
-                        isSelected && viewMode === "s2d"
-                          ? "bg-emerald-950/50 text-white"
-                          : "bg-white text-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedItemId(item.id);
+                      }}
+                      className={`inline-flex min-h-10 items-center gap-2 whitespace-nowrap py-1.5 text-sm font-bold ${
+                        canQuickDelete ? "pl-3.5 pr-1.5" : "px-3.5"
                       }`}
                     >
-                      {item.closingQty}
-                    </span>
-                  </button>
+                      <span>{item.name}</span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-xs tabular-nums ${
+                          isActivePill
+                            ? "bg-emerald-950/50 text-white"
+                            : item.closingQty === 0
+                              ? "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+                              : "bg-white text-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                        }`}
+                      >
+                        {item.closingQty}
+                      </span>
+                    </button>
+                    {canQuickDelete && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleQuickDeleteItem(item)}
+                        aria-label={`Xóa mặt hàng ${item.name}`}
+                        title={`Xóa mặt hàng "${item.name}" (tồn kho bằng 0)`}
+                        className={`mr-1 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-50 ${
+                          isActivePill
+                            ? "text-white/80 hover:bg-white/20 hover:text-white"
+                            : "text-slate-500 hover:bg-rose-100 hover:text-rose-700 dark:text-slate-400 dark:hover:bg-rose-950/60 dark:hover:text-rose-300"
+                        }`}
+                      >
+                        <VsIcon name="close" className="text-sm" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
+              {data.canManageItems && (
+                <button
+                  type="button"
+                  onClick={() => setItemDialogOpen(true)}
+                  aria-label="Thêm mặt hàng mới"
+                  title="Thêm mặt hàng mới"
+                  className="inline-flex min-h-10 min-w-10 items-center justify-center whitespace-nowrap rounded-xl border border-dashed border-emerald-700/60 bg-emerald-50/70 px-2.5 py-1.5 text-sm font-bold text-emerald-800 transition-colors hover:bg-emerald-100 dark:border-emerald-500/50 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+                >
+                  <VsIcon name="add" className="text-lg" />
+                </button>
+              )}
             </div>
 
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-800">
-              <button
-                type="button"
-                onClick={() => setViewMode("s2d")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap ${
-                  viewMode === "s2d"
-                    ? "bg-white text-emerald-900 shadow-xs dark:bg-slate-900 dark:text-emerald-300"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                Sổ S2d-HKD
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("summary")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap ${
-                  viewMode === "summary"
-                    ? "bg-white text-emerald-900 shadow-xs dark:bg-slate-900 dark:text-emerald-300"
-                    : "text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                Tổng hợp tồn kho
-              </button>
-            </div>
           </div>
 
-          {viewMode === "summary" ? (
-            <InventorySummaryTable
-              items={data.items}
-              selectedItemId={selectedItemId ?? data.selectedItemId}
-              onSelectItem={(id) => {
-                setSelectedItemId(id);
-                setViewMode("s2d");
-              }}
-            />
-          ) : (
-            <S2dLedgerTable
-              data={data}
-              canEdit={data.canInsertTransactions && !data.ledger?.isLocked}
-              onEditRow={(row) => {
-                setEditingRow(row);
-                setTxDialogOpen(true);
-              }}
-              onVoidRow={handleVoidRow}
-            />
-          )}
+          <S2dLedgerTable
+            data={data}
+            canEdit={data.canInsertTransactions && !data.ledger?.isLocked}
+            busy={busy}
+            getLatestCheckpoint={getLatestCheckpoint}
+            onAutoSaveRow={handleAutoSaveRow}
+            onRollbackRow={handleRollbackRow}
+          />
 
           {itemDialogOpen && (
             <InventoryItemDialog
