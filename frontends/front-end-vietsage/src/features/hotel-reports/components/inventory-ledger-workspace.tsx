@@ -15,7 +15,8 @@ import type {
   InventoryTransactionType,
   UpdateInventoryTransactionInput,
 } from "../types/inventory-ledger-contract";
-import { exportS2dLedgerCsv } from "../utils/inventory-ledger-export";
+import { inventoryLedgerRepository } from "../repositories/inventory-ledger-repository";
+import { exportS2dLedgerExcel } from "../utils/inventory-ledger-export";
 import { InventoryItemDialog } from "./inventory-item-dialog";
 import { S2dLedgerTable } from "./inventory-ledger-table";
 import { InventoryTxDialog } from "./inventory-tx-dialog";
@@ -162,6 +163,46 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     },
     [checkpointsForHotel],
   );
+
+  const [isExporting, setIsExporting] = useState(false);
+
+  const handleExportExcel = useCallback(async () => {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      let fullData = await inventoryLedgerRepository.getLedger(hotelId, {
+        from,
+        to,
+        itemId: selectedItemId,
+        includeAllLedgers: true,
+      });
+      if (!fullData.ledgers && fullData.items.length > 0) {
+        const responses = await Promise.all(
+          fullData.items.map((item) =>
+            item.id === fullData.ledger?.itemId
+              ? Promise.resolve(fullData)
+              : inventoryLedgerRepository.getLedger(hotelId, {
+                  from,
+                  to,
+                  itemId: item.id,
+                }),
+          ),
+        );
+        const ledgers = responses.flatMap((res) => (res.ledger ? [res.ledger] : []));
+        if (ledgers.length > 0) {
+          fullData = { ...fullData, ledgers };
+        }
+      }
+      exportS2dLedgerExcel(fullData);
+    } catch (err) {
+      await showErrorAlert(
+        "Xuất Excel thất bại",
+        err instanceof Error ? err.message : "Không thể xuất file Excel Sổ kho.",
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  }, [from, hotelId, isExporting, selectedItemId, to]);
 
   const handleAutoSaveRow = useCallback(
     async (
@@ -365,14 +406,15 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 <span>Mặt hàng &amp; Đầu kỳ</span>
               </button>
             )}
-            {data?.ledger && (
+            {data && (data.items.length > 0 || data.ledger) && (
               <button
                 type="button"
-                onClick={() => exportS2dLedgerCsv(data)}
-                className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                disabled={isExporting}
+                onClick={() => void handleExportExcel()}
+                className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 <VsIcon name="download" className="text-lg" />
-                <span>Xuất Excel</span>
+                <span>{isExporting ? "Đang xuất..." : "Xuất Excel"}</span>
               </button>
             )}
           </div>

@@ -33,6 +33,10 @@ export const inventoryLedgerQuerySchema = z.object({
     .union([z.literal("true"), z.literal("false"), z.boolean()])
     .transform((v) => v === true || v === "true")
     .optional(),
+  includeAllLedgers: z
+    .union([z.literal("true"), z.literal("false"), z.boolean()])
+    .transform((v) => v === true || v === "true")
+    .optional(),
 });
 export type InventoryLedgerQuery = z.infer<typeof inventoryLedgerQuerySchema>;
 

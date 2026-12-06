@@ -64,6 +64,23 @@ export interface InventoryLedgerRow {
   voidReason: string | null;
 }
 
+export interface InventoryItemLedger {
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  unit: string;
+  openingQty: number;
+  openingAmount: number;
+  rows: InventoryLedgerRow[];
+  periodImportQty: number;
+  periodImportAmount: number;
+  periodExportQty: number;
+  periodExportAmount: number;
+  closingQty: number;
+  closingAmount: number;
+  isLocked: boolean;
+}
+
 export interface InventoryLedgerResponse {
   hotelId: string;
   hotelName: string;
@@ -79,22 +96,8 @@ export interface InventoryLedgerResponse {
   categories: InventoryCategorySummary[];
   items: InventoryItemSummary[];
   rooms: Array<{ id: string; number: string }>;
-  ledger: {
-    itemId: string;
-    itemCode: string;
-    itemName: string;
-    unit: string;
-    openingQty: number;
-    openingAmount: number;
-    rows: InventoryLedgerRow[];
-    periodImportQty: number;
-    periodImportAmount: number;
-    periodExportQty: number;
-    periodExportAmount: number;
-    closingQty: number;
-    closingAmount: number;
-    isLocked: boolean;
-  } | null;
+  ledger: InventoryItemLedger | null;
+  ledgers?: InventoryItemLedger[];
 }
 
 export interface InventoryLedgerQuery {
@@ -103,6 +106,7 @@ export interface InventoryLedgerQuery {
   itemId?: string;
   type?: InventoryTransactionType;
   includeInactive?: boolean;
+  includeAllLedgers?: boolean;
 }
 
 export interface CreateInventoryCategoryInput {

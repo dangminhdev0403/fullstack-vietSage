@@ -273,7 +273,29 @@ export class HotelInventoryLedgerService {
       const selectedComputed = selectedItem
         ? computedByItemId.get(selectedItem.id)
         : null;
-      const selectedBal = selectedItem ? balanceByItem.get(selectedItem.id) : null;
+
+      const buildItemLedger = (
+        item: (typeof items)[number],
+        computed: ReturnType<typeof computeS2dLedger>,
+      ) => {
+        const bal = balanceByItem.get(item.id);
+        return {
+          itemId: item.id,
+          itemCode: item.code,
+          itemName: item.name,
+          unit: item.unit,
+          openingQty: computed.openingQty,
+          openingAmount: computed.openingAmount,
+          rows: computed.rows,
+          periodImportQty: computed.periodImportQty,
+          periodImportAmount: computed.periodImportAmount,
+          periodExportQty: computed.periodExportQty,
+          periodExportAmount: computed.periodExportAmount,
+          closingQty: computed.closingQty,
+          closingAmount: computed.closingAmount,
+          isLocked: bal?.periodMonth === periodMonth ? bal.isLocked : false,
+        };
+      };
 
       const canManage =
         actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true;
@@ -300,26 +322,16 @@ export class HotelInventoryLedgerService {
         rooms: rooms.map((r) => ({ id: r.id, number: r.roomNumber })),
         ledger:
           selectedItem && selectedComputed
-            ? {
-                itemId: selectedItem.id,
-                itemCode: selectedItem.code,
-                itemName: selectedItem.name,
-                unit: selectedItem.unit,
-                openingQty: selectedComputed.openingQty,
-                openingAmount: selectedComputed.openingAmount,
-                rows: selectedComputed.rows,
-                periodImportQty: selectedComputed.periodImportQty,
-                periodImportAmount: selectedComputed.periodImportAmount,
-                periodExportQty: selectedComputed.periodExportQty,
-                periodExportAmount: selectedComputed.periodExportAmount,
-                closingQty: selectedComputed.closingQty,
-                closingAmount: selectedComputed.closingAmount,
-                isLocked:
-                  selectedBal?.periodMonth === periodMonth
-                    ? selectedBal.isLocked
-                    : false,
-              }
+            ? buildItemLedger(selectedItem, selectedComputed)
             : null,
+        ...(query.includeAllLedgers
+          ? {
+              ledgers: items.flatMap((item) => {
+                const computed = computedByItemId.get(item.id);
+                return computed ? [buildItemLedger(item, computed)] : [];
+              }),
+            }
+          : {}),
       };
     } catch (error) {
       this.handleStorageError(error);

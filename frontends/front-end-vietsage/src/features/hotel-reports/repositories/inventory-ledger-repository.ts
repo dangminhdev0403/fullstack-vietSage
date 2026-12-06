@@ -29,6 +29,7 @@ export const inventoryLedgerRepository = {
     if (input.itemId) params.set("itemId", input.itemId);
     if (input.type) params.set("type", input.type);
     if (input.includeInactive) params.set("includeInactive", "true");
+    if (input.includeAllLedgers) params.set("includeAllLedgers", "true");
     const qs = params.toString();
     const res = await requestInternalApiEnvelope<InventoryLedgerResponse>(
       qs ? `${path(hotelId)}?${qs}` : path(hotelId),
