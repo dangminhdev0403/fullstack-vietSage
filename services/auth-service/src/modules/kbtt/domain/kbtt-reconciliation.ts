@@ -184,6 +184,7 @@ export function reconcileGuests(
     if (matchKey) localCounts.set(matchKey, (localCounts.get(matchKey) ?? 0) + 1);
   }
   const consumed = new Set<string>();
+  const claimedUnsubmittedKeys = new Set<string>();
   const result = local.map((guest) => {
     const item = row(guest);
     const matchKey = localKey(guest);
@@ -196,10 +197,19 @@ export function reconcileGuests(
       return item;
     }
     if (!csltId.trim() || !completeKinds.has(guest.kind!)) return item;
+    const candidates = byKey.get(matchKey) ?? [];
     if (localCounts.get(matchKey)! > 1) {
-      item.status = "REVIEW";
-      item.reason = "Có nhiều khách hoặc lượt lưu trú cùng giấy tờ và ngày đến.";
-      return item;
+      if (candidates.length > 0) {
+        item.status = "REVIEW";
+        item.reason = "Có nhiều khách hoặc lượt lưu trú cùng giấy tờ và ngày đến.";
+        return item;
+      }
+      if (claimedUnsubmittedKeys.has(matchKey)) {
+        item.status = "REVIEW";
+        item.reason = "Trùng giấy tờ và ngày đến với lượt lưu trú khác; chỉ gửi 1 đại diện.";
+        return item;
+      }
+      claimedUnsubmittedKeys.add(matchKey);
     }
     const linked = guest.linkedBcaId
       ? byLinkedId.get(providerId({ kind: guest.kind!, id: guest.linkedBcaId })) ?? [] : [];
@@ -208,7 +218,6 @@ export function reconcileGuests(
       item.reason = "Hồ sơ BCA đã liên kết không khớp cơ sở, giấy tờ hoặc ngày đến.";
       return item;
     }
-    const candidates = byKey.get(matchKey) ?? [];
     const uncertain = (remoteByIdentity.get(identityKey(guest)!) ?? []).some((candidate) =>
       !remoteKey(candidate) || conflictingIds.has(providerId(candidate)) ||
       (providerDay(candidate) === reconciliationArrivalDay(guest.submittedArrivalAt ?? guest.checkedInAt) && qualifier(candidate) !== qualifier(guest)));

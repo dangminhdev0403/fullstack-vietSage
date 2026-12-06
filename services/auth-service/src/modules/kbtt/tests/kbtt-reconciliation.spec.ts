@@ -103,6 +103,21 @@ describe("BCA read-only reconciliation", () => {
     expect(rows[2]).toMatchObject({ source: "BCA_ONLY", canRetry: false });
   });
 
+  it("allows sending one representative when multiple local stays share identity and arrival day and none exist on BCA yet", () => {
+    const rows = reconcileGuests(
+      [
+        local({ id: "occ-1", stayId: "stay-1", roomNumber: "201" }),
+        local({ id: "occ-2", stayId: "stay-2", roomNumber: "302" }),
+      ],
+      [],
+      all(),
+      "123",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ occupantId: "occ-1", status: "NOT_FOUND", canRetry: true });
+    expect(rows[1]).toMatchObject({ occupantId: "occ-2", status: "REVIEW", canRetry: false });
+  });
+
   it("requires review when several distinct BCA IDs match one local stay", () => {
     const rows = reconcileGuests([local()], [remote({ isActive: true }), remote({ id: "bca-b", isActive: true })], all(), "123");
     expect(rows).toHaveLength(3);
