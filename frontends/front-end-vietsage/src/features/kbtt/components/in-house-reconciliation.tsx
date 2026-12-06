@@ -397,6 +397,29 @@ export function InHouseReconciliation({
     return sourceState !== "NEEDS_LOGIN" && sourceState !== "NOT_CONNECTED";
   };
 
+  const getRowSendBlockedReason = (row: KbttReconciliationRow | null | undefined): string | null => {
+    if (!ready) return "Cần kết nối BCA trước khi gửi.";
+    if (!row) return "Đang tải hoặc chưa tìm thấy hồ sơ đối soát.";
+    if (isRowSendable(row)) return null;
+    const sourceState = row.kind ? query.data?.sources?.[row.kind]?.state : undefined;
+    if (sourceState === "NEEDS_LOGIN" || sourceState === "NOT_CONNECTED") {
+      return "Phiên đăng nhập BCA đã hết hạn hoặc chưa kết nối — vui lòng kết nối lại.";
+    }
+    if (row.status === "MATCHED" || row.declarationStatus === "SUBMITTED") {
+      return "Khách đã có trên BCA.";
+    }
+    if (row.status === "REVIEW") {
+      return row.reason ?? "Hồ sơ cần kiểm tra đối soát thủ công trên BCA.";
+    }
+    if (row.reason === "OUT_OF_DATE_WINDOW") {
+      return "Ngoài khung ngày chấp nhận [hôm qua, hôm nay] của BCA.";
+    }
+    if (row.status === null) {
+      return "Chưa đối soát được dữ liệu với cổng BCA — vui lòng bấm Làm mới đối soát.";
+    }
+    return "Chưa đủ điều kiện gửi: kiểm tra trạng thái hồ sơ hoặc kết nối BCA.";
+  };
+
   const sendableFilteredRows = useMemo(
     () =>
       canManage && ready
@@ -880,7 +903,7 @@ export function InHouseReconciliation({
           hotelId={hotelId}
           row={selectedCurrent ?? selected}
           canManage={canManage && Boolean(selectedCurrent)}
-          sendBlockedReason={!ready ? "Cần kết nối BCA trước khi gửi." : !selectedCurrent || !isRowSendable(selectedCurrent) ? "Chưa đủ điều kiện gửi: kiểm tra hồ sơ hoặc khung ngày chấp nhận của BCA." : null}
+          sendBlockedReason={getRowSendBlockedReason(selectedCurrent)}
           verifyBeforeSubmit={async () => {
             if (!connected) throw new Error("Cần kết nối BCA trước khi gửi.");
             const result = await queryClient.fetchQuery({ ...resource.queries.reconciliation.options(), staleTime: 0 });
@@ -963,15 +986,7 @@ export function InHouseReconciliation({
                           aria-label={`Chọn gửi BCA cho ${row.fullName}`}
                           checked={isChecked}
                           disabled={!canSend || !row.occupantId || Boolean(batchProgress)}
-                          title={
-                            canSend
-                              ? "Tích chọn để gửi BCA"
-                              : row.status === "MATCHED" || row.declarationStatus === "SUBMITTED"
-                                ? "Khách đã có trên BCA"
-                                : row.reason === "OUT_OF_DATE_WINDOW"
-                                  ? "Ngoài khung ngày chấp nhận [hôm qua, hôm nay] của BCA"
-                                  : "Chưa đủ điều kiện gửi BCA"
-                          }
+                          title={getRowSendBlockedReason(row) ?? "Tích chọn để gửi BCA"}
                           onChange={() => {
                             if (row.occupantId) toggleRowSelection(row.occupantId);
                           }}
