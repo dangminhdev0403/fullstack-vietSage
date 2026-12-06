@@ -1551,7 +1551,7 @@ function GroupCheckInForm({
               ? [
                   {
                     label: "Lưu trú",
-                    value: `Theo giờ · ${roomsState[0]?.hourlyDurationHours || 2} giờ · ${roomsState[0]?.hourlyPriceInput || "0"} đ`,
+                    value: `Theo giờ · ${roomsState[0]?.hourlyDurationHours || 2} giờ · ${roomsState[0]?.hourlyPriceInput || "0"} đ/giờ`,
                   },
                 ]
               : []),
@@ -2309,7 +2309,7 @@ function GroupCheckInForm({
                 <div
                   role="group"
                   aria-label="Hình thức lưu trú"
-                  className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 self-start sm:self-auto"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 self-start sm:self-auto"
                 >
                   <button
                     type="button"
@@ -2326,10 +2326,10 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
                       (activeRoom.billingMode ?? "NIGHTLY") === "NIGHTLY"
-                        ? "bg-white text-slate-900 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                     }`}
                   >
                     Theo đêm
@@ -2352,10 +2352,10 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
                       activeRoom.billingMode === "HOURLY"
-                        ? "bg-blue-600 text-white shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-blue-600 text-white shadow-sm"
+                        : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
                     }`}
                   >
                     Theo giờ
@@ -2455,7 +2455,7 @@ function GroupCheckInForm({
 
             {/* HOURLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
             {activeRoom.reservationId.startsWith("walkin-") && activeRoom.billingMode === "HOURLY" && (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-2.5">
+              <div className="flex flex-wrap items-center justify-start gap-3 sm:gap-5 border-t border-slate-100 pt-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-xs font-bold text-slate-600 whitespace-nowrap">Số giờ:</span>
                   {HOURLY_QUICK_PRESETS.map((preset) => {
@@ -2475,9 +2475,9 @@ function GroupCheckInForm({
                             return next;
                           });
                         }}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-bold tabular-nums transition cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-sm font-bold tabular-nums transition cursor-pointer whitespace-nowrap ${
                           isSelected
-                            ? "border-blue-600 bg-blue-600 text-white"
+                            ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
                             : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                         }`}
                       >
@@ -2485,7 +2485,7 @@ function GroupCheckInForm({
                       </button>
                     );
                   })}
-                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1 text-xs">
+                  <div className="flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-sm">
                     <input
                       type="number"
                       min={1}
@@ -2506,14 +2506,14 @@ function GroupCheckInForm({
                           return next;
                         });
                       }}
-                      className="w-10 bg-transparent text-center text-xs font-bold text-slate-900 tabular-nums outline-none"
+                      className="w-10 bg-transparent text-center text-sm font-bold text-slate-900 tabular-nums outline-none"
                     />
                     <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">giờ</span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-2.5 py-1.5 text-xs">
-                  <span className="font-bold text-slate-700 whitespace-nowrap">Giá phòng:</span>
+                <div className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-1.5 text-sm">
+                  <span className="text-xs font-bold text-slate-700 whitespace-nowrap">Giá phòng:</span>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -2530,9 +2530,9 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className="w-28 bg-transparent text-right text-xs font-bold text-blue-700 tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400"
+                    className="w-28 bg-transparent text-right text-sm font-bold text-blue-700 tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400"
                   />
-                  <span className="text-xs font-bold text-slate-500 whitespace-nowrap">đ</span>
+                  <span className="text-xs font-bold text-slate-600 whitespace-nowrap">đ/giờ</span>
                 </div>
               </div>
             )}
