@@ -1181,13 +1181,36 @@ test("KBTT fixed 12:00/21:00 slots, 10-minute catch-up boundary, retired custom 
   );
   assert.equal(getVietnamCalendarDate("2026-11-18T16:55:00.000Z"), "2026-11-18");
 
-  // isArrivalDayWithinBcaWindow accepts today and yesterday (D+1), rejects D-2 and tomorrow
+  // isArrivalDayWithinBcaWindow accepts today and yesterday (D+1) for both YYYY-MM-DD and ISO timestamps, rejects D-2 and tomorrow
   const nowAnchor = new Date("2026-11-18T05:00:00.000Z"); // 2026-11-18 in Asia/Ho_Chi_Minh
   assert.equal(isArrivalDayWithinBcaWindow("2026-11-18", nowAnchor), true); // today
+  assert.equal(isArrivalDayWithinBcaWindow("2026-11-18T07:04:47.000Z", nowAnchor), true); // today ISO
+  assert.equal(isArrivalDayWithinBcaWindow("2026-11-18T16:55:00.000Z", nowAnchor), true); // 23:55 VN on 2026-11-18
   assert.equal(isArrivalDayWithinBcaWindow("2026-11-17", nowAnchor), true); // yesterday (D+1)
+  assert.equal(isArrivalDayWithinBcaWindow("2026-11-17T07:04:47.000Z", nowAnchor), true); // yesterday ISO
   assert.equal(isArrivalDayWithinBcaWindow("2026-11-16", nowAnchor), false); // D-2
   assert.equal(isArrivalDayWithinBcaWindow("2026-11-19", nowAnchor), false); // tomorrow
   assert.equal(isArrivalDayWithinBcaWindow(null, nowAnchor), false);
+
+  // Date-only display & provider normalization (00:00:00 arrival, 23:59:59 departure/residence)
+  const dateOnlyDisplay = formatKbttDraftForDisplay(
+    {
+      ngayDenCsltStr: "2026-12-06 14:04:47",
+      ngayDiDuKienStr: "2026-12-07 12:00:00",
+      thoiHanTamTruStr: "2026-12-07 12:00:00",
+    },
+    { dateOnly: true },
+  );
+  assert.deepEqual(dateOnlyDisplay, {
+    ngayDenCsltStr: "06/12/2026",
+    ngayDiDuKienStr: "07/12/2026",
+    thoiHanTamTruStr: "07/12/2026",
+  });
+  assert.deepEqual(formatKbttDraftForProvider(dateOnlyDisplay, "FOREIGN"), {
+    ngayDenCsltStr: "2026-12-06 00:00:00",
+    ngayDiDuKienStr: "2026-12-07 23:59:59",
+    thoiHanTamTruStr: "2026-12-07 23:59:59",
+  });
 
   assert.deepEqual(kbttDeclarationEligibilityStateSchema.options, [
     "ELIGIBLE_SAME_DAY",

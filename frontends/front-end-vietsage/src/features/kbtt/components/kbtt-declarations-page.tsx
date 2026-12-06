@@ -294,15 +294,11 @@ function formatStayDateTimeForForm(
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
   }).formatToParts(date);
   const values = Object.fromEntries(
     parts.map((part) => [part.type, part.value]),
   );
-  return `${values.hour}:${values.minute}:${values.second} ${values.day}/${values.month}/${values.year}`;
+  return `${values.day}/${values.month}/${values.year}`;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -1881,19 +1877,32 @@ function shiftDisplayDateTimeByOneDay(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const s = raw.trim().replace(/\s+/g, " ");
   if (!s) return null;
-  let y: number, m: number, d: number, hh: string, mm: string, ss: string;
+  let y: number, m: number, d: number;
+  let hh: string | null = null;
+  let mm: string | null = null;
+  let ss: string | null = null;
   const hmsDmy = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  const isoDateTime = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  const dmyOnly = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  const isoOnly = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
   if (hmsDmy) {
     [, hh, mm, ss = "00"] = hmsDmy;
     d = Number(hmsDmy[4]);
     m = Number(hmsDmy[5]);
     y = Number(hmsDmy[6]);
-  } else if (iso) {
-    y = Number(iso[1]);
-    m = Number(iso[2]);
-    d = Number(iso[3]);
-    [, , , , hh, mm, ss = "00"] = iso;
+  } else if (isoDateTime) {
+    y = Number(isoDateTime[1]);
+    m = Number(isoDateTime[2]);
+    d = Number(isoDateTime[3]);
+    [, , , , hh, mm, ss = "00"] = isoDateTime;
+  } else if (dmyOnly) {
+    d = Number(dmyOnly[1]);
+    m = Number(dmyOnly[2]);
+    y = Number(dmyOnly[3]);
+  } else if (isoOnly) {
+    y = Number(isoOnly[1]);
+    m = Number(isoOnly[2]);
+    d = Number(isoOnly[3]);
   } else {
     return null;
   }
@@ -1902,7 +1911,10 @@ function shiftDisplayDateTimeByOneDay(raw: unknown): string | null {
   const dd = String(next.getUTCDate()).padStart(2, "0");
   const mmStr = String(next.getUTCMonth() + 1).padStart(2, "0");
   const yyyy = String(next.getUTCFullYear());
-  return `${hh.padStart(2, "0")}:${mm}:${ss} ${dd}/${mmStr}/${yyyy}`;
+  if (hh !== null && mm !== null && ss !== null) {
+    return `${hh.padStart(2, "0")}:${mm}:${ss} ${dd}/${mmStr}/${yyyy}`;
+  }
+  return `${dd}/${mmStr}/${yyyy}`;
 }
 
 export function DeclarationModal({
@@ -2016,7 +2028,7 @@ export function DeclarationModal({
         initial.quocTich = occupant.nationality;
       }
     }
-    return formatKbttDraftForDisplay(initial);
+    return formatKbttDraftForDisplay(initial, { dateOnly: true });
   }, [
     detailQuery.data,
     initialKind,
@@ -2166,13 +2178,14 @@ export function DeclarationModal({
 
   const isActuallySubmitted =
     detailQuery.data?.declaration?.status === "SUBMITTED";
+  const arrivalCalendarDay = getVietnamCalendarDate(
+    occupantSummary.checkedInAt ?? occupantSummary.plannedCheckInAt,
+  );
   const isOutOfDateWindow = Boolean(
     !isActuallySubmitted &&
       (occupantSummary.declaration?.eligibilityState === "OUT_OF_DATE_WINDOW" ||
         detailQuery.data?.declaration?.providerCode === "OUT_OF_DATE_WINDOW" ||
-        (occupantSummary.checkedInAt || occupantSummary.plannedCheckInAt
-          ? !isArrivalDayWithinBcaWindow(occupantSummary.checkedInAt ?? occupantSummary.plannedCheckInAt)
-          : false)),
+        (arrivalCalendarDay ? !isArrivalDayWithinBcaWindow(arrivalCalendarDay) : false)),
   );
   const isReadOnly = !detailQuery.isSuccess || detailQuery.isFetching || !canSelectKbttDeclaration({
     derivedStatus: detailQuery.data?.derivedStatus ?? occupantSummary.derivedStatus,
@@ -2874,7 +2887,7 @@ export function DeclarationModal({
                         type="text"
                         required
                         aria-invalid={Boolean(activeFieldErrors.ngayDenCsltStr)}
-                        placeholder="14:00:00 05/12/2026"
+                        placeholder="05/12/2026"
                         value={String(formData.ngayDenCsltStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
@@ -2908,7 +2921,7 @@ export function DeclarationModal({
                         type="text"
                         required
                         aria-invalid={Boolean(activeFieldErrors.ngayDiDuKienStr)}
-                        placeholder="12:00:00 06/12/2026"
+                        placeholder="06/12/2026"
                         value={String(formData.ngayDiDuKienStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
@@ -3257,7 +3270,7 @@ export function DeclarationModal({
                         type="text"
                         required
                         aria-invalid={Boolean(activeFieldErrors.thoiHanTamTruStr)}
-                        placeholder="12:00:00 06/12/2026"
+                        placeholder="06/12/2026"
                         value={String(formData.thoiHanTamTruStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
@@ -3280,7 +3293,7 @@ export function DeclarationModal({
                         type="text"
                         required
                         aria-invalid={Boolean(activeFieldErrors.ngayDenCsltStr)}
-                        placeholder="14:00:00 05/12/2026"
+                        placeholder="05/12/2026"
                         value={String(formData.ngayDenCsltStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>
@@ -3314,7 +3327,7 @@ export function DeclarationModal({
                         type="text"
                         required
                         aria-invalid={Boolean(activeFieldErrors.ngayDiDuKienStr)}
-                        placeholder="12:00:00 06/12/2026"
+                        placeholder="06/12/2026"
                         value={String(formData.ngayDiDuKienStr ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) =>

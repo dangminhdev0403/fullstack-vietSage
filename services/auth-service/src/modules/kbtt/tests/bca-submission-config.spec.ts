@@ -675,6 +675,8 @@ describe("Check-in to BCA payload parity & Auto-OFF behavior", () => {
       },
     );
     const vnOutbound = normalizeKbttOutboundPayloadDates("VIETNAMESE", vnDraft, now);
+    expect(vnOutbound.ngayDenCsltStr).toBe("2026-12-06 00:00:00");
+    expect(vnOutbound.ngayDiDuKienStr).toBe("2026-12-06 23:59:59");
     expect(kbttVietnameseReadySchema.safeParse(vnOutbound).success).toBe(true);
     expect(validateKbttSubmissionDates("VIETNAMESE", vnOutbound, now).valid).toBe(true);
 

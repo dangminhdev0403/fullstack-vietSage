@@ -858,7 +858,7 @@ describe("KBTT secure manual authentication", () => {
     jest.setSystemTime(new Date("2026-09-16T05:00:00.000Z"));
     await f.service.updateAutoSubmitEnabled("front-desk", "staff-role", "hotel-1", true);
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 10:00:00" })], expect.any(String));
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 00:00:00" })], expect.any(String));
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.declarations.get(result.id)?.status).toBe("SUBMITTED");
   });
@@ -1151,7 +1151,11 @@ describe("KBTT edit and submit", () => {
     enableAutomaticDelivery(f);
     await f.service.submit('user-1', 'role-1', 'hotel-1', occupant.id);
     await finishInitialDeliveries(f);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(kind, [expected], expect.any(String));
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      kind,
+      [{ ...expected, ngayDenCsltStr: '2026-09-14 00:00:00', ngayDiDuKienStr: '2026-09-15 23:59:59' }],
+      expect.any(String),
+    );
     const sent = await f.repository.findLatestDeclaration('hotel-1', occupant.id);
     const snapshot = JSON.stringify(sent.submittedPayloadJson);
     const fingerprint = sent.submittedPayloadFingerprint;
@@ -1340,8 +1344,8 @@ describe("KBTT edit and submit", () => {
       "FOREIGN",
       [
         expect.objectContaining({
-          ngayDenCsltStr: "2026-09-14 10:00:00",
-          ngayDiDuKienStr: "2026-09-15 12:00:00",
+          ngayDenCsltStr: "2026-09-14 00:00:00",
+          ngayDiDuKienStr: "2026-09-15 23:59:59",
           thoiHanTamTruStr: "2026-10-15 23:59:59",
         }),
       ],
@@ -3911,7 +3915,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
       "VIETNAMESE",
-      [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 10:00:00" })],
+      [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 00:00:00" })],
       expect.any(String),
     );
 

@@ -401,43 +401,41 @@ export function normalizeKbttOutboundPayloadDates(
   const arrival = normalized.ngayDenCsltStr;
 
   if (validDateTime(arrival)) {
+    const arrivalDay = arrival.slice(0, 10);
+    normalized.ngayDenCsltStr = `${arrivalDay} 00:00:00`;
+
     const rawDeparture = normalized.ngayDiDuKienStr;
+    let departureDay: string;
     if (!validDateTime(rawDeparture)) {
-      const [y, m, d] = arrival.slice(0, 10).split("-").map(Number);
+      const [y, m, d] = arrivalDay.split("-").map(Number);
       const nextDay = new Date(Date.UTC(y, m - 1, d + 1));
-      const nextYmd = `${nextDay.getUTCFullYear()}-${String(nextDay.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDay.getUTCDate()).padStart(2, "0")}`;
-      normalized.ngayDiDuKienStr = `${nextYmd} 12:00:00`;
+      departureDay = `${nextDay.getUTCFullYear()}-${String(nextDay.getUTCMonth() + 1).padStart(2, "0")}-${String(nextDay.getUTCDate()).padStart(2, "0")}`;
     } else {
-      let raised =
-        rawDeparture.slice(0, 10) < context.yesterdayYmd
-          ? `${context.yesterdayYmd}${rawDeparture.slice(10)}`
-          : rawDeparture;
-      if (raised < arrival) {
-        raised = arrival;
+      departureDay = rawDeparture.slice(0, 10);
+      if (departureDay < context.yesterdayYmd) {
+        departureDay = context.yesterdayYmd;
       }
-      normalized.ngayDiDuKienStr = raised;
+      if (departureDay < arrivalDay) {
+        departureDay = arrivalDay;
+      }
     }
+    normalized.ngayDiDuKienStr = `${departureDay} 23:59:59`;
 
     if (kind === "FOREIGN") {
-      const baseResidence = validDateTime(normalized.thoiHanTamTruStr)
-        ? (normalized.thoiHanTamTruStr as string)
-        : validDateTime(normalized.ngayDiDuKienStr)
-          ? (normalized.ngayDiDuKienStr as string)
-          : `${context.todayYmd} 23:59:59`;
-      let raisedResidence =
-        baseResidence.slice(0, 10) < context.todayYmd
-          ? `${context.todayYmd}${baseResidence.slice(10)}`
-          : baseResidence;
-      if (raisedResidence < arrival) {
-        raisedResidence = arrival;
+      const rawResidence = normalized.thoiHanTamTruStr;
+      let residenceDay = validDateTime(rawResidence)
+        ? rawResidence.slice(0, 10)
+        : departureDay;
+      if (residenceDay < context.todayYmd) {
+        residenceDay = context.todayYmd;
       }
-      if (
-        validDateTime(normalized.ngayDiDuKienStr) &&
-        raisedResidence < (normalized.ngayDiDuKienStr as string)
-      ) {
-        raisedResidence = normalized.ngayDiDuKienStr as string;
+      if (residenceDay < arrivalDay) {
+        residenceDay = arrivalDay;
       }
-      normalized.thoiHanTamTruStr = raisedResidence;
+      if (residenceDay < departureDay) {
+        residenceDay = departureDay;
+      }
+      normalized.thoiHanTamTruStr = `${residenceDay} 23:59:59`;
     }
   }
   return normalized;

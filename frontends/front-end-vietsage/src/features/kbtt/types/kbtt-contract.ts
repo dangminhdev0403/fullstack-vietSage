@@ -405,6 +405,7 @@ const KBTT_DATE_TIME_FIELDS = [
 
 export function formatKbttDraftForDisplay(
   data: Record<string, unknown>,
+  options?: { dateOnly?: boolean },
 ): Record<string, unknown> {
   const formatted = { ...data };
   for (const field of KBTT_DATE_FIELDS) {
@@ -421,8 +422,11 @@ export function formatKbttDraftForDisplay(
             /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2}:\d{2})$/,
           )
         : null;
-    if (match)
-      formatted[field] = `${match[4]} ${match[3]}/${match[2]}/${match[1]}`;
+    if (match) {
+      formatted[field] = options?.dateOnly
+        ? `${match[3]}/${match[2]}/${match[1]}`
+        : `${match[4]} ${match[3]}/${match[2]}/${match[1]}`;
+    }
   }
   return formatted;
 }
@@ -445,7 +449,10 @@ function normalizeFlexibleDisplayDateToIso(raw: string): string | null {
   return null;
 }
 
-function normalizeFlexibleDisplayDateTimeToIso(raw: string): string | null {
+function normalizeFlexibleDisplayDateTimeToIso(
+  raw: string,
+  defaultTime = "00:00:00",
+): string | null {
   const s = raw.trim().replace(/\s+/g, " ");
   if (!s) return null;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
@@ -462,6 +469,10 @@ function normalizeFlexibleDisplayDateTimeToIso(raw: string): string | null {
   if (dmyHms) {
     const [, d, m, y, hh, mm, ss = "00"] = dmyHms;
     return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")} ${hh.padStart(2, "0")}:${mm}:${ss}`;
+  }
+  const dateOnly = normalizeFlexibleDisplayDateToIso(s);
+  if (dateOnly) {
+    return `${dateOnly} ${defaultTime}`;
   }
   return null;
 }
@@ -508,7 +519,8 @@ export function formatKbttDraftForProvider(
   }
   for (const field of KBTT_DATE_TIME_FIELDS) {
     if (typeof formatted[field] === "string") {
-      const iso = normalizeFlexibleDisplayDateTimeToIso(formatted[field]);
+      const defaultTime = field === "ngayDenCsltStr" ? "00:00:00" : "23:59:59";
+      const iso = normalizeFlexibleDisplayDateTimeToIso(formatted[field], defaultTime);
       if (iso) formatted[field] = iso;
     }
   }
@@ -1036,10 +1048,11 @@ export function isArrivalDayWithinBcaWindow(
   arrivalDateStr: string | null | undefined,
   now: Date = new Date(),
 ): boolean {
-  if (!arrivalDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(arrivalDateStr)) return false;
+  const ymd = getVietnamCalendarDate(arrivalDateStr);
+  if (!ymd) return false;
   const todayStr = getVietnamCalendarDate(now);
   const yesterdayStr = getVietnamCalendarDate(new Date(now.getTime() - 24 * 3600_000));
-  return arrivalDateStr === todayStr || arrivalDateStr === yesterdayStr;
+  return ymd === todayStr || ymd === yesterdayStr;
 }
 
 export function getVietnamCalendarDate(value: string | Date | null | undefined): string | null {
