@@ -37,6 +37,13 @@ const createAndCheckInStaySchema = z
     guestResidencePlace: z.string().trim().max(500).optional(),
     plannedCheckInAt: z.string().trim().min(1),
     plannedCheckOutAt: z.string().trim().min(1),
+    billingMode: z.enum(["NIGHTLY", "HOURLY"]).optional(),
+    hourlyDurationHours: z.coerce
+      .number()
+      .int("Số giờ lưu trú phải là số nguyên")
+      .min(1, "Số giờ lưu trú tối thiểu là 1 giờ")
+      .max(72, "Số giờ lưu trú tối đa là 72 giờ")
+      .optional(),
     nightlyRateSnapshot: z.number().finite().nonnegative().optional(),
     occupants: z.array(occupantSchema).optional(),
   })
