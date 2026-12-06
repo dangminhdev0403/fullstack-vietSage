@@ -20,6 +20,8 @@ import {
   BCA_DOB_PRECISIONS,
   BCA_DOCUMENT_TYPES,
   BCA_FOREIGN_HEADERS,
+  BCA_FOREIGN_LOOKUP_SHEET_NAME,
+  BCA_FOREIGN_SAMPLE_ROW,
   BCA_FOREIGN_SHEET_NAME,
   BCA_FOREIGN_TITLE,
   BCA_GENDERS,
@@ -27,6 +29,7 @@ import {
   BCA_PROVINCES_DEFAULT,
   BCA_RESIDENCE_TYPES,
   BCA_STAY_REASONS,
+  BCA_VN_EXAMPLE_ROW,
   BCA_VN_HEADERS,
   BCA_VN_INSTRUCTION_ROW,
   BCA_VN_SHEET_NAME,
@@ -637,13 +640,13 @@ export class KbttExcelExportService {
                   : null,
               },
               excelRow: {
-                hoTen: data.hoTen,
+                hoTen: data.hoTen.trim().toLocaleUpperCase("vi-VN"),
                 ngaySinh: formatIsoYmdToBcaExcelDate(data.ngayThangNamSinhStr),
                 gioiTinh: formatBcaGenderDisplay(data.gioiTinh),
                 quocTich: "VNM - Viet Nam",
                 loaiGiayTo: docTypeDisplay,
                 tenGiayTo: "",
-                soGiayTo: data.soGiayTo,
+                soGiayTo: data.soGiayTo.trim().toUpperCase(),
                 soDienThoai: data.soDienThoai?.trim() ?? "",
                 noiCuTru: formatBcaResidenceTypeDisplay(data.noiCuTru),
                 tinhThanh: resolveBcaProvinceDisplay(data.maTT, provinceNameMap),
@@ -738,14 +741,14 @@ export class KbttExcelExportService {
                   : null,
               },
               excelRow: {
-                hoTen: data.hoTen,
+                hoTen: data.hoTen.trim().toLocaleUpperCase("vi-VN"),
                 ngaySinh: formatIsoYmdToBcaExcelDate(data.ngayThangNamSinhStr),
                 ngaySinhDungDen: formatBcaDobPrecisionDisplay(
                   data.loaiNgayThangNamSinh,
                 ),
                 gioiTinh: formatBcaGenderDisplay(data.gioiTinh),
                 maQuocTich: natDisplay.display,
-                soHoChieu: data.soHoChieu,
+                soHoChieu: data.soHoChieu.trim().toUpperCase(),
                 soPhong: data.soPhong,
                 ngayDen: arrivalExcel,
                 ngayDiDuKien: departureExcel,
@@ -896,7 +899,7 @@ export class KbttExcelExportService {
       };
     });
 
-    // Row 3: Official BCA instruction row (keeps data starting cleanly at row 4, no [EXAMPLE] row!)
+    // Row 3: Official BCA instruction row
     const instructionRow = sheet.addRow([...BCA_VN_INSTRUCTION_ROW]);
     instructionRow.height = 30;
     instructionRow.eachCell((cell) => {
@@ -919,7 +922,35 @@ export class KbttExcelExportService {
       };
     });
 
-    // Row 4+: Real valid VietSage VN rows only
+    // Row 4: Official BCA [EXAMPLE] test row (BCA portal skips Row 4 and imports from Row 5+)
+    const exampleRow = sheet.addRow([...BCA_VN_EXAMPLE_ROW]);
+    exampleRow.height = 22;
+    exampleRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.font = {
+        name: "Times New Roman",
+        size: 11,
+        italic: true,
+        color: { argb: "FF595959" },
+      };
+      cell.alignment = {
+        horizontal: colNumber === 1 ? "center" : "left",
+        vertical: "middle",
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFFFF2CC" },
+      };
+      cell.numFmt = "@";
+      cell.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+
+    // Row 5+: Real valid VietSage VN rows (bold for clear readability)
     dataset.vietnameseRows.forEach((item, index) => {
       const r = item.excelRow;
       const row = sheet.addRow([
@@ -945,7 +976,7 @@ export class KbttExcelExportService {
       ]);
       row.height = 22;
       row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        cell.font = { name: "Times New Roman", size: 11 };
+        cell.font = { name: "Times New Roman", size: 11, bold: true };
         cell.alignment = {
           horizontal: colNumber === 1 ? "center" : "left",
           vertical: "middle",
@@ -1061,7 +1092,35 @@ export class KbttExcelExportService {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "VietSage PMS";
     workbook.created = new Date();
+    workbook.views = [
+      {
+        x: 0,
+        y: 0,
+        width: 10000,
+        height: 20000,
+        firstSheet: 0,
+        activeTab: 1,
+        visibility: "visible",
+      },
+    ];
 
+    // Sheet 1: Lookup (matches official Danh_Sach_Mau_Excel.xlsx order: Lookup -> KBTT)
+    const lookupSheet = workbook.addWorksheet(BCA_FOREIGN_LOOKUP_SHEET_NAME);
+    const maxLen = Math.max(
+      BCA_NATIONALITIES_DEFAULT.length,
+      BCA_GENDERS.length,
+      BCA_DOB_PRECISIONS.length,
+    );
+    for (let i = 0; i < maxLen; i += 1) {
+      lookupSheet.addRow([
+        BCA_NATIONALITIES_DEFAULT[i]?.display ?? "",
+        BCA_GENDERS[i]?.display ?? "",
+        BCA_DOB_PRECISIONS[i]?.display ?? "",
+      ]);
+    }
+    lookupSheet.columns = [{ width: 42 }, { width: 14 }, { width: 16 }];
+
+    // Sheet 2: KBTT
     const sheet = workbook.addWorksheet(BCA_FOREIGN_SHEET_NAME);
 
     // Row 1: Title merged across 12 columns (A1:L1)
@@ -1099,7 +1158,37 @@ export class KbttExcelExportService {
       };
     });
 
-    // Row 3+: Real valid VietSage FOREIGN rows only (no [TEST] SAMPLE row!)
+    // Row 3: Official BCA [TEST] SAMPLE row (BCA portal skips Row 3 and imports from Row 4+)
+    const sampleRow = sheet.addRow([...BCA_FOREIGN_SAMPLE_ROW]);
+    sampleRow.height = 22;
+    sampleRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      cell.font = {
+        name: "Times New Roman",
+        size: 11,
+        italic: true,
+        color: { argb: "FF595959" },
+      };
+      cell.alignment = {
+        horizontal: colNumber === 1 ? "center" : "left",
+        vertical: "middle",
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFFFF2CC" },
+      };
+      if (colNumber !== 1) {
+        cell.numFmt = "@";
+      }
+      cell.border = {
+        top: { style: "thin" },
+        left: { style: "thin" },
+        bottom: { style: "thin" },
+        right: { style: "thin" },
+      };
+    });
+
+    // Row 4+: Real valid VietSage FOREIGN rows (bold for clear readability)
     dataset.foreignRows.forEach((item, index) => {
       const r = item.excelRow;
       const row = sheet.addRow([
@@ -1118,7 +1207,7 @@ export class KbttExcelExportService {
       ]);
       row.height = 22;
       row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        cell.font = { name: "Times New Roman", size: 11 };
+        cell.font = { name: "Times New Roman", size: 11, bold: true };
         cell.alignment = {
           horizontal: colNumber === 1 ? "center" : "left",
           vertical: "middle",
@@ -1139,22 +1228,6 @@ export class KbttExcelExportService {
     widths.forEach((w, idx) => {
       sheet.getColumn(idx + 1).width = w;
     });
-
-    // Sheet 2: DANH_MUC
-    const dmSheet = workbook.addWorksheet("DANH_MUC");
-    const maxLen = Math.max(
-      BCA_NATIONALITIES_DEFAULT.length,
-      BCA_GENDERS.length,
-      BCA_DOB_PRECISIONS.length,
-    );
-    for (let i = 0; i < maxLen; i += 1) {
-      dmSheet.addRow([
-        BCA_NATIONALITIES_DEFAULT[i]?.display ?? "",
-        BCA_GENDERS[i]?.display ?? "",
-        BCA_DOB_PRECISIONS[i]?.display ?? "",
-      ]);
-    }
-    dmSheet.columns = [{ width: 42 }, { width: 14 }, { width: 16 }];
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(arrayBuffer);

@@ -10,8 +10,9 @@ export type BcaCatalogPair = {
   display: string;
 };
 
-export const BCA_VN_SHEET_NAME = "DANH_SACH_TBLT";
-export const BCA_FOREIGN_SHEET_NAME = "DANH_SACH_KBTT";
+export const BCA_VN_SHEET_NAME = "DS_KHACH_VIET_NAM_LUU_TRU";
+export const BCA_FOREIGN_LOOKUP_SHEET_NAME = "Lookup";
+export const BCA_FOREIGN_SHEET_NAME = "KBTT";
 
 export const BCA_VN_TITLE =
   "DANH SÁCH THÔNG BÁO LƯU TRÚ CHO CÔNG DÂN VIỆT NAM\n(*Lưu ý: Người khai báo chịu trách nhiệm trước pháp luật về các nội dung thông tin cung cấp)";
@@ -61,6 +62,43 @@ export const BCA_VN_INSTRUCTION_ROW = [
   "<Chọn Lý do cư trú theo  Sheet [DANH_MUC]>",
   "<Bắt buộc nhập với Lý do cư\ntrú là Mục đích khác >",
   "",
+] as const;
+
+export const BCA_VN_EXAMPLE_ROW = [
+  "[EXAMPLE]",
+  "[TEST] NGUYỄN QUANG MINH",
+  "10/02/1999",
+  "M - Nam",
+  "VNM - Viet Nam",
+  "1 - Thẻ CCCD",
+  "",
+  "034099009984",
+  "03669541874",
+  "1 - Thường trú",
+  "101 - TP. Hà Nội",
+  "101900565 - Xã Gia Lâm",
+  "Ngõ 3/6A",
+  "20/03/2026",
+  "30/04/2026",
+  "205A0",
+  "3 - Học tập",
+  "",
+  "",
+] as const;
+
+export const BCA_FOREIGN_SAMPLE_ROW = [
+  1,
+  "[TEST] SAMPLE",
+  "01/01/1990",
+  "D - Ngày",
+  "F - Nữ",
+  "VNM - Viet Nam",
+  "[TEST] AVAD123",
+  "P134",
+  "20/10/2026",
+  "22/10/2026",
+  "22/10/2026",
+  "30/10/2026",
 ] as const;
 
 export const BCA_FOREIGN_HEADERS = [

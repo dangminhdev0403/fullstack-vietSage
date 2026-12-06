@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { KbttExcelExportService } from "../application/kbtt-excel-export.service";
 import {
+  BCA_FOREIGN_LOOKUP_SHEET_NAME,
   BCA_FOREIGN_SHEET_NAME,
   BCA_VN_SHEET_NAME,
   formatIsoYmdToBcaExcelDate,
@@ -153,21 +154,25 @@ describe("KbttExcelExportService", () => {
     const vnWb = new ExcelJS.Workbook();
     await vnWb.xlsx.load(vnResult.buffer as any);
     expect(vnWb.worksheets.map((w) => w.name)).toEqual([
-      BCA_VN_SHEET_NAME,
+      "DS_KHACH_VIET_NAM_LUU_TRU",
       "TINH_THANH",
       "PHUONG_XA",
       "DANH_MUC",
     ]);
+    expect(BCA_VN_SHEET_NAME).toBe("DS_KHACH_VIET_NAM_LUU_TRU");
     const vnSheet = vnWb.getWorksheet(BCA_VN_SHEET_NAME)!;
-    // Row 1: Title, Row 2: Header, Row 3: Mẫu dữ liệu, Row 4: 1 real guest (no [EXAMPLE])
-    expect(vnSheet.rowCount).toBe(4);
-    expect(vnSheet.getRow(4).getCell(1).value).toBe(1);
-    expect(vnSheet.getRow(4).getCell(2).value).toBe("Nguyễn Văn An");
-    expect(vnSheet.getRow(4).getCell(8).value).toBe("034090001234");
-    expect(vnSheet.getRow(4).getCell(8).numFmt).toBe("@");
-    expect(vnSheet.getRow(4).getCell(5).value).toBe("VNM - Viet Nam");
+    // Row 1: Title, Row 2: Header, Row 3: Mẫu dữ liệu, Row 4: [EXAMPLE] test row, Row 5: 1 real guest (bold)
+    expect(vnSheet.rowCount).toBe(5);
+    expect(vnSheet.getRow(4).getCell(1).value).toBe("[EXAMPLE]");
+    expect(vnSheet.getRow(4).getCell(2).value).toBe("[TEST] NGUYỄN QUANG MINH");
+    expect(vnSheet.getRow(5).getCell(1).value).toBe(1);
+    expect(vnSheet.getRow(5).getCell(2).value).toBe("NGUYỄN VĂN AN");
+    expect(vnSheet.getRow(5).getCell(2).font?.bold).toBe(true);
+    expect(vnSheet.getRow(5).getCell(8).value).toBe("034090001234");
+    expect(vnSheet.getRow(5).getCell(8).numFmt).toBe("@");
+    expect(vnSheet.getRow(5).getCell(5).value).toBe("VNM - Viet Nam");
 
-    // Download Foreign workbook and verify DEU -> D - Germany mapping & zero sample rows
+    // Download Foreign workbook and verify DEU -> D - Germany mapping & start at Row 4
     const foreignResult = await service.generateWorkbookBuffer("u1", "r1", "hotel-1", {
       kind: "FOREIGN",
       includeSubmitted: false,
@@ -176,15 +181,22 @@ describe("KbttExcelExportService", () => {
     const foreignWb = new ExcelJS.Workbook();
     await foreignWb.xlsx.load(foreignResult.buffer as any);
     expect(foreignWb.worksheets.map((w) => w.name)).toEqual([
+      BCA_FOREIGN_LOOKUP_SHEET_NAME,
       BCA_FOREIGN_SHEET_NAME,
-      "DANH_MUC",
     ]);
+    expect(BCA_FOREIGN_LOOKUP_SHEET_NAME).toBe("Lookup");
+    expect(BCA_FOREIGN_SHEET_NAME).toBe("KBTT");
+    expect(foreignWb.views?.[0]?.activeTab).toBe(1);
     const foreignSheet = foreignWb.getWorksheet(BCA_FOREIGN_SHEET_NAME)!;
-    // Row 1: Title, Row 2: Header, Row 3: 1 real foreign guest (no [TEST] SAMPLE)
-    expect(foreignSheet.rowCount).toBe(3);
-    expect(foreignSheet.getRow(3).getCell(2).value).toBe("Hans Mueller");
-    expect(foreignSheet.getRow(3).getCell(6).value).toBe("D - Germany");
-    expect(foreignSheet.getRow(3).getCell(7).value).toBe("C01X00T47");
+    // Row 1: Title, Row 2: Header, Row 3: [TEST] SAMPLE row, Row 4: 1 real foreign guest (bold)
+    expect(foreignSheet.rowCount).toBe(4);
+    expect(foreignSheet.getRow(3).getCell(1).value).toBe(1);
+    expect(foreignSheet.getRow(3).getCell(2).value).toBe("[TEST] SAMPLE");
+    expect(foreignSheet.getRow(4).getCell(1).value).toBe(1);
+    expect(foreignSheet.getRow(4).getCell(2).value).toBe("HANS MUELLER");
+    expect(foreignSheet.getRow(4).getCell(2).font?.bold).toBe(true);
+    expect(foreignSheet.getRow(4).getCell(6).value).toBe("D - Germany");
+    expect(foreignSheet.getRow(4).getCell(7).value).toBe("C01X00T47");
 
     // With rebaseOutOfWindowToToday = true: occ-vn-old becomes valid with arrival = today
     const rebasedPreview = await service.previewExport("u1", "r1", "hotel-1", {
