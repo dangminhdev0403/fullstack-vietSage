@@ -303,7 +303,12 @@ export class KbttReconciliationService implements OnModuleDestroy {
 
   private normalizeProvider(value: unknown, kind: ReconciliationKind, csltId: string, active: boolean): ProviderReconciliationGuest {
     const row = object(value);
-    const scope = providerId(row?.csltId ?? object(row?.cslt)?.id);
+    const hasExplicitScope = row?.csltId != null || object(row?.cslt)?.id != null;
+    const scope = hasExplicitScope
+      ? providerId(row?.csltId ?? object(row?.cslt)?.id)
+      : active
+        ? csltId
+        : null;
     if (!row || !str(row.id) || !str(row.hoTen) || scope !== csltId) {
       this.logger.warn(
         JSON.stringify({

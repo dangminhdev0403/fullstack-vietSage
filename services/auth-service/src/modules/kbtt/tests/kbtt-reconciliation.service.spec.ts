@@ -374,4 +374,21 @@ describe("both-country read-only in-house reconciliation", () => {
     expect(result.items[0]).toMatchObject({ source: "BCA_ONLY", bcaRecordId: "bca-earlier-in-month" });
   });
 
+  it("accepts active resident rows from get-all-by-cslt when BCA omits csltId and cslt", async () => {
+    const f = fixture();
+    const { csltId: _omitted, ...activeResidentWithoutScope } = f.record;
+    f.provider.readAllResidents.mockImplementation(async (kind) =>
+      kind === "VIETNAMESE" ? [activeResidentWithoutScope] : [],
+    );
+
+    const result = await f.service.get("owner", "role", "hotel-1", true);
+
+    expect(result.sources.VIETNAMESE.state).toBe("COMPLETE");
+    expect(result.items[0]).toMatchObject({
+      source: "VIETSAGE",
+      status: "MATCHED",
+      bcaRecordId: f.record.id,
+    });
+  });
+
 });
