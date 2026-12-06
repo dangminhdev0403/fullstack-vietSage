@@ -304,7 +304,22 @@ export class KbttReconciliationService implements OnModuleDestroy {
   private normalizeProvider(value: unknown, kind: ReconciliationKind, csltId: string, active: boolean): ProviderReconciliationGuest {
     const row = object(value);
     const scope = providerId(row?.csltId ?? object(row?.cslt)?.id);
-    if (!row || !str(row.id) || !str(row.hoTen) || scope !== csltId) throw new KbttProviderReadError("INCOMPLETE", "BCA record has invalid identity or accommodation scope");
+    if (!row || !str(row.id) || !str(row.hoTen) || scope !== csltId) {
+      this.logger.warn(
+        JSON.stringify({
+          event: "KBTT_RECONCILIATION_NORMALIZE_REJECTED",
+          kind,
+          source: active ? "RESIDENTS" : "HISTORY",
+          hasRow: Boolean(row),
+          idType: row ? typeof row.id : "none",
+          hasHoTen: Boolean(row && str(row.hoTen)),
+          scope,
+          expectedCsltId: csltId,
+          keys: row ? Object.keys(row).slice(0, 30) : [],
+        }),
+      );
+      throw new KbttProviderReadError("INCOMPLETE", "BCA record has invalid identity or accommodation scope");
+    }
     const arrival = this.providerInstant(row.ngayDenCslt);
     const identity = str(kind === "VIETNAMESE" ? row.soGiayTo : row.soHoChieu);
     const qualifier = kind === "VIETNAMESE" ? typeof row.loaiGiayTo === "number" && Number.isSafeInteger(row.loaiGiayTo) && row.loaiGiayTo > 0 : Boolean(str(row.quocTich));
