@@ -123,8 +123,8 @@ export function InventoryItemDialog({
     const confirmed = await showConfirmDialog({
       title: `Xóa nhóm hàng "${cat.name}"?`,
       text: "Các mặt hàng thuộc nhóm này sẽ chuyển sang chưa phân nhóm.",
-      confirmButtonText: "Xóa nhóm",
-      cancelButtonText: "Hủy",
+      confirmText: "Xóa nhóm",
+      cancelText: "Hủy",
     });
     if (!confirmed) return;
     try {
@@ -193,8 +193,8 @@ export function InventoryItemDialog({
     const confirmed = await showConfirmDialog({
       title: `Xóa mặt hàng "${item.name}"?`,
       text: "Nếu mặt hàng đã có phát sinh xuất nhập, hệ thống sẽ chuyển sang trạng thái ngưng sử dụng để bảo toàn sổ kế toán.",
-      confirmButtonText: "Xác nhận xóa",
-      cancelButtonText: "Hủy",
+      confirmText: "Xác nhận xóa",
+      cancelText: "Hủy",
     });
     if (!confirmed) return;
     try {

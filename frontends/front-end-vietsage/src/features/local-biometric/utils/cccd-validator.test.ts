@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  inferProvinceCodeFromCccd,
-  resolveScannedIdentityForInsert,
-  validateCccdNumber,
-  validateVietnameseFullName,
-} from "./cccd-validator.ts";
+// @ts-expect-error Node's strip-types runner requires the explicit TypeScript extension.
+import { inferProvinceCodeFromCccd, resolveScannedIdentityForInsert, validateCccdNumber, validateVietnameseFullName } from "./cccd-validator.ts";
 
 test("validateCccdNumber accepts valid 12-digit CCCD (20th & 21st century and country code)", () => {
   const res21 = validateCccdNumber("034205005951", {

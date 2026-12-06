@@ -135,8 +135,8 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     const confirmed = await showConfirmDialog({
       title: "Hủy bút toán kho?",
       text: `Xác nhận hủy dòng "${row.description}"? Dữ liệu tồn kho sẽ được tính lại tự động.`,
-      confirmButtonText: "Xác nhận hủy",
-      cancelButtonText: "Đóng",
+      confirmText: "Xác nhận hủy",
+      cancelText: "Đóng",
     });
     if (!confirmed) return;
     try {
