@@ -26,6 +26,7 @@ import {
   inventoryItemIdParamSchema,
   inventoryLedgerQuerySchema,
   inventoryTxIdParamSchema,
+  restoreInventoryTransactionSchema,
   updateInventoryCategorySchema,
   updateInventoryItemSchema,
   updateInventoryTransactionSchema,
@@ -225,6 +226,24 @@ export class HotelInventoryLedgerController {
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(inventoryTxIdParamSchema, txId),
       parseWithZod(voidInventoryTransactionSchema, body),
+    );
+  }
+
+  @Post("transactions/:txId/restore")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã khôi phục bút toán kho")
+  restoreTransaction(
+    @Req() request: InventoryRequest,
+    @Param("hotelId") hotelId: string,
+    @Param("txId") txId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.restoreTransaction(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(inventoryTxIdParamSchema, txId),
+      parseWithZod(restoreInventoryTransactionSchema, body),
     );
   }
 

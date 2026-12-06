@@ -120,6 +120,11 @@ export const voidInventoryTransactionSchema = z.object({
 });
 export type VoidInventoryTransactionInput = z.infer<typeof voidInventoryTransactionSchema>;
 
+export const restoreInventoryTransactionSchema = z.object({
+  version: z.coerce.number().int().min(0),
+});
+export type RestoreInventoryTransactionInput = z.infer<typeof restoreInventoryTransactionSchema>;
+
 export const upsertInventoryOpeningBalanceSchema = z.object({
   itemId: z.string().trim().min(1).max(120),
   periodMonth: z.string().regex(ymRegex, "Kỳ sổ phải có định dạng YYYY-MM"),

@@ -5,6 +5,7 @@ import type {
   CreateInventoryItemInput,
   InventoryLedgerQuery,
   InventoryLedgerResponse,
+  RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
   UpdateInventoryItemInput,
   UpdateInventoryTransactionInput,
@@ -131,6 +132,19 @@ export const inventoryLedgerRepository = {
     return (
       await requestInternalApiEnvelope<unknown>(
         path(hotelId, `/transactions/${encodeURIComponent(txId)}/void`),
+        { method: "POST", body },
+      )
+    ).data;
+  },
+
+  async restoreTransaction(
+    hotelId: string,
+    txId: string,
+    body: RestoreInventoryTransactionInput,
+  ) {
+    return (
+      await requestInternalApiEnvelope<unknown>(
+        path(hotelId, `/transactions/${encodeURIComponent(txId)}/restore`),
         { method: "POST", body },
       )
     ).data;

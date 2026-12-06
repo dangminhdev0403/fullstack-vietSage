@@ -11,6 +11,7 @@ import type {
   CreateInventoryCategoryInput,
   CreateInventoryItemInput,
   InventoryLedgerQuery,
+  RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
   UpdateInventoryItemInput,
   UpdateInventoryTransactionInput,
@@ -139,6 +140,21 @@ export const inventoryLedgerResource = createResource<Scope>()({
         { txId: string; body: VoidInventoryTransactionInput }
       >) =>
         inventoryLedgerRepository.voidTransaction(
+          scope.hotelId,
+          variables.txId,
+          variables.body,
+        ),
+      invalidates: [{ type: "query", operation: "getLedger" }],
+    }),
+    restoreTransaction: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        Scope,
+        { txId: string; body: RestoreInventoryTransactionInput }
+      >) =>
+        inventoryLedgerRepository.restoreTransaction(
           scope.hotelId,
           variables.txId,
           variables.body,

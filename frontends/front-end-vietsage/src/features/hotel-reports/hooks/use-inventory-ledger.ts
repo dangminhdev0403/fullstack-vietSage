@@ -8,6 +8,7 @@ import type {
   CreateInventoryCategoryInput,
   CreateInventoryItemInput,
   InventoryLedgerQuery,
+  RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
   UpdateInventoryItemInput,
   UpdateInventoryTransactionInput,
@@ -39,6 +40,7 @@ export function useInventoryLedger(
   );
   const updateTx = useMutation(resource.mutations.updateTransaction.options());
   const voidTx = useMutation(resource.mutations.voidTransaction.options());
+  const restoreTx = useMutation(resource.mutations.restoreTransaction.options());
   const upsertOpening = useMutation(
     resource.mutations.upsertOpeningBalance.options(),
   );
@@ -55,6 +57,7 @@ export function useInventoryLedger(
       createBatch.isPending ||
       updateTx.isPending ||
       voidTx.isPending ||
+      restoreTx.isPending ||
       upsertOpening.isPending,
     createCategory: (body: CreateInventoryCategoryInput) =>
       createCategory.mutateAsync(body),
@@ -72,6 +75,8 @@ export function useInventoryLedger(
       updateTx.mutateAsync({ txId, body }),
     voidTransaction: (txId: string, body: VoidInventoryTransactionInput) =>
       voidTx.mutateAsync({ txId, body }),
+    restoreTransaction: (txId: string, body: RestoreInventoryTransactionInput) =>
+      restoreTx.mutateAsync({ txId, body }),
     upsertOpeningBalance: (body: UpsertInventoryOpeningBalanceInput) =>
       upsertOpening.mutateAsync(body),
   };

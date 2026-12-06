@@ -165,6 +165,10 @@ export interface VoidInventoryTransactionInput {
   version: number;
 }
 
+export interface RestoreInventoryTransactionInput {
+  version: number;
+}
+
 export interface UpsertInventoryOpeningBalanceInput {
   itemId: string;
   periodMonth: string;

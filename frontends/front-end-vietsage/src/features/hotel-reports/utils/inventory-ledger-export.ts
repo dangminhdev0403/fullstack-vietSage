@@ -16,6 +16,16 @@ function formatDateVi(ymd?: string | null): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
+function formatVnd(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Math.round(value));
+}
+
 export function exportS2dLedgerCsv(data: InventoryLedgerResponse): void {
   const ledger = data.ledger;
   if (!ledger) return;
@@ -29,6 +39,7 @@ export function exportS2dLedgerCsv(data: InventoryLedgerResponse): void {
   lines.push(csvCell(`Khách sạn: ${data.hotelName}`));
   lines.push(csvCell(`Tên vật liệu/Hàng hóa: ${ledger.itemName} (${ledger.itemCode})`));
   lines.push(csvCell(`Đơn vị tính: ${ledger.unit}`));
+  lines.push(csvCell("Đơn vị tiền tệ: VND"));
   lines.push(csvCell(`Kỳ sổ: ${formatDateVi(data.from)} - ${formatDateVi(data.to)}`));
   lines.push(
     [
@@ -72,7 +83,7 @@ export function exportS2dLedgerCsv(data: InventoryLedgerResponse): void {
       "",
       "",
       ledger.openingQty,
-      ledger.openingAmount,
+      formatVnd(ledger.openingAmount),
     ]
       .map(csvCell)
       .join(","),
@@ -89,14 +100,14 @@ export function exportS2dLedgerCsv(data: InventoryLedgerResponse): void {
         formatDateVi(row.voucherDate),
         row.description,
         row.unit,
-        row.importQty ?? "",
-        row.importUnitPrice ?? "",
-        row.importAmount ?? "",
-        row.exportQty ?? "",
-        row.exportUnitPrice ?? "",
-        row.exportAmount ?? "",
+        row.importQty && row.importQty > 0 ? row.importQty : "",
+        formatVnd(row.importUnitPrice),
+        formatVnd(row.importAmount),
+        row.exportQty && row.exportQty > 0 ? row.exportQty : "",
+        formatVnd(row.exportUnitPrice),
+        formatVnd(row.exportAmount),
         row.balanceQty,
-        row.balanceAmount,
+        formatVnd(row.balanceAmount),
       ]
         .map(csvCell)
         .join(","),
@@ -114,12 +125,12 @@ export function exportS2dLedgerCsv(data: InventoryLedgerResponse): void {
       ledger.unit,
       ledger.periodImportQty,
       "",
-      ledger.periodImportAmount,
+      formatVnd(ledger.periodImportAmount),
       ledger.periodExportQty,
       "",
-      ledger.periodExportAmount,
+      formatVnd(ledger.periodExportAmount),
       ledger.closingQty,
-      ledger.closingAmount,
+      formatVnd(ledger.closingAmount),
     ]
       .map(csvCell)
       .join(","),

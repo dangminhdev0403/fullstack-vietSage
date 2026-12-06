@@ -24,6 +24,7 @@ import type {
   CreateInventoryTransactionInput,
   InventoryLedgerQuery,
   InventoryTransactionType,
+  RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
   UpdateInventoryItemInput,
   UpdateInventoryTransactionInput,
@@ -827,6 +828,49 @@ export class HotelInventoryLedgerService {
         data: {
           voidedAt: new Date(),
           voidReason: input.reason.trim(),
+          version: { increment: 1 },
+        },
+      });
+      return { id: updated.id, version: updated.version };
+    } catch (error) {
+      this.handleStorageError(error);
+    }
+  }
+
+  async restoreTransaction(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    txId: string,
+    input: RestoreInventoryTransactionInput,
+  ) {
+    await this.access.resolveRoomScope(userId, roleId, hotelId);
+    try {
+      const current = await this.prisma.hotelInventoryTransaction.findUnique({
+        where: { id_hotelId: { id: txId, hotelId } },
+      });
+      if (!current) {
+        throw new NotFoundException("Không tìm thấy bút toán kho.");
+      }
+      if (!current.voidedAt) {
+        return { id: current.id, version: current.version };
+      }
+      if (current.version !== input.version) {
+        throw new ConflictException(
+          "Bút toán kho đã thay đổi. Vui lòng tải lại trước khi hoàn tác.",
+        );
+      }
+      await this.assertPeriodUnlocked(
+        hotelId,
+        current.itemId,
+        toYmd(current.recordDate, "UTC"),
+      );
+
+      const updated = await this.prisma.hotelInventoryTransaction.update({
+        where: { id_hotelId: { id: txId, hotelId } },
+        data: {
+          voidedAt: null,
+          voidReason: null,
           version: { increment: 1 },
         },
       });
