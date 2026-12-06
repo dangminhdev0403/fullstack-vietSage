@@ -1048,6 +1048,10 @@ function CheckoutSettlementForm({
                           className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                         />
                       </div>
+                    ) : refundDue > 0 ? (
+                      <div className="rounded-xl border border-amber-400/50 bg-amber-950/50 p-3 text-xs font-semibold text-amber-200 text-pretty">
+                        Chưa trả lại ngay: Khoản dư cọc {formatVnd(refundDue)} sẽ được ghi nhận là số âm (-{formatVnd(refundDue)}) ở cột Còn nợ trên Sổ doanh thu với trạng thái KS nợ khách để theo dõi hoàn sau.
+                      </div>
                     ) : null}
                   </div>
                 ) : (
@@ -1173,9 +1177,11 @@ function CheckoutSettlementForm({
                     ? "Xác nhận công nợ & Trả phòng"
                     : isRefundToGuest
                       ? "Xác nhận trả lại khách & Trả phòng"
-                      : remainingDue === 0
-                        ? "Hoàn tất trả phòng"
-                        : "Xác nhận thu nốt & Trả phòng"}
+                      : remainingDue === 0 && refundDue > 0
+                        ? "Hoàn tất (giữ lại dư cọc)"
+                        : remainingDue === 0
+                          ? "Hoàn tất trả phòng"
+                          : "Xác nhận thu nốt & Trả phòng"}
               </span>
             </button>
           </div>

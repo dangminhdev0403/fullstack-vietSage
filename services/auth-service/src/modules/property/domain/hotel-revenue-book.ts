@@ -200,7 +200,7 @@ export function filterRevenueBookEntries(
 }
 export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals {
   const fields = ["roomRevenue", "channelRevenue", "minibarRevenue", "laundryRevenue", "otherRevenue", "otherServiceRevenue", "revenueTotal", "closingBalance", "balanceAdjustment", "openingBalance", "priorDebtCollected", "carryForwardBalance"] as const;
-  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0, deferredOutTotal: 0 };
+  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, refundTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0, deferredOutTotal: 0 };
   for (const field of fields) totals[field] = entries.reduce((total, entry) => total.add(entry[field]), decimal(0)).toNumber();
   totals.deferredOutTotal = entries.reduce((total, entry) => total.add(entry.deferredOutAmount ?? 0), decimal(0)).toNumber();
   const serviceCategoryTotals = new Map<string, Prisma.Decimal>();
@@ -216,6 +216,9 @@ export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals
     totals.collectedTotal = decimal(totals.collectedTotal).add(collection.amount).toNumber();
     const field = collection.method === "CASH" ? "cashTotal" : collection.method === "BANK_TRANSFER" ? "bankTransferTotal" : "otherCollectedTotal";
     totals[field] = decimal(totals[field]).add(collection.amount).toNumber();
+    if (collection.isRefund || collection.amount < 0) {
+      totals.refundTotal = decimal(totals.refundTotal).add(Math.abs(collection.amount)).toNumber();
+    }
   }
   return totals;
 }

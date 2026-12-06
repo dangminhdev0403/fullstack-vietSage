@@ -57,6 +57,16 @@ const emptyRevenue = (): Revenue => ({
   revenueTotal: 0,
 });
 export const addMoney = (left: number, right: number) => (Math.round(left * 100) + Math.round(right * 100)) / 100;
+export function activityRefundAmount(act: Pick<Activity, "collection" | "payment">): number {
+  const items = act.payment?.collections ?? (act.collection ? [act.collection] : []);
+  let total = 0;
+  for (const item of items) {
+    if (item.isRefund || item.amount < 0) {
+      total = addMoney(total, Math.abs(item.amount));
+    }
+  }
+  return total;
+}
 export function otherServiceAmount(revenue: Partial<Revenue> | undefined): number {
   return revenue?.otherServiceRevenue ?? addMoney(
     addMoney(revenue?.minibarRevenue ?? 0, revenue?.laundryRevenue ?? 0),
@@ -267,7 +277,8 @@ function sheetXml(
   const payEndIdx = payStartIdx + 3;
   const paidTotalIdx = payEndIdx + 1;
   const otherPayIdx = paidTotalIdx + 1;
-  const closingIdx = otherPayIdx + 1;
+  const refundIdx = otherPayIdx + 1;
+  const closingIdx = refundIdx + 1;
   const priorDebtIdx = closingIdx + 1;
   const carryForwardIdx = priorDebtIdx + 1;
   const declIdx = carryForwardIdx + 1;
@@ -303,7 +314,7 @@ function sheetXml(
       "TT", "Ngày/Tháng", "Số phòng", "Số chứng từ (Hóa đơn/Phiếu thu)", "Diễn giải",
       "Doanh thu", ...Array<null>(revColCount - 1).fill(null),
       "Khách hàng thanh toán", null, null, null,
-      "Tổng tiền thanh toán", "Thanh toán khác", "Còn nợ", "Thu nợ tháng trước", "+ Cộng nợ tháng sau", "Khai báo", "Ghi chú",
+      "Tổng tiền thanh toán", "Thanh toán khác", "KS trả lại", "Còn nợ", "Thu nợ tháng trước", "+ Cộng nợ tháng sau", "Khai báo", "Ghi chú",
     ],
     [
       null, null, null, null, null,
@@ -312,26 +323,26 @@ function sheetXml(
       ...visibleServiceCategories.map((category) => category.name),
       "Doanh thu Dịch vụ khác", "Tổng doanh thu hằng ngày",
       "Ngày tháng thanh toán", "Số tiền", null, null,
-      null, null, null, null, null, null, null,
+      null, null, null, null, null, null, null, null,
     ],
     [
       null, null, null, null, null,
       ...Array<null>(revColCount).fill(null),
       null, "Tiền mặt", "Chuyển khoản", null,
-      null, null, null, null, null, null, null,
+      null, null, null, null, null, null, null, null,
     ],
     [
       null, null, null, null, null,
       ...Array<null>(revColCount).fill(null),
       null, null, "Giờ CK", "Số tiền",
-      null, null, null, null, null, null, null,
+      null, null, null, null, null, null, null, null,
     ],
   ];
   for (const values of headers) {
     rowNumber++;
     rows.push(`<row r="${rowNumber}" ht="30" customHeight="1">${Array.from({ length: totalCols }, (_, index) => `<c r="${col(index)}${rowNumber}" s="2" t="inlineStr"><is><t>${escapeXml(String(values[index] ?? ""))}</t></is></c>`).join("")}</row>`);
   }
-  for (const index of [0, 1, 2, 3, 4, paidTotalIdx, otherPayIdx, closingIdx, priorDebtIdx, carryForwardIdx, declIdx, noteIdx]) {
+  for (const index of [0, 1, 2, 3, 4, paidTotalIdx, otherPayIdx, refundIdx, closingIdx, priorDebtIdx, carryForwardIdx, declIdx, noteIdx]) {
     merges.push(`${col(index)}5:${col(index)}8`);
   }
   for (let index = 5; index <= payStartIdx; index++) {
@@ -360,6 +371,8 @@ function sheetXml(
   let dayCash = 0;
   let dayBank = 0;
   let dayOther = 0;
+  let dayRefund = 0;
+  let totalRefundSum = 0;
   let dayClosing = 0;
   let dayPriorDebt = 0;
   let dayCarryForward = 0;
@@ -374,7 +387,7 @@ function sheetXml(
       dayRevenue.otherServiceRevenue,
       dayRevenue.revenueTotal,
     ];
-    const r = addRow([`Cộng ngày ${dateLabel(date)}`, null, null, null, null, ...revCells, null, dayCash, null, dayBank, addMoney(addMoney(dayCash, dayBank), dayOther), dayOther, hasDayClosing ? dayClosing : null, hasDayClosing ? dayPriorDebt : null, hasDayClosing ? dayCarryForward : null], true);
+    const r = addRow([`Cộng ngày ${dateLabel(date)}`, null, null, null, null, ...revCells, null, dayCash, null, dayBank, addMoney(addMoney(dayCash, dayBank), dayOther), dayOther, dayRefund, hasDayClosing ? dayClosing : null, hasDayClosing ? dayPriorDebt : null, hasDayClosing ? dayCarryForward : null], true);
     merges.push(`A${r}:E${r}`);
   };
   for (const activity of buildActivities(book)) {
@@ -382,11 +395,12 @@ function sheetXml(
       subtotal();
       date = activity.date;
       dayRevenue = emptyRevenue();
-      dayCash = dayBank = dayOther = dayClosing = dayPriorDebt = dayCarryForward = 0;
+      dayCash = dayBank = dayOther = dayRefund = dayClosing = dayPriorDebt = dayCarryForward = 0;
       hasDayClosing = false;
     }
     const { entry, revenue, collection, payment } = activity;
     const paid = payment?.totalAmount ?? collection?.amount ?? 0;
+    const refund = activityRefundAmount(activity);
     const cash = payment ? payment.cashAmount : collection?.method === "CASH" ? paid : 0;
     const bank = payment ? payment.bankTransferAmount : collection?.method === "BANK_TRANSFER" ? paid : 0;
     const other = payment
@@ -437,7 +451,7 @@ function sheetXml(
       ++sequence, activity.date ? dateLabel(activity.date) : null, effectiveRoom, effectiveDoc, customDesc ?? entry.description,
       ...revCells,
       paymentDate, hasPayment ? cash : null, bankTime, hasPayment ? bank : null,
-      hasPayment ? paid : null, hasPayment ? other : null, activity.closing,
+      hasPayment ? paid : null, hasPayment ? other : null, refund > 0 ? refund : null, activity.closing,
       activity.priorDebtCollected, activity.carryForwardBalance,
       entry.declarationStatus ? declarationLabels[entry.declarationStatus] ?? "Chưa xác định" : null, notes,
     ]);
@@ -456,6 +470,8 @@ function sheetXml(
     dayCash = addMoney(dayCash, cash);
     dayBank = addMoney(dayBank, bank);
     dayOther = addMoney(dayOther, other);
+    dayRefund = addMoney(dayRefund, refund);
+    totalRefundSum = addMoney(totalRefundSum, refund);
     if (activity.closing !== undefined) {
       hasDayClosing = true;
       dayClosing = addMoney(dayClosing, activity.closing);
@@ -476,7 +492,7 @@ function sheetXml(
     summaryBuckets.otherRev,
     s.revenueTotal,
   ];
-  const totalRow = addRow(["TỔNG KỲ", null, null, null, null, ...totalRevCells, null, s.cashTotal, null, s.bankTransferTotal, s.collectedTotal, s.otherCollectedTotal, s.closingBalance, s.priorDebtCollected ?? 0, s.carryForwardBalance ?? s.closingBalance], true, 28);
+  const totalRow = addRow(["TỔNG KỲ", null, null, null, null, ...totalRevCells, null, s.cashTotal, null, s.bankTransferTotal, s.collectedTotal, s.otherCollectedTotal, s.refundTotal ?? totalRefundSum, s.closingBalance, s.priorDebtCollected ?? 0, s.carryForwardBalance ?? s.closingBalance], true, 28);
   merges.push(`A${totalRow}:E${totalRow}`);
   const widths = [
     6, 14, 12, 26, 38,
@@ -484,7 +500,7 @@ function sheetXml(
     ...(includeChannel ? [20] : []),
     ...visibleServiceCategories.map(() => 18),
     18, 20,
-    18, 18, 12, 18, 20, 18, 20, 20, 20, 18, 38,
+    18, 18, 12, 18, 20, 18, 18, 20, 20, 20, 18, 38,
   ];
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${lastCol}${rowNumber}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="8" topLeftCell="A9" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="24"/><cols>${widths.map((width, index) => `<col min="${index + 1}" max="${index + 1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.join("")}</sheetData><mergeCells count="${merges.length}">${merges.map((ref) => `<mergeCell ref="${ref}"/>`).join("")}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
 }

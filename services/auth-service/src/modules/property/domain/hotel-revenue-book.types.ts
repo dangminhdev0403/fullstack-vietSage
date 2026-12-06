@@ -74,6 +74,7 @@ export interface RevenueBookTotals {
   cashTotal: number;
   bankTransferTotal: number;
   otherCollectedTotal: number;
+  refundTotal: number;
   closingBalance: number;
   balanceAdjustment: number;
   openingBalance: number;

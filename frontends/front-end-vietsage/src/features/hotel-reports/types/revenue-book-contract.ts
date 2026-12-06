@@ -25,6 +25,7 @@ export type RevenueBookEntry = Omit<RawRevenueBookEntry, "collections"> & {
   receivableNotes?: string | null;
 };
 export type RevenueBookTotals = RawRevenueBook["summary"] & {
+  refundTotal?: number;
   openingBalance?: number;
   priorDebtCollected?: number;
   carryForwardBalance?: number;

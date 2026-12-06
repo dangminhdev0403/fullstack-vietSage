@@ -3126,6 +3126,10 @@ export function StaffBillingWorkspaceClient({
                               className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                             />
                           </div>
+                        ) : refundDue > 0 ? (
+                          <div className="rounded-xl border border-amber-400/50 bg-amber-950/50 p-2.5 text-xs font-semibold text-amber-200 text-pretty">
+                            Chưa trả lại ngay: Khoản dư cọc {formatMoney(refundDue, currency)} sẽ được ghi nhận là số âm (-{formatMoney(refundDue, currency)}) ở cột Còn nợ trên Sổ doanh thu với trạng thái KS nợ khách để theo dõi hoàn sau.
+                          </div>
                         ) : null}
                       </div>
                     ) : null}
@@ -3202,9 +3206,11 @@ export function StaffBillingWorkspaceClient({
                       ? "Xác nhận công nợ & Trả phòng"
                       : isRefundToGuest
                         ? "Xác nhận trả lại khách & Trả phòng"
-                        : computedTotal === 0
-                          ? "Hoàn tất trả phòng"
-                          : "Thanh toán & Trả phòng"}
+                        : computedTotal === 0 && refundDue > 0
+                          ? "Hoàn tất (giữ lại dư cọc)"
+                          : computedTotal === 0
+                            ? "Hoàn tất trả phòng"
+                            : "Thanh toán & Trả phòng"}
                 </button>
               )}
             </div>

@@ -5,6 +5,7 @@ import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type { RevenueBook } from "../types/revenue-book-contract";
 import {
+  activityRefundAmount,
   addMoney,
   buildActivities,
   declarationLabels,
@@ -61,6 +62,7 @@ type DayGroup = {
     bank: number;
     otherPayment: number;
     paidTotal: number;
+    refund: number;
     closingBalance: number;
     priorDebtCollected: number;
     deferredOutAmount: number;
@@ -115,6 +117,8 @@ function resolveActivityAmounts(
       ? paidTotal
       : 0;
 
+  const refund = activityRefundAmount(act);
+
   return {
     roomRevenue,
     channelRevenue,
@@ -125,6 +129,7 @@ function resolveActivityAmounts(
     bank,
     otherPayment,
     paidTotal,
+    refund,
   };
 }
 
@@ -226,6 +231,7 @@ export function RevenueBookSpreadsheet({
             bank: 0,
             otherPayment: 0,
             paidTotal: 0,
+            refund: 0,
             closingBalance: 0,
             priorDebtCollected: 0,
             deferredOutAmount: 0,
@@ -281,6 +287,10 @@ export function RevenueBookSpreadsheet({
         currentGroup.subtotal.paidTotal,
         amounts.paidTotal,
       );
+      currentGroup.subtotal.refund = addMoney(
+        currentGroup.subtotal.refund,
+        amounts.refund,
+      );
       if (act.closing !== undefined) {
         currentGroup.subtotal.hasClosing = true;
         currentGroup.subtotal.closingBalance = addMoney(
@@ -327,6 +337,9 @@ export function RevenueBookSpreadsheet({
         bankTotal: s.bankTransferTotal,
         paidTotal: s.collectedTotal,
         otherPaidTotal: s.otherCollectedTotal,
+        refundTotal:
+          s.refundTotal ??
+          dayGroups.reduce((sum, g) => addMoney(sum, g.subtotal.refund), 0),
         closingBalance: s.closingBalance,
         priorDebtCollected: s.priorDebtCollected ?? 0,
         deferredOutTotal: s.deferredOutTotal ?? 0,
@@ -342,6 +355,7 @@ export function RevenueBookSpreadsheet({
     let bankTotal = 0;
     let paidTotal = 0;
     let otherPaidTotal = 0;
+    let refundTotal = 0;
     let closingBalance = 0;
     let priorDebtCollected = 0;
     let deferredOutTotal = 0;
@@ -363,6 +377,7 @@ export function RevenueBookSpreadsheet({
       bankTotal = addMoney(bankTotal, group.subtotal.bank);
       paidTotal = addMoney(paidTotal, group.subtotal.paidTotal);
       otherPaidTotal = addMoney(otherPaidTotal, group.subtotal.otherPayment);
+      refundTotal = addMoney(refundTotal, group.subtotal.refund);
       closingBalance = addMoney(closingBalance, group.subtotal.closingBalance);
       priorDebtCollected = addMoney(
         priorDebtCollected,
@@ -384,6 +399,7 @@ export function RevenueBookSpreadsheet({
       bankTotal,
       paidTotal,
       otherPaidTotal,
+      refundTotal,
       closingBalance,
       priorDebtCollected,
       deferredOutTotal,
@@ -411,6 +427,7 @@ export function RevenueBookSpreadsheet({
     4 +
     1 +
     (visibleColumns.otherPayment ? 1 : 0) +
+    1 +
     1 +
     (showPriorDebt ? 1 : 0) +
     (showDeferredOut ? 1 : 0) +
@@ -706,6 +723,13 @@ export function RevenueBookSpreadsheet({
               )}
               <th
                 rowSpan={4}
+                title="Tổng số tiền khách sạn đã hoàn/trả lại cho khách"
+                className="px-2 py-2 w-24 bg-sky-50 text-sky-950 font-bold"
+              >
+                KS trả lại
+              </th>
+              <th
+                rowSpan={4}
                 title="Còn nợ = Doanh thu trong kỳ − Đã thu trong kỳ + Điều chỉnh cọc. Số âm là khách trả trước hoặc dư đặt cọc."
                 className="px-2 py-2 w-28 bg-amber-100/70 text-amber-950 font-bold"
               >
@@ -834,7 +858,7 @@ export function RevenueBookSpreadsheet({
                   Phân bổ đặt cọc / cấn trừ công nợ:
                 </td>
                 <td
-                  colSpan={visibleColumns.otherPayment ? 2 : 1}
+                  colSpan={visibleColumns.otherPayment ? 3 : 2}
                   className="px-2 py-1 text-right tabular-nums"
                 >
                   —
@@ -954,9 +978,17 @@ export function RevenueBookSpreadsheet({
                                       : "Công nợ"}
                                   </span>
                                 )}
-                                {amounts.paidTotal < 0 && (
+                                {amounts.refund > 0 && (
                                   <span className="inline-block rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
                                     Trả lại khách
+                                  </span>
+                                )}
+                                {entry.closingBalance < 0 && entry.source !== "DEPOSIT" && (
+                                  <span
+                                    title="Khách đã trả trước hoặc dư cọc — Khách sạn cần trả lại"
+                                    className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap"
+                                  >
+                                    KS nợ khách
                                   </span>
                                 )}
                               </div>
@@ -1064,11 +1096,16 @@ export function RevenueBookSpreadsheet({
                             </td>
                           )}
 
+                          {/* KS trả lại (Read-only system value) */}
+                          <td className="px-2 py-2 text-right tabular-nums font-semibold text-sky-800 bg-sky-50/30">
+                            {amounts.refund > 0 ? money(amounts.refund, currency) : "—"}
+                          </td>
+
                           {/* Còn nợ (Click dòng nợ để tất toán hoặc chuyển sang tháng sau) */}
                           <td
                             title={
                               (act.closing ?? 0) < 0
-                                ? "Khách trả trước hoặc dư đặt cọc (chưa cấn trừ hết vào doanh thu trong kỳ)"
+                                ? "Khách trả trước hoặc dư đặt cọc (click để xem & hoàn trả tại Thu ngân)"
                                 : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
                                   ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
                                   : undefined
@@ -1094,6 +1131,14 @@ export function RevenueBookSpreadsheet({
                                       : act.closing,
                                     currency,
                                   )}
+                                </button>
+                              ) : act.closing < 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onSelectEntry(entry.id)}
+                                  className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-bold text-amber-800 hover:bg-amber-50 hover:underline cursor-pointer focus-visible:outline-2"
+                                >
+                                  {money(act.closing, currency)}
                                 </button>
                               ) : (
                                 money(act.closing, currency)
@@ -1220,6 +1265,9 @@ export function RevenueBookSpreadsheet({
                             {money(sub.otherPayment, currency)}
                           </td>
                         )}
+                        <td className="px-2 py-1.5 text-right tabular-nums font-extrabold text-sky-900">
+                          {money(sub.refund, currency)}
+                        </td>
                         <td
                           className={`px-2 py-1.5 text-right tabular-nums font-extrabold ${
                             sub.hasClosing && sub.closingBalance < 0
@@ -1315,6 +1363,9 @@ export function RevenueBookSpreadsheet({
                   {money(grandTotals.otherPaidTotal, currency)}
                 </td>
               )}
+              <td className="px-2 py-2.5 text-right tabular-nums font-black text-sky-900">
+                {money(grandTotals.refundTotal, currency)}
+              </td>
               <td
                 className={`px-2 py-2.5 text-right tabular-nums font-black ${
                   grandTotals.closingBalance < 0

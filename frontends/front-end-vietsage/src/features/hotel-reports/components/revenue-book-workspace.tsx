@@ -735,7 +735,12 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
                 Đã thu toàn kỳ
               </dt>
               <dd className="text-lg font-bold tracking-tight text-emerald-700 tabular-nums sm:mt-0.5 sm:text-xl">
-                {money(book.summary.collectedTotal, currency)}
+                <span>{money(book.summary.collectedTotal, currency)}</span>
+                {(book.summary.refundTotal ?? 0) > 0 && (
+                  <span className="block text-xs font-normal text-sky-700">
+                    KS đã trả lại: {money(book.summary.refundTotal ?? 0, currency)}
+                  </span>
+                )}
               </dd>
             </div>
 
@@ -752,11 +757,30 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
                 }`}
               >
                 <span>{money(book.summary.closingBalance, currency)}</span>
-                {book.summary.closingBalance < 0 && (
-                  <span className="block text-xs font-normal text-amber-700">
-                    Khách trả trước hoặc dư đặt cọc
-                  </span>
-                )}
+                {(() => {
+                  const customerDebt = book.entries.reduce(
+                    (sum, item) =>
+                      item.closingBalance > 0
+                        ? addMoney(sum, item.closingBalance)
+                        : sum,
+                    0,
+                  );
+                  const hotelOwed = book.entries.reduce(
+                    (sum, item) =>
+                      item.closingBalance < 0
+                        ? addMoney(sum, Math.abs(item.closingBalance))
+                        : sum,
+                    0,
+                  );
+                  if (hotelOwed <= 0) return null;
+                  return (
+                    <span className="block text-xs font-normal text-amber-700">
+                      {customerDebt > 0
+                        ? `Khách nợ: ${money(customerDebt, currency)} · KS nợ khách: ${money(hotelOwed, currency)}`
+                        : "Khách trả trước hoặc dư đặt cọc"}
+                    </span>
+                  );
+                })()}
               </dd>
             </div>
           </dl>
@@ -1074,10 +1098,17 @@ function RevenueEntryDetail({
         </div>
       )}
       {remainingDebt < 0 && (
-        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 text-pretty">
-          {entry.source === "DEPOSIT"
-            ? "Khoản đặt cọc này đã được tính vào tổng tiền đã thu trong kỳ nhưng chưa phân bổ vào hóa đơn phòng. Khi phân bổ vào hồ sơ lưu trú hoặc tất toán lúc trả phòng, số dư âm sẽ tự động cấn trừ về 0."
-            : "Số tiền đã thu trong kỳ lọc đang lớn hơn doanh thu phát sinh trong kỳ (thường do thu công nợ từ kỳ trước hoặc khách thanh toán dư)."}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 text-pretty">
+          <p className="flex-1 min-w-[200px]">
+            {entry.source === "DEPOSIT"
+              ? "Khoản đặt cọc này đã được tính vào tổng tiền đã thu trong kỳ nhưng chưa phân bổ vào hóa đơn phòng. Khi phân bổ vào hồ sơ lưu trú hoặc tất toán lúc trả phòng, số dư âm sẽ tự động cấn trừ về 0."
+              : "Số tiền đã thu trong kỳ lọc đang lớn hơn doanh thu phát sinh trong kỳ (thường do thu công nợ từ kỳ trước hoặc khách thanh toán dư cần hoàn lại)."}
+          </p>
+          {book.canManage && entry.source === "FOLIO" && (
+            <Link href={billingHref} className={revenuePrimaryClass}>
+              Hoàn tiền tại Thu ngân
+            </Link>
+          )}
         </div>
       )}
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
