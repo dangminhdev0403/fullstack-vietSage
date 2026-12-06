@@ -14,8 +14,11 @@ import {
   kbttDeclarationListSchema,
   kbttDeliverySchema,
   kbttDeclarationRecordSchema,
+  kbttExcelExportPreviewSchema,
+  kbttExcelExportQuerySchema,
   kbttOccupantDeclarationDetailSchema,
   saveKbttDraftPayloadSchema,
+  type CitizenshipKind,
   type KbttAutoSubmitConfig,
   type KbttAutoSubmitEnabled,
   type KbttAutoSubmitRunSummary,
@@ -32,6 +35,8 @@ import {
   type KbttDelivery,
   type KbttDeclarationRecord,
   type KbttDevOccupantUpdateItem,
+  type KbttExcelExportPreview,
+  type KbttExcelExportQuery,
   type KbttOccupantDeclarationDetail,
   type SaveKbttDraftPayload,
 } from "../types/kbtt-contract";
@@ -362,6 +367,74 @@ export const kbttRepository = {
       body: JSON.stringify({ action }),
     });
     return payload.data;
+  },
+  async previewExportExcel(
+    hotelId: string,
+    params?: Partial<KbttExcelExportQuery>,
+    signal?: AbortSignal,
+  ): Promise<KbttExcelExportPreview> {
+    const validated = kbttExcelExportQuerySchema.parse(params ?? {});
+    const query = new URLSearchParams();
+    if (validated.q) query.set("q", validated.q);
+    if (validated.status) query.set("status", validated.status);
+    if (validated.nationality) query.set("nationality", validated.nationality);
+    if (validated.checkInDate) query.set("checkInDate", validated.checkInDate);
+    if (validated.includeSubmitted) query.set("includeSubmitted", "true");
+    if (validated.rebaseOutOfWindowToToday) {
+      query.set("rebaseOutOfWindowToToday", "true");
+    }
+    const qs = query.toString();
+    const url = `${declarationsPath(hotelId)}/export-excel/preview${qs ? `?${qs}` : ""}`;
+    const payload = await requestInternalApiEnvelope<unknown>(url, {
+      method: "GET",
+      signal,
+    });
+    return kbttExcelExportPreviewSchema.parse(payload.data);
+  },
+  async downloadExportExcel(
+    hotelId: string,
+    kind: CitizenshipKind,
+    params?: Partial<KbttExcelExportQuery>,
+  ): Promise<{ blob: Blob; filename: string }> {
+    const validated = kbttExcelExportQuerySchema.parse(params ?? {});
+    const query = new URLSearchParams({ kind });
+    if (validated.q) query.set("q", validated.q);
+    if (validated.status) query.set("status", validated.status);
+    if (validated.nationality) query.set("nationality", validated.nationality);
+    if (validated.checkInDate) query.set("checkInDate", validated.checkInDate);
+    if (validated.includeSubmitted) query.set("includeSubmitted", "true");
+    if (validated.rebaseOutOfWindowToToday) {
+      query.set("rebaseOutOfWindowToToday", "true");
+    }
+    const url = `${declarationsPath(hotelId)}/export-excel/download?${query.toString()}`;
+    const response = await fetch(url, {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      let message = "Không thể tải file Excel BCA.";
+      try {
+        const errPayload = (await response.json()) as {
+          message?: string;
+          data?: { detail?: string };
+        };
+        if (errPayload?.data?.detail) message = errPayload.data.detail;
+        else if (errPayload?.message) message = errPayload.message;
+      } catch {
+        // Keep default message
+      }
+      throw new Error(message);
+    }
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = /filename="([^"]+)"/i.exec(disposition);
+    const filename =
+      match?.[1] ??
+      (kind === "VIETNAMESE"
+        ? "BCA-TBLT-VietNam.xlsx"
+        : "BCA-KBTT-NuocNgoai.xlsx");
+    const blob = await response.blob();
+    return { blob, filename };
   },
 };
 

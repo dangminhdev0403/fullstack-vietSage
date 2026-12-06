@@ -31,6 +31,7 @@ import { getKbttConnectionStatusInfo, useKbttConnection } from "../hooks/use-kbt
 import { KbttDailyMovementsPanel } from "./kbtt-daily-movements-panel";
 import { KbttDeliveryStatus } from "./kbtt-delivery-status";
 import { KbttAutoSubmitSwitch } from "./kbtt-auto-submit-switch";
+import { KbttExcelExportModal } from "./kbtt-excel-export-modal";
 import {
   canSelectKbttDeclaration,
   getKbttDeclarationDisplayStatus,
@@ -817,6 +818,7 @@ export function KbttDeclarationsPage({
   // Modal edit state
   const [selectedOccupant, setSelectedOccupant] =
     useState<KbttDeclarationListItem | null>(null);
+  const [isExcelExportOpen, setIsExcelExportOpen] = useState(false);
 
   const boundResource = useMemo(
     () => kbttResource.bind({ hotelId }),
@@ -1403,7 +1405,29 @@ export function KbttDeclarationsPage({
             Hồ sơ BCA
           </h1>
         </div>
-        <KbttAutoSubmitSwitch hotelId={hotelId} canManage={canManage} isConnected={isConnected} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsExcelExportOpen(true)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-700/30 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-900 whitespace-nowrap shadow-2xs transition-colors hover:bg-emerald-100"
+          >
+            <svg
+              className="h-4 w-4 text-emerald-700"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+            <span>Xuất Excel BCA</span>
+          </button>
+          <KbttAutoSubmitSwitch hotelId={hotelId} canManage={canManage} isConnected={isConnected} />
+        </div>
       </header>
 
       {/* Filter Toolbar */}
@@ -1789,6 +1813,26 @@ export function KbttDeclarationsPage({
             <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 15.75l7.5-7.5 7.5 7.5" />
           </svg>
         </button>
+      )}
+
+      {/* BCA Excel Export Modal */}
+      {isExcelExportOpen && (
+        <KbttExcelExportModal
+          hotelId={hotelId}
+          filters={{
+            q: searchQuery.trim() || undefined,
+            status: statusFilter === "ALL" ? undefined : statusFilter,
+            nationality: nationalityFilter === "ALL" ? undefined : nationalityFilter,
+            checkInDate: checkInDateFilter || undefined,
+          }}
+          onClose={() => setIsExcelExportOpen(false)}
+          onEditOccupant={(occupantId) => {
+            const found = allRows.find((r) => r.occupantId === occupantId);
+            if (found) {
+              setSelectedOccupant(found);
+            }
+          }}
+        />
       )}
 
       {/* Detail Edit Modal */}

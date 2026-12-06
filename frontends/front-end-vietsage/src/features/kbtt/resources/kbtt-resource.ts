@@ -20,6 +20,8 @@ import type {
   KbttDailyMovementsResponse,
   KbttDeclarationRecord,
   KbttDevOccupantUpdateItem,
+  KbttExcelExportPreview,
+  KbttExcelExportQuery,
   KbttOccupantDeclarationDetail,
   KbttPaginationQuery,
   SaveKbttDraftPayload,
@@ -37,6 +39,7 @@ const declarationInvalidates = [
   { type: "query", operation: "inHouseDeclarations" },
   { type: "query", operation: "declarations" },
   { type: "query", operation: "declarationDetail" },
+  { type: "query", operation: "exportExcelPreview" },
 ] as const;
 
 export const kbttResource = createResource<HotelScope>()({
@@ -158,6 +161,25 @@ export const kbttResource = createResource<HotelScope>()({
         KbttDailyMovementsQuery
       >): Promise<KbttDailyMovementsResponse> =>
         kbttRepository.dailyMovements(scope.hotelId, input, signal),
+    }),
+    exportExcelPreview: defineQuery({
+      inputKey: (input: Partial<KbttExcelExportQuery> = {}) => [
+        input.q?.trim() ?? "",
+        input.status ?? "",
+        input.nationality ?? "",
+        input.checkInDate ?? "",
+        Boolean(input.includeSubmitted),
+        Boolean(input.rebaseOutOfWindowToToday),
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        HotelScope,
+        Partial<KbttExcelExportQuery> | undefined
+      >): Promise<KbttExcelExportPreview> =>
+        kbttRepository.previewExportExcel(scope.hotelId, input, signal),
     }),
   },
   mutations: {

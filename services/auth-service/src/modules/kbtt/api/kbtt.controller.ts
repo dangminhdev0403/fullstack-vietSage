@@ -16,7 +16,9 @@ import {
   Put,
   Query,
   Req,
+  Res,
 } from "@nestjs/common";
+import type { Response } from "express";
 import {
   ApiBearerAuth,
   ApiBody,
@@ -36,6 +38,11 @@ import {
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import type { RequestWithRequiredUser } from "../../../shared/security/request-with-authenticated-user";
 import { KbttService } from "../application/kbtt.service";
+import {
+  KbttExcelExportService,
+  kbttExcelDownloadQuerySchema,
+  kbttExcelExportQuerySchema,
+} from "../application/kbtt-excel-export.service";
 import { BcaSubmissionConfigService } from "../application/bca-submission-config.service";
 import {
   bcaRecordIdParamSchema,
@@ -142,6 +149,7 @@ export class KbttController {
     private readonly service: KbttService,
     @Optional() private readonly reconciliation?: KbttReconciliationService,
     @Optional() private readonly bcaConfig?: BcaSubmissionConfigService,
+    @Optional() private readonly excelExport?: KbttExcelExportService,
   ) {}
 
   @Get("connection")
@@ -291,6 +299,72 @@ export class KbttController {
       parseWithZod(hotelIdParamSchema, hotelId),
       pagination,
     );
+  }
+
+  @Get("declarations/export-excel/preview")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission("hotel.kbtt.declarations.view")
+  @ApiOperation({
+    summary:
+      "Preview valid and invalid KBTT declarations for manual BCA Excel export",
+  })
+  previewExportExcel(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query?: unknown,
+  ) {
+    if (!this.excelExport) {
+      throw new ServiceUnavailableException(
+        "Chức năng xuất Excel BCA chưa sẵn sàng.",
+      );
+    }
+    const validatedQuery = parseWithZod(kbttExcelExportQuerySchema, query ?? {});
+    return this.excelExport.previewExport(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      validatedQuery,
+    );
+  }
+
+  @Get("declarations/export-excel/download")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission("hotel.kbtt.declarations.view")
+  @ApiOperation({
+    summary:
+      "Download BCA-ready .xlsx file containing only valid VietSage declarations (VN TBLT or Foreign KBTT)",
+  })
+  async downloadExportExcel(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query: unknown,
+    @Res() res: Response,
+  ) {
+    if (!this.excelExport) {
+      throw new ServiceUnavailableException(
+        "Chức năng xuất Excel BCA chưa sẵn sàng.",
+      );
+    }
+    const validatedQuery = parseWithZod(
+      kbttExcelDownloadQuerySchema,
+      query ?? {},
+    );
+    const { buffer, filename } = await this.excelExport.generateWorkbookBuffer(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      validatedQuery,
+    );
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${filename}"`,
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.send(buffer);
   }
 
   @Get("declarations/:occupantId")

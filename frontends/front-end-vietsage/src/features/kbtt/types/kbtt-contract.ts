@@ -1181,3 +1181,69 @@ export type KbttReconciliation = z.infer<typeof kbttReconciliationSchema>;
 export function canRetryReconciledGuest(row: KbttReconciliationRow): boolean {
   return row.source === "VIETSAGE" && row.occupantId !== null && row.status === "NOT_FOUND" && (row.declarationStatus === null || ["DRAFT", "READY", "FAILED"].includes(row.declarationStatus)) && row.canRetry;
 }
+
+export const kbttExcelExportQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  status: z
+    .enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"])
+    .optional(),
+  nationality: z.enum(["VNM", "FOREIGN"]).optional(),
+  checkInDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  includeSubmitted: z.boolean().optional(),
+  rebaseOutOfWindowToToday: z.boolean().optional(),
+});
+export type KbttExcelExportQuery = z.infer<typeof kbttExcelExportQuerySchema>;
+
+export const kbttExcelPreviewValidItemSchema = z.object({
+  occupantId: z.string(),
+  stayId: z.string(),
+  roomNumber: z.string(),
+  fullName: z.string(),
+  citizenshipKind: citizenshipKindSchema,
+  identityNumber: z.string(),
+  nationalityDisplay: z.string(),
+  arrivalDate: z.string(),
+  departureDate: z.string(),
+  residenceLimitDate: z.string().nullable(),
+  rebasedToToday: z.boolean(),
+  originalArrivalDate: z.string().nullable(),
+  originalDepartureDate: z.string().nullable(),
+});
+export type KbttExcelPreviewValidItem = z.infer<typeof kbttExcelPreviewValidItemSchema>;
+
+export const kbttExcelPreviewInvalidItemSchema = z.object({
+  occupantId: z.string(),
+  stayId: z.string(),
+  roomNumber: z.string(),
+  fullName: z.string(),
+  citizenshipKind: citizenshipKindSchema,
+  identityNumber: z.string().nullable(),
+  arrivalDate: z.string().nullable(),
+  outOfWindow: z.boolean(),
+  reasons: z.array(z.string()),
+});
+export type KbttExcelPreviewInvalidItem = z.infer<typeof kbttExcelPreviewInvalidItemSchema>;
+
+export const kbttExcelExportPreviewSchema = z.object({
+  generatedAt: z.string(),
+  todayYmd: z.string(),
+  yesterdayYmd: z.string(),
+  includeSubmitted: z.boolean(),
+  rebaseOutOfWindowToToday: z.boolean(),
+  summary: z.object({
+    totalScanned: z.number().int().nonnegative(),
+    skippedSubmittedCount: z.number().int().nonnegative(),
+    vietnameseValidCount: z.number().int().nonnegative(),
+    foreignValidCount: z.number().int().nonnegative(),
+    invalidCount: z.number().int().nonnegative(),
+    rebasedCount: z.number().int().nonnegative(),
+    outOfWindowBlockedCount: z.number().int().nonnegative(),
+  }),
+  vietnameseValid: z.array(kbttExcelPreviewValidItemSchema),
+  foreignValid: z.array(kbttExcelPreviewValidItemSchema),
+  invalidItems: z.array(kbttExcelPreviewInvalidItemSchema),
+});
+export type KbttExcelExportPreview = z.infer<typeof kbttExcelExportPreviewSchema>;

@@ -16,6 +16,7 @@ import { BcaTelemetryService } from "./infrastructure/bca-telemetry.service";
 import { BcaSubmissionRepository } from "./infrastructure/bca-submission.repository";
 import { BcaSubmissionWorkerService } from "./application/bca-submission-worker.service";
 import { BcaSubmissionConfigService } from "./application/bca-submission-config.service";
+import { KbttExcelExportService } from "./application/kbtt-excel-export.service";
 
 @Module({
   imports: [PrismaModule, PropertyModule, NotificationsModule],
@@ -23,6 +24,7 @@ import { BcaSubmissionConfigService } from "./application/bca-submission-config.
   providers: [
     KbttService,
     KbttReconciliationService,
+    KbttExcelExportService,
     KbttRepository,
     KbttCredentialCipher,
     KbttProviderClient,
