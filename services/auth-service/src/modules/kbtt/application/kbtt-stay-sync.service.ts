@@ -447,7 +447,7 @@ export class KbttStaySyncService {
           const schema = operation.declarationKind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
           const candidateRecoveryPayload = normalizeKbttSubmissionDates(operation.declarationKind, {
             ...guest,
-            soPhong: stay.room.roomNumber,
+            soPhong: stay.room?.roomNumber?.trim().slice(0, 32) ?? "",
             ngayDiDuKienStr: formatLocalDateTime(desired, VIETNAM_TIME_ZONE),
           });
           const parsed = schema.safeParse(candidateRecoveryPayload);

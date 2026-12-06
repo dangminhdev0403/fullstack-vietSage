@@ -370,6 +370,7 @@ export class BcaSubmissionConfigService {
             .processClaimedItem(refreshed, reservation.claimToken, config, traceId, {
               requireAutoSubmitEnabled: false,
               actorUserId: userId,
+              allowUnknownRetry: Boolean(input.confirmReconciledNotOnBca),
             })
             .catch(() => null);
         }

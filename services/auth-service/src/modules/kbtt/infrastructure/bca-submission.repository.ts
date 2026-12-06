@@ -491,12 +491,24 @@ export class BcaSubmissionRepository {
           if (latestDecl?.status === "SUBMITTED" || latestDecl?.status === "CANCELLED") {
             continue;
           }
-          const isForeign =
-            occupant.citizenshipKind === "FOREIGN" ||
-            (occupant.nationality &&
-              !["VN", "VNM", "VIET NAM", "VIETNAM"].includes(
-                occupant.nationality.trim().toUpperCase(),
-              ));
+          const normalizedNat = (occupant.nationality ?? "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/đ/gi, "D")
+            .trim()
+            .toUpperCase();
+          const isVietnameseNat =
+            !normalizedNat ||
+            [
+              "VN",
+              "VNM",
+              "VIET NAM",
+              "VIETNAM",
+              "VIETNAMESE",
+              "CHXHCN VIET NAM",
+              "CONG HOA XA HOI CHU NGHIA VIET NAM",
+            ].includes(normalizedNat);
+          const isForeign = occupant.citizenshipKind === "FOREIGN" || !isVietnameseNat;
           const kind: CitizenshipKind =
             latestDecl?.declarationKind ??
             occupant.citizenshipKind ??

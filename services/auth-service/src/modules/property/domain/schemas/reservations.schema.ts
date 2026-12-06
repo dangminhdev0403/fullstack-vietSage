@@ -7,7 +7,7 @@ import {
 
 export const nightlyRateSnapshotSchema = z
   .union([
-    z.number().finite().nonnegative("Giá không được là số âm").max(999_999_999_999.99),
+    z.number().finite().nonnegative("Giá không được là số âm").max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép"),
     z
       .string()
       .trim()
@@ -15,9 +15,9 @@ export const nightlyRateSnapshotSchema = z
         (val) => {
           if (!val) return false;
           const num = Number(val);
-          return !isNaN(num) && num >= 0 && num <= 999_999_999_999.99;
+          return !isNaN(num) && num >= 0 && num <= 9_999_999_999.99;
         },
-        { message: "Giá không được là số âm" },
+        { message: "Giá phòng không hợp lệ hoặc vượt quá giới hạn cho phép" },
       ),
   ])
   .nullable()

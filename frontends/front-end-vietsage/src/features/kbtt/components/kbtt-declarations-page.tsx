@@ -148,7 +148,7 @@ function validateKbttFieldsBeforeBcaSubmit(input: {
   }
   const docNum = (input.soGiayTo ?? "").trim();
   const docType = input.loaiGiayTo;
-  if (docType === 1 || docType === 8 || /^\d{12}$/.test(docNum)) {
+  if (docType === 1 || docType === 8 || (!docType && /^\d{12}$/.test(docNum))) {
     const cccdCheck = validateCccdNumber(docNum, {
       dateOfBirth: input.ngayThangNamSinhStr,
       gender: input.gioiTinh,
@@ -158,6 +158,24 @@ function validateKbttFieldsBeforeBcaSubmit(input: {
     }
   }
   return errors;
+}
+
+function isVietnameseNationalityToken(raw: string | null | undefined): boolean {
+  const norm = (raw ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "D")
+    .trim()
+    .toUpperCase();
+  return (
+    norm === "VN" ||
+    norm === "VNM" ||
+    norm === "VIET NAM" ||
+    norm === "VIETNAM" ||
+    norm === "VIETNAMESE" ||
+    norm === "CHXHCN VIET NAM" ||
+    norm === "CONG HOA XA HOI CHU NGHIA VIET NAM"
+  );
 }
 
 function errorText(error: unknown): string {
@@ -806,6 +824,7 @@ export function KbttDeclarationsPage({
   const [statusFilter, setStatusFilter] = useState<NonNullable<KbttPaginationQuery["status"]> | "ALL">("ALL");
   const [nationalityFilter, setNationalityFilter] = useState<NonNullable<KbttPaginationQuery["nationality"]> | "ALL">("ALL");
   const [checkInDateFilter, setCheckInDateFilter] = useState<string>("");
+  const [skipMissingIdentity, setSkipMissingIdentity] = useState(false);
 
   const [isSubmittingBatch, setIsSubmittingBatch] = useState(false);
   const [submissionIssues, setSubmissionIssues] = useState<string[]>([]);
@@ -829,11 +848,12 @@ export function KbttDeclarationsPage({
            status: statusFilter === "ALL" ? undefined : statusFilter,
            nationality: nationalityFilter === "ALL" ? undefined : nationalityFilter,
            checkInDate: checkInDateFilter || undefined,
+           skipMissingIdentity: skipMissingIdentity || undefined,
          }),
         refetchInterval: activeSection === "declarations" ? 10_000 : (false as const),
         refetchIntervalInBackground: false,
       }),
-      [boundResource, page, limit, activeSection, searchQuery, statusFilter, nationalityFilter, checkInDateFilter],
+      [boundResource, page, limit, activeSection, searchQuery, statusFilter, nationalityFilter, checkInDateFilter, skipMissingIdentity],
     ),
   );
 
@@ -1014,7 +1034,7 @@ export function KbttDeclarationsPage({
       ).trim();
       if (!nationality) throw new Error("Quốc tịch là bắt buộc.");
       const citizenshipKind: CitizenshipKind =
-        nationality === "VNM" ? "VIETNAMESE" : "FOREIGN";
+        isVietnameseNationalityToken(nationality) ? "VIETNAMESE" : "FOREIGN";
       const inferredDocumentType = /^\d{12}$/.test(identityNumber)
         ? 1
         : /^\d{9}$/.test(identityNumber)
@@ -1022,6 +1042,17 @@ export function KbttDeclarationsPage({
           : /^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(identityNumber)
             ? 4
             : 0;
+      const explicitDocType = edits.documentType ? Number(edits.documentType) : null;
+      const existingDocType = row.documentType ? Number(row.documentType) : null;
+      const existingDocTypeIncompatible =
+        !explicitDocType &&
+        existingDocType !== null &&
+        ((existingDocType === 4 && /^\d{12}$/.test(identityNumber)) ||
+          ((existingDocType === 1 || existingDocType === 8) && !/^\d{12}$/.test(identityNumber)) ||
+          (existingDocType === 2 && !/^(?:\d{9}|\d{12})$/.test(identityNumber)));
+      const resolvedDocType =
+        explicitDocType ??
+        (existingDocTypeIncompatible ? inferredDocumentType : existingDocType ?? inferredDocumentType);
       const birthDate = (edits.dateOfBirth ?? row.dateOfBirth ?? "").trim();
       const isYearOnly = /^\d{4}$/.test(birthDate);
       const data: Record<string, unknown> = {
@@ -1031,9 +1062,7 @@ export function KbttDeclarationsPage({
         ...(citizenshipKind === "VIETNAMESE"
           ? {
               soGiayTo: identityNumber,
-              loaiGiayTo: Number(
-                edits.documentType ?? row.documentType ?? inferredDocumentType,
-              ),
+              loaiGiayTo: resolvedDocType,
             }
           : {
               soHoChieu: identityNumber,
@@ -1220,7 +1249,7 @@ export function KbttDeclarationsPage({
           : "")
       ).trim();
       const citizenshipKind: CitizenshipKind | null =
-        nationality === "VNM"
+        isVietnameseNationalityToken(nationality)
           ? "VIETNAMESE"
           : nationality
             ? "FOREIGN"
@@ -1490,6 +1519,20 @@ export function KbttDeclarationsPage({
             className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-slate-700 outline-none transition-all focus:border-[#064e3b] focus:ring-2 focus:ring-[#064e3b]/15"
           />
         </div>
+
+        {/* Skip missing identity filter */}
+        <label className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+          <input
+            type="checkbox"
+            checked={skipMissingIdentity}
+            onChange={(e) => {
+              setSkipMissingIdentity(e.target.checked);
+              setPage(1);
+            }}
+            className="h-4 w-4 rounded border-slate-300 text-[#064e3b] focus:ring-[#064e3b]/20"
+          />
+          <span className="whitespace-nowrap">Bỏ qua chưa có CCCD</span>
+        </label>
 
         {/* Refresh Button */}
         <button
@@ -1978,7 +2021,7 @@ export function DeclarationModal({
     };
     if (!initial.hoTen && occupant.fullName) initial.hoTen = occupant.fullName.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
     if (!initial.soPhong && occupantSummary.roomNumber)
-      initial.soPhong = occupantSummary.roomNumber;
+      initial.soPhong = occupantSummary.roomNumber.trim().slice(0, 32);
     if (!initial.ngayDenCsltStr) {
       initial.ngayDenCsltStr = formatStayDateTimeForForm(
         occupantSummary.checkedInAt ?? occupantSummary.plannedCheckInAt,
@@ -2000,9 +2043,13 @@ export function DeclarationModal({
       }
     }
     if (!initial.gioiTinh && occupant.gender) {
-      const gender = occupant.gender.trim().toUpperCase();
-      if (["M", "MALE", "NAM"].includes(gender)) initial.gioiTinh = "M";
-      if (["F", "FEMALE", "NỮ", "NU"].includes(gender)) initial.gioiTinh = "F";
+      const gender = occupant.gender
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .trim()
+        .toUpperCase();
+      if (["M", "MALE", "NAM", "MALE [M]"].includes(gender)) initial.gioiTinh = "M";
+      if (["F", "FEMALE", "NU", "FEMALE [F]"].includes(gender)) initial.gioiTinh = "F";
     }
     if (
       initialKind === "VIETNAMESE" &&
@@ -2012,7 +2059,7 @@ export function DeclarationModal({
       initial.soGiayTo = occupant.identityNumber;
     }
     if (initialKind === "VIETNAMESE" && !initial.diaChi && occupant.residencePlace) {
-      initial.diaChi = occupant.residencePlace;
+      initial.diaChi = occupant.residencePlace.trim().slice(0, 255);
     }
     if (initialKind === "VIETNAMESE" && !initial.soDienThoai && occupant.phone) {
       initial.soDienThoai = occupant.phone;
@@ -2024,8 +2071,8 @@ export function DeclarationModal({
       if (!initial.thoiHanTamTruStr && initial.ngayDiDuKienStr) {
         initial.thoiHanTamTruStr = initial.ngayDiDuKienStr;
       }
-      if (!initial.quocTich && occupant.nationality) {
-        initial.quocTich = occupant.nationality;
+      if (!initial.quocTich && occupant.nationality && /^[A-Z0-9_-]{1,10}$/.test(occupant.nationality.trim())) {
+        initial.quocTich = occupant.nationality.trim();
       }
     }
     return formatKbttDraftForDisplay(initial, { dateOnly: true });
@@ -2679,11 +2726,13 @@ export function DeclarationModal({
                       </label>
                       <select
                         id="gioiTinh"
-                        value={String(formData.gioiTinh ?? "M")}
+                        required
+                        value={String(formData.gioiTinh ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("gioiTinh", e.target.value)}
                         className={selectClass}
                       >
+                        <option value="">Chọn giới tính</option>
                         <option value="M">Nam</option>
                         <option value="F">Nữ</option>
                       </select>
@@ -2758,8 +2807,11 @@ export function DeclarationModal({
                         className={selectClass}
                       >
                         <option value="">Chọn loại giấy tờ</option>
-                        {(documentTypesQuery.data ?? []).map((item) => (
-                          <option key={item.id} value={item.code}>
+                        {(documentTypesQuery.data && documentTypesQuery.data.length > 0
+                          ? documentTypesQuery.data
+                          : DEFAULT_DOCUMENT_TYPES
+                        ).map((item) => (
+                          <option key={item.code} value={item.code}>
                             {item.nameVi}
                           </option>
                         ))}
@@ -2781,8 +2833,14 @@ export function DeclarationModal({
                         value={String(formData.soGiayTo ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => {
-                          const cleaned = e.target.value.replace(/[^A-Za-z0-9]/g, "");
+                          const cleaned = e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
                           updateField("soGiayTo", cleaned);
+                          const curDocType = Number(formData.loaiGiayTo) || null;
+                          if (/^\d{12}$/.test(cleaned) && curDocType === 4) {
+                            updateField("loaiGiayTo", 1);
+                          } else if (/^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(cleaned) && (curDocType === 1 || curDocType === 2 || curDocType === 8)) {
+                            updateField("loaiGiayTo", 4);
+                          }
                           const matchedProvince = inferProvinceCodeFromCccd(
                             cleaned,
                             provincesQuery.data ?? [],
@@ -2824,7 +2882,10 @@ export function DeclarationModal({
                         className={selectClass}
                       >
                         <option value="">Chọn lý do cư trú</option>
-                        {(stayReasonsQuery.data ?? []).map((item) => (
+                        {(stayReasonsQuery.data && stayReasonsQuery.data.length > 0
+                          ? stayReasonsQuery.data
+                          : [{ id: "default-stay-reason-1", code: "1", nameVi: "Du lịch / Nghỉ dưỡng" }]
+                        ).map((item) => (
                           <option key={item.id} value={item.code}>
                             {item.nameVi}
                           </option>
@@ -3132,8 +3193,11 @@ export function DeclarationModal({
                         className={fieldControlClass(selectClass, "quocTich")}
                       >
                         <option value="">Chọn quốc tịch</option>
-                        {(nationalitiesQuery.data ?? []).map((item) => (
-                          <option key={item.id} value={item.code}>
+                        {(nationalitiesQuery.data && nationalitiesQuery.data.length > 0
+                          ? nationalitiesQuery.data
+                          : DEFAULT_NATIONALITIES
+                        ).map((item) => (
+                          <option key={item.code} value={item.code}>
                             {item.nameVi}
                           </option>
                         ))}
@@ -3176,11 +3240,13 @@ export function DeclarationModal({
                       </label>
                       <select
                         id="f-gioiTinh"
-                        value={String(formData.gioiTinh ?? "M")}
+                        required
+                        value={String(formData.gioiTinh ?? "")}
                         disabled={!canManage || isReadOnly}
                         onChange={(e) => updateField("gioiTinh", e.target.value)}
                         className={selectClass}
                       >
+                        <option value="">Chọn giới tính</option>
                         <option value="M">Nam</option>
                         <option value="F">Nữ</option>
                       </select>

@@ -399,7 +399,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     expiresAt: number;
   } | null = null;
 
-  private async getCachedNationalityCatalog(): Promise<readonly KbttNationalityCatalogOption[]> {
+  async getCachedNationalityCatalog(): Promise<readonly KbttNationalityCatalogOption[]> {
     const now = Date.now();
     if (this.nationalityCatalogCache && this.nationalityCatalogCache.expiresAt > now) {
       return this.nationalityCatalogCache.items;
@@ -528,6 +528,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     declarationKind: "VIETNAMESE" | "FOREIGN";
     dateNormalizationPolicy: BcaDateNormalizationPolicy;
     requireAutoSubmitEnabled: boolean;
+    allowUnknownRetry?: boolean;
   }): Promise<{
     outcome: KbttSubmitOutcome;
     declarationId: string | null;
@@ -572,7 +573,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           : null,
       };
     }
-    if (existing?.status === "UNKNOWN") {
+    if (existing?.status === "UNKNOWN" && !params.allowUnknownRetry) {
       return {
         outcome: {
           outcome: "BUSINESS_REJECTION",
@@ -810,6 +811,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           claimed,
           fingerprint,
           outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.",
+          outcome.code || "PROVIDER_TIMEOUT",
         );
       }
 
@@ -1844,6 +1846,28 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     return Boolean(stayYmd && draftYmd && stayYmd !== draftYmd);
   }
 
+  private hasOccupantIdentityNumber(
+    occupant: { identityNumber?: string | null },
+    draft?: Record<string, unknown>,
+  ): boolean {
+    if (occupant.identityNumber?.trim()) return true;
+    if (draft && typeof draft.soGiayTo === "string" && draft.soGiayTo.trim()) return true;
+    if (draft && typeof draft.soHoChieu === "string" && draft.soHoChieu.trim()) return true;
+    return false;
+  }
+
+  private isHourlyGuestWithoutIdentity(
+    occupant: {
+      identityNumber?: string | null;
+      stay?: { billingMode?: string | null } | null;
+      billingMode?: string | null;
+    },
+    draft?: Record<string, unknown>,
+  ): boolean {
+    const billingMode = "billingMode" in occupant ? occupant.billingMode : occupant.stay?.billingMode;
+    return billingMode === "HOURLY" && !this.hasOccupantIdentityNumber(occupant, draft);
+  }
+
   private isDeclarationEligibleForAutoCatchUp(
     occupant:
       | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
@@ -1851,8 +1875,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     declaration: KbttGuestDeclaration | null | undefined,
     nowOrContext: Date | string | KbttSubmissionDateContext,
     cutoffInstant?: Date | null,
+    nationalityCatalog?: readonly KbttNationalityCatalogOption[],
   ): boolean {
-    const kind = declaration?.declarationKind ?? occupant.citizenshipKind;
+    const kind =
+      declaration?.declarationKind ??
+      occupant.citizenshipKind ??
+      (occupant.nationality?.trim() || occupant.identityNumber?.trim()
+        ? inferKbttCitizenshipKind(occupant, declaration?.declarationKind)
+        : null);
     if (!kind) return false;
     const context =
       typeof nowOrContext === "string"
@@ -1871,8 +1901,21 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       return false;
     }
     const draft = declaration
-      ? this.declarationDraft(declaration, occupant)
-      : this.withOccupantDefaults(kind, {}, occupant);
+      ? this.withOccupantDefaults(
+          kind,
+          (declaration.draftPayloadJson ?? {}) as Record<string, unknown>,
+          occupant,
+          kind === "FOREIGN" ? nationalityCatalog : undefined,
+        )
+      : this.withOccupantDefaults(
+          kind,
+          {},
+          occupant,
+          kind === "FOREIGN" ? nationalityCatalog : undefined,
+        );
+    if (this.isHourlyGuestWithoutIdentity(occupant, draft)) {
+      return false;
+    }
     if (this.hasMismatchedDraftArrivalVietnamYmd(occupant, draft)) {
       return false;
     }
@@ -1880,8 +1923,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     if (!arrivalYmd || arrivalYmd > context.todayYmd) {
       return false;
     }
-    const dateCheck = validateKbttSubmissionDates(kind, normalizeKbttSubmissionDates(kind, draft, context), context, {
+    const outboundDraft = this.applyOutboundDatePolicy(kind, draft, context);
+    const dateCheck = validateKbttSubmissionDates(kind, outboundDraft, context, {
       enforceArrivalWindow: true,
+      authoritativeArrivalYmd: arrivalYmd,
     });
     if (dateCheck.outOfWindow) {
       return false;
@@ -1907,8 +1952,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       if (!declaration.submittedPayloadFingerprint) {
         return true;
       }
-      const normalized = normalizeKbttSubmissionDates(kind, draft, context);
-      const ready = (kind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema).safeParse(normalized);
+      const ready = (kind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema).safeParse(outboundDraft);
       const lastAttemptAt = declaration.attemptedAt ?? declaration.updatedAt;
       const confirmedProviderFailure = /^(?:HTTP_)?[1-5]\d{2}$/.test(declaration.providerCode ?? "");
       if (confirmedProviderFailure && ready.success && dateCheck.valid && lastAttemptAt &&
@@ -1916,7 +1960,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         return true;
       }
       const currentFp = createHash("sha256")
-        .update(JSON.stringify([ready.success ? ready.data : normalized]))
+        .update(JSON.stringify([ready.success ? ready.data : outboundDraft]))
         .digest("hex");
       return currentFp !== declaration.submittedPayloadFingerprint;
     }
@@ -2876,7 +2920,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     };
     // Draft fields can override the values used by search/classification. Preserve those
     // filters until their projected fields are available directly at the data source.
-    const databasePaged = !pagination?.q && !pagination?.status && !pagination?.nationality
+    const databasePaged = !pagination?.q && !pagination?.status && !pagination?.nationality && !pagination?.skipMissingIdentity
       && typeof this.occupantsReadService?.countActiveStayOccupants === "function";
     const [readOccupants, scopedTotal] = await Promise.all([
       this.occupantsReadService?.getActiveStayOccupants(
@@ -2915,23 +2959,46 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       }
     }
 
+    const listNationalityCatalog = await this.getCachedNationalityCatalog().catch(() => []);
     const items = occupants.map((occupant) => {
       const decl = declarationsByOccupant.get(occupant.id) ?? null;
-      const draft = decl ? this.declarationDraft(decl, occupant) : this.withOccupantDefaults(occupant.citizenshipKind ?? "VIETNAMESE", {}, occupant);
-      const classification = decl?.declarationKind ?? occupant.citizenshipKind ?? null;
+      const inferredKind =
+        decl?.declarationKind ??
+        occupant.citizenshipKind ??
+        (occupant.nationality?.trim() || occupant.identityNumber?.trim()
+          ? inferKbttCitizenshipKind(occupant, decl?.declarationKind)
+          : null);
+      const effectiveDraftKind = inferredKind ?? "VIETNAMESE";
+      const draft = decl
+        ? this.withOccupantDefaults(
+            decl.declarationKind,
+            (decl.draftPayloadJson ?? {}) as Record<string, unknown>,
+            occupant,
+            decl.declarationKind === "FOREIGN" ? listNationalityCatalog : undefined,
+          )
+        : this.withOccupantDefaults(
+            effectiveDraftKind,
+            {},
+            occupant,
+            effectiveDraftKind === "FOREIGN" ? listNationalityCatalog : undefined,
+          );
+      const classification = inferredKind;
       const derivedStatus: KbttDerivedStatus = decl ? decl.status : "MISSING_PROFILE";
       const arrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
       const isInArrivalWindow =
         Boolean(arrivalYmd && arrivalYmd <= dateContext.todayYmd);
       const dateCheck = classification
-        ? validateKbttSubmissionDates(classification, normalizeKbttSubmissionDates(classification, draft, dateContext), dateContext, {
+        ? validateKbttSubmissionDates(classification, this.applyOutboundDatePolicy(classification, draft, dateContext), dateContext, {
             enforceArrivalWindow: true,
+            authoritativeArrivalYmd: arrivalYmd,
           })
         : { valid: true, outOfWindow: !isInArrivalWindow, issues: [] };
       const isEligibleCatchUp = this.isDeclarationEligibleForAutoCatchUp(
         occupant,
         decl,
         dateContext,
+        undefined,
+        listNationalityCatalog,
       );
       const eligibilityState:
         | "ELIGIBLE_SAME_DAY"
@@ -3064,6 +3131,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const filteredItems = items.filter((item) => {
       if (query && ![item.roomNumber, item.fullName, item.identityNumber]
         .some((value) => value?.toLocaleLowerCase("vi").includes(query))) return false;
+      if (pagination?.skipMissingIdentity && !item.identityNumber?.trim()) return false;
       if (pagination?.nationality === "VNM" && item.citizenshipKind !== "VIETNAMESE" && item.nationality !== "VNM") return false;
       if (pagination?.nationality === "FOREIGN" && (item.citizenshipKind !== "FOREIGN" || item.nationality === "VNM")) return false;
       const arrival = new Date(item.checkedInAt ?? item.plannedCheckInAt);
@@ -3260,7 +3328,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         fullName: occupant.fullName,
         phone: occupant.phone,
         identityNumber: occupant.identityNumber,
-        dateOfBirth: normalizeDateStringToIso(occupant.dateOfBirth) ?? occupant.dateOfBirth,
+        dateOfBirth: /^\d{4}$/.test(occupant.dateOfBirth?.trim() ?? "")
+          ? occupant.dateOfBirth?.trim() ?? null
+          : (normalizeDateStringToIso(occupant.dateOfBirth) ?? occupant.dateOfBirth),
         gender: occupant.gender,
         nationality: occupant.nationality,
         residencePlace: occupant.residencePlace,
@@ -3319,7 +3389,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const identityNumber = citizenshipKind === 'VIETNAMESE' ? draftData.soGiayTo : draftData.soHoChieu;
     const arrival = draftData.ngayDenCsltStr;
     const departure = draftData.ngayDiDuKienStr;
-    if (typeof arrival !== "string" || typeof departure !== "string" || !isValidCalendarDateTime(arrival) || !isValidCalendarDateTime(departure) || departure < arrival) {
+    if (
+      typeof arrival !== "string" ||
+      typeof departure !== "string" ||
+      !isValidCalendarDateTime(arrival) ||
+      !isValidCalendarDateTime(departure) ||
+      departure.slice(0, 10) < arrival.slice(0, 10)
+    ) {
       throw new BadRequestException({ code: "KBTT_PAYLOAD_INVALID", message: "Ngày nhận/trả không hợp lệ; ngày trả phải từ ngày nhận trở đi." });
     }
     const profile = {
@@ -3348,10 +3424,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const schema =
         citizenshipKind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
       const arrivalYmd = this.getOccupantArrivalVietnamYmd(canonical, draftData);
-      const dateCheck = validateKbttSubmissionDates(citizenshipKind, normalizeKbttSubmissionDates(citizenshipKind, draftData, dateContext), dateContext, {
+      const outboundDraftData = this.applyOutboundDatePolicy(citizenshipKind, draftData, dateContext);
+      const dateCheck = validateKbttSubmissionDates(citizenshipKind, outboundDraftData, dateContext, {
         enforceArrivalWindow: true,
+        authoritativeArrivalYmd: arrivalYmd,
       });
-      if (schema.safeParse(normalizeKbttSubmissionDates(citizenshipKind, draftData, dateContext)).success && dateCheck.valid) {
+      if (schema.safeParse(outboundDraftData).success && dateCheck.valid) {
         await this.scheduleEligibleSameDayCatchUp(hotelId, now).catch(() => null);
       }
     }
@@ -4552,6 +4630,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     declaration: KbttGuestDeclaration,
     fingerprint: string,
     message: string,
+    providerCode: string = "PROVIDER_TIMEOUT",
   ) {
     try {
       await this.repository.updateDeclaration({
@@ -4562,7 +4641,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           status: "UNKNOWN",
           claimToken: null,
           submittedPayloadFingerprint: fingerprint,
-          providerCode: "PROVIDER_TIMEOUT",
+          providerCode,
           providerMessage: sanitizeProviderText(message),
           submittedAt: null,
         },
@@ -4936,7 +5015,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                   ? "OUT_OF_DATE_WINDOW"
                   : "LOCAL_VALIDATION";
               const draftFp = createHash("sha256")
-                .update(JSON.stringify([normalizeKbttSubmissionDates(decl.declarationKind, draft as Record<string, unknown>, selectionContext)]))
+                .update(JSON.stringify([outboundDraft]))
                 .digest("hex");
               if (decl.id.startsWith("pending:")) {
                 await this.repository.createDeclaration({
@@ -5240,8 +5319,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               hasTransientSafeFailure = true;
             }
           } else {
-            await this.persistDeclarationUnknown(hotelId, claimedDeclaration, item.fingerprint,
-              outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.");
+            await this.persistDeclarationUnknown(
+              hotelId,
+              claimedDeclaration,
+              item.fingerprint,
+              outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.",
+              outcome.code || "PROVIDER_TIMEOUT",
+            );
             transientExhaustedCount++;
           }
           if (sweepQueueRef) {
@@ -5618,6 +5702,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         try {
           if (occupant.stay.checkedOutAt ||
               !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status) ||
+              this.isHourlyGuestWithoutIdentity(occupant, draft) ||
               (existingDecl && (["SUBMITTED", "UNKNOWN", "CANCELLED", "FAILED"].includes(existingDecl.status) ||
                 existingDecl.providerCode === "LOCAL_QUEUED"))) {
             continue;

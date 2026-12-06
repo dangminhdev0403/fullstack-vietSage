@@ -296,7 +296,7 @@ export const createStayBodySchema = z
       .number()
       .finite()
       .nonnegative("Giá phòng không được là số âm")
-      .max(999_999_999_999.99)
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
       .optional(),
     occupants: z.array(stayOccupantInputSchema).optional(),
     reservationCode: z.string().trim().max(80).optional(),
@@ -317,6 +317,12 @@ export const checkOutBodySchema = z
       .optional(),
     cleaningPriority: z.enum(["NORMAL", "URGENT"]).optional(),
     notes: z.string().max(500).optional(),
+    effectiveCheckOutAt: z
+      .preprocess(
+        (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+        z.coerce.date({ message: "Thời gian trả phòng không hợp lệ" }).optional(),
+      )
+      .optional(),
   })
   .strict();
 

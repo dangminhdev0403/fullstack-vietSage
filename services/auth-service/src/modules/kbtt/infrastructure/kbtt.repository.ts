@@ -342,10 +342,23 @@ export class KbttRepository {
     },
   ) {
     try {
+      const normalizedNat = (stay.guestNationality ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/gi, "D")
+        .trim()
+        .toUpperCase();
       const isVietnamese =
-        !stay.guestNationality ||
-        stay.guestNationality.trim().toUpperCase() === "VNM" ||
-        /^\d{9,12}$/.test((stay.guestIdentityNumber || "").trim());
+        !normalizedNat ||
+        [
+          "VN",
+          "VNM",
+          "VIET NAM",
+          "VIETNAM",
+          "VIETNAMESE",
+          "CHXHCN VIET NAM",
+          "CONG HOA XA HOI CHU NGHIA VIET NAM",
+        ].includes(normalizedNat);
       return await this.prisma.guestStayOccupant.create({
         data: {
           hotelId,

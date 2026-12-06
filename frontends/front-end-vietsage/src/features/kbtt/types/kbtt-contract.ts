@@ -99,6 +99,7 @@ export const kbttPaginationQuerySchema = z.object({
   status: z.enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"]).optional(),
   nationality: z.enum(["VNM", "FOREIGN"]).optional(),
   checkInDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  skipMissingIdentity: z.preprocess((v) => v === true || v === "true" || v === "1", z.boolean()).optional(),
 });
 export type KbttPaginationQuery = z.infer<typeof kbttPaginationQuerySchema>;
 
@@ -431,7 +432,7 @@ export function formatKbttDraftForDisplay(
   return formatted;
 }
 
-function normalizeFlexibleDisplayDateToIso(raw: string): string | null {
+function normalizeFlexibleDisplayDateToIso(raw: string, allowYearOnly = false): string | null {
   const s = raw.trim();
   if (!s) return null;
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
@@ -442,9 +443,11 @@ function normalizeFlexibleDisplayDateToIso(raw: string): string | null {
   if (dmy) {
     return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
   }
-  const yearOnly = /^(\d{4})$/.exec(s);
-  if (yearOnly) {
-    return `${yearOnly[1]}-01-01`;
+  if (allowYearOnly) {
+    const yearOnly = /^(\d{4})$/.exec(s);
+    if (yearOnly) {
+      return `${yearOnly[1]}-01-01`;
+    }
   }
   return null;
 }
@@ -490,13 +493,24 @@ export function formatKbttDraftForProvider(
   for (const field of oppositeFields) delete formatted[field];
 
   if (typeof formatted.hoTen === "string") {
-    formatted.hoTen = formatted.hoTen.trim().replace(/\s+/g, " ").toLocaleUpperCase("vi");
+    formatted.hoTen = formatted.hoTen
+      .trim()
+      .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")
+      .replace(/\s+/g, " ")
+      .slice(0, 160)
+      .toLocaleUpperCase("vi");
   }
   if (typeof formatted.soGiayTo === "string") {
-    formatted.soGiayTo = formatted.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+    formatted.soGiayTo = formatted.soGiayTo.trim().replace(/[\s.-]+/g, "").toUpperCase();
   }
   if (typeof formatted.soHoChieu === "string") {
-    formatted.soHoChieu = formatted.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+    formatted.soHoChieu = formatted.soHoChieu.trim().replace(/[\s.-]+/g, "").toUpperCase();
+  }
+  if (typeof formatted.soPhong === "string") {
+    formatted.soPhong = formatted.soPhong.trim().slice(0, 32);
+  }
+  if (typeof formatted.diaChi === "string") {
+    formatted.diaChi = formatted.diaChi.trim().slice(0, 255) || null;
   }
   if (typeof formatted.soDienThoai === "string") {
     const cleanedPhone = formatted.soDienThoai.trim().replace(/[\s.-]+/g, "");
@@ -508,7 +522,10 @@ export function formatKbttDraftForProvider(
 
   for (const field of KBTT_DATE_FIELDS) {
     if (typeof formatted[field] === "string") {
-      const iso = normalizeFlexibleDisplayDateToIso(formatted[field]);
+      const iso = normalizeFlexibleDisplayDateToIso(
+        formatted[field],
+        citizenshipKind === "FOREIGN" && field === "ngayThangNamSinhStr",
+      );
       if (iso) {
         formatted[field] =
           citizenshipKind === "FOREIGN" && formatted.loaiNgayThangNamSinh === "Y"

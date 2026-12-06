@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { showConfirmDialog, showErrorAlert, SwalVietSage } from "@/libs/swal";
+import { parseHotelDatetimeToIso, toVietnamDatetimeLocal } from "@/libs/vietnam-temporal";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { kbttResource } from "@/features/kbtt/resources/kbtt-resource";
 import { FRONTDESK_HN2N_CCCD_SCANNER, hasHotelFeature } from "@/features/hotel-features/hotel-features";
@@ -326,6 +327,11 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
 
   const [checkoutDate, checkoutTime] = useMemo(() => {
     if (!fields.plannedCheckOutAt) return ["", "12:00"];
+    const vnLocal = toVietnamDatetimeLocal(fields.plannedCheckOutAt);
+    if (vnLocal && vnLocal.includes("T")) {
+      const [d, t] = vnLocal.split("T");
+      return [d, t ? t.slice(0, 5) : "12:00"];
+    }
     if (fields.plannedCheckOutAt.includes("T")) {
       const [d, t] = fields.plannedCheckOutAt.split("T");
       return [d, t ? t.slice(0, 5) : "12:00"];
@@ -976,9 +982,10 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                       value={checkoutDate}
                       onChange={(newDateIso) => {
                         if (newDateIso) {
+                          const combined = `${newDateIso}T${checkoutTime || "12:00"}`;
                           setFields({
                             ...fields,
-                            plannedCheckOutAt: `${newDateIso}T${checkoutTime || "12:00"}`,
+                            plannedCheckOutAt: parseHotelDatetimeToIso(combined) || combined,
                           });
                         } else {
                           setFields({ ...fields, plannedCheckOutAt: "" });

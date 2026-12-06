@@ -11,40 +11,61 @@ import {
 
 type Params = { params: Promise<{ hotelId: string; reservationId: string }> };
 
+const optionalTrimmedString = (max: number, message: string) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+    z.string().trim().max(max, message).optional(),
+  );
+
 const occupantSchema = z
   .object({
-    fullName: z.string().trim().min(1),
-    phone: z.string().trim().max(40).optional(),
-    identityNumber: z.string().trim().max(32).optional(),
-    dateOfBirth: z.string().trim().max(20).optional(),
-    gender: z.string().trim().max(20).optional(),
-    nationality: z.string().trim().max(80).optional(),
-    residencePlace: z.string().trim().max(500).optional(),
+    fullName: z
+      .string({ message: "Tên khách đi cùng là bắt buộc" })
+      .trim()
+      .min(2, "Tên khách đi cùng phải từ 2 ký tự")
+      .max(120, "Tên khách đi cùng tối đa 120 ký tự"),
+    phone: z.string().trim().max(40, "Số điện thoại tối đa 40 ký tự").optional(),
+    identityNumber: optionalTrimmedString(32, "Số CCCD/Hộ chiếu tối đa 32 ký tự"),
+    dateOfBirth: optionalTrimmedString(20, "Ngày sinh tối đa 20 ký tự"),
+    gender: z.string().trim().max(20, "Giới tính tối đa 20 ký tự").optional(),
+    nationality: z.string().trim().max(80, "Quốc tịch tối đa 80 ký tự").optional(),
+    residencePlace: z.string().trim().max(500, "Địa chỉ tối đa 500 ký tự").optional(),
     isPrimary: z.boolean().optional(),
   })
   .strict();
 
 const checkInReservationSchema = z
   .object({
-    guestDisplayName: z.string().trim().min(2).max(120).optional(),
-    guestPhone: z.string().trim().max(40).optional(),
-    guestIdentityNumber: z.string().trim().max(32).optional(),
-    guestDateOfBirth: z.string().trim().max(20).optional(),
-    guestGender: z.string().trim().max(20).optional(),
-    guestNationality: z.string().trim().max(80).optional(),
-    guestResidencePlace: z.string().trim().max(500).optional(),
-    plannedCheckOutAt: z
+    guestDisplayName: z
       .string()
       .trim()
-      .refine((v) => !Number.isNaN(Date.parse(v)), "Ngày trả phòng dự kiến không hợp lệ")
+      .min(2, "Tên khách hàng phải từ 2 ký tự")
+      .max(120, "Tên khách hàng tối đa 120 ký tự")
       .optional(),
+    guestPhone: z.string().trim().max(40, "Số điện thoại tối đa 40 ký tự").optional(),
+    guestIdentityNumber: optionalTrimmedString(32, "Số CCCD/Hộ chiếu tối đa 32 ký tự"),
+    guestDateOfBirth: optionalTrimmedString(20, "Ngày sinh tối đa 20 ký tự"),
+    guestGender: z.string().trim().max(20, "Giới tính tối đa 20 ký tự").optional(),
+    guestNationality: z.string().trim().max(80, "Quốc tịch tối đa 80 ký tự").optional(),
+    guestResidencePlace: z.string().trim().max(500, "Địa chỉ tối đa 500 ký tự").optional(),
+    plannedCheckOutAt: z.preprocess(
+      (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+      z
+        .string()
+        .trim()
+        .refine((v) => !Number.isNaN(Date.parse(v)), "Ngày trả phòng dự kiến không hợp lệ")
+        .optional(),
+    ),
     occupants: z.array(occupantSchema).optional(),
     allowEarlyCheckIn: z.boolean().optional(),
     allowLateCheckIn: z.boolean().optional(),
     confirmEarlyCheckIn: z.boolean().optional(),
     confirmLateCheckIn: z.boolean().optional(),
-    expectedUpdatedAt: z.string().trim().min(1).optional(),
-    expectedRoomId: z.string().trim().min(1).nullable().optional(),
+    expectedUpdatedAt: z.preprocess(
+      (v) => (v === null || (typeof v === "string" && !v.trim()) ? undefined : v),
+      z.string().trim().min(1, "Thông tin phiên bản đặt phòng không hợp lệ").optional(),
+    ),
+    expectedRoomId: z.string().trim().min(1, "Mã phòng không hợp lệ").nullable().optional(),
   })
   .strict();
 

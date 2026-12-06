@@ -5600,15 +5600,18 @@ export function StaffRoomsClient({
       return;
     }
 
+    const normalizedOtaCheckOut = booking.checkOutDate
+      ? /^\d{4}-\d{2}-\d{2}$/.test(booking.checkOutDate.trim())
+        ? parseHotelDatetimeToIso(`${booking.checkOutDate.trim()}T12:00`) || booking.checkOutDate
+        : booking.checkOutDate
+      : parseHotelDatetimeToIso(localDateTime(1, 12)) || localDateTime(1, 12);
+
     openUnifiedCheckInModal({
       room,
       reservationId: booking.reservationId,
       guestDisplayName: booking.guestName,
       guestPhone: booking.guestPhone || null,
-      plannedCheckOutAt:
-        booking.checkOutDate ||
-        parseHotelDatetimeToIso(localDateTime(1, 12)) ||
-        localDateTime(1, 12),
+      plannedCheckOutAt: normalizedOtaCheckOut,
     });
   }
 

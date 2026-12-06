@@ -11,32 +11,56 @@ import {
 
 export type CheckInStayRouteParams = { params: Promise<{ hotelId: string }> };
 
+const optionalIdentityNumberSchema = z.preprocess(
+  (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+  z.string().trim().max(32, "Số CCCD/Hộ chiếu tối đa 32 ký tự").optional(),
+);
+
+const optionalBirthDateSchema = z.preprocess(
+  (v) => (typeof v === "string" && !v.trim() ? undefined : v),
+  z.string().trim().max(20, "Ngày sinh tối đa 20 ký tự").optional(),
+);
+
 const occupantSchema = z.object({
-  fullName: z.string().trim().min(1),
-  phone: z.string().trim().optional(),
-  identityNumber: z.string().trim().optional(),
-  dateOfBirth: z.string().trim().optional(),
-  gender: z.string().trim().optional(),
-  nationality: z.string().trim().max(80).optional(),
-  residencePlace: z.string().trim().max(500).optional(),
+  fullName: z
+    .string({ message: "Tên khách đi cùng là bắt buộc" })
+    .trim()
+    .min(2, "Tên khách đi cùng phải từ 2 ký tự")
+    .max(120, "Tên khách đi cùng tối đa 120 ký tự"),
+  phone: z.string().trim().max(40, "Số điện thoại tối đa 40 ký tự").optional(),
+  identityNumber: optionalIdentityNumberSchema,
+  dateOfBirth: optionalBirthDateSchema,
+  gender: z.string().trim().max(20, "Giới tính tối đa 20 ký tự").optional(),
+  nationality: z.string().trim().max(80, "Quốc tịch tối đa 80 ký tự").optional(),
+  residencePlace: z.string().trim().max(500, "Địa chỉ tối đa 500 ký tự").optional(),
   isPrimary: z.boolean().optional(),
 });
 
 const createAndCheckInStaySchema = z
   .object({
-    roomId: z.string().trim().min(1),
-    guestDisplayName: z.string().trim().min(1),
-    groupCode: z.string().trim().max(80).optional(),
-    groupLeadGuestName: z.string().trim().max(120).optional(),
-    groupLeadGuestPhone: z.string().trim().max(40).optional(),
-    guestPhone: z.string().trim().optional(),
-    guestIdentityNumber: z.string().trim().max(32).optional(),
-    guestDateOfBirth: z.string().trim().max(20).optional(),
-    guestGender: z.string().trim().max(20).optional(),
-    guestNationality: z.string().trim().max(80).optional(),
-    guestResidencePlace: z.string().trim().max(500).optional(),
-    plannedCheckInAt: z.string().trim().min(1),
-    plannedCheckOutAt: z.string().trim().min(1),
+    roomId: z.string({ message: "Mã phòng là bắt buộc" }).trim().min(1, "Mã phòng không được để trống"),
+    guestDisplayName: z
+      .string({ message: "Tên khách hàng là bắt buộc" })
+      .trim()
+      .min(2, "Tên khách hàng phải từ 2 ký tự")
+      .max(120, "Tên khách hàng tối đa 120 ký tự"),
+    groupCode: z.string().trim().max(80, "Mã đoàn tối đa 80 ký tự").optional(),
+    groupLeadGuestName: z.string().trim().max(120, "Tên trưởng đoàn tối đa 120 ký tự").optional(),
+    groupLeadGuestPhone: z.string().trim().max(40, "SĐT trưởng đoàn tối đa 40 ký tự").optional(),
+    guestPhone: z.string().trim().max(40, "Số điện thoại tối đa 40 ký tự").optional(),
+    guestIdentityNumber: optionalIdentityNumberSchema,
+    guestDateOfBirth: optionalBirthDateSchema,
+    guestGender: z.string().trim().max(20, "Giới tính tối đa 20 ký tự").optional(),
+    guestNationality: z.string().trim().max(80, "Quốc tịch tối đa 80 ký tự").optional(),
+    guestResidencePlace: z.string().trim().max(500, "Địa chỉ tối đa 500 ký tự").optional(),
+    plannedCheckInAt: z
+      .string({ message: "Thời gian nhận phòng là bắt buộc" })
+      .trim()
+      .min(1, "Thời gian nhận phòng không được để trống"),
+    plannedCheckOutAt: z
+      .string({ message: "Thời gian trả phòng là bắt buộc" })
+      .trim()
+      .min(1, "Vui lòng chọn thời gian trả phòng dự kiến"),
     billingMode: z.enum(["NIGHTLY", "HOURLY"]).optional(),
     hourlyDurationHours: z.coerce
       .number()
@@ -44,8 +68,14 @@ const createAndCheckInStaySchema = z
       .min(1, "Số giờ lưu trú tối thiểu là 1 giờ")
       .max(72, "Số giờ lưu trú tối đa là 72 giờ")
       .optional(),
-    nightlyRateSnapshot: z.number().finite().nonnegative().optional(),
+    nightlyRateSnapshot: z
+      .number({ message: "Giá phòng không hợp lệ" })
+      .finite("Giá phòng không hợp lệ")
+      .nonnegative("Giá phòng không được là số âm")
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
+      .optional(),
     occupants: z.array(occupantSchema).optional(),
+    reservationCode: z.string().trim().max(80, "Mã đặt phòng tối đa 80 ký tự").optional(),
   })
   .strict()
   .refine(

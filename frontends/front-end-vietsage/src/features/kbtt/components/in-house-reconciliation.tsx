@@ -11,6 +11,7 @@ import { KbttScheduleInfo } from "./kbtt-schedule-info";
 import { InHouseBcaControls } from "./in-house-bca-status";
 import { getReconciliationRowStatusBadge } from "./in-house-declaration-cells";
 import { DeclarationModal } from "./kbtt-declarations-page";
+import { KbttExcelExportModal } from "./kbtt-excel-export-modal";
 import {
   canRetryReconciledGuest, getKbttSubmissionIssue, getVietnamCalendarDate, sanitizeErrorMessage,
   type KbttDeclarationListItem, type KbttReconciliationRow,
@@ -387,7 +388,13 @@ export function InHouseReconciliation({
   }, [hotelId, canPrepareSession]);
   const query = useQuery({
     ...resource.queries.reconciliation.options(), enabled: canPrepareSession && Boolean(hotelId) && syncHotel === hotelId, retry: false,
-    refetchInterval: (query) => canRestoreSession || (connected && query.state.status === "error") ? 60_000 : false,
+    refetchInterval: (q) => {
+      if (canRestoreSession || (connected && q.state.status === "error")) return 60_000;
+      const hasInFlight = q.state.data?.items?.some(
+        (item) => item.declarationStatus === "UNKNOWN" && !item.reason && !item.providerMessage,
+      );
+      return hasInFlight ? 3_000 : false;
+    },
     refetchOnMount: "always", refetchOnWindowFocus: false, refetchOnReconnect: false, staleTime: 0, gcTime: 0,
   });
   useEffect(() => {
@@ -423,6 +430,7 @@ export function InHouseReconciliation({
   );
   const isTrafficTab = Boolean(canViewCameraTraffic && cameraTrafficPanel && showTraffic);
   const [search, setSearch] = useState(initialQuery);
+  const [isExcelExportOpen, setIsExcelExportOpen] = useState(false);
   const [bcaStatus, setBcaStatus] = useState("ALL");
   const [room, setRoom] = useState("");
   const [sortField, setSortField] = useState<SortField | null>(null);
@@ -779,6 +787,26 @@ export function InHouseReconciliation({
 
         <div className="flex flex-wrap items-center gap-2">
           <InHouseBcaControls hotelId={hotelId} canManage={canConfigureKbtt} />
+          <button
+            type="button"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-800/25 bg-emerald-800 px-4 text-sm font-bold text-white shadow-2xs transition-all hover:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 whitespace-nowrap"
+            onClick={() => setIsExcelExportOpen(true)}
+          >
+            <svg
+              className="h-4 w-4 text-emerald-100"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+            <span>Xuất Excel BCA</span>
+          </button>
           <button
             type="button"
             className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-emerald-50/90 px-4 text-sm font-bold text-emerald-900 shadow-2xs transition-all hover:bg-emerald-100 hover:border-emerald-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 disabled:opacity-50 whitespace-nowrap"
@@ -1202,6 +1230,22 @@ export function InHouseReconciliation({
       ) : null}
         </>
       )}
+
+      {isExcelExportOpen ? (
+        <KbttExcelExportModal
+          hotelId={hotelId}
+          filters={{
+            q: search.trim() || undefined,
+          }}
+          onClose={() => setIsExcelExportOpen(false)}
+          onEditOccupant={(occupantId) => {
+            const matched = data?.items.find((item) => item.occupantId === occupantId);
+            if (matched) {
+              setSelected(matched);
+            }
+          }}
+        />
+      ) : null}
     </section>
   );
 }

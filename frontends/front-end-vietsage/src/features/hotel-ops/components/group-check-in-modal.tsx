@@ -105,6 +105,7 @@ function VnDateInput({
   className,
   placeholder = "ngày/tháng/năm",
   required,
+  allowYearOnly = false,
 }: {
   id?: string;
   value: string;
@@ -112,13 +113,30 @@ function VnDateInput({
   className?: string;
   placeholder?: string;
   required?: boolean;
+  allowYearOnly?: boolean;
 }) {
-  const textVal = toDisplayVnDate(value);
+  const isRawYearOnly = /^\d{4}$/.test(value.trim());
+  const textVal = isRawYearOnly ? value.trim() : toDisplayVnDate(value);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
-
   const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const formatted = formatVnDateInput(e.target.value, textVal);
+    const raw = e.target.value;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      onChange("");
+      return;
+    }
+    if (allowYearOnly && /^\d{1,4}$/.test(trimmed) && !raw.includes("/")) {
+      const prefix = trimmed.slice(0, 2);
+      if (
+        (trimmed.length === 4 && Number(trimmed) >= 1900 && Number(trimmed) <= new Date().getFullYear()) ||
+        (trimmed.length >= 2 && (prefix === "19" || prefix === "20"))
+      ) {
+        onChange(trimmed);
+        return;
+      }
+    }
+    const formatted = formatVnDateInput(raw, textVal);
     const iso = toIsoDate(formatted);
     if (iso) {
       onChange(iso);
@@ -130,18 +148,21 @@ function VnDateInput({
   };
 
   const handleBlur = () => {
-    const digitsOnly = textVal.replace(/\D/g, "");
-    if (digitsOnly.length === 4 && Number(digitsOnly) >= 1900 && Number(digitsOnly) <= new Date().getFullYear()) {
-      const year = Number(digitsOnly);
-      const iso = `${year}-01-01`;
-      onChange(iso);
+    const trimmed = textVal.trim();
+    if (!trimmed) {
+      onChange("");
       return;
     }
-    const iso = toIsoDate(textVal);
+    if (allowYearOnly && /^\d{4}$/.test(trimmed)) {
+      const year = Number(trimmed);
+      if (year >= 1900 && year <= new Date().getFullYear()) {
+        onChange(trimmed);
+        return;
+      }
+    }
+    const iso = toIsoDate(trimmed);
     if (iso) {
       onChange(iso);
-    } else if (!textVal.trim()) {
-      onChange("");
     }
   };
 
@@ -239,6 +260,7 @@ export type GroupRoomCheckInState = {
   billingMode?: "NIGHTLY" | "HOURLY";
   hourlyDurationHours?: number;
   hourlyPriceInput?: string;
+  hourlyCheckOutManual?: boolean;
   nightlyCheckOutAtBackup?: string;
   updatedAt?: string | null;
   guests: GroupGuestItem[];
@@ -574,9 +596,12 @@ function GroupCheckInForm({
     const now = Date.now();
     let counter = 0;
     const defaultCheckIn = roomsState[0]?.plannedCheckInAt || new Date().toISOString();
+    const rawFirstCheckOut = roomsState[0]?.plannedCheckOutAt;
+    const firstCheckOutMs = rawFirstCheckOut ? Date.parse(rawFirstCheckOut) : NaN;
     const defaultCheckOut =
-      roomsState[0]?.plannedCheckOutAt ||
-      new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      Number.isFinite(firstCheckOutMs) && firstCheckOutMs > now
+        ? rawFirstCheckOut!
+        : new Date(now + 24 * 60 * 60 * 1000).toISOString();
 
     const newItems: GroupRoomCheckInState[] = [];
     for (const roomId of selectedAddRoomIds) {
@@ -1372,6 +1397,38 @@ function GroupCheckInForm({
           );
           return;
         }
+        if (hourlyPrice > 9_999_999_999.99) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Giá phòng vượt giới hạn",
+            `Giá phòng theo giờ của Phòng ${r.roomNumber} không được vượt quá 9.999.999.999 đ.`,
+          );
+          return;
+        }
+      }
+
+      if (r.reservationId.startsWith("walkin-")) {
+        const isHourlyRoom = r.billingMode === "HOURLY";
+        const candidateCheckOut = isHourlyRoom && !r.hourlyCheckOutManual
+          ? computeHourlyCheckOutIso(r.hourlyDurationHours || 2)
+          : parseHotelDatetimeToIso(r.plannedCheckOutAt) || r.plannedCheckOutAt;
+        const candidateMs = candidateCheckOut ? Date.parse(candidateCheckOut) : NaN;
+        if (!candidateCheckOut || !Number.isFinite(candidateMs)) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Thiếu hạn trả phòng",
+            `Vui lòng chọn thời gian trả phòng dự kiến cho Phòng ${r.roomNumber}.`,
+          );
+          return;
+        }
+        if (candidateMs <= Date.now()) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Hạn trả phòng chưa hợp lệ",
+            `Thời gian trả phòng dự kiến của Phòng ${r.roomNumber} phải sau thời điểm nhận phòng hiện tại.`,
+          );
+          return;
+        }
       }
 
       for (let gIdx = 0; gIdx < r.guests.length; gIdx++) {
@@ -1394,8 +1451,19 @@ function GroupCheckInForm({
             (g.nationality && !["Việt Nam", "VN", "VNM"].includes(g.nationality.trim())) ||
             Boolean(g.identityNumber?.trim() && /^[A-Za-z]/.test(g.identityNumber.trim())));
 
+        const isHourly = r.billingMode === "HOURLY";
         const cleanFullName = g.fullName.trim().replace(/\s+/g, " ");
-        if (!isForeign) {
+        if (cleanFullName.length < 2 || cleanFullName.length > 120) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            cleanFullName.length < 2 ? "Tên khách quá ngắn" : "Tên khách quá dài",
+            `Họ tên của ${guestLabel} tại Phòng ${r.roomNumber} phải từ 2 đến 120 ký tự.`,
+          );
+          return;
+        }
+        if (isHourly) {
+          // Đã kiểm tra độ dài 2..120 ở trên
+        } else if (!isForeign) {
           const nameCheck = validateVietnameseFullName(cleanFullName);
           if (!nameCheck.valid) {
             setActiveRoomIndex(i);
@@ -1417,7 +1485,18 @@ function GroupCheckInForm({
         const cleanIdNum = (g.identityNumber || "").trim().replace(/[\s.-]+/g, "").toUpperCase();
         const rawDob = (g.dateOfBirth || "").trim();
         const isoDob = toIsoDate(rawDob);
-        const isYearOnlyDob = /^\d{4}$/.test(rawDob) && Number(rawDob) >= 1900;
+        const todayVnYmd = toVietnamYmd(new Date().toISOString()) || "";
+        const currentVnYear = Number(todayVnYmd.slice(0, 4)) || new Date().getFullYear();
+        const isYearOnlyDob =
+          /^\d{4}$/.test(rawDob) && Number(rawDob) >= 1900 && Number(rawDob) <= currentVnYear;
+        if (rawDob && ((isoDob && todayVnYmd && isoDob > todayVnYmd) || (/^\d{4}$/.test(rawDob) && Number(rawDob) > currentVnYear))) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Ngày sinh không hợp lệ",
+            `Ngày sinh của ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) không được ở tương lai.`,
+          );
+          return;
+        }
         const resolvedGender =
           g.gender?.trim() ||
           (!isForeign && /^\d{12}$/.test(cleanIdNum)
@@ -1425,9 +1504,10 @@ function GroupCheckInForm({
               ? "Nam"
               : "Nữ"
             : "");
+        const isBcaSupportedGender = /^(nam|nữ|nu|m|f|male|female)$/i.test(resolvedGender);
 
         if (isForeign) {
-          if (!cleanIdNum) {
+          if (!cleanIdNum && !isHourly) {
             setActiveRoomIndex(i);
             await showWarningAlert(
               "Thiếu số hộ chiếu khách nước ngoài",
@@ -1435,7 +1515,7 @@ function GroupCheckInForm({
             );
             return;
           }
-          if (!/^[A-Za-z0-9]{1,32}$/.test(cleanIdNum)) {
+          if (cleanIdNum && !/^[A-Za-z0-9]{1,32}$/.test(cleanIdNum)) {
             setActiveRoomIndex(i);
             await showWarningAlert(
               "Số hộ chiếu không hợp lệ",
@@ -1443,32 +1523,34 @@ function GroupCheckInForm({
             );
             return;
           }
-          if (!bcaCode || bcaCode === "VNM") {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Chưa chọn quốc tịch",
-              `Vui lòng chọn quốc tịch nước ngoài hợp lệ cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}).`,
-            );
-            return;
-          }
-          if (!isoDob && !isYearOnlyDob) {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Thiếu hoặc sai ngày sinh khách nước ngoài",
-              `Vui lòng nhập ngày sinh hợp lệ (VD: 15/01/1990 hoặc 1990) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) theo yêu cầu BCA.`,
-            );
-            return;
-          }
-          if (!resolvedGender) {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Thiếu giới tính",
-              `Vui lòng chọn giới tính (Nam/Nữ) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
-            );
-            return;
+          if (!isHourly) {
+            if (!bcaCode || bcaCode === "VNM") {
+              setActiveRoomIndex(i);
+              await showWarningAlert(
+                "Chưa chọn quốc tịch",
+                `Vui lòng chọn quốc tịch nước ngoài hợp lệ cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}).`,
+              );
+              return;
+            }
+            if (!isoDob && !isYearOnlyDob) {
+              setActiveRoomIndex(i);
+              await showWarningAlert(
+                "Thiếu hoặc sai ngày sinh khách nước ngoài",
+                `Vui lòng nhập ngày sinh hợp lệ (VD: 15/01/1990 hoặc 1990) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) theo yêu cầu BCA.`,
+              );
+              return;
+            }
+            if (!resolvedGender || !isBcaSupportedGender) {
+              setActiveRoomIndex(i);
+              await showWarningAlert(
+                "Giới tính chưa hợp lệ cho BCA",
+                `Vui lòng chọn giới tính Nam hoặc Nữ cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
+              );
+              return;
+            }
           }
         } else {
-          if (!cleanIdNum) {
+          if (!cleanIdNum && !isHourly) {
             setActiveRoomIndex(i);
             await showWarningAlert(
               "Thiếu số giấy tờ tùy thân",
@@ -1476,43 +1558,47 @@ function GroupCheckInForm({
             );
             return;
           }
-          if (shouldValidateAsCccd(cleanIdNum, g.nationality)) {
-            const cccdCheck = validateCccdNumber(cleanIdNum, {
-              dateOfBirth: rawDob,
-              gender: resolvedGender || g.gender,
-            });
-            if (!cccdCheck.valid) {
+          if (cleanIdNum) {
+            if (shouldValidateAsCccd(cleanIdNum, g.nationality)) {
+              const cccdCheck = validateCccdNumber(cleanIdNum, {
+                dateOfBirth: rawDob,
+                gender: resolvedGender || g.gender,
+              });
+              if (!cccdCheck.valid) {
+                setActiveRoomIndex(i);
+                setScanIdentityErrors((prev) => ({ ...prev, [`${i}:${gIdx}`]: cccdCheck.reason }));
+                await showWarningAlert(
+                  "Số CCCD không hợp lệ",
+                  `${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) — ${cccdCheck.reason}`,
+                );
+                return;
+              }
+            } else if (!/^\d{9}$|^\d{12}$|^[A-Za-z0-9]{1,20}$/.test(cleanIdNum)) {
               setActiveRoomIndex(i);
-              setScanIdentityErrors((prev) => ({ ...prev, [`${i}:${gIdx}`]: cccdCheck.reason }));
               await showWarningAlert(
-                "Số CCCD không hợp lệ",
-                `${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) — ${cccdCheck.reason}`,
+                "Số giấy tờ không hợp lệ",
+                `Số giấy tờ của ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) phải là CCCD 12 số, CMND 9 số hoặc hộ chiếu hợp lệ.`,
               );
               return;
             }
-          } else if (!/^\d{9}$|^\d{12}$|^[A-Za-z0-9]{1,20}$/.test(cleanIdNum)) {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Số giấy tờ không hợp lệ",
-              `Số giấy tờ của ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) phải là CCCD 12 số, CMND 9 số hoặc hộ chiếu hợp lệ.`,
-            );
-            return;
           }
-          if (!isoDob) {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Thiếu ngày sinh",
-              `Vui lòng nhập đầy đủ ngày/tháng/năm sinh (VD: 15/01/1990) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
-            );
-            return;
-          }
-          if (!resolvedGender) {
-            setActiveRoomIndex(i);
-            await showWarningAlert(
-              "Thiếu giới tính",
-              `Vui lòng chọn giới tính (Nam/Nữ) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
-            );
-            return;
+          if (!isHourly) {
+            if (!isoDob) {
+              setActiveRoomIndex(i);
+              await showWarningAlert(
+                "Thiếu ngày sinh",
+                `Vui lòng nhập đầy đủ ngày/tháng/năm sinh (VD: 15/01/1990) cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
+              );
+              return;
+            }
+            if (!resolvedGender || !isBcaSupportedGender) {
+              setActiveRoomIndex(i);
+              await showWarningAlert(
+                "Giới tính chưa hợp lệ cho BCA",
+                `Vui lòng chọn giới tính Nam hoặc Nữ cho ${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) để khai báo BCA.`,
+              );
+              return;
+            }
           }
         }
       }
@@ -1524,10 +1610,9 @@ function GroupCheckInForm({
     ).length;
     const isSingleRoom =
       roomsState.length === 1 &&
-      !isDirectWalkIn &&
-      (!rooms?.[0]?.groupCode ||
-        rooms?.[0]?.groupCode.startsWith("WI-") ||
-        rooms?.[0]?.groupCode.startsWith("RES-"));
+      (!groupCode ||
+        groupCode.startsWith("WI-") ||
+        groupCode.startsWith("RES-"));
 
     const confirm = await showConfirmDialog({
       icon: "question",
@@ -1619,12 +1704,12 @@ function GroupCheckInForm({
         const cleanOccId = formatGroupId(occ.identityNumber);
         return {
           fullName: occ.fullName.trim().replace(/\s+/g, " "),
-          phone: occ.phone?.trim() || undefined,
+          phone: occ.phone?.trim().slice(0, 40) || undefined,
           identityNumber: cleanOccId,
           dateOfBirth: formatGroupDob(occ.dateOfBirth),
           gender: resolveGroupGender(occ.gender, cleanOccId),
           nationality: matchBcaNationalityCode(occ.nationality || "Việt Nam", nationalities) || occ.nationality?.trim() || undefined,
-          residencePlace: occ.residencePlace?.trim() || undefined,
+          residencePlace: occ.residencePlace?.trim().slice(0, 500) || undefined,
           isPrimary: false,
         };
       });
@@ -1632,24 +1717,33 @@ function GroupCheckInForm({
       if (room.reservationId.startsWith("walkin-")) {
         const isHourly = room.billingMode === "HOURLY";
         const parsedHourlyPrice = isHourly ? parseHourlyPriceInput(room.hourlyPriceInput) : null;
+        const submitCheckInIso = new Date().toISOString();
+        const resolvedWalkInCheckOut =
+          isHourly && !room.hourlyCheckOutManual
+            ? computeHourlyCheckOutIso(room.hourlyDurationHours || 2)
+            : parseHotelDatetimeToIso(room.plannedCheckOutAt) || room.plannedCheckOutAt;
         try {
           const stayData = await staffRoomsRepository.createAndCheckInStay(hotelId, {
             roomId: room.roomId,
             guestDisplayName: primary.fullName.trim().replace(/\s+/g, " "),
-            guestPhone: primary.phone?.trim() || undefined,
+            guestPhone: primary.phone?.trim().slice(0, 40) || undefined,
             guestIdentityNumber: primaryCleanId,
             guestDateOfBirth: formatGroupDob(primary.dateOfBirth),
             guestGender: resolveGroupGender(primary.gender, primaryCleanId),
-            guestNationality: matchBcaNationalityCode(primary.nationality || "Việt Nam", nationalities),
-            guestResidencePlace: primary.residencePlace?.trim() || undefined,
-            plannedCheckInAt: new Date().toISOString(),
-            plannedCheckOutAt:
-              parseHotelDatetimeToIso(room.plannedCheckOutAt) || room.plannedCheckOutAt,
+            guestNationality:
+              matchBcaNationalityCode(primary.nationality || "Việt Nam", nationalities) ||
+              primary.nationality?.trim() ||
+              undefined,
+            guestResidencePlace: primary.residencePlace?.trim().slice(0, 500) || undefined,
+            plannedCheckInAt: submitCheckInIso,
+            plannedCheckOutAt: resolvedWalkInCheckOut,
             billingMode: isHourly ? "HOURLY" : "NIGHTLY",
             hourlyDurationHours: isHourly ? Math.max(1, Math.round(room.hourlyDurationHours || 2)) : undefined,
             nightlyRateSnapshot: isHourly && parsedHourlyPrice !== null ? parsedHourlyPrice : undefined,
             groupCode: effectiveGroupCode,
-            groupLeadGuestName: effectiveGroupCode ? (roomsState[0]?.guests[0]?.fullName?.trim() || undefined) : undefined,
+            groupLeadGuestName: effectiveGroupCode
+              ? (roomsState[0]?.guests[0]?.fullName?.trim().replace(/\s+/g, " ") || undefined)
+              : undefined,
             groupLeadGuestPhone: effectiveGroupCode ? (roomsState[0]?.guests[0]?.phone?.trim() || undefined) : undefined,
             occupants: extraOccupants.length > 0 ? extraOccupants : undefined,
           });
@@ -1677,15 +1771,24 @@ function GroupCheckInForm({
           };
         }
       } else {
+        const rawResOut = room.plannedCheckOutAt?.trim() || "";
+        const normalizedResOut = !rawResOut
+          ? undefined
+          : /^\d{4}-\d{2}-\d{2}$/.test(rawResOut)
+            ? parseHotelDatetimeToIso(`${rawResOut}T12:00`) || undefined
+            : parseHotelDatetimeToIso(rawResOut) || rawResOut;
         const payload = {
           guestDisplayName: primary.fullName.trim().replace(/\s+/g, " "),
-          guestPhone: primary.phone?.trim() || undefined,
+          guestPhone: primary.phone?.trim().slice(0, 40) || undefined,
           guestIdentityNumber: primaryCleanId,
           guestDateOfBirth: formatGroupDob(primary.dateOfBirth),
           guestGender: resolveGroupGender(primary.gender, primaryCleanId),
-          guestNationality: matchBcaNationalityCode(primary.nationality || "Việt Nam", nationalities),
-          guestResidencePlace: primary.residencePlace?.trim() || undefined,
-          plannedCheckOutAt: room.plannedCheckOutAt,
+          guestNationality:
+            matchBcaNationalityCode(primary.nationality || "Việt Nam", nationalities) ||
+            primary.nationality?.trim() ||
+            undefined,
+          guestResidencePlace: primary.residencePlace?.trim().slice(0, 500) || undefined,
+          ...(normalizedResOut ? { plannedCheckOutAt: normalizedResOut } : {}),
           occupants: extraOccupants.length > 0 ? extraOccupants : undefined,
           expectedRoomId: room.roomId?.trim() ? room.roomId.trim() : undefined,
           ...(room.updatedAt ? { expectedUpdatedAt: room.updatedAt } : {}),
@@ -1730,10 +1833,9 @@ function GroupCheckInForm({
     if (failCount === 0) {
       const isSingleRoom =
         roomsState.length === 1 &&
-        !isDirectWalkIn &&
-        (!rooms?.[0]?.groupCode ||
-          rooms?.[0]?.groupCode.startsWith("WI-") ||
-          rooms?.[0]?.groupCode.startsWith("RES-"));
+        (!groupCode ||
+          groupCode.startsWith("WI-") ||
+          groupCode.startsWith("RES-"));
       onClose();
       await onSuccess?.();
       await showSuccessAlert(
@@ -2346,6 +2448,7 @@ function GroupCheckInForm({
                           ...r,
                           billingMode: "HOURLY",
                           hourlyDurationHours: defaultHours,
+                          hourlyCheckOutManual: false,
                           nightlyCheckOutAtBackup: r.nightlyCheckOutAtBackup || r.plannedCheckOutAt,
                           plannedCheckOutAt: computeHourlyCheckOutIso(defaultHours),
                         };
@@ -2411,6 +2514,7 @@ function GroupCheckInForm({
                         next[activeRoomIndex] = {
                           ...next[activeRoomIndex],
                           plannedCheckOutAt: val,
+                          hourlyCheckOutManual: next[activeRoomIndex].billingMode === "HOURLY" ? Boolean(val) : false,
                         };
                         return next;
                       });
@@ -2534,6 +2638,9 @@ function GroupCheckInForm({
                   />
                   <span className="text-xs font-bold text-slate-600 whitespace-nowrap">đ/giờ</span>
                 </div>
+                <span className="text-xs font-medium text-blue-700 text-pretty">
+                  Khách theo giờ chỉ cần nhập tên để nhận phòng (không bắt buộc CCCD).
+                </span>
               </div>
             )}
           </section>
@@ -2751,6 +2858,9 @@ function GroupCheckInForm({
                         <td className="px-3 py-2">
                           <VnDateInput
                             value={guest.dateOfBirth || ""}
+                            allowYearOnly={
+                              matchBcaNationalityCode(guest.nationality || "Việt Nam", nationalities) !== "VNM"
+                            }
                             onChange={(val) =>
                               handleGuestFieldChange(gIdx, "dateOfBirth", val)
                             }

@@ -225,18 +225,25 @@ export function shouldValidateAsCccd(
 ): boolean {
   const value = (identityNumber ?? "").trim();
   if (!value) return false;
-  if (documentKind === "visa") return false;
-  const nat = (nationality ?? "").trim().toUpperCase();
-  const isForeign =
-    Boolean(nat) &&
-    nat !== "VNM" &&
-    nat !== "VN" &&
-    nat !== "VIỆT NAM" &&
-    nat !== "VIET NAM" &&
-    nat !== "VIETNAM";
-  if (isForeign) return false;
-  // Hộ chiếu Việt Nam có chữ cái đầu (ví dụ C1234567, P1234567) không phải CCCD
-  if (documentKind === "passport" && /^[A-Za-z]/.test(value)) return false;
+  if (documentKind === "visa" || documentKind === "passport") return false;
+  const nat = (nationality ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "D")
+    .trim()
+    .toUpperCase();
+  const isVietnamese =
+    !nat ||
+    nat === "VNM" ||
+    nat === "VN" ||
+    nat === "VIET NAM" ||
+    nat === "VIETNAM" ||
+    nat === "VIETNAMESE" ||
+    nat === "CHXHCN VIET NAM" ||
+    nat === "CONG HOA XA HOI CHU NGHIA VIET NAM";
+  if (!isVietnamese) return false;
+  // Hộ chiếu Việt Nam có chữ cái đầu (ví dụ C1234567, P01234567, E01234567) không phải CCCD 12 số
+  if (/^[A-Za-z]/.test(value)) return false;
   // CMND 9 số cũ không phải CCCD 12 số (trừ khi nhập sai định dạng khác)
   if (/^\d{9}$/.test(value)) return false;
   return true;
@@ -307,8 +314,8 @@ export function validateVietnameseFullName(rawName: string | null | undefined): 
   if (!name) {
     return { valid: false, reason: "Họ và tên là bắt buộc." };
   }
-  if (name.length > 160) {
-    return { valid: false, reason: "Họ và tên tối đa 160 ký tự." };
+  if (name.length > 120) {
+    return { valid: false, reason: "Họ và tên tối đa 120 ký tự." };
   }
   if (!/^[\p{L}\s]+$/u.test(name)) {
     return {

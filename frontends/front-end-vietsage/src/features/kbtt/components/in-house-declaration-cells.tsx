@@ -59,6 +59,13 @@ export function getReconciliationRowStatusBadge(row: KbttReconciliationRow): {
     row.declarationStatus !== "READY" &&
     row.declarationStatus !== null
   );
+  if (row.declarationStatus === "UNKNOWN" && !row.reason && !row.providerMessage) {
+    return {
+      label: "Đang gửi BCA…",
+      dotColor: "bg-sky-500",
+      badgeClass: "border-sky-200 bg-sky-50 text-sky-800",
+    };
+  }
   const failed =
     isFailedReason ||
     outOfWindow ||

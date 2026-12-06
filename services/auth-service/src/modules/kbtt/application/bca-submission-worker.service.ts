@@ -176,7 +176,11 @@ export class BcaSubmissionWorkerService {
     claimToken: string,
     config: EffectiveBcaSubmissionConfig,
     traceId?: string,
-    options?: { requireAutoSubmitEnabled?: boolean; actorUserId?: string | null },
+    options?: {
+      requireAutoSubmitEnabled?: boolean;
+      actorUserId?: string | null;
+      allowUnknownRetry?: boolean;
+    },
   ): Promise<void> {
     const run = async (spanTraceId?: string) => {
       const now = new Date();
@@ -258,6 +262,7 @@ export class BcaSubmissionWorkerService {
         declarationKind: item.declarationKind,
         dateNormalizationPolicy: config.dateNormalizationPolicy,
         requireAutoSubmitEnabled: options?.requireAutoSubmitEnabled ?? true,
+        allowUnknownRetry: options?.allowUnknownRetry ?? false,
       });
 
       const classified = classifyBcaSubmissionOutcome(

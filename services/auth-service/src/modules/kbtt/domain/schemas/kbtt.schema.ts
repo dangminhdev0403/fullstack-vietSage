@@ -68,6 +68,7 @@ export const kbttPaginationQuerySchema = z.object({
   status: z.enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"]).optional(),
   nationality: z.enum(["VNM", "FOREIGN"]).optional(),
   checkInDate: z.string().refine(isValidCalendarDate, "Ngày nhận phòng không hợp lệ.").optional(),
+  skipMissingIdentity: z.preprocess((v) => v === true || v === "true" || v === "1", z.boolean()).optional(),
 });
 export type KbttPaginationQuery = z.infer<typeof kbttPaginationQuerySchema>;
 
@@ -196,13 +197,23 @@ export function sanitizeKbttDraftPayload(
 ): Record<string, unknown> {
   const clean: Record<string, unknown> = { ...raw };
   if (typeof clean.hoTen === "string") {
-    clean.hoTen = clean.hoTen.trim().replace(/\s+/g, " ");
+    clean.hoTen = clean.hoTen
+      .trim()
+      .replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "")
+      .replace(/\s+/g, " ")
+      .slice(0, 160);
   }
   if (typeof clean.soGiayTo === "string") {
-    clean.soGiayTo = clean.soGiayTo.trim().replace(/[\s-]+/g, "").toUpperCase();
+    clean.soGiayTo = clean.soGiayTo.trim().replace(/[\s.-]+/g, "").toUpperCase();
   }
   if (typeof clean.soHoChieu === "string") {
-    clean.soHoChieu = clean.soHoChieu.trim().replace(/[\s-]+/g, "").toUpperCase();
+    clean.soHoChieu = clean.soHoChieu.trim().replace(/[\s.-]+/g, "").toUpperCase();
+  }
+  if (typeof clean.soPhong === "string") {
+    clean.soPhong = clean.soPhong.trim().slice(0, 32);
+  }
+  if (typeof clean.diaChi === "string") {
+    clean.diaChi = clean.diaChi.trim().slice(0, 255) || null;
   }
   if (typeof clean.soDienThoai === "string") {
     const cleanedPhone = clean.soDienThoai.trim().replace(/[\s.-]+/g, "");

@@ -65,6 +65,10 @@ export class KbttReconciliationService implements OnModuleDestroy {
     const raw = await this.occupants.getActiveStayOccupants(hotelId, restrictedRooms ? { roomIds: restrictedRooms } : undefined);
     const declarations = await this.repository.findDeclarationsByHotel(hotelId, raw.map((row) => row.id));
     const connection = await this.repository.find(hotelId);
+    const nationalityCatalog =
+      typeof (this.sessions as { getCachedNationalityCatalog?: () => Promise<readonly import("../domain/kbtt-draft-profile").KbttNationalityCatalogOption[]> }).getCachedNationalityCatalog === "function"
+        ? await this.sessions.getCachedNationalityCatalog().catch(() => [])
+        : [];
     const byOccupant = new Map(declarations.map((declaration) => [declaration.occupantId, declaration]));
     const local: LocalReconciliationGuest[] = raw.map((row) => {
       const declaration = byOccupant.get(row.id);
@@ -74,7 +78,9 @@ export class KbttReconciliationService implements OnModuleDestroy {
         Array.isArray(declaration.submittedPayloadJson)
         ? object(declaration.submittedPayloadJson[0]) : null;
       const kind = inferKbttCitizenshipKind(row, declaration?.declarationKind);
-      const draft = composeKbttDraft(kind, object(declaration?.draftPayloadJson) ?? {}, row);
+      const draft = composeKbttDraft(kind, object(declaration?.draftPayloadJson) ?? {}, row, {
+        nationalityCatalog: kind === "FOREIGN" ? nationalityCatalog : undefined,
+      });
       const allowed = kind === "FOREIGN" ? kbttForeignDraftDataSchema.shape : kbttVietnameseDraftDataSchema.shape;
       const draftPayload: Record<string, unknown> = {};
       for (const [key, schema] of Object.entries(allowed)) {
@@ -160,7 +166,10 @@ export class KbttReconciliationService implements OnModuleDestroy {
     );
     // Provider room labels are not an authorization boundary. Restricted users see local scoped guests only.
     if (restrictedRooms !== undefined) items = items.filter((row) => row.source === "VIETSAGE");
-    if (complete.size !== 2) items = items.map((row) => ({ ...row, canRetry: false }));
+    items = items.map((row) => ({
+      ...row,
+      canRetry: Boolean(row.kind && complete.has(row.kind)) && row.canRetry,
+    }));
     return this.retainView(viewKey, { items, range, checkedAt: complete.size === 2 ? snapshot.VIETNAMESE.source.checkedAt : null,
       sources: { VIETNAMESE: snapshot.VIETNAMESE.source, FOREIGN: snapshot.FOREIGN.source } });
   }
@@ -172,11 +181,10 @@ export class KbttReconciliationService implements OnModuleDestroy {
     ]);
     const prior = new Map(previous?.items.map((row) => [identity(row), row]) ?? []);
     const complete = (kind: ReconciliationKind | null) => kind !== null && current.sources[kind].state === "COMPLETE";
-    const allComplete = KINDS.every((kind) => complete(kind));
     const items = current.items.map((row) => {
       const old = !complete(row.kind) ? prior.get(identity(row)) : undefined;
       return old ? { ...row, status: old.status, bcaRecordId: old.bcaRecordId, reason: old.reason, canRetry: false }
-        : { ...row, canRetry: allComplete && row.canRetry };
+        : { ...row, canRetry: complete(row.kind) && row.canRetry };
     });
     const ids = new Set(items.map((row) => row.id));
     for (const old of previous?.items ?? []) {

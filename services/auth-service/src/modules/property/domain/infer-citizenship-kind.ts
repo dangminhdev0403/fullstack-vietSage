@@ -1,6 +1,14 @@
 import type { CitizenshipKind } from "@prisma/client";
 
-const VIETNAMESE_NATIONALITIES = new Set(["VN", "VNM", "VIET NAM", "VIETNAM"]);
+const VIETNAMESE_NATIONALITIES = new Set([
+  "VN",
+  "VNM",
+  "VIET NAM",
+  "VIETNAM",
+  "VIETNAMESE",
+  "CHXHCN VIET NAM",
+  "CONG HOA XA HOI CHU NGHIA VIET NAM",
+]);
 const UNKNOWN_NATIONALITIES = new Set(["", "UNKNOWN", "KHONG RO", "CHUA RO", "N/A", "NA"]);
 
 function normalize(value?: string | null): string {

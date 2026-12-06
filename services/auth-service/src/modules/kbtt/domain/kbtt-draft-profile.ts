@@ -290,7 +290,20 @@ export function resolveKbttNationalityCode(
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  const bracketMatch = trimmed.match(/\[([A-Za-z0-9_-]{1,32})\]\s*$/);
+  if (bracketMatch) {
+    const fromBracket = resolveKbttNationalityCode(bracketMatch[1], catalog);
+    if (fromBracket) return fromBracket;
+  }
   const upper = trimmed.toUpperCase();
+  // Distinguish uppercase ISO-2 "MY" (Malaysia) from Vietnamese accented "Mỹ" (USA)
+  if (upper === "MY" && !/[ỹýỳỷỵỸÝỲỶỴ]/.test(trimmed)) {
+    if (catalog && catalog.length > 0) {
+      const mys = catalog.find((item) => item.code.trim().toUpperCase() === "MYS");
+      if (mys) return mys.code.trim();
+    }
+    return "MYS";
+  }
   const normalized = normalizeCountryLookupText(trimmed);
   const stripped = normalized
     .replace(/^(CH|CHLB|CHDCND|CHXHCN|CONG HOA|LIEN BANG|VUONG QUOC)\s+/g, "")
@@ -438,13 +451,21 @@ export function composeKbttDraft(
       if (!draft.soGiayTo && identityNumber && /^[A-Za-z0-9]{1,32}$/.test(identityNumber)) {
         draft.soGiayTo = identityNumber;
       }
-      if (!draft.loaiGiayTo && typeof draft.soGiayTo === "string") {
-        if (/^\d{12}$/.test(draft.soGiayTo)) draft.loaiGiayTo = 1;
-        else if (/^\d{9}$/.test(draft.soGiayTo)) draft.loaiGiayTo = 2;
-        else if (/^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(draft.soGiayTo)) {
-          draft.loaiGiayTo = 4;
-        } else if (/^[A-Za-z0-9]{1,20}$/.test(draft.soGiayTo)) {
-          draft.loaiGiayTo = 6;
+      if (typeof draft.soGiayTo === "string" && draft.soGiayTo.trim()) {
+        const doc = draft.soGiayTo;
+        const currentDocType = typeof draft.loaiGiayTo === "number" ? draft.loaiGiayTo : null;
+        const incompatibleExisting =
+          (currentDocType === 4 && /^\d{12}$/.test(doc)) ||
+          ((currentDocType === 1 || currentDocType === 8) && !/^\d{12}$/.test(doc)) ||
+          (currentDocType === 2 && !/^(?:\d{9}|\d{12})$/.test(doc));
+        if (!currentDocType || incompatibleExisting) {
+          if (/^\d{12}$/.test(doc)) draft.loaiGiayTo = 1;
+          else if (/^\d{9}$/.test(doc)) draft.loaiGiayTo = 2;
+          else if (/^(?=.*[A-Za-z])[A-Za-z0-9]{1,10}$/.test(doc)) {
+            draft.loaiGiayTo = 4;
+          } else if (/^[A-Za-z0-9]{1,20}$/.test(doc)) {
+            draft.loaiGiayTo = 6;
+          }
         }
       }
       if (!draft.gioiTinh && typeof draft.soGiayTo === "string" && /^\d{12}$/.test(draft.soGiayTo)) {
@@ -460,7 +481,9 @@ export function composeKbttDraft(
       if (typeof draft.ghiChu === "string") {
         draft.ghiChu = draft.ghiChu.trim().slice(0, 500) || null;
       }
-      draft.lyDoCuTru = 1;
+      if (!draft.lyDoCuTru) {
+        draft.lyDoCuTru = 1;
+      }
       if (draft.lyDoCuTru !== 20 && draft.lyDoChiTiet) {
         delete draft.lyDoChiTiet;
       }
@@ -505,8 +528,9 @@ export function composeKbttDraft(
 }
 
 export const KBTT_SHARED_DRAFT_KEYS = [
-  'hoTen', 'gioiTinh', 'ngayThangNamSinhStr', 'soGiayTo', 'soHoChieu',
-  'soPhong', 'ngayDenCsltStr', 'ngayDiDuKienStr',
+  'hoTen', 'gioiTinh', 'ngayThangNamSinhStr', 'loaiNgayThangNamSinh',
+  'soGiayTo', 'loaiGiayTo', 'soHoChieu', 'quocTich',
+  'soPhong', 'ngayDenCsltStr', 'ngayDiDuKienStr', 'thoiHanTamTruStr',
 ] as const;
 
 /** Keep provider-specific fields and divergent legacy values; remove only exactly reconstructible copies. */

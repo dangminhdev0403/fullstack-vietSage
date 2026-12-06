@@ -1608,10 +1608,7 @@ export class ReservationsRepository {
         ? new Date(input.dto.plannedCheckOutAt)
         : null;
       if (requestedCheckOutAt) {
-        if (
-          requestedCheckOutAt.getTime() <= now.getTime() ||
-          requestedCheckOutAt.getTime() <= new Date(reservation.plannedCheckInAt).getTime()
-        ) {
+        if (requestedCheckOutAt.getTime() <= now.getTime()) {
           throw new BadRequestException("Ngày trả phòng dự kiến phải sau thời điểm nhận phòng");
         }
         if (
@@ -1873,6 +1870,8 @@ export class ReservationsRepository {
         }));
 
       const totalOccupants = 1 + extraOccupants.length;
+      const hasExplicitGuestParty =
+        input.dto?.occupants !== undefined || input.dto?.guestDisplayName !== undefined;
       const roomCapacity =
         (room.roomType as any)?.maxOccupancy ??
         (room as any)?.maxOccupancy ??
@@ -1880,7 +1879,7 @@ export class ReservationsRepository {
       if (
         roomCapacity != null &&
         (totalOccupants > roomCapacity ||
-          (reservation.guestCount != null && reservation.guestCount > roomCapacity))
+          (!hasExplicitGuestParty && reservation.guestCount != null && reservation.guestCount > roomCapacity))
       ) {
         throw new ConflictException("ROOM_CAPACITY_OVERFLOW");
       }

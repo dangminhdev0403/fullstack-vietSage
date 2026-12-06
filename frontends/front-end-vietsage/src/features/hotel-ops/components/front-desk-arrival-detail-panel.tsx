@@ -414,7 +414,7 @@ export function FrontDeskArrivalDetailPanel({
         reservationId: activeArrival.id,
         payload: {
           expectedRoomId: activeArrival.roomId,
-          expectedUpdatedAt: activeArrival.updatedAt,
+          ...(activeArrival.updatedAt ? { expectedUpdatedAt: activeArrival.updatedAt } : {}),
           confirmLateCheckIn,
         },
       });

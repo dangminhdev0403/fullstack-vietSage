@@ -12,6 +12,11 @@ import {
 import { useChannex } from "../hooks/use-channel-manager";
 import { channelManagerResource } from "../api/channel-manager.resource";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
+import {
+  formatFriendlyCheckInError,
+  isEarlyCheckInError,
+  isLateCheckInError,
+} from "@/features/hotel-ops/utils/check-in-error";
 import type {
   OtaBookingStatusFilter,
   SimulatedBookingItem,
@@ -292,10 +297,39 @@ export function OtaBookingsTab({
 
     try {
       setIsProcessing(true);
-      await requestInternalApiEnvelope(
-        "/api/hotel-ops/hotels/" + encodeURIComponent(hotelId) + "/reservations/" + encodeURIComponent(reservation.reservationId) + "/check-in",
-        { method: "POST", body: { expectedRoomId: reservation.roomId } },
-      );
+      const url =
+        "/api/hotel-ops/hotels/" +
+        encodeURIComponent(hotelId) +
+        "/reservations/" +
+        encodeURIComponent(reservation.reservationId) +
+        "/check-in";
+      try {
+        await requestInternalApiEnvelope(url, {
+          method: "POST",
+          body: { expectedRoomId: reservation.roomId },
+        });
+      } catch (firstErr: unknown) {
+        const early = isEarlyCheckInError(firstErr);
+        const late = isLateCheckInError(firstErr);
+        if (!early && !late) throw firstErr;
+        const overrideConfirm = await showConfirmDialog({
+          icon: "warning",
+          title: early ? "Xác nhận nhận phòng sớm?" : "Xác nhận nhận phòng muộn?",
+          text: `Phòng ${roomNumber} · ${guestName}. Bạn muốn tiếp tục làm thủ tục nhận phòng?`,
+          confirmText: early ? "Nhận phòng sớm" : "Nhận phòng muộn",
+          cancelText: "Hủy",
+        });
+        if (!overrideConfirm.isConfirmed) return;
+        await requestInternalApiEnvelope(url, {
+          method: "POST",
+          body: {
+            expectedRoomId: reservation.roomId,
+            ...(early
+              ? { allowEarlyCheckIn: true, confirmEarlyCheckIn: true }
+              : { allowLateCheckIn: true, confirmLateCheckIn: true }),
+          },
+        });
+      }
       setSelectedBooking(null);
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       await refreshSimulatedBookings();
@@ -304,9 +338,7 @@ export function OtaBookingsTab({
         `Đã nhận phòng ${roomNumber} cho khách ${guestName}.`,
       );
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Không thể thực hiện nhận phòng.";
-      await showErrorAlert("Lỗi nhận phòng", msg);
+      await showErrorAlert("Lỗi nhận phòng", formatFriendlyCheckInError(err));
     } finally {
       setIsProcessing(false);
     }
