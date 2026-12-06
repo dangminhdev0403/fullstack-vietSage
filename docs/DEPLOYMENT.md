@@ -48,13 +48,17 @@ docker compose -f docker-compose.yml up -d --build
 ```bash
 docker compose -f docker-compose.prod.yml config
 python scripts/verify-production-migration.py
-export FRONTEND_BUILD_AUTH_SECRET="$(openssl rand -hex 32)"
-docker compose -f docker-compose.prod.yml build auth-service open-mrz frontend
-unset FRONTEND_BUILD_AUTH_SECRET
+bash scripts/build-production-images.sh auth-service open-mrz frontend
 docker compose -f docker-compose.prod.yml run --rm migrate
 docker compose -f docker-compose.prod.yml run --rm seed
 docker compose -f docker-compose.prod.yml up -d postgres auth-service open-mrz n8n
 ```
+
+`scripts/build-production-images.sh` checks live host resources before building so production containers are not starved or OOM-killed:
+
+- **Pre-flight safety gates**: aborts if free disk `< 5 GiB` (`MIN_FREE_DISK_GB`) or `MemAvailable + SwapFree < 2048 MiB` (`MIN_BUILD_TOTAL_MB`).
+- **Adaptive concurrency (`BUILD_MODE=auto`, default)**: enables parallel Docker builds (`COMPOSE_PARALLEL_LIMIT=2`) only when `vCPU >= 4` (`MIN_PARALLEL_CPUS`), `MemAvailable >= 5500 MiB` (`MIN_PARALLEL_AVAIL_MB`), and 1-minute load `<= 75%` of CPU capacity (`MAX_PARALLEL_LOAD_PCT`). Otherwise it falls back to sequential builds with `nice -n 10 ionice -c2 -n7` and an adaptive `NODE_MAX_OLD_SPACE_SIZE` heap cap.
+- **Manual override / dry run**: use `BUILD_MODE=parallel|sequential` or `--dry-run` (e.g. `bash scripts/build-production-images.sh --dry-run auth-service frontend`). `FRONTEND_BUILD_AUTH_SECRET` is generated ephemerally when building `frontend` and unset automatically on exit.
 
 On the first n8n start, create the owner immediately through an SSH tunnel; the editor is not public:
 

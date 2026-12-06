@@ -1,15 +1,29 @@
+# syntax=docker/dockerfile:1.7
 FROM node:22-alpine AS builder
 
 WORKDIR /app
+ARG NODE_MAX_OLD_SPACE_SIZE=4096
 
 COPY package.json package-lock.json ./
-RUN npm ci --include=dev
+RUN --mount=type=cache,id=vietsage-auth-npm,target=/root/.npm \
+    npm ci --include=dev
 
 COPY prisma ./prisma
 RUN npx prisma generate
 
 COPY . .
-RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build && npm prune --omit=dev && npm install prisma@7.9.1 --no-save
+RUN NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run build
+
+FROM node:22-alpine AS prod-deps
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,id=vietsage-auth-npm,target=/root/.npm \
+    npm ci --omit=dev && npm install prisma@7.9.1 --no-save
+
+COPY prisma ./prisma
+RUN npx prisma generate
 
 FROM node:22-alpine AS runtime
 
@@ -20,7 +34,7 @@ ENV NODE_ENV=production
 ENV PORT=8080
 
 COPY --from=builder --chown=node:node /app/package.json ./package.json
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/dist ./dist
 COPY --from=builder --chown=node:node /app/prisma ./prisma
 COPY --from=builder --chown=node:node /app/prisma.config.ts ./prisma.config.ts

@@ -1,47 +1,114 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DIR="/var/www/fullstack-vietSage"
+APP_DIR="${APP_DIR:-/var/www/fullstack-vietSage}"
+DEPLOY_SCOPE="${DEPLOY_SCOPE:-auto}"
 cd "$APP_DIR"
 
 echo "=== [1/6] Đồng bộ Git commit mới nhất từ origin/master ==="
+PREV_COMMIT="$(git rev-parse HEAD)"
 git fetch origin master
 git checkout master
 git pull origin master
 
 COMMIT_HASH="$(git rev-parse HEAD)"
 SHORT_COMMIT="$(git rev-parse --short HEAD)"
-echo "Commit hiện tại: ${SHORT_COMMIT} (${COMMIT_HASH})"
+echo "Commit trước đó : ${PREV_COMMIT:0:7}"
+echo "Commit hiện tại : ${SHORT_COMMIT} (${COMMIT_HASH})"
 
-# Cập nhật tag hình ảnh phiên bản mới trong .release-images.env và .env
-if [ -f .release-images.env ]; then
-  cp .release-images.env ".release-images.env.before-${SHORT_COMMIT}"
-  sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" .release-images.env
-  sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" .release-images.env
+BUILD_TARGETS=()
+if [ "$#" -gt 0 ]; then
+  BUILD_TARGETS=("$@")
+elif [ "$DEPLOY_SCOPE" = "all" ] || [ "$PREV_COMMIT" = "$COMMIT_HASH" ]; then
+  BUILD_TARGETS=("auth-service" "frontend")
+else
+  CHANGED_FILES="$(git diff --name-only "$PREV_COMMIT".."$COMMIT_HASH")"
+  NEED_AUTH=0
+  NEED_FRONT=0
+  NEED_MRZ=0
+
+  if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(services/auth-service/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
+    NEED_AUTH=1
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^(frontends/front-end-vietsage/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
+    NEED_FRONT=1
+  fi
+  if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^tools/open-mrz/'; then
+    NEED_MRZ=1
+  fi
+
+  [ "$NEED_AUTH" -eq 1 ] && BUILD_TARGETS+=("auth-service")
+  [ "$NEED_MRZ" -eq 1 ] && BUILD_TARGETS+=("open-mrz")
+  [ "$NEED_FRONT" -eq 1 ] && BUILD_TARGETS+=("frontend")
+
+  if [ "${#BUILD_TARGETS[@]}" -eq 0 ]; then
+    echo "Không phát hiện thay đổi mã nguồn app (chỉ docs/scripts) -> fallback build auth-service frontend."
+    BUILD_TARGETS=("auth-service" "frontend")
+  fi
 fi
 
-if [ -f .env ]; then
-  cp .env ".env.before-${SHORT_COMMIT}"
-  sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" .env
-  sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" .env
-fi
+HAS_AUTH=0
+HAS_FRONT=0
+HAS_MRZ=0
+for svc in "${BUILD_TARGETS[@]}"; do
+  case "$svc" in
+    auth-service) HAS_AUTH=1 ;;
+    frontend) HAS_FRONT=1 ;;
+    open-mrz) HAS_MRZ=1 ;;
+  esac
+done
+
+echo "Phạm vi build   : ${BUILD_TARGETS[*]} (DEPLOY_SCOPE=${DEPLOY_SCOPE}, BUILD_MODE=${BUILD_MODE:-auto})"
+
+# Chỉ cập nhật image tag cho các service thực sự được build
+update_image_env() {
+  local env_file="$1"
+  [ -f "$env_file" ] || return 0
+  cp "$env_file" "${env_file}.before-${SHORT_COMMIT}"
+  if [ "$HAS_AUTH" -eq 1 ]; then
+    sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" "$env_file"
+  fi
+  if [ "$HAS_FRONT" -eq 1 ]; then
+    sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" "$env_file"
+  fi
+  if [ "$HAS_MRZ" -eq 1 ]; then
+    sed -i "s|^OPEN_MRZ_IMAGE=.*|OPEN_MRZ_IMAGE=vietsage-open-mrz:${COMMIT_HASH}|" "$env_file"
+  fi
+}
+
+update_image_env .release-images.env
+update_image_env .env
 
 echo "=== [2/6] Kiểm tra tĩnh Production Topology & Migrations ==="
-python3 scripts/verify-production-migration.py
+if [ "$HAS_AUTH" -eq 1 ]; then
+  python3 scripts/verify-production-migration.py
+fi
 python3 scripts/verify-production-topology.py
 
-echo "=== [3/6] Build Docker Production Images ==="
-export FRONTEND_BUILD_AUTH_SECRET="$(openssl rand -hex 32)"
-docker compose -f docker-compose.prod.yml build auth-service frontend
-unset FRONTEND_BUILD_AUTH_SECRET
+echo "=== [3/6] Build Docker Production Images (có kiểm tra tài nguyên máy) ==="
+bash scripts/build-production-images.sh "${BUILD_TARGETS[@]}"
 
-echo "=== [4/6] Chạy Prisma Migration & Database Seed ==="
-docker compose -f docker-compose.prod.yml up -d postgres
-docker compose -f docker-compose.prod.yml run --rm migrate
-docker compose -f docker-compose.prod.yml run --rm seed
+if [ "$HAS_AUTH" -eq 1 ]; then
+  echo "=== [4/6] Chạy Prisma Migration & Database Seed ==="
+  docker compose -f docker-compose.prod.yml up -d postgres
+  docker compose -f docker-compose.prod.yml run --rm migrate
+  docker compose -f docker-compose.prod.yml run --rm seed
+else
+  echo "=== [4/6] Bỏ qua Migration & Seed (không build auth-service) ==="
+fi
 
 echo "=== [5/6] Khởi động / Cập nhật Docker Compose Stack ==="
-docker compose -f docker-compose.prod.yml up -d
+# Dùng --no-deps --no-build để không chạy lặp lại migrate/seed lần thứ 2
+if [ "$HAS_AUTH" -eq 1 ]; then
+  docker compose -f docker-compose.prod.yml up -d --no-deps --no-build auth-service
+fi
+if [ "$HAS_MRZ" -eq 1 ]; then
+  docker compose -f docker-compose.prod.yml up -d --no-deps --no-build open-mrz
+fi
+if [ "$HAS_FRONT" -eq 1 ]; then
+  docker compose -f docker-compose.prod.yml up -d --no-deps --no-build frontend
+fi
+docker compose -f docker-compose.prod.yml up -d --no-deps --no-build nginx
 
 echo "=== [6/6] Kiểm tra trạng thái Container & Endpoints Live ==="
 docker compose -f docker-compose.prod.yml ps

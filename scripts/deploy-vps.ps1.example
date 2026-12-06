@@ -2,7 +2,9 @@
 # Copy this file to deploy-vps.ps1 and update your VPS IP / Host
 param(
     [switch]$FrontendOnly,
-    [switch]$AuthOnly
+    [switch]$AuthOnly,
+    [ValidateSet("auto", "parallel", "sequential")]
+    [string]$BuildMode = "auto"
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,6 +45,7 @@ cd /var/www/fullstack-vietSage
 BUILD_TARGET="${1:-auth-service frontend}"
 RECREATE_TARGET="${2:-frontend auth-service}"
 SKIP_DB="${3:-0}"
+BUILD_MODE="${4:-auto}"
 
 echo "=== [1/5] Syncing code from origin/master ==="
 git fetch origin master
@@ -53,18 +56,30 @@ COMMIT_HASH="$(git rev-parse HEAD)"
 SHORT_COMMIT="$(git rev-parse --short HEAD)"
 echo "Current commit on VPS: ${SHORT_COMMIT} (${COMMIT_HASH})"
 
-# Update .release-images.env and .env to track current commit images
-if [ -f .release-images.env ]; then
-  cp .release-images.env ".release-images.env.before-${SHORT_COMMIT}"
-  sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" .release-images.env
-  sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" .release-images.env
-fi
+# Update .release-images.env and .env only for services being built
+update_image_env() {
+  local env_file="$1"
+  [ -f "$env_file" ] || return 0
+  cp "$env_file" "${env_file}.before-${SHORT_COMMIT}"
+  case " ${BUILD_TARGET} " in
+    *" auth-service "*)
+      sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" "$env_file"
+      ;;
+  esac
+  case " ${BUILD_TARGET} " in
+    *" frontend "*)
+      sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" "$env_file"
+      ;;
+  esac
+  case " ${BUILD_TARGET} " in
+    *" open-mrz "*)
+      sed -i "s|^OPEN_MRZ_IMAGE=.*|OPEN_MRZ_IMAGE=vietsage-open-mrz:${COMMIT_HASH}|" "$env_file"
+      ;;
+  esac
+}
 
-if [ -f .env ]; then
-  cp .env ".env.before-${SHORT_COMMIT}"
-  sed -i "s|^AUTH_SERVICE_IMAGE=.*|AUTH_SERVICE_IMAGE=vietsage-auth-service:${COMMIT_HASH}|" .env
-  sed -i "s|^FRONTEND_IMAGE=.*|FRONTEND_IMAGE=vietsage-frontend:${COMMIT_HASH}|" .env
-fi
+update_image_env .release-images.env
+update_image_env .env
 
 if [ "$SKIP_DB" = "0" ]; then
   echo "=== [2/5] Verifying Production Topology & Migrations ==="
@@ -72,10 +87,8 @@ if [ "$SKIP_DB" = "0" ]; then
   python3 scripts/verify-production-topology.py
 fi
 
-echo "=== [3/5] Building Fresh Docker Production Images (${BUILD_TARGET}) ==="
-export FRONTEND_BUILD_AUTH_SECRET="$(openssl rand -hex 32)"
-docker compose -f docker-compose.prod.yml build ${BUILD_TARGET}
-unset FRONTEND_BUILD_AUTH_SECRET
+echo "=== [3/5] Building Docker Production Images (${BUILD_TARGET}, mode=${BUILD_MODE}) ==="
+BUILD_MODE="${BUILD_MODE}" bash scripts/build-production-images.sh ${BUILD_TARGET}
 
 if [ "$SKIP_DB" = "0" ]; then
   echo "=== [4/5] Running Database Migrations & Seeds ==="
@@ -85,8 +98,8 @@ if [ "$SKIP_DB" = "0" ]; then
 fi
 
 echo "=== [5/5] Starting / Recreating Services (${RECREATE_TARGET}) ==="
-docker compose -f docker-compose.prod.yml up -d --force-recreate ${RECREATE_TARGET}
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml up -d --no-deps --no-build --force-recreate ${RECREATE_TARGET}
+docker compose -f docker-compose.prod.yml up -d --no-deps --no-build nginx
 
 echo "Verifying container status:"
 docker compose -f docker-compose.prod.yml ps ${RECREATE_TARGET}
@@ -105,7 +118,7 @@ echo "=========================================================="
 
 try {
     # Send script safely via stdin to bash -s with arguments
-    $remoteScript | ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=30 -o TCPKeepAlive=yes "$VPS_USER@$VPS_HOST" "bash -s -- `"$buildTarget`" `"$recreateTarget`" `"$skipDb`""
+    $remoteScript | ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=15 -o ServerAliveCountMax=30 -o TCPKeepAlive=yes "$VPS_USER@$VPS_HOST" "bash -s -- `"$buildTarget`" `"$recreateTarget`" `"$skipDb`" `"$BuildMode`""
 
     if ($LASTEXITCODE -eq 0) {
         Write-Host "`n>>> Deployment completed 100% successfully! <<<" -ForegroundColor Green
