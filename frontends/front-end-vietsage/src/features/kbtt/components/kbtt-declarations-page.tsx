@@ -841,6 +841,7 @@ export function KbttDeclarationsPage({
 
   const saveMutation = useMutation(boundResource.mutations.saveDraft.options());
   const submitMutation = useMutation(boundResource.mutations.submit.options());
+  const clearMutation = useMutation(boundResource.mutations.clearDeclaration.options());
   const devResetMutation = useMutation(
     boundResource.mutations.devResetDeclarations.options(),
   );
@@ -1832,6 +1833,34 @@ export function KbttDeclarationsPage({
   );
 }
 
+function shiftDisplayDateTimeByOneDay(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const s = raw.trim().replace(/\s+/g, " ");
+  if (!s) return null;
+  let y: number, m: number, d: number, hh: string, mm: string, ss: string;
+  const hmsDmy = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s+(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(s);
+  if (hmsDmy) {
+    [, hh, mm, ss = "00"] = hmsDmy;
+    d = Number(hmsDmy[4]);
+    m = Number(hmsDmy[5]);
+    y = Number(hmsDmy[6]);
+  } else if (iso) {
+    y = Number(iso[1]);
+    m = Number(iso[2]);
+    d = Number(iso[3]);
+    [, , , , hh, mm, ss = "00"] = iso;
+  } else {
+    return null;
+  }
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  if (Number.isNaN(next.getTime())) return null;
+  const dd = String(next.getUTCDate()).padStart(2, "0");
+  const mmStr = String(next.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = String(next.getUTCFullYear());
+  return `${hh.padStart(2, "0")}:${mm}:${ss} ${dd}/${mmStr}/${yyyy}`;
+}
+
 export function DeclarationModal({
   hotelId,
   occupantId,
@@ -1871,6 +1900,7 @@ export function DeclarationModal({
 
   const saveMutation = useMutation(boundResource.mutations.saveDraft.options());
   const submitMutation = useMutation(boundResource.mutations.submit.options());
+  const clearMutation = useMutation(boundResource.mutations.clearDeclaration.options());
 
   const initialKind =
     detailQuery.data?.declaration?.declarationKind ??
@@ -2092,12 +2122,57 @@ export function DeclarationModal({
 
   const isActuallySubmitted =
     detailQuery.data?.declaration?.status === "SUBMITTED";
+  const isOutOfDateWindow = Boolean(
+    !isActuallySubmitted &&
+      (detailQuery.data?.declaration?.eligibilityState === "OUT_OF_DATE_WINDOW" ||
+        detailQuery.data?.declaration?.providerCode === "OUT_OF_DATE_WINDOW" ||
+        (occupantSummary.checkedInAt || occupantSummary.plannedCheckInAt
+          ? !isArrivalDayWithinBcaWindow(occupantSummary.checkedInAt ?? occupantSummary.plannedCheckInAt)
+          : false)),
+  );
   const isReadOnly = !detailQuery.isSuccess || detailQuery.isFetching || !canSelectKbttDeclaration({
     derivedStatus: detailQuery.data?.derivedStatus ?? occupantSummary.derivedStatus,
     declaration: detailQuery.data?.declaration ?? occupantSummary.declaration,
   });
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+
+  const handleShiftNextDay = () => {
+    const base =
+      (typeof formData.ngayDiDuKienStr === "string" && formData.ngayDiDuKienStr.trim()) ||
+      (typeof formData.ngayDenCsltStr === "string" && formData.ngayDenCsltStr.trim()) ||
+      "";
+    const shifted = shiftDisplayDateTimeByOneDay(base);
+    if (!shifted) return;
+    updateField("ngayDiDuKienStr", shifted);
+    if (citizenshipKind === "FOREIGN") {
+      updateField("thoiHanTamTruStr", shifted);
+    }
+  };
+
+  const handleDismissOverdue = async () => {
+    if (!canManage || clearMutation.isPending) return;
+    const confirmed = await showConfirmDialog({
+      icon: "warning",
+      title: "Xóa hồ sơ quá ngày lưu trú?",
+      text: `Khách ${occupantSummary.fullName.toLocaleUpperCase("vi")} đã quá khung ngày BCA cho phép (chỉ gửi được khách đến hôm qua hoặc hôm nay). Xóa khỏi danh sách chờ gửi để làm sạch bảng?`,
+      confirmText: "Xóa khỏi danh sách",
+      cancelText: "Hủy",
+      reverseButtons: false,
+    });
+    if (!confirmed.isConfirmed) return;
+    try {
+      await clearMutation.mutateAsync({ occupantId, action: "DISMISS" });
+      await showSuccessAlert(
+        "Đã xóa hồ sơ quá hạn",
+        `Đã bỏ qua và dọn sạch hồ sơ của khách ${occupantSummary.fullName.toLocaleUpperCase("vi")} khỏi danh sách chờ gửi BCA.`,
+      );
+      onUpdated();
+      onClose();
+    } catch (error) {
+      await showErrorAlert("Không thể xóa hồ sơ", errorText(error));
+    }
+  };
 
   const handleSaveDraft = async () => {
     if (!canManage) return;
@@ -2354,6 +2429,31 @@ export function DeclarationModal({
         {!detailQuery.isPending && !detailQuery.isError && (
           <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
             <div className="flex-1 overflow-y-auto px-6 py-5 sm:px-8 space-y-5">
+              {isOutOfDateWindow && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50/90 p-4 text-rose-950"
+                >
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold text-rose-900">
+                      Không thể gửi lên BCA do đã quá ngày lưu trú
+                    </p>
+                    <p className="text-xs text-rose-800 text-pretty">
+                      Cổng BCA chỉ tiếp nhận hồ sơ có ngày đến là hôm qua hoặc hôm nay. Bạn có thể xóa hồ sơ này khỏi danh sách chờ gửi cho sạch.
+                    </p>
+                  </div>
+                  {canManage && (
+                    <button
+                      type="button"
+                      disabled={clearMutation.isPending}
+                      onClick={() => void handleDismissOverdue()}
+                      className="inline-flex min-h-10 items-center justify-center rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-bold text-rose-700 shadow-2xs transition hover:bg-rose-100 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {clearMutation.isPending ? "Đang xóa…" : "Xóa quá hạn"}
+                    </button>
+                  )}
+                </div>
+              )}
               {submissionError && (
                 <div
                   role="alert"
@@ -2742,12 +2842,23 @@ export function DeclarationModal({
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="ngayDiDuKienStr"
-                        className="block text-sm font-semibold text-slate-700 mb-1"
-                      >
-                        Ngày đi dự kiến <span className="text-red-500">*</span>
-                      </label>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="ngayDiDuKienStr"
+                          className="block text-sm font-semibold text-slate-700"
+                        >
+                          Ngày đi dự kiến <span className="text-red-500">*</span>
+                        </label>
+                        {canManage && !isReadOnly && !isOutOfDateWindow && (
+                          <button
+                            type="button"
+                            onClick={handleShiftNextDay}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 whitespace-nowrap"
+                          >
+                            +1 ngày
+                          </button>
+                        )}
+                      </div>
                       <input
                         id="ngayDiDuKienStr"
                         type="text"
@@ -3137,12 +3248,23 @@ export function DeclarationModal({
                     </div>
 
                     <div className="sm:col-span-1 lg:col-span-2">
-                      <label
-                        htmlFor="f-ngayDiDuKienStr"
-                        className="block text-sm font-semibold text-slate-700 mb-1"
-                      >
-                        Ngày đi dự kiến <span className="text-red-500">*</span>
-                      </label>
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="f-ngayDiDuKienStr"
+                          className="block text-sm font-semibold text-slate-700"
+                        >
+                          Ngày đi dự kiến <span className="text-red-500">*</span>
+                        </label>
+                        {canManage && !isReadOnly && !isOutOfDateWindow && (
+                          <button
+                            type="button"
+                            onClick={handleShiftNextDay}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 whitespace-nowrap"
+                          >
+                            +1 ngày
+                          </button>
+                        )}
+                      </div>
                       <input
                         id="f-ngayDiDuKienStr"
                         type="text"

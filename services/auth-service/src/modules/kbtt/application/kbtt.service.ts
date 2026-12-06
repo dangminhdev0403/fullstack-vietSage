@@ -3590,6 +3590,19 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         });
         return { success: true, message: "Đã đánh dấu hồ sơ có trên BCA." };
       }
+      if (input.action === "DISMISS") {
+        await this.repository.createDeclaration({
+          hotelId,
+          stayId: occupant.stayId,
+          occupantId: occupant.id,
+          declarationKind: occupant.citizenshipKind ?? "VIETNAMESE",
+          status: "CANCELLED",
+          draftPayloadJson: {},
+          providerCode: "MANUALLY_DISMISSED",
+          providerMessage: "Đã bỏ qua khai báo BCA cho khách này",
+        });
+        return { success: true, message: "Đã bỏ qua hồ sơ khai báo." };
+      }
       return { success: true, message: "Không có hồ sơ khai báo để thao tác." };
     }
 

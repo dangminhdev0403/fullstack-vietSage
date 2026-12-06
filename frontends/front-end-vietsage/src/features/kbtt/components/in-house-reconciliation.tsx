@@ -341,7 +341,8 @@ export function InHouseReconciliation({
     // This view owns pagination via `page`; table resets must not schedule React updates.
     autoResetPageIndex: false,
     globalFilterFn: ({ original: row }) =>
-      (kind === "FOREIGN" ? row.kind === "FOREIGN" : row.kind !== "FOREIGN")
+      !(row.declarationStatus === "CANCELLED" && row.status !== "MATCHED")
+      && (kind === "FOREIGN" ? row.kind === "FOREIGN" : row.kind !== "FOREIGN")
       && (!room || row.roomNumber === room)
       && (bcaStatus === "ALL" || (bcaStatus === "FAILED" ? row.declarationStatus === "FAILED" : bcaStatus === "UNCHECKED" ? row.status === null : row.status === bcaStatus))
       && (!needle || [row.fullName, row.roomNumber, row.groupCode, row.identityNumber].some((value) => value?.toLocaleLowerCase("vi").includes(needle))),
@@ -580,6 +581,35 @@ export function InHouseReconciliation({
     } catch (error) {
       await showErrorAlert(
         "Không thể cập nhật hồ sơ",
+        error instanceof Error ? error.message : "Vui lòng thử lại sau.",
+      );
+    }
+  }
+
+  async function handleDismissOverdue(row: KbttReconciliationRow) {
+    if (!canManage || !row.occupantId) return;
+    const confirmed = await showConfirmDialog({
+      icon: "warning",
+      title: "Xóa hồ sơ quá ngày lưu trú?",
+      text: `Khách ${row.fullName.toLocaleUpperCase("vi")} (Phòng ${row.roomNumber ?? "—"}) đã quá khung ngày BCA cho phép (chỉ gửi được khách đến hôm qua hoặc hôm nay). Xóa khỏi danh sách chờ gửi để làm sạch bảng?`,
+      confirmText: "Xóa khỏi danh sách",
+      cancelText: "Hủy",
+      reverseButtons: false,
+    });
+    if (!confirmed.isConfirmed) return;
+
+    try {
+      await clearDeclarationMutation.mutateAsync({
+        occupantId: row.occupantId,
+        action: "DISMISS",
+      });
+      await showSuccessAlert(
+        "Đã xóa hồ sơ quá hạn",
+        `Đã bỏ qua và dọn sạch hồ sơ của khách ${row.fullName.toLocaleUpperCase("vi")} khỏi danh sách chờ gửi BCA.`,
+      );
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể xóa hồ sơ",
         error instanceof Error ? error.message : "Vui lòng thử lại sau.",
       );
     }
@@ -914,6 +944,10 @@ export function InHouseReconciliation({
                 const badge = getReconciliationRowStatusBadge(row);
                 const canSend = isRowSendable(row);
                 const isChecked = Boolean(row.occupantId && effectiveSelectedSet.has(row.occupantId));
+                const isOverdueWindow =
+                  row.reason === "OUT_OF_DATE_WINDOW" &&
+                  row.status !== "MATCHED" &&
+                  !["SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
                 const canClear = canManage && row.occupantId
                   && (row.declarationStatus === "FAILED" || (row.status !== "MATCHED" && row.providerMessage))
                   && !["SUBMITTED", "CANCELLED"].includes(row.declarationStatus ?? "");
@@ -962,14 +996,24 @@ export function InHouseReconciliation({
                       <span className={`inline-block rounded-md border px-1.5 py-0.5 font-medium whitespace-nowrap ${badge?.badgeClass ?? "border-slate-200 bg-slate-50"}`}>
                         {badge?.label ?? "Chưa đối soát"}
                       </span>
-                      {canSend || canClear ? (
+                      {isOverdueWindow ? (
+                        <p className="mt-1 text-xs font-medium text-rose-700 text-pretty">
+                          Không thể gửi lên BCA do đã quá ngày lưu trú (chỉ gửi được hôm qua và hôm nay).
+                        </p>
+                      ) : null}
+                      {canSend || canClear || (canManage && isOverdueWindow && row.occupantId) ? (
                         <div className="flex flex-wrap items-center gap-x-3">
                           {canSend ? (
                             <button type="button" disabled={submit.isPending || Boolean(batchProgress)} onClick={() => void retry(row)} className="min-h-11 rounded-md font-semibold text-primary hover:underline focus-visible:outline-2 disabled:opacity-50 whitespace-nowrap">
                               {row.declarationStatus === "FAILED" ? "Gửi lại" : "Gửi BCA"}
                             </button>
                           ) : null}
-                          {canClear ? (
+                          {canManage && isOverdueWindow && row.occupantId ? (
+                            <button type="button" disabled={clearDeclarationMutation.isPending || Boolean(batchProgress)} onClick={() => void handleDismissOverdue(row)} className="min-h-11 rounded-md font-semibold text-rose-700 hover:underline focus-visible:outline-2 disabled:opacity-50 whitespace-nowrap">
+                              Xóa quá hạn
+                            </button>
+                          ) : null}
+                          {canClear && !isOverdueWindow ? (
                             <button type="button" disabled={clearDeclarationMutation.isPending || Boolean(batchProgress)} onClick={() => void handleClearDeclaration(row)} className="min-h-11 rounded-md font-medium text-slate-700 hover:underline focus-visible:outline-2 disabled:opacity-50 whitespace-nowrap">
                               Đánh dấu đã gửi
                             </button>
