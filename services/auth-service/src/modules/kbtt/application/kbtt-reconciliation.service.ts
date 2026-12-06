@@ -101,7 +101,7 @@ export class KbttReconciliationService implements OnModuleDestroy {
     const minWindowDay = addDaysYmd(today, -(MAX_HISTORY_WINDOW_DAYS - 1));
     const arrivalDays = local
       .map((row) => reconciliationArrivalDay(row.submittedArrivalAt ?? row.checkedInAt))
-      .filter((day): day is string => Boolean(day) && day >= minWindowDay && day <= today)
+      .filter((day): day is string => day !== null && day.length > 0 && day >= minWindowDay && day <= today)
       .sort();
     const earliestWindowDay = arrivalDays[0] && arrivalDays[0] < monthStart ? arrivalDays[0] : monthStart;
     const range = { dateFrom: earliestWindowDay, dateTo: monthEnd };
