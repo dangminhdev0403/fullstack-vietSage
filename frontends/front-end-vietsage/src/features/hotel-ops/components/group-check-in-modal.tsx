@@ -262,6 +262,8 @@ export type GroupRoomCheckInState = {
   hourlyPriceInput?: string;
   hourlyCheckOutManual?: boolean;
   nightlyCheckOutAtBackup?: string;
+  nightlyRateInput?: string;
+  initialNightlyRate?: number | null;
   updatedAt?: string | null;
   guests: GroupGuestItem[];
   capturesByGuest: Record<number, CccdCheckInCapture>;
@@ -530,30 +532,39 @@ function GroupCheckInForm({
 
   // Initialize room states strictly from eligibleRooms (active rooms with QR only)
   const [roomsState, setRoomsState] = useState<GroupRoomCheckInState[]>(() => {
-    return eligibleRooms.map((r) => ({
-      reservationId: r.reservationId,
-      reservationCode: r.reservationCode,
-      roomId: r.roomId || "",
-      roomNumber: r.roomNumber || r.reservationCode,
-      roomType: r.roomType || undefined,
-      plannedCheckInAt: r.plannedCheckInAt || "",
-      plannedCheckOutAt: r.plannedCheckOutAt || "",
-      updatedAt: r.updatedAt || null,
-      guests: [
-        {
-          fullName: r.guestDisplayName || "",
-          phone: r.guestPhone || "",
-          identityNumber: "",
-          dateOfBirth: "",
-          gender: "Nam",
-          nationality: "Việt Nam",
-          residencePlace: "",
-          isPrimary: true,
-        },
-      ],
-      capturesByGuest: {},
-      activeGuestIndex: 0,
-    }));
+    return eligibleRooms.map((r) => {
+      const initialRateNum =
+        r.rate != null && Number.isFinite(Number(r.rate)) ? Number(r.rate) : null;
+      return {
+        reservationId: r.reservationId,
+        reservationCode: r.reservationCode,
+        roomId: r.roomId || "",
+        roomNumber: r.roomNumber || r.reservationCode,
+        roomType: r.roomType || undefined,
+        plannedCheckInAt: r.plannedCheckInAt || "",
+        plannedCheckOutAt: r.plannedCheckOutAt || "",
+        nightlyRateInput:
+          initialRateNum !== null
+            ? formatHourlyPriceInput(String(Math.round(initialRateNum)))
+            : "",
+        initialNightlyRate: initialRateNum,
+        updatedAt: r.updatedAt || null,
+        guests: [
+          {
+            fullName: r.guestDisplayName || "",
+            phone: r.guestPhone || "",
+            identityNumber: "",
+            dateOfBirth: "",
+            gender: "Nam",
+            nationality: "Việt Nam",
+            residencePlace: "",
+            isPrimary: true,
+          },
+        ],
+        capturesByGuest: {},
+        activeGuestIndex: 0,
+      };
+    });
   });
 
   const assignedRoomIdSet = useMemo(() => new Set(roomsState.map((r) => r.roomId)), [roomsState]);
@@ -608,6 +619,11 @@ function GroupCheckInForm({
       const roomObj = availableRooms.find((r) => r.id === roomId);
       if (!roomObj) continue;
       counter++;
+      const roomObjPrice =
+        (roomObj as { price?: number | string | null }).price != null &&
+        Number.isFinite(Number((roomObj as { price?: number | string | null }).price))
+          ? Number((roomObj as { price?: number | string | null }).price)
+          : null;
       newItems.push({
         reservationId: `walkin-${roomObj.id}-${now}-${counter}`,
         reservationCode: `WI-${roomObj.roomNumber}`,
@@ -616,6 +632,11 @@ function GroupCheckInForm({
         roomType: roomObj.type || roomObj.roomTypeName || undefined,
         plannedCheckInAt: defaultCheckIn,
         plannedCheckOutAt: defaultCheckOut,
+        nightlyRateInput:
+          roomObjPrice !== null
+            ? formatHourlyPriceInput(String(Math.round(roomObjPrice)))
+            : "",
+        initialNightlyRate: roomObjPrice,
         updatedAt: null,
         guests: [
           {
@@ -1389,19 +1410,21 @@ function GroupCheckInForm({
           return;
         }
         const hourlyPrice = parseHourlyPriceInput(r.hourlyPriceInput);
-        if (hourlyPrice === null) {
-          setActiveRoomIndex(i);
-          await showWarningAlert(
-            "Thiếu giá theo giờ",
-            `Vui lòng nhập giá phòng theo giờ cho Phòng ${r.roomNumber}.`,
-          );
-          return;
-        }
-        if (hourlyPrice > 9_999_999_999.99) {
+        if (hourlyPrice !== null && hourlyPrice > 9_999_999_999.99) {
           setActiveRoomIndex(i);
           await showWarningAlert(
             "Giá phòng vượt giới hạn",
             `Giá phòng theo giờ của Phòng ${r.roomNumber} không được vượt quá 9.999.999.999 đ.`,
+          );
+          return;
+        }
+      } else if (r.nightlyRateInput?.trim()) {
+        const nightlyPrice = parseHourlyPriceInput(r.nightlyRateInput);
+        if (nightlyPrice !== null && nightlyPrice > 9_999_999_999.99) {
+          setActiveRoomIndex(i);
+          await showWarningAlert(
+            "Giá phòng vượt giới hạn",
+            `Đơn giá phòng theo đêm của Phòng ${r.roomNumber} không được vượt quá 9.999.999.999 đ.`,
           );
           return;
         }
@@ -1636,7 +1659,7 @@ function GroupCheckInForm({
               ? [
                   {
                     label: "Lưu trú",
-                    value: `Theo giờ · ${roomsState[0]?.hourlyDurationHours || 2} giờ · ${roomsState[0]?.hourlyPriceInput || "0"} đ/giờ`,
+                    value: `Theo giờ · ${roomsState[0]?.hourlyDurationHours || 2} giờ · ${roomsState[0]?.hourlyPriceInput?.trim() ? `${roomsState[0].hourlyPriceInput.trim()} ₫` : "Giá mặc định"}`,
                   },
                 ]
               : []),
@@ -1717,6 +1740,7 @@ function GroupCheckInForm({
       if (room.reservationId.startsWith("walkin-")) {
         const isHourly = room.billingMode === "HOURLY";
         const parsedHourlyPrice = isHourly ? parseHourlyPriceInput(room.hourlyPriceInput) : null;
+        const parsedNightlyPrice = !isHourly ? parseHourlyPriceInput(room.nightlyRateInput) : null;
         const submitCheckInIso = new Date().toISOString();
         const resolvedWalkInCheckOut =
           isHourly && !room.hourlyCheckOutManual
@@ -1739,7 +1763,13 @@ function GroupCheckInForm({
             plannedCheckOutAt: resolvedWalkInCheckOut,
             billingMode: isHourly ? "HOURLY" : "NIGHTLY",
             hourlyDurationHours: isHourly ? Math.max(1, Math.round(room.hourlyDurationHours || 2)) : undefined,
-            nightlyRateSnapshot: isHourly && parsedHourlyPrice !== null ? parsedHourlyPrice : undefined,
+            nightlyRateSnapshot: isHourly
+              ? parsedHourlyPrice !== null
+                ? parsedHourlyPrice
+                : undefined
+              : parsedNightlyPrice !== null
+                ? parsedNightlyPrice
+                : undefined,
             groupCode: effectiveGroupCode,
             groupLeadGuestName: effectiveGroupCode
               ? (roomsState[0]?.guests[0]?.fullName?.trim().replace(/\s+/g, " ") || undefined)
@@ -1777,6 +1807,11 @@ function GroupCheckInForm({
           : /^\d{4}-\d{2}-\d{2}$/.test(rawResOut)
             ? parseHotelDatetimeToIso(`${rawResOut}T12:00`) || undefined
             : parseHotelDatetimeToIso(rawResOut) || rawResOut;
+        const parsedResNightlyPrice = parseHourlyPriceInput(room.nightlyRateInput);
+        const isResNightlyPriceChanged =
+          parsedResNightlyPrice !== null &&
+          (room.initialNightlyRate == null ||
+            parsedResNightlyPrice !== Math.round(room.initialNightlyRate));
         const payload = {
           guestDisplayName: primary.fullName.trim().replace(/\s+/g, " "),
           guestPhone: primary.phone?.trim().slice(0, 40) || undefined,
@@ -1789,6 +1824,7 @@ function GroupCheckInForm({
             undefined,
           guestResidencePlace: primary.residencePlace?.trim().slice(0, 500) || undefined,
           ...(normalizedResOut ? { plannedCheckOutAt: normalizedResOut } : {}),
+          ...(isResNightlyPriceChanged ? { nightlyRateSnapshot: parsedResNightlyPrice } : {}),
           occupants: extraOccupants.length > 0 ? extraOccupants : undefined,
           expectedRoomId: room.roomId?.trim() ? room.roomId.trim() : undefined,
           ...(room.updatedAt ? { expectedUpdatedAt: room.updatedAt } : {}),
@@ -2449,6 +2485,10 @@ function GroupCheckInForm({
                           billingMode: "HOURLY",
                           hourlyDurationHours: defaultHours,
                           hourlyCheckOutManual: false,
+                          hourlyPriceInput:
+                            r.hourlyPriceInput && r.hourlyPriceInput.trim()
+                              ? r.hourlyPriceInput
+                              : r.nightlyRateInput || "",
                           nightlyCheckOutAtBackup: r.nightlyCheckOutAtBackup || r.plannedCheckOutAt,
                           plannedCheckOutAt: computeHourlyCheckOutIso(defaultHours),
                         };
@@ -2522,6 +2562,38 @@ function GroupCheckInForm({
                     className="bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
                   />
                 </div>
+
+                {/* Đơn giá / đêm cho lượt lưu trú này (không đổi giá mặc định của phòng) */}
+                {activeRoom.billingMode !== "HOURLY" && (
+                  <div
+                    className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-2.5 py-1.5 text-xs"
+                    title="Đổi giá phòng cho riêng lượt lưu trú này (không đổi giá mặc định)"
+                  >
+                    <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">
+                      Giá/đêm:
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Đơn giá mỗi đêm cho lượt lưu trú này"
+                      placeholder="Mặc định"
+                      value={activeRoom.nightlyRateInput || ""}
+                      onChange={(e) => {
+                        const formatted = formatHourlyPriceInput(e.target.value);
+                        setRoomsState((prev) => {
+                          const next = [...prev];
+                          next[activeRoomIndex] = {
+                            ...next[activeRoomIndex],
+                            nightlyRateInput: formatted,
+                          };
+                          return next;
+                        });
+                      }}
+                      className="w-24 sm:w-28 bg-transparent text-right text-xs font-bold text-blue-700 tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400"
+                    />
+                    <span className="text-xs font-bold text-slate-600 whitespace-nowrap">₫</span>
+                  </div>
+                )}
 
                 {/* Nút áp dụng cho tất cả phòng nếu đoàn có > 1 phòng */}
                 {roomsState.length > 1 && (
@@ -2616,12 +2688,16 @@ function GroupCheckInForm({
                   </div>
                 </div>
 
-                <div className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-1.5 text-sm">
-                  <span className="text-xs font-bold text-slate-700 whitespace-nowrap">Giá phòng:</span>
+                <div
+                  className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-1.5 text-sm"
+                  title="Đổi giá phòng cho riêng lượt theo giờ này (để trống sẽ lấy giá mặc định của phòng, không đổi giá mặc định)"
+                >
+                  <span className="text-xs font-bold text-slate-700 whitespace-nowrap">Giá theo giờ:</span>
                   <input
                     type="text"
                     inputMode="numeric"
-                    placeholder="VD: 250.000"
+                    aria-label="Giá phòng theo giờ cho lượt lưu trú này"
+                    placeholder="Mặc định"
                     value={activeRoom.hourlyPriceInput || ""}
                     onChange={(e) => {
                       const formatted = formatHourlyPriceInput(e.target.value);
@@ -2636,7 +2712,7 @@ function GroupCheckInForm({
                     }}
                     className="w-28 bg-transparent text-right text-sm font-bold text-blue-700 tabular-nums outline-none placeholder:font-normal placeholder:text-slate-400"
                   />
-                  <span className="text-xs font-bold text-slate-600 whitespace-nowrap">đ/giờ</span>
+                  <span className="text-xs font-bold text-slate-600 whitespace-nowrap">₫</span>
                 </div>
                 <span className="text-xs font-medium text-blue-700 text-pretty">
                   Khách theo giờ chỉ cần nhập tên để nhận phòng (không bắt buộc CCCD).

@@ -56,6 +56,12 @@ const checkInReservationSchema = z
         .refine((v) => !Number.isNaN(Date.parse(v)), "Ngày trả phòng dự kiến không hợp lệ")
         .optional(),
     ),
+    nightlyRateSnapshot: z.coerce
+      .number()
+      .finite()
+      .nonnegative("Giá phòng không được là số âm")
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
+      .optional(),
     occupants: z.array(occupantSchema).optional(),
     allowEarlyCheckIn: z.boolean().optional(),
     allowLateCheckIn: z.boolean().optional(),

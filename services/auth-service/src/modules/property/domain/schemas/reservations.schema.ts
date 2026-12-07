@@ -132,6 +132,7 @@ export const checkInReservationBodySchema = z
     guestNationality: z.string().trim().max(80).optional(),
     guestResidencePlace: z.string().trim().max(500).optional(),
     plannedCheckOutAt: z.coerce.date().optional(),
+    nightlyRateSnapshot: nightlyRateSnapshotSchema,
     occupants: z.array(stayOccupantInputSchema).optional(),
     allowEarlyCheckIn: z.boolean().optional(),
     allowLateCheckIn: z.boolean().optional(),

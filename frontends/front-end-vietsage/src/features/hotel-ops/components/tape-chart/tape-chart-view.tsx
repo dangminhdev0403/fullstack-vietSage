@@ -1243,9 +1243,6 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
           const channelBadge = getChannelBadge(b.channel || b.source);
 
           const isRoomBlock = b.kind === "ROOM_BLOCK";
-          const isMaintenanceBlock =
-            isRoomBlock &&
-            (b.blockKind === "MAINTENANCE" || b.status === "MAINTENANCE");
           const isOverdue = !isRoomBlock && b.status === "OVERDUE";
           const isStay = b.kind === "STAY";
           const canResizeRight =
@@ -1253,18 +1250,12 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
           const canResizeLeft =
             !isRoomBlock && b.kind === "RESERVATION" && b.startDate >= todayYmd;
 
-          const roomBlockLabel = isMaintenanceBlock
-            ? "Bảo trì"
-            : b.blockKind === "OUT_OF_SERVICE"
-              ? "Ngừng phục vụ"
-              : "Khóa phòng";
+          const roomBlockLabel = "Khóa phòng";
           const roomBlockReason = (b.reason || b.notes || "").trim();
 
-          // Màu thanh theo trạng thái: Khóa/Bảo trì (hatched slate/stone), Đang ở (xanh dương / sky), Đặt trước (tím), Quá hạn (đỏ)
+          // Màu thanh theo trạng thái: Đã khóa (hatched slate), Đang ở (xanh dương / sky), Đặt trước (tím), Quá hạn (đỏ)
           const barBg = isRoomBlock
-            ? isMaintenanceBlock
-              ? "bg-stone-200 hover:bg-stone-300 border-stone-500 text-stone-900"
-              : "bg-slate-200 hover:bg-slate-300 border-slate-500 text-slate-900"
+            ? "bg-slate-200 hover:bg-slate-300 border-slate-500 text-slate-900"
             : isOverdue
               ? "bg-rose-600 hover:bg-rose-700 border-rose-800 text-white"
               : isStay
@@ -1318,9 +1309,8 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 bottom: "3px",
                 ...(isRoomBlock
                   ? {
-                      backgroundImage: isMaintenanceBlock
-                        ? "repeating-linear-gradient(-45deg, transparent, transparent 6px, rgba(120, 113, 108, 0.16) 6px, rgba(120, 113, 108, 0.16) 12px)"
-                        : "repeating-linear-gradient(-45deg, transparent, transparent 6px, rgba(71, 85, 105, 0.16) 6px, rgba(71, 85, 105, 0.16) 12px)",
+                      backgroundImage:
+                        "repeating-linear-gradient(-45deg, transparent, transparent 6px, rgba(71, 85, 105, 0.16) 6px, rgba(71, 85, 105, 0.16) 12px)",
                     }
                   : {}),
               }}
@@ -1387,10 +1377,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
 
               {isRoomBlock ? (
                 <>
-                  <VsIcon
-                    name={isMaintenanceBlock ? "build" : "lock"}
-                    className="text-sm shrink-0"
-                  />
+                  <VsIcon name="lock" className="text-sm shrink-0" />
                   <span className="truncate font-black whitespace-nowrap text-left flex-1 min-w-0">
                     {roomBlockLabel}
                     {roomBlockReason ? ` · ${roomBlockReason}` : ""}
@@ -2210,13 +2197,7 @@ export function TapeChartView({
       const roomBlockId =
         block.roomBlockId ||
         (block.id.startsWith("block-") ? block.id.slice("block-".length) : "");
-      const isMaintenance =
-        block.blockKind === "MAINTENANCE" || block.status === "MAINTENANCE";
-      const kindLabel = isMaintenance
-        ? "Bảo trì kỹ thuật"
-        : block.blockKind === "OUT_OF_SERVICE"
-          ? "Ngừng phục vụ"
-          : "Khóa phòng";
+      const kindLabel = "Khóa phòng";
       const reasonText = (block.reason || block.notes || "").trim();
       const canRelease = Boolean(!isReadOnly && canManageRooms && roomBlockId);
 
@@ -2227,8 +2208,8 @@ export function TapeChartView({
           <div class="space-y-2.5 text-left text-sm text-slate-700">
             <div class="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-slate-500 font-medium">Loại lịch:</span>
-                <span class="font-bold text-slate-900">${escapeHtml(kindLabel)}</span>
+                <span class="text-slate-500 font-medium">Trạng thái:</span>
+                <span class="font-bold text-slate-900">Đã khóa</span>
               </div>
               <div class="flex items-center justify-between gap-2">
                 <span class="text-slate-500 font-medium">Thời gian:</span>
@@ -2381,12 +2362,7 @@ export function TapeChartView({
       const isRoomBlockItem = normalizedKind === "ROOM_BLOCK";
 
       const guestName = isRoomBlockItem
-        ? raw.guestName ||
-          (raw.blockKind === "MAINTENANCE" || raw.status === "MAINTENANCE"
-            ? "Bảo trì"
-            : raw.blockKind === "OUT_OF_SERVICE"
-              ? "Ngừng phục vụ"
-              : "Khóa phòng")
+        ? raw.guestName || "Khóa phòng"
         : raw.guestName || raw.guestDisplayName || "Khách lưu trú";
 
       const channel =
@@ -3620,7 +3596,7 @@ export function TapeChartView({
       targetRoom.status === "OUT_OF_SERVICE";
     if (isTargetLocked) {
       void showErrorAlert(
-        "Phòng đang bị khóa / bảo trì",
+        "Phòng đang bị khóa",
         `Phòng ${targetRoom.roomNumber} chưa thể nhận khách.`,
       );
       return;
@@ -3646,8 +3622,8 @@ export function TapeChartView({
     if (conflictBlock) {
       if (conflictBlock.kind === "ROOM_BLOCK") {
         void showErrorAlert(
-          "Phòng đang có lịch khóa / bảo trì",
-          `Phòng ${targetRoom.roomNumber} có lịch khóa/bảo trì từ ${conflictBlock.startDate} đến ${conflictBlock.endDate}.`,
+          "Phòng đang có lịch khóa",
+          `Phòng ${targetRoom.roomNumber} có lịch khóa từ ${conflictBlock.startDate} đến ${conflictBlock.endDate}.`,
         );
         return;
       }
@@ -5030,9 +5006,9 @@ export function TapeChartView({
               <span className="size-2 rounded-full bg-rose-500 ring-2 ring-rose-200" />
               <span>Quá hạn</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title="Phòng tạm ngưng đón khách hoặc đang bảo trì">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title="Phòng đang bị khóa, tạm ngưng đón khách">
               <span className="size-2 rounded-full bg-slate-400 ring-2 ring-slate-200" />
-              <span>Khóa / Bảo trì</span>
+              <span>Đã khóa</span>
             </span>
           </div>
 
@@ -5814,7 +5790,7 @@ export function TapeChartView({
                   </div>
                   <div className="flex items-center gap-2 p-1.5 rounded bg-slate-100 text-slate-800 font-bold border border-slate-300">
                     <span className="size-2 rounded-full bg-slate-500" />
-                    <span>Khóa / Bảo trì</span>
+                    <span>Đã khóa</span>
                   </div>
                 </div>
               </div>

@@ -1818,12 +1818,36 @@ export class ReservationsRepository {
         throw new ConflictException("ROOM_CHECK_IN_CONFLICT");
       }
 
+      const overriddenCheckInRate =
+        input.dto?.nightlyRateSnapshot !== undefined && input.dto?.nightlyRateSnapshot !== null
+          ? new Prisma.Decimal(input.dto.nightlyRateSnapshot)
+          : null;
+
+      if (
+        overriddenCheckInRate !== null &&
+        typeof tx.reservationChargeLine?.updateMany === "function"
+      ) {
+        await tx.reservationChargeLine.updateMany({
+          where: {
+            hotelId: input.hotelId,
+            reservationId: reservation.id,
+            lineType: "ROOM_NIGHT",
+          },
+          data: {
+            unitPriceSnapshot: overriddenCheckInRate,
+            totalSnapshot: overriddenCheckInRate,
+          },
+        });
+      }
+
       const stayRate =
-        reservation.nightlyRateSnapshot !== null && reservation.nightlyRateSnapshot !== undefined
-          ? reservation.nightlyRateSnapshot
-          : room.price !== null && room.price !== undefined
-            ? room.price
-            : null;
+        overriddenCheckInRate !== null
+          ? overriddenCheckInRate
+          : reservation.nightlyRateSnapshot !== null && reservation.nightlyRateSnapshot !== undefined
+            ? reservation.nightlyRateSnapshot
+            : room.price !== null && room.price !== undefined
+              ? room.price
+              : null;
 
       const primaryName =
         input.dto?.guestDisplayName?.trim() || reservation.guestDisplayName.trim();

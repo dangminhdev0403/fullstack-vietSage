@@ -744,6 +744,12 @@ export class HotelOpsService {
     stayId: string,
     accessToken?: string,
     accessTokenExpiresAt?: number | null,
+    body?: {
+      nextRoomStatus?: "PROCESSING" | "MAINTENANCE";
+      cleaningPriority?: "NORMAL" | "URGENT";
+      notes?: string;
+      effectiveCheckOutAt?: string;
+    },
   ): Promise<HotelStaySummary> {
     const payload = await this.httpClient.request<unknown>({
       method: "POST",
@@ -751,6 +757,7 @@ export class HotelOpsService {
         hotelId,
         `/stays/${encodeURIComponent(stayId)}/check-out`,
       ),
+      ...(body ? { body } : {}),
       accessToken,
       accessTokenExpiresAt,
     });
@@ -765,6 +772,7 @@ export class HotelOpsService {
       plannedCheckOutAt?: string;
       guestDisplayName?: string;
       guestPhone?: string;
+      nightlyRateSnapshot?: number;
       expectedUpdatedAt?: string;
     },
     accessToken?: string,

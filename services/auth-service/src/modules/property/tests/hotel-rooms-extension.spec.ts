@@ -7,7 +7,7 @@ process.env.JWT_ACCESS_TTL ??= "15m";
 process.env.JWT_REFRESH_TTL ??= "30d";
 
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
-import { GuestStayStatus, RoomBlockKind } from "@prisma/client";
+import { FolioItemType, GuestStayStatus, Prisma, RoomBlockKind } from "@prisma/client";
 
 function fixture() {
   const departure = new Date("2099-11-07T05:00:00Z");
@@ -238,6 +238,134 @@ describe("stay extension transaction", () => {
         }),
       }),
     );
+    expect(tx.guestStay.update).not.toHaveBeenCalled();
+  });
+
+  it("updates hourly stay nightlyRateSnapshot and syncs posted ROOM_CHARGE folio item & folio totals", async () => {
+    const stay = {
+      id: "stay-hourly-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.ACTIVE,
+      billingMode: "HOURLY",
+      checkedOutAt: null,
+      plannedCheckInAt: new Date("2099-11-01T07:00:00Z"),
+      plannedCheckOutAt: new Date("2099-11-01T09:00:00Z"),
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const roomChargeItem = {
+      id: "fi-room-1",
+      itemType: FolioItemType.ROOM_CHARGE,
+      quantity: 1,
+      unitPriceSnapshot: new Prisma.Decimal(250000),
+      subtotalSnapshot: new Prisma.Decimal(250000),
+      taxAmountSnapshot: new Prisma.Decimal(0),
+      discountAmountSnapshot: new Prisma.Decimal(0),
+      totalSnapshot: new Prisma.Decimal(250000),
+      billingSourceSnapshot: { billingMode: "HOURLY", nightlyRate: "250000", nights: 1 },
+    };
+    const serviceItem = {
+      id: "fi-svc-1",
+      itemType: FolioItemType.SERVICE,
+      quantity: 1,
+      unitPriceSnapshot: new Prisma.Decimal(50000),
+      subtotalSnapshot: new Prisma.Decimal(50000),
+      taxAmountSnapshot: new Prisma.Decimal(0),
+      discountAmountSnapshot: new Prisma.Decimal(0),
+      totalSnapshot: new Prisma.Decimal(50000),
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-hourly-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue(stay),
+        update: jest.fn().mockResolvedValue({ ...stay, nightlyRateSnapshot: new Prisma.Decimal(300000), occupants: [] }),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      folio: {
+        findMany: jest.fn().mockResolvedValue([{ id: "folio-1", currency: "VND" }]),
+        update: jest.fn().mockResolvedValue({ id: "folio-1" }),
+      },
+      folioItem: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([roomChargeItem, serviceItem])
+          .mockResolvedValueOnce([
+            {
+              ...roomChargeItem,
+              unitPriceSnapshot: new Prisma.Decimal(300000),
+              subtotalSnapshot: new Prisma.Decimal(300000),
+              totalSnapshot: new Prisma.Decimal(300000),
+            },
+            serviceItem,
+          ]),
+        update: jest.fn().mockResolvedValue({ id: "fi-room-1" }),
+      },
+      room: { update: jest.fn(), updateMany: jest.fn() },
+      domainEvent: { create: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await repository.updateStay("hotel", "stay-hourly-1", { nightlyRateSnapshot: 300000 });
+
+    expect(tx.guestStay.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ nightlyRateSnapshot: new Prisma.Decimal(300000) }),
+      }),
+    );
+    expect(tx.folioItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "fi-room-1" },
+        data: expect.objectContaining({
+          quantity: 1,
+          unitPriceSnapshot: new Prisma.Decimal(300000),
+          subtotalSnapshot: new Prisma.Decimal(300000),
+          totalSnapshot: new Prisma.Decimal(300000),
+        }),
+      }),
+    );
+    expect(tx.folio.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "folio-1" },
+        data: expect.objectContaining({
+          subtotalAmount: new Prisma.Decimal(350000),
+          totalAmount: new Prisma.Decimal(350000),
+        }),
+      }),
+    );
+    // Default room price must never be modified
+    expect(tx.room.update).not.toHaveBeenCalled();
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects updating nightlyRateSnapshot on a checked-out stay", async () => {
+    const stay = {
+      id: "stay-closed-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      status: GuestStayStatus.CHECKED_OUT,
+      checkedOutAt: new Date("2026-01-01T12:00:00Z"),
+      plannedCheckInAt: new Date("2026-01-01T07:00:00Z"),
+      plannedCheckOutAt: new Date("2026-01-02T05:00:00Z"),
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-closed-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue(stay),
+        update: jest.fn(),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-closed-1", { nightlyRateSnapshot: 500000 }),
+    ).rejects.toThrow("Không thể đổi giá lượt lưu trú đã kết thúc");
     expect(tx.guestStay.update).not.toHaveBeenCalled();
   });
 });

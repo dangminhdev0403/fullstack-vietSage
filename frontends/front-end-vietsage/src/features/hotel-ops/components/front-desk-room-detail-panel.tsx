@@ -5,8 +5,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { showSuccessAlert } from "@/libs/swal";
+import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
+import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
+import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { roomPlanResource } from "@/features/hotel-ops/resources/room-plan-resource";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
@@ -270,10 +272,10 @@ export function resolveRoomStatusModel(
       textColor: "text-amber-700",
     },
     maintenance: {
-      label: "BẢO TRÌ",
-      icon: "build",
-      badgeClass: "bg-rose-50 text-rose-800 border-rose-300",
-      textColor: "text-rose-800",
+      label: "ĐÃ KHÓA",
+      icon: "lock",
+      badgeClass: "bg-slate-100 text-slate-800 border-slate-300",
+      textColor: "text-slate-800",
     },
     blocked: {
       label: "ĐÃ KHÓA",
@@ -579,11 +581,6 @@ export function FrontDeskRoomDetailPanel({
 
   const roomPriceFallback =
     room?.price ?? room?.basePrice ?? room?.roomType?.basePrice;
-  const effectiveNightlyRate =
-    reservation?.nightlyRateSnapshot ??
-    (reservation && "rate" in reservation ? reservation.rate : null) ??
-    roomPriceFallback ??
-    null;
 
   // Determine mode
   const effectiveStatus = (
@@ -605,6 +602,91 @@ export function FrontDeskRoomDetailPanel({
     (Boolean(stay) && effectiveStatus !== "RESERVED");
 
   const isReservedMode = !isOccupiedMode && (effectiveStatus === "RESERVED" || Boolean(reservation));
+
+  const effectiveNightlyRate =
+    (isOccupiedMode ? stay?.nightlyRateSnapshot : null) ??
+    reservation?.nightlyRateSnapshot ??
+    (reservation && "rate" in reservation ? reservation.rate : null) ??
+    stay?.nightlyRateSnapshot ??
+    roomPriceFallback ??
+    null;
+
+  const [isEditingStayRate, setIsEditingStayRate] = useState(false);
+  const [stayRateInput, setStayRateInput] = useState("");
+  const [isSavingStayRate, setIsSavingStayRate] = useState(false);
+  const [savedStayRateOverride, setSavedStayRateOverride] = useState<number | null>(null);
+
+  useEffect(() => {
+    setIsEditingStayRate(false);
+    setStayRateInput("");
+    setSavedStayRateOverride(null);
+  }, [isOpen, room?.id, stay?.id]);
+
+  const canEditStayRate = Boolean(
+    isOccupiedMode && stay && canManageStays && !isHousekeeping && !stay.checkedOutAt,
+  );
+  const displayedNightlyRate =
+    savedStayRateOverride ?? effectiveNightlyRate ?? stay?.nightlyRateSnapshot ?? room?.price ?? null;
+
+  function formatRateDigits(raw: string): string {
+    const digits = raw.replace(/\D/g, "");
+    if (!digits) return "";
+    const num = Number.parseInt(digits, 10);
+    if (!Number.isFinite(num)) return "";
+    return new Intl.NumberFormat("vi-VN").format(num);
+  }
+
+  function handleStartEditStayRate() {
+    if (!canEditStayRate) return;
+    const currentNum =
+      displayedNightlyRate != null && Number.isFinite(Number(displayedNightlyRate))
+        ? Math.round(Number(displayedNightlyRate))
+        : null;
+    setStayRateInput(currentNum !== null ? formatRateDigits(String(currentNum)) : "");
+    setIsEditingStayRate(true);
+  }
+
+  async function handleSaveStayRate() {
+    if (!stay || !canEditStayRate || isSavingStayRate) return;
+    const digits = stayRateInput.replace(/\D/g, "");
+    if (!digits) {
+      await showErrorAlert("Thiếu đơn giá phòng", "Vui lòng nhập đơn giá hợp lệ cho lượt lưu trú này.");
+      return;
+    }
+    const parsedRate = Number.parseInt(digits, 10);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 9_999_999_999.99) {
+      await showErrorAlert(
+        "Đơn giá không hợp lệ",
+        "Đơn giá phải từ 0 đến 9.999.999.999 ₫.",
+      );
+      return;
+    }
+
+    setIsSavingStayRate(true);
+    try {
+      await staffRoomsRepository.updateStay(hotelId, stay.id, {
+        nightlyRateSnapshot: parsedRate,
+        ...(stay.updatedAt ? { expectedUpdatedAt: stay.updatedAt } : {}),
+      });
+      setSavedStayRateOverride(parsedRate);
+      setIsEditingStayRate(false);
+      await invalidateHotelRealtimeQueries(queryClient, hotelId);
+      if (canViewBilling && stayId) {
+        void refetchFolio();
+      }
+      await showSuccessAlert(
+        "Đã cập nhật đơn giá phòng",
+        `Đơn giá cho lượt lưu trú hiện tại đã đổi thành ${formatVnd(parsedRate)} (không thay đổi giá mặc định của phòng).`,
+      );
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể cập nhật đơn giá phòng",
+        formatFriendlyHotelOpsError(error),
+      );
+    } finally {
+      setIsSavingStayRate(false);
+    }
+  }
 
   const activeReservationCode = isOccupiedMode
     ? stay?.reservationCode
@@ -863,19 +945,12 @@ export function FrontDeskRoomDetailPanel({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="flex items-start gap-3 min-w-0 flex-1">
                   <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700 border border-slate-300">
-                    <VsIcon
-                      name={room.projectedBlock.kind === "MAINTENANCE" ? "build" : "lock"}
-                      className="text-xl"
-                    />
+                    <VsIcon name="lock" className="text-xl" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-sm font-black text-slate-900 text-balance">
-                        {room.projectedBlock.kind === "MAINTENANCE"
-                          ? "Bảo trì theo lịch"
-                          : room.projectedBlock.kind === "OUT_OF_SERVICE"
-                            ? "Ngừng phục vụ theo lịch"
-                            : "Khóa theo lịch"}
+                        Khóa theo lịch
                       </h3>
                       <span className="inline-flex items-center rounded-md bg-white border border-slate-300 px-2 py-0.5 text-xs font-bold text-slate-800 whitespace-nowrap tabular-nums">
                         {formatDateTime(room.projectedBlock.startAt)} →{" "}
@@ -993,10 +1068,74 @@ export function FrontDeskRoomDetailPanel({
                 </span>
               </div>
               <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
-                <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Đơn giá / đêm</span>
-                <span className="block font-bold text-slate-900 text-sm truncate tabular-nums mt-0.5">
-                  {formatVnd(effectiveNightlyRate ?? stay?.nightlyRateSnapshot ?? room.price)}
-                </span>
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">
+                    {stay?.billingMode === "HOURLY" ? "Giá theo giờ" : "Đơn giá / đêm"}
+                  </span>
+                  {canEditStayRate && !isEditingStayRate && (
+                    <button
+                      type="button"
+                      onClick={handleStartEditStayRate}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-bold text-blue-700 hover:bg-blue-50 transition cursor-pointer whitespace-nowrap"
+                      title="Đổi đơn giá cho riêng lượt lưu trú này (không đổi giá mặc định của phòng)"
+                    >
+                      <VsIcon name="edit" className="text-xs shrink-0" />
+                      <span>Sửa</span>
+                    </button>
+                  )}
+                </div>
+                {isEditingStayRate ? (
+                  <div className="mt-1 space-y-1.5">
+                    <div className="flex items-center gap-1 rounded-lg border border-blue-300 bg-blue-50/40 px-2 py-1">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Đơn giá phòng cho lượt lưu trú hiện tại"
+                        value={stayRateInput}
+                        disabled={isSavingStayRate}
+                        onChange={(e) => setStayRateInput(formatRateDigits(e.target.value))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void handleSaveStayRate();
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setIsEditingStayRate(false);
+                          }
+                        }}
+                        className="w-full min-w-0 bg-transparent text-sm font-bold text-slate-900 tabular-nums outline-none"
+                        autoFocus
+                      />
+                      <span className="text-xs font-bold text-slate-600 shrink-0">₫</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs text-slate-500 truncate">Chỉ đổi lượt ở này</span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSavingStayRate}
+                          onClick={() => void handleSaveStayRate()}
+                          className="rounded-md bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-2 py-0.5 text-xs font-bold text-white transition cursor-pointer whitespace-nowrap"
+                        >
+                          {isSavingStayRate ? "Lưu..." : "Lưu"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingStayRate}
+                          onClick={() => setIsEditingStayRate(false)}
+                          className="rounded-md border border-slate-200 bg-white hover:bg-slate-50 px-2 py-0.5 text-xs font-bold text-slate-700 transition cursor-pointer whitespace-nowrap"
+                        >
+                          Hủy
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <span className="block font-bold text-slate-900 text-sm truncate tabular-nums mt-0.5">
+                    {formatVnd(displayedNightlyRate)}
+                  </span>
+                )}
               </div>
               <div className="min-w-0 rounded-lg bg-white px-3 py-2 border border-slate-200/80 shadow-2xs">
                 <span className="text-slate-500 block font-medium text-xs whitespace-nowrap">Tầng / Vị trí</span>
@@ -1726,10 +1865,10 @@ export function FrontDeskRoomDetailPanel({
                     type="button"
                     onClick={() => onCreateRoomBlock(room)}
                     className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-4 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
-                    title="Khóa hoặc bảo trì phòng theo khoảng ngày"
+                    title="Khóa phòng theo khoảng ngày"
                   >
                     <VsIcon name="lock" className="text-base text-slate-600 shrink-0" />
-                    <span>Khóa / Bảo trì theo ngày</span>
+                    <span>Khóa phòng theo ngày</span>
                   </button>
                 )}
                 {onOpenFutureReservation && (

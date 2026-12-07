@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import {
   DomainEventStatus,
+  FolioItemType,
   FolioStatus,
   GuestSessionStatus,
   GuestStayStatus,
@@ -2866,6 +2867,7 @@ export class HotelRoomsRepository {
       plannedCheckOutAt?: Date;
       guestDisplayName?: string;
       guestPhone?: string;
+      nightlyRateSnapshot?: number;
       expectedUpdatedAt?: Date;
     },
   ) {
@@ -2887,6 +2889,15 @@ export class HotelRoomsRepository {
         existingStay.updatedAt.getTime() !== input.expectedUpdatedAt.getTime()
       ) {
         throw new ConflictException("Dữ liệu lưu trú đã thay đổi, vui lòng làm mới");
+      }
+
+      if (
+        input.nightlyRateSnapshot !== undefined &&
+        (existingStay.checkedOutAt ||
+          existingStay.status === GuestStayStatus.CHECKED_OUT ||
+          existingStay.status === GuestStayStatus.CANCELLED)
+      ) {
+        throw new ConflictException("Không thể đổi giá lượt lưu trú đã kết thúc");
       }
 
       if (input.plannedCheckOutAt &&
@@ -3010,12 +3021,34 @@ export class HotelRoomsRepository {
         });
       }
 
+      if (
+        input.nightlyRateSnapshot !== undefined &&
+        existingStay.reservationId &&
+        typeof (tx as any).reservationChargeLine?.updateMany === "function"
+      ) {
+        const nextRateDecimal = new Prisma.Decimal(input.nightlyRateSnapshot);
+        await (tx as any).reservationChargeLine.updateMany({
+          where: {
+            hotelId,
+            reservationId: existingStay.reservationId,
+            lineType: "ROOM_NIGHT",
+          },
+          data: {
+            unitPriceSnapshot: nextRateDecimal,
+            totalSnapshot: nextRateDecimal,
+          },
+        });
+      }
+
       const updatedStay = await tx.guestStay.update({
         where: { id: stayId },
         data: {
           ...(input.plannedCheckOutAt ? { plannedCheckOutAt: input.plannedCheckOutAt } : {}),
           ...(input.guestDisplayName ? { guestDisplayName: input.guestDisplayName } : {}),
           ...(input.guestPhone !== undefined ? { guestPhone: input.guestPhone } : {}),
+          ...(input.nightlyRateSnapshot !== undefined
+            ? { nightlyRateSnapshot: new Prisma.Decimal(input.nightlyRateSnapshot) }
+            : {}),
         },
         include: {
           occupants: {
@@ -3025,6 +3058,110 @@ export class HotelRoomsRepository {
           },
         },
       });
+
+      // Keep any already-posted ROOM_CHARGE item on OPEN/CHECKOUT_PENDING folios in sync
+      // so billing, checkout settlement, revenue book, and reports reflect the new stay rate immediately.
+      if (
+        input.nightlyRateSnapshot !== undefined &&
+        typeof (tx as any).folio?.findMany === "function" &&
+        typeof (tx as any).folioItem?.findMany === "function" &&
+        typeof (tx as any).folioItem?.update === "function"
+      ) {
+        const openFolios = await (tx as any).folio.findMany({
+          where: {
+            hotelId,
+            stayId,
+            status: { in: [FolioStatus.OPEN, FolioStatus.CHECKOUT_PENDING] },
+          },
+          select: { id: true, currency: true },
+        });
+        const isHourlyStay = (existingStay as any).billingMode === "HOURLY";
+        for (const folio of openFolios) {
+          const isVnd = ((folio.currency ?? "VND") as string).toUpperCase() === "VND";
+          const rawUnitPrice = new Prisma.Decimal(input.nightlyRateSnapshot);
+          const nextUnitPrice = isVnd
+            ? rawUnitPrice.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+            : rawUnitPrice;
+
+          const activeItems = await (tx as any).folioItem.findMany({
+            where: { folioId: folio.id, voidedAt: null },
+          });
+          const roomChargeItems = activeItems.filter(
+            (it: any) => it.itemType === FolioItemType.ROOM_CHARGE || it.itemType === "ROOM_CHARGE",
+          );
+          if (roomChargeItems.length === 0) continue;
+
+          for (const rcItem of roomChargeItems) {
+            const quantity = isHourlyStay ? 1 : Math.max(1, Number(rcItem.quantity || 1));
+            const subtotal = nextUnitPrice.mul(quantity);
+            const prevSnapshot =
+              rcItem.billingSourceSnapshot && typeof rcItem.billingSourceSnapshot === "object"
+                ? rcItem.billingSourceSnapshot
+                : {};
+            await (tx as any).folioItem.update({
+              where: { id: rcItem.id },
+              data: {
+                quantity,
+                unitPriceSnapshot: nextUnitPrice,
+                subtotalSnapshot: subtotal,
+                taxAmountSnapshot: new Prisma.Decimal(0),
+                discountAmountSnapshot: new Prisma.Decimal(0),
+                totalSnapshot: subtotal,
+                billingSourceSnapshot: {
+                  ...prevSnapshot,
+                  billingMode: isHourlyStay ? "HOURLY" : "NIGHTLY",
+                  nightlyRate: nextUnitPrice.toString(),
+                  nights: quantity,
+                },
+              },
+            });
+          }
+
+          if (typeof (tx as any).folio?.update === "function") {
+            const refreshedItems = await (tx as any).folioItem.findMany({
+              where: { folioId: folio.id, voidedAt: null },
+            });
+            const totals = refreshedItems.reduce(
+              (acc: any, item: any) => {
+                const isDiscount =
+                  item.itemType === FolioItemType.DISCOUNT || item.itemType === "DISCOUNT";
+                if (isDiscount) {
+                  const rawDiscount = new Prisma.Decimal(
+                    item.discountAmountSnapshot ?? item.totalSnapshot ?? 0,
+                  ).abs();
+                  return {
+                    subtotalAmount: acc.subtotalAmount,
+                    taxAmount: acc.taxAmount,
+                    discountAmount: acc.discountAmount.add(rawDiscount),
+                    totalAmount: acc.totalAmount.sub(rawDiscount),
+                  };
+                }
+                return {
+                  subtotalAmount: acc.subtotalAmount.add(item.subtotalSnapshot ?? 0),
+                  taxAmount: acc.taxAmount.add(item.taxAmountSnapshot ?? 0),
+                  discountAmount: acc.discountAmount.add(item.discountAmountSnapshot ?? 0),
+                  totalAmount: acc.totalAmount.add(item.totalSnapshot ?? 0),
+                };
+              },
+              {
+                subtotalAmount: new Prisma.Decimal(0),
+                taxAmount: new Prisma.Decimal(0),
+                discountAmount: new Prisma.Decimal(0),
+                totalAmount: new Prisma.Decimal(0),
+              },
+            );
+            await (tx as any).folio.update({
+              where: { id: folio.id },
+              data: {
+                subtotalAmount: totals.subtotalAmount,
+                taxAmount: totals.taxAmount,
+                discountAmount: totals.discountAmount,
+                totalAmount: totals.totalAmount,
+              },
+            });
+          }
+        }
+      }
 
       if (
         input.plannedCheckOutAt &&
@@ -3061,8 +3198,10 @@ export class HotelRoomsRepository {
     nextRoomStatus: RoomStatus;
     cleaningPriority?: "NORMAL" | "URGENT";
     notes?: string;
+    checkedOutAt?: Date;
   }) {
     const now = new Date();
+    const effectiveCheckOutAt = input.checkedOutAt ?? now;
 
     const result = await this.prisma.$transaction(async (tx) => {
       let createdHousekeepingTask: any = null;
@@ -3075,7 +3214,7 @@ export class HotelRoomsRepository {
         },
         data: {
           status: GuestStayStatus.CHECKED_OUT,
-          checkedOutAt: now,
+          checkedOutAt: effectiveCheckOutAt,
           closedByUserId: input.actorUserId,
           accessCodeHash: null,
           accessCodeExpiresAt: null,
@@ -3207,7 +3346,8 @@ export class HotelRoomsRepository {
           version: 1,
           stayId: input.stayId,
           roomId: input.roomId,
-          checkedOutAt: now.toISOString(),
+          checkedOutAt: effectiveCheckOutAt.toISOString(),
+          recordedAt: now.toISOString(),
           actorUserId: input.actorUserId,
           closureReason: "CHECKOUT",
         },

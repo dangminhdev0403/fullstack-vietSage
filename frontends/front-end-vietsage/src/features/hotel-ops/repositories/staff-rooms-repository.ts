@@ -265,6 +265,11 @@ export const staffRoomsRepository = {
       amount: number;
       quantity?: number;
     }>,
+    checkoutTiming?: {
+      effectiveCheckOutAt?: string;
+      hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
+      forReceivable?: boolean;
+    },
   ) {
     const response = await requestInternalApiEnvelope<{ id: string; balanceAmount: number | string }>(
       `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/folios/${encodeURIComponent(folioId)}/invoice`,
@@ -274,6 +279,13 @@ export const staffRoomsRepository = {
           expectedBalanceAmount,
           ...(reconciliations && reconciliations.length > 0 ? { reconciliations } : {}),
           ...(adjustments && adjustments.length > 0 ? { adjustments } : {}),
+          ...(checkoutTiming?.effectiveCheckOutAt
+            ? { effectiveCheckOutAt: checkoutTiming.effectiveCheckOutAt }
+            : {}),
+          ...(checkoutTiming?.hourlyCheckoutMode
+            ? { hourlyCheckoutMode: checkoutTiming.hourlyCheckoutMode }
+            : {}),
+          ...(checkoutTiming?.forReceivable ? { forReceivable: true } : {}),
         },
       },
     );
@@ -358,6 +370,7 @@ export const staffRoomsRepository = {
       plannedCheckOutAt?: string;
       guestDisplayName?: string;
       guestPhone?: string;
+      nightlyRateSnapshot?: number;
       expectedUpdatedAt?: string | null;
     },
     signal?: AbortSignal,
@@ -1160,7 +1173,10 @@ export const staffRoomsRepository = {
   async checkOutStay(
     hotelId: string,
     stayId: string,
-    payload?: { nextRoomStatus?: "PROCESSING" | "MAINTENANCE" },
+    payload?: {
+      nextRoomStatus?: "PROCESSING" | "MAINTENANCE";
+      effectiveCheckOutAt?: string;
+    },
     signal?: AbortSignal,
   ): Promise<unknown> {
     const response = await requestInternalApiEnvelope(

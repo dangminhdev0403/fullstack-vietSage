@@ -200,7 +200,6 @@ const statusFilters: Array<{ value: RoomStatusFilter; label: string }> = [
   { value: "occupied", label: "Đang có khách" },
   { value: "overdue", label: "Quá hạn trả" },
   { value: "processing", label: "Chờ dọn" },
-  { value: "maintenance", label: "Bảo trì" },
   { value: "blocked", label: "Đã khóa" },
 ];
 
@@ -390,8 +389,7 @@ function roomStatusLabel(status: RoomStatusFilter): string {
   if (status === "reserved") return "ĐÃ ĐẶT TRƯỚC";
   if (status === "occupied") return "ĐANG Ở";
   if (status === "processing") return "CHỜ DỌN";
-  if (status === "maintenance") return "BẢO TRÌ";
-  if (status === "blocked") return "ĐÃ KHÓA";
+  if (status === "maintenance" || status === "blocked") return "ĐÃ KHÓA";
   return "TẤT CẢ";
 }
 
@@ -406,9 +404,7 @@ function roomStatusBadgeClass(status: RoomStatusFilter): string {
     return `${base} bg-sky-700 text-white border-sky-800`;
   if (status === "processing")
     return `${base} bg-yellow-700 text-white border-yellow-800`;
-  if (status === "maintenance")
-    return `${base} bg-stone-700 text-white border-stone-800`;
-  if (status === "blocked")
+  if (status === "maintenance" || status === "blocked")
     return `${base} bg-slate-700 text-white border-slate-800`;
   return `${base} bg-emerald-700 text-white border-emerald-800`;
 }
@@ -422,9 +418,7 @@ function roomCardClass(status: RoomStatusFilter): string {
     return "border-2 border-sky-400 hover:border-sky-500 bg-gradient-to-b from-sky-100/90 via-sky-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-sky-500/15 transition-all cursor-pointer";
   if (status === "processing")
     return "border-2 border-yellow-500 hover:border-yellow-600 bg-gradient-to-b from-yellow-100/90 via-yellow-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-yellow-500/15 transition-all cursor-pointer";
-  if (status === "maintenance")
-    return "border-2 border-stone-400 hover:border-stone-500 bg-gradient-to-b from-stone-200/80 via-stone-100/60 to-white text-slate-950 shadow-xs hover:shadow-md transition-all cursor-pointer";
-  if (status === "blocked")
+  if (status === "maintenance" || status === "blocked")
     return "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md transition-all cursor-pointer";
   return "border-2 border-emerald-400 hover:border-emerald-500 bg-gradient-to-b from-emerald-100/90 via-emerald-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
 }
@@ -435,8 +429,7 @@ function renderRoomAmbientGlow(status: RoomStatusFilter) {
   else if (status === "reserved") barClass = "bg-violet-600";
   else if (status === "occupied") barClass = "bg-sky-600";
   else if (status === "processing") barClass = "bg-yellow-500";
-  else if (status === "maintenance") barClass = "bg-stone-600";
-  else if (status === "blocked") barClass = "bg-slate-600";
+  else if (status === "maintenance" || status === "blocked") barClass = "bg-slate-600";
 
   return (
     <div
@@ -1418,7 +1411,7 @@ export function StaffRoomsClient({
       if (isPermanentlyUnavailable) {
         void showWarningAlert(
           "Phòng đang tạm ngừng hoạt động",
-          `P.${getRoomNumber(room)} đang ${physicalStatus === "blocked" ? "khóa" : "bảo trì"}. Vui lòng chọn phòng khác.`,
+          `P.${getRoomNumber(room)} đang bị khóa. Vui lòng chọn phòng khác.`,
         );
         return;
       }
@@ -2319,7 +2312,10 @@ export function StaffRoomsClient({
               options.plannedCheckOutAt ||
               parseHotelDatetimeToIso(localDateTime(1, 12)) ||
               localDateTime(1, 12),
-            rate: null,
+            rate:
+              options.room.price != null && Number.isFinite(Number(options.room.price))
+                ? Number(options.room.price)
+                : null,
             status: "CONFIRMED",
             stayId: null,
             updatedAt: options.updatedAt ?? null,
@@ -2737,10 +2733,10 @@ export function StaffRoomsClient({
         statusTooltip = "Phòng đang quá hạn trả chưa check-out";
       } else if (isUnavailable) {
         statusKey = "maintenance";
-        statusLabel = physicalStatus === "blocked" ? "Đã khóa" : "Bảo trì";
+        statusLabel = "Đã khóa";
         statusBadgeClass = "bg-slate-200 text-slate-700 border-slate-300";
         statusCardClass = "border-slate-200 bg-slate-100/70 opacity-60";
-        statusTooltip = "Phòng tạm ngưng đón khách hoặc đang bảo trì";
+        statusTooltip = "Phòng đang bị khóa, tạm ngưng đón khách";
       } else if (isConflicting) {
         // Kiểm tra xem phòng vướng do Đang ở (Stay), Chờ dọn (Processing), hay Đặt trước (Reservation)
         const intersectingStayBlock = bulkPlanData?.blocks?.find(
@@ -4992,7 +4988,8 @@ export function StaffRoomsClient({
   }
 
   async function toggleRoomBlocked(room: HotelRoomSummary) {
-    const isBlocked = getRoomStatus(room) === "blocked";
+    const roomStatus = getRoomStatus(room);
+    const isBlocked = roomStatus === "blocked" || roomStatus === "maintenance";
     const confirmation = await showConfirmDialog({
       icon: isBlocked ? "question" : "warning",
       title: isBlocked
@@ -5038,19 +5035,12 @@ export function StaffRoomsClient({
       endDate: string;
       reason: string;
     }>({
-      title: `Khóa / Bảo trì theo ngày · P.${roomNum}`,
+      title: `Khóa phòng theo ngày · P.${roomNum}`,
       html: `
         <div class="space-y-3 text-left text-sm text-slate-700">
           <p class="text-xs text-slate-500 text-pretty">
             Phòng sẽ tạm ngừng bán trong khoảng ngày đã chọn mà không ảnh hưởng đến trạng thái các ngày khác.
           </p>
-          <div>
-            <label for="swal-block-kind" class="block text-xs font-bold text-slate-700 mb-1">Loại lịch khóa</label>
-            <select id="swal-block-kind" class="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-slate-500 focus:outline-none">
-              <option value="BLOCKED">Khóa phòng (Tạm ngừng bán)</option>
-              <option value="MAINTENANCE">Bảo trì kỹ thuật</option>
-            </select>
-          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label for="swal-block-start" class="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
@@ -5063,7 +5053,7 @@ export function StaffRoomsClient({
           </div>
           <div>
             <label for="swal-block-reason" class="block text-xs font-bold text-slate-700 mb-1">Lý do (tùy chọn)</label>
-            <input id="swal-block-reason" type="text" maxlength="200" placeholder="VD: Bảo trì điều hòa, sơn sửa phòng" class="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none" />
+            <input id="swal-block-reason" type="text" maxlength="200" placeholder="VD: Bảo trì điều hòa, sơn sửa phòng, giữ phòng nội bộ" class="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-500 focus:outline-none" />
           </div>
         </div>
       `,
@@ -5085,12 +5075,11 @@ export function StaffRoomsClient({
         });
       },
       preConfirm: () => {
-        const kindEl = document.getElementById("swal-block-kind") as HTMLSelectElement | null;
         const startEl = document.getElementById("swal-block-start") as HTMLInputElement | null;
         const endEl = document.getElementById("swal-block-end") as HTMLInputElement | null;
         const reasonEl = document.getElementById("swal-block-reason") as HTMLInputElement | null;
 
-        const kind = (kindEl?.value || "BLOCKED") as RoomBlockKind;
+        const kind: RoomBlockKind = "BLOCKED";
         const startDate = startEl?.value?.trim() || "";
         const endDate = endEl?.value?.trim() || "";
         const reason = reasonEl?.value?.trim() || "";
@@ -5124,7 +5113,7 @@ export function StaffRoomsClient({
       });
       await showSuccessAlert(
         "Đã tạo lịch khóa phòng",
-        `Phòng ${roomNum} đã được ${kind === "MAINTENANCE" ? "lên lịch bảo trì" : "khóa"} từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
+        `Phòng ${roomNum} đã được khóa từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -5144,15 +5133,7 @@ export function StaffRoomsClient({
     const roomNum = getRoomNumber(room);
     const startLabel = formatBlockFullDate(block.startDate || block.startAt);
     const endLabel = formatBlockFullDate(block.endDate || block.endAt);
-    const kindLabel =
-      block.kind === "MAINTENANCE"
-        ? "Bảo trì kỹ thuật"
-        : block.kind === "OUT_OF_SERVICE"
-          ? "Ngừng phục vụ"
-          : "Khóa phòng";
-
     const details: Array<{ label: string; value: string }> = [
-      { label: "Loại lịch", value: kindLabel },
       { label: "Khoảng ngày", value: `${startLabel} → ${endLabel}` },
     ];
     if (block.reason?.trim()) {
@@ -5246,14 +5227,11 @@ export function StaffRoomsClient({
           `
               : ""
           }
-          <button id="swal-btn-maintenance" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #cbd5e1;color:#1e293b;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
-            Chuyển sang bảo trì
-          </button>
           ${
             canManageRooms
               ? `
           <button id="swal-btn-blocked" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #fecaca;color:#b91c1c;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
-            Khóa phòng tạm thời
+            Khóa phòng
           </button>
           `
               : ""
@@ -5268,7 +5246,6 @@ export function StaffRoomsClient({
         const btnReadyCheckIn = document.getElementById(
           "swal-btn-ready-checkin",
         );
-        const btnMaintenance = document.getElementById("swal-btn-maintenance");
         const btnBlocked = document.getElementById("swal-btn-blocked");
 
         btnAvailable?.addEventListener("click", () => {
@@ -5293,10 +5270,6 @@ export function StaffRoomsClient({
             );
           }
         });
-        btnMaintenance?.addEventListener("click", () => {
-          SwalVietSage.close();
-          void updateRoomStatus(room, "MAINTENANCE");
-        });
         btnBlocked?.addEventListener("click", () => {
           SwalVietSage.close();
           void toggleRoomBlocked(room);
@@ -5314,9 +5287,6 @@ export function StaffRoomsClient({
           <button id="swal-btn-available" style="padding:10px 16px;border-radius:10px;background:#059669;color:#ffffff;font-weight:600;font-size:13px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background 0.15s ease;">
             Mở khóa phòng
           </button>
-          <button id="swal-btn-maintenance" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #cbd5e1;color:#1e293b;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
-            Chuyển sang bảo trì
-          </button>
           <button id="swal-btn-processing" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #cbd5e1;color:#1e293b;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
             Chuyển sang chờ dọn dẹp
           </button>
@@ -5327,16 +5297,11 @@ export function StaffRoomsClient({
       cancelButtonText: "Đóng",
       didOpen: () => {
         const btnAvailable = document.getElementById("swal-btn-available");
-        const btnMaintenance = document.getElementById("swal-btn-maintenance");
         const btnProcessing = document.getElementById("swal-btn-processing");
 
         btnAvailable?.addEventListener("click", () => {
           SwalVietSage.close();
           void updateRoomStatus(room, "AVAILABLE");
-        });
-        btnMaintenance?.addEventListener("click", () => {
-          SwalVietSage.close();
-          void updateRoomStatus(room, "MAINTENANCE");
         });
         btnProcessing?.addEventListener("click", () => {
           SwalVietSage.close();
@@ -5347,50 +5312,7 @@ export function StaffRoomsClient({
   }
 
   async function handleMaintenanceRoomClick(room: HotelRoomSummary) {
-    const roomNum = getRoomNumber(room);
-    await SwalVietSage.fire({
-      title: `P.${roomNum} · Bảo trì`,
-      html: `
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <button id="swal-btn-available" style="padding:10px 16px;border-radius:10px;background:#059669;color:#ffffff;font-weight:600;font-size:13px;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background 0.15s ease;">
-            Hoàn tất bảo trì
-          </button>
-          ${
-            canManageRooms
-              ? `
-          <button id="swal-btn-blocked" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #fecaca;color:#b91c1c;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
-            Khóa phòng tạm thời
-          </button>
-          `
-              : ""
-          }
-          <button id="swal-btn-processing" style="padding:10px 16px;border-radius:10px;background:#ffffff;border:1px solid #cbd5e1;color:#1e293b;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all 0.15s ease;">
-            Chuyển sang chờ dọn dẹp
-          </button>
-        </div>
-      `,
-      showConfirmButton: false,
-      showCancelButton: true,
-      cancelButtonText: "Đóng",
-      didOpen: () => {
-        const btnAvailable = document.getElementById("swal-btn-available");
-        const btnBlocked = document.getElementById("swal-btn-blocked");
-        const btnProcessing = document.getElementById("swal-btn-processing");
-
-        btnAvailable?.addEventListener("click", () => {
-          SwalVietSage.close();
-          void updateRoomStatus(room, "AVAILABLE");
-        });
-        btnBlocked?.addEventListener("click", () => {
-          SwalVietSage.close();
-          void updateRoomStatus(room, "BLOCKED");
-        });
-        btnProcessing?.addEventListener("click", () => {
-          SwalVietSage.close();
-          void updateRoomStatus(room, "PROCESSING");
-        });
-      },
-    });
+    await handleBlockedRoomClick(room);
   }
 
   async function handleExtendStayConflictAction(
@@ -6043,33 +5965,6 @@ export function StaffRoomsClient({
               </button>
             )}
 
-            {/* Maintenance Action */}
-            {status === "maintenance" ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void updateRoomStatus(room, "AVAILABLE");
-                }}
-                className="flex w-full items-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 py-2.5 px-3 text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98] cursor-pointer text-left"
-              >
-                <VsIcon name="build" className="text-base shrink-0" />
-                <span>Xong bảo trì → Chuyển TRỐNG</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void updateRoomStatus(room, "MAINTENANCE");
-                }}
-                className="flex w-full items-center gap-2 rounded-xl bg-primary hover:bg-primary-container py-2.5 px-3 text-xs font-extrabold text-on-primary shadow-xs transition active:scale-[0.98] cursor-pointer text-left"
-              >
-                <VsIcon name="build" className="text-base shrink-0" />
-                <span>Đánh dấu BẢO TRÌ</span>
-              </button>
-            )}
-
             {/* Lock / Unlock Action */}
             {canManageRooms ? (
               <button
@@ -6079,17 +5974,21 @@ export function StaffRoomsClient({
                   void toggleRoomBlocked(room);
                 }}
                 className={`flex w-full items-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold shadow-xs transition active:scale-[0.98] cursor-pointer text-left ${
-                  status === "blocked"
+                  status === "blocked" || status === "maintenance"
                     ? "bg-emerald-700 hover:bg-emerald-800 text-white"
                     : "bg-rose-700 hover:bg-rose-800 text-white"
                 }`}
               >
                 <VsIcon
-                  name={status === "blocked" ? "lock_open" : "block"}
+                  name={
+                    status === "blocked" || status === "maintenance"
+                      ? "lock_open"
+                      : "block"
+                  }
                   className="text-base shrink-0"
                 />
                 <span>
-                  {status === "blocked"
+                  {status === "blocked" || status === "maintenance"
                     ? "Mở khóa → Chuyển TRỐNG"
                     : "Khóa phòng"}
                 </span>
@@ -6108,9 +6007,7 @@ export function StaffRoomsClient({
           className={`flex w-full min-h-[44px] items-center justify-between gap-1.5 rounded-xl py-2.5 px-3.5 text-xs sm:text-sm font-extrabold shadow-sm transition active:scale-[0.98] cursor-pointer text-white ${
             status === "processing"
               ? "bg-amber-700 hover:bg-amber-800"
-              : status === "maintenance"
-                ? "bg-rose-700 hover:bg-rose-800"
-                : "bg-slate-600 hover:bg-slate-700"
+              : "bg-slate-600 hover:bg-slate-700"
           }`}
         >
           <span className="flex items-center gap-2">
@@ -6438,15 +6335,10 @@ export function StaffRoomsClient({
                   />
                   <span>Chờ dọn buồng</span>
                 </div>
-              ) : stateCategory === "blocked" ? (
+              ) : stateCategory === "blocked" || stateCategory === "maintenance" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-700 text-white border border-slate-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon name="lock" className="text-xs text-slate-200 shrink-0" />
                   <span>Đã khóa phòng</span>
-                </div>
-              ) : stateCategory === "maintenance" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-stone-700 text-white border border-stone-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <VsIcon name="build" className="text-xs text-stone-200 shrink-0" />
-                  <span>Đang bảo trì</span>
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 text-white border border-emerald-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
@@ -6704,20 +6596,13 @@ export function StaffRoomsClient({
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-3 rounded-xl bg-slate-100/80 border border-slate-200/90 p-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-slate-200/80 text-slate-600">
-                  <VsIcon
-                    name={stateCategory === "blocked" ? "lock" : "build"}
-                    className="text-xl"
-                  />
+                  <VsIcon name="lock" className="text-xl" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-sm text-slate-900 truncate">
                     {room.projectedBlock
-                      ? stateCategory === "maintenance"
-                        ? "Bảo trì theo lịch"
-                        : "Khóa phòng theo lịch"
-                      : stateCategory === "blocked"
-                        ? "Đã khóa phòng"
-                        : "Đang bảo trì"}
+                      ? "Khóa phòng theo lịch"
+                      : "Đã khóa phòng"}
                   </p>
                   {room.projectedBlock ? (
                     <>
@@ -6806,7 +6691,7 @@ export function StaffRoomsClient({
                       e.stopPropagation();
                       void handleCreateScheduledRoomBlock(room);
                     }}
-                    title="Khóa hoặc bảo trì phòng theo khoảng ngày"
+                    title="Khóa phòng theo khoảng ngày"
                     className="flex shrink-0 h-10 items-center justify-center gap-1 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
                   >
                     <VsIcon name="lock" className="text-sm shrink-0 text-slate-600" />
@@ -7175,9 +7060,9 @@ export function StaffRoomsClient({
             : undefined,
       ],
       maintenance: [
-        "Bảo trì",
-        "border-stone-400 bg-stone-200/85 text-stone-900 hover:border-stone-500 hover:bg-stone-200",
-        "bg-stone-700 text-white border-stone-800",
+        "Đã khóa",
+        "border-slate-400 bg-slate-200/85 text-slate-900 hover:border-slate-500 hover:bg-slate-200",
+        "bg-slate-700 text-white border-slate-800",
         room.projectedReservation
           ? `Trùng lịch: ${cleanGuestDisplayName(room.projectedReservation.guestDisplayName) || "Khách đặt trước"}`
           : room.projectedBlock
@@ -7396,10 +7281,10 @@ export function StaffRoomsClient({
                   <VsIcon name="warning" className="text-sm text-rose-600" />
                   <span>Quá hạn trả phòng</span>
                 </span>
-              ) : isMaintenance ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-100 text-red-900 border border-red-300 px-2.5 py-0.5 font-bold">
-                  <VsIcon name="build" className="text-sm text-red-700" />
-                  <span>Đang bảo trì kỹ thuật</span>
+              ) : isMaintenance || effectiveStatus === "blocked" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-200 text-slate-800 border border-slate-300 px-2.5 py-0.5 font-bold">
+                  <VsIcon name="lock" className="text-sm text-slate-700" />
+                  <span>Đã khóa phòng</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 font-bold">
@@ -7555,13 +7440,13 @@ export function StaffRoomsClient({
                 "border-amber-600 bg-amber-50 ring-2 ring-amber-500/20 shadow-xs",
             },
             {
-              key: "maintenance" as RoomStatusFilter,
-              label: "Bảo trì",
-              value: currentByStatus.maintenance,
-              tone: "text-red-700",
-              dotColor: "bg-red-500",
+              key: "blocked" as RoomStatusFilter,
+              label: "Đã khóa",
+              value: currentByStatus.maintenance + (roomsPage?.byStatus?.blocked ?? initialRoomsPage.byStatus?.blocked ?? 0),
+              tone: "text-slate-700",
+              dotColor: "bg-slate-500",
               borderActive:
-                "border-red-600 bg-red-50 ring-2 ring-red-500/20 shadow-xs",
+                "border-slate-600 bg-slate-100 ring-2 ring-slate-500/20 shadow-xs",
             },
           ].map((item) => {
             const isActive = status === item.key;
@@ -8386,7 +8271,7 @@ export function StaffRoomsClient({
                           {maintenanceCount > 0 && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                               <span className="size-1.5 rounded-full bg-slate-400" />
-                              {maintenanceCount} khóa/bảo trì
+                              {maintenanceCount} đã khóa
                             </span>
                           )}
                         </div>
@@ -10495,9 +10380,9 @@ export function StaffRoomsClient({
                             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block ring-2 ring-rose-200" />
                             <span>Quá hạn / Xung đột</span>
                           </span>
-                          <span className="flex items-center gap-1" title="Phòng đang tạm khóa hoặc bảo trì">
+                          <span className="flex items-center gap-1" title="Phòng đang bị khóa, tạm ngưng đón khách">
                             <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block ring-2 ring-slate-200" />
-                            <span>Khóa / Bảo trì</span>
+                            <span>Đã khóa</span>
                           </span>
                         </div>
                       </div>
