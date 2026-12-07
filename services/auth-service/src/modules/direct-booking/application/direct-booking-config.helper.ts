@@ -87,13 +87,8 @@ export async function ensureDirectBookingConfig(txOrPrisma: PrismaExecutor, hote
       hotelId: hotel.id,
       isPublished: false,
       slug: candidateSlug,
-      displayName: hotel.name,
-      city: hotel.province ?? null,
-      address: hotel.area ?? null,
-      starRating: 4.0,
       autoAssignRoom: false,
       paymentMode: "PAY_AT_HOTEL",
-      maxRoomsPerBooking: 3,
     },
     update: {},
   });

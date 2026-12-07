@@ -21,18 +21,10 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       hotelId: "hotel-1",
       isPublished: true,
       slug: "grand-saigon",
-      displayName: "Grand Saigon",
-      city: "TP.HCM",
-      address: "Quận 1",
-      description: "Khách sạn trung tâm",
-      starRating: 4.5,
       thumbnailUrl: null,
       galleryImages: [],
-      hotlinePhone: "0901234567",
-      cancellationPolicy: "Hủy miễn phí trước 24h",
       autoAssignRoom: false,
       paymentMode: "PAY_AT_HOTEL",
-      maxRoomsPerBooking: 3,
       createdAt: new Date(),
       updatedAt: new Date(),
       hotel: {
@@ -40,6 +32,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
         name: "Grand Saigon",
         province: "TP.HCM",
         area: "Quận 1",
+        hotlinePhone: "0901234567",
         status: HotelStatus.ACTIVE,
       },
       ...overrides,
@@ -336,24 +329,6 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     );
   });
 
-  it("throws ConflictException on duplicate slug in updateHotelConfig", async () => {
-    const prisma: any = {
-      hotelDirectBookingConfig: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValueOnce(buildConfig())
-          .mockResolvedValueOnce({ hotelId: "other-hotel" }),
-      },
-      hotelConfirmationTemplate: {
-        findUnique: jest.fn().mockResolvedValue(buildTemplate()),
-      },
-    };
-    const mgmt = new DirectBookingManagementService(prisma);
-    await expect(mgmt.updateHotelConfig("hotel-1", { slug: "taken-slug" })).rejects.toThrow(
-      ConflictException,
-    );
-  });
-
   it("prevents enumeration leak on lookup with wrong contact", async () => {
     const prisma: any = {
       reservation: {
@@ -411,7 +386,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
         findUnique: jest.fn().mockResolvedValue(null),
       },
       hotelDirectBookingConfig: {
-        findFirst: jest.fn().mockResolvedValue(buildConfig({ autoAssignRoom: true, maxRoomsPerBooking: 5 })),
+        findFirst: jest.fn().mockResolvedValue(buildConfig({ autoAssignRoom: true })),
       },
       roomType: {
         findMany: jest.fn().mockResolvedValue([

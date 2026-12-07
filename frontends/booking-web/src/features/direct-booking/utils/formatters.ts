@@ -1,3 +1,24 @@
+export function formatHotelLocation(
+  address?: string | null,
+  city?: string | null,
+): string {
+  const cleanAddress = address?.trim() || "";
+  const cleanCity = city?.trim() || "";
+  if (cleanAddress && cleanCity) {
+    const normalizedAddress = cleanAddress.toLowerCase();
+    const normalizedCity = cleanCity.toLowerCase();
+    if (
+      normalizedAddress === normalizedCity ||
+      normalizedAddress.endsWith(`, ${normalizedCity}`) ||
+      normalizedAddress.endsWith(normalizedCity)
+    ) {
+      return cleanAddress;
+    }
+    return `${cleanAddress}, ${cleanCity}`;
+  }
+  return cleanAddress || cleanCity;
+}
+
 export function formatVnd(amount: number | null | undefined): string {
   if (amount === null || amount === undefined || Number.isNaN(amount)) {
     return "Liên hệ";

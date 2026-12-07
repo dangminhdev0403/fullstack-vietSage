@@ -92,18 +92,10 @@ export class DirectBookingManagementService {
       hotelId: config.hotelId,
       isPublished: Boolean(config.isPublished),
       slug: config.slug,
-      displayName: config.displayName ?? null,
-      city: config.city ?? null,
-      address: config.address ?? null,
-      description: config.description ?? null,
-      starRating: Number(config.starRating ?? 4),
       thumbnailUrl: config.thumbnailUrl ?? null,
       galleryImages: Array.isArray(config.galleryImages) ? config.galleryImages : [],
-      hotlinePhone: config.hotlinePhone ?? null,
-      cancellationPolicy: config.cancellationPolicy ?? null,
       autoAssignRoom: Boolean(config.autoAssignRoom),
       paymentMode: config.paymentMode,
-      maxRoomsPerBooking: Number(config.maxRoomsPerBooking ?? 3),
       createdAt: config.createdAt,
       updatedAt: config.updatedAt,
     };
@@ -128,11 +120,7 @@ export class DirectBookingManagementService {
 
   async getHotelConfig(hotelId: string) {
     const config = await ensureDirectBookingConfig(this.prisma, hotelId);
-    const confirmationTemplate = await ensureHotelConfirmationTemplate(
-      this.prisma,
-      hotelId,
-      config.displayName ?? undefined,
-    );
+    const confirmationTemplate = await ensureHotelConfirmationTemplate(this.prisma, hotelId);
 
     return {
       config: this.mapConfig(config),
@@ -148,106 +136,35 @@ export class DirectBookingManagementService {
     }
 
     const existing = await ensureDirectBookingConfig(this.prisma, hotelId);
-    await ensureHotelConfirmationTemplate(this.prisma, hotelId, existing.displayName ?? undefined);
-
-    if (dto.slug && dto.slug !== existing.slug) {
-      const slugTaken = await this.prisma.hotelDirectBookingConfig.findUnique({
-        where: { slug: dto.slug },
-        select: { hotelId: true },
-      });
-      if (slugTaken && slugTaken.hotelId !== hotelId) {
-        throw new ConflictException("DIRECT_BOOKING_SLUG_CONFLICT");
-      }
-    }
+    const confirmationTemplate = await ensureHotelConfirmationTemplate(this.prisma, hotelId);
 
     const configData: Prisma.HotelDirectBookingConfigUpdateInput = {
       ...(dto.isPublished !== undefined ? { isPublished: dto.isPublished } : {}),
-      ...(dto.slug !== undefined ? { slug: dto.slug } : {}),
-      ...(dto.displayName !== undefined ? { displayName: dto.displayName } : {}),
-      ...(dto.city !== undefined ? { city: dto.city } : {}),
-      ...(dto.address !== undefined ? { address: dto.address } : {}),
-      ...(dto.description !== undefined ? { description: dto.description } : {}),
-      ...(dto.starRating !== undefined ? { starRating: dto.starRating } : {}),
       ...(dto.thumbnailUrl !== undefined ? { thumbnailUrl: dto.thumbnailUrl } : {}),
       ...(dto.galleryImages !== undefined ? { galleryImages: dto.galleryImages } : {}),
-      ...(dto.hotlinePhone !== undefined ? { hotlinePhone: dto.hotlinePhone } : {}),
-      ...(dto.cancellationPolicy !== undefined
-        ? { cancellationPolicy: dto.cancellationPolicy }
-        : {}),
       ...(dto.autoAssignRoom !== undefined ? { autoAssignRoom: dto.autoAssignRoom } : {}),
       ...(dto.paymentMode !== undefined ? { paymentMode: dto.paymentMode } : {}),
-      ...(dto.maxRoomsPerBooking !== undefined
-        ? { maxRoomsPerBooking: dto.maxRoomsPerBooking }
-        : {}),
     };
 
-    try {
-      const updated = await this.prisma.$transaction(async (tx) => {
-        const updatedConfig = await tx.hotelDirectBookingConfig.update({
-          where: { hotelId },
-          data: configData,
-        });
+    const updatedConfig = await this.prisma.hotelDirectBookingConfig.update({
+      where: { hotelId },
+      data: configData,
+    });
 
-        let updatedTemplate = await tx.hotelConfirmationTemplate.findUnique({
-          where: { hotelId },
-        });
-        if (dto.confirmationTemplate) {
-          const tpl = dto.confirmationTemplate;
-          updatedTemplate = await tx.hotelConfirmationTemplate.upsert({
-            where: { hotelId },
-            create: {
-              hotelId,
-              title: tpl.title ?? "PHIẾU XÁC NHẬN ĐẶT PHÒNG",
-              subtitle: tpl.subtitle ?? updatedConfig.displayName ?? null,
-              contactInfo: tpl.contactInfo ?? null,
-              checkInPolicy: tpl.checkInPolicy ?? null,
-              checkOutPolicy: tpl.checkOutPolicy ?? null,
-              paymentTerms: tpl.paymentTerms ?? null,
-              footerNotes: tpl.footerNotes ?? null,
-              showLogo: tpl.showLogo ?? true,
-              showPriceBreakdown: tpl.showPriceBreakdown ?? true,
-            },
-            update: {
-              ...(tpl.title !== undefined ? { title: tpl.title } : {}),
-              ...(tpl.subtitle !== undefined ? { subtitle: tpl.subtitle } : {}),
-              ...(tpl.contactInfo !== undefined ? { contactInfo: tpl.contactInfo } : {}),
-              ...(tpl.checkInPolicy !== undefined ? { checkInPolicy: tpl.checkInPolicy } : {}),
-              ...(tpl.checkOutPolicy !== undefined ? { checkOutPolicy: tpl.checkOutPolicy } : {}),
-              ...(tpl.paymentTerms !== undefined ? { paymentTerms: tpl.paymentTerms } : {}),
-              ...(tpl.footerNotes !== undefined ? { footerNotes: tpl.footerNotes } : {}),
-              ...(tpl.showLogo !== undefined ? { showLogo: tpl.showLogo } : {}),
-              ...(tpl.showPriceBreakdown !== undefined
-                ? { showPriceBreakdown: tpl.showPriceBreakdown }
-                : {}),
-            },
-          });
-        }
-
-        return { updatedConfig, updatedTemplate };
-      });
-
-      if (dto.thumbnailUrl !== undefined || dto.galleryImages !== undefined) {
-        await this.cleanupRemovedHotelMedia(
-          hotelId,
-          this.collectHotelConfigMediaUrls(existing),
-          this.collectHotelConfigMediaUrls(updated.updatedConfig),
-        );
-      }
-
-      return {
-        config: this.mapConfig(updated.updatedConfig),
-        confirmationTemplate: updated.updatedTemplate
-          ? this.mapTemplate(updated.updatedTemplate)
-          : null,
-        publicBookingUrl: this.buildPublicBookingUrl(updated.updatedConfig.slug),
-        stripeEnabled: this.appConfig.directBooking.stripeEnabled,
-      };
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        throw new ConflictException("DIRECT_BOOKING_SLUG_CONFLICT");
-      }
-      throw error;
+    if (dto.thumbnailUrl !== undefined || dto.galleryImages !== undefined) {
+      await this.cleanupRemovedHotelMedia(
+        hotelId,
+        this.collectHotelConfigMediaUrls(existing),
+        this.collectHotelConfigMediaUrls(updatedConfig),
+      );
     }
+
+    return {
+      config: this.mapConfig(updatedConfig),
+      confirmationTemplate: this.mapTemplate(confirmationTemplate),
+      publicBookingUrl: this.buildPublicBookingUrl(updatedConfig.slug),
+      stripeEnabled: this.appConfig.directBooking.stripeEnabled,
+    };
   }
 
   async listHotelRoomTypes(hotelId: string) {

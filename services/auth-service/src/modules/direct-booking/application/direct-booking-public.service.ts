@@ -224,7 +224,6 @@ export class DirectBookingPublicService {
         hotel: {
           status: HotelStatus.ACTIVE,
         },
-        ...(query.starRating ? { starRating: { gte: query.starRating } } : {}),
       },
       include: {
         hotel: {
@@ -234,6 +233,7 @@ export class DirectBookingPublicService {
             code: true,
             province: true,
             area: true,
+            hotlinePhone: true,
             roomTypes: {
               where: {
                 isListedOnline: true,
@@ -272,7 +272,7 @@ export class DirectBookingPublicService {
     }> = [];
 
     for (const cfg of configs) {
-      const cityValue = (cfg.city ?? cfg.hotel.province ?? "").trim() || null;
+      const cityValue = (cfg.hotel.province ?? "").trim() || null;
       const unlinkedCounts = await this.countUnlinkedSellableRoomsByKey(cfg.hotelId);
       const roomTypesWithSellableCount = cfg.hotel.roomTypes.map((rt) => ({
         ...rt,
@@ -287,8 +287,8 @@ export class DirectBookingPublicService {
         citiesSet.add(cityValue);
       }
 
-      const displayName = (cfg.displayName ?? cfg.hotel.name).trim();
-      const addressValue = (cfg.address ?? cfg.hotel.area ?? "").trim() || null;
+      const displayName = cfg.hotel.name.trim();
+      const addressValue = (cfg.hotel.area ?? "").trim() || null;
 
       if (query.city) {
         const needle = query.city.toLowerCase();
@@ -299,7 +299,7 @@ export class DirectBookingPublicService {
 
       if (query.keyword) {
         const kw = query.keyword.toLowerCase();
-        const haystack = [displayName, cfg.hotel.name, cityValue ?? "", addressValue ?? ""]
+        const haystack = [cfg.hotel.name, cityValue ?? "", addressValue ?? ""]
           .join(" ")
           .toLowerCase();
         if (!haystack.includes(kw)) {
@@ -356,8 +356,8 @@ export class DirectBookingPublicService {
         name: displayName,
         city: cityValue,
         address: addressValue,
-        description: cfg.description ?? null,
-        starRating: Number(cfg.starRating ?? 4),
+        description: null,
+        starRating: 4,
         thumbnailUrl: cfg.thumbnailUrl ?? galleryImages[0] ?? null,
         galleryImages,
         minNightlyRate: minRate,
@@ -416,6 +416,7 @@ export class DirectBookingPublicService {
             code: true,
             province: true,
             area: true,
+            hotlinePhone: true,
           },
         },
       },
@@ -428,7 +429,7 @@ export class DirectBookingPublicService {
       ensureHotelConfirmationTemplate(
         this.prisma,
         config.hotelId,
-        config.displayName ?? config.hotel.name,
+        config.hotel.name,
       ),
       this.prisma.roomType.findMany({
         where: {
@@ -576,20 +577,20 @@ export class DirectBookingPublicService {
       hotel: {
         id: config.hotelId,
         slug: config.slug,
-        name: config.displayName ?? config.hotel.name,
-        city: config.city ?? config.hotel.province ?? null,
-        address: config.address ?? config.hotel.area ?? null,
-        description: config.description ?? null,
-        starRating: Number(config.starRating ?? 4),
+        name: config.hotel.name,
+        city: config.hotel.province ?? null,
+        address: config.hotel.area ?? null,
+        description: null,
+        starRating: 4,
         thumbnailUrl: config.thumbnailUrl ?? null,
         galleryImages: Array.isArray(config.galleryImages) ? config.galleryImages : [],
-        hotlinePhone: config.hotlinePhone ?? null,
-        cancellationPolicy: config.cancellationPolicy ?? null,
+        hotlinePhone: config.hotel.hotlinePhone ?? null,
+        cancellationPolicy: null,
         autoAssignRoom: Boolean(config.autoAssignRoom),
       },
       confirmationTemplate: this.mapConfirmationTemplate(template),
       roomTypes: mappedRoomTypes,
-      maxRoomsPerBooking: config.maxRoomsPerBooking,
+      maxRoomsPerBooking: 3,
       paymentMode: "PAY_AT_HOTEL" as const,
     };
   }
@@ -674,6 +675,7 @@ export class DirectBookingPublicService {
             name: true,
             province: true,
             area: true,
+            hotlinePhone: true,
           },
         },
       },
@@ -682,7 +684,7 @@ export class DirectBookingPublicService {
       throw new NotFoundException("HOTEL_NOT_FOUND");
     }
 
-    if (totalRoomsCount > config.maxRoomsPerBooking) {
+    if (totalRoomsCount > 3) {
       throw new BadRequestException("MAX_ROOMS_EXCEEDED");
     }
 
@@ -810,7 +812,7 @@ export class DirectBookingPublicService {
     const evaluated = await this.evaluateQuoteInternal(dto);
     return {
       hotelId: evaluated.config.hotelId,
-      hotelName: evaluated.config.displayName ?? evaluated.config.hotel.name,
+      hotelName: evaluated.config.hotel.name,
       slug: evaluated.config.slug,
       roomTypeId: evaluated.roomType.id,
       roomTypeName: evaluated.itemQuotes.map((item) => item.roomType.name).join(", "),
@@ -822,7 +824,7 @@ export class DirectBookingPublicService {
       currency: "VND" as const,
       paymentMode: "PAY_AT_HOTEL" as const,
       availableRooms: evaluated.availableRooms,
-      maxRoomsPerBooking: evaluated.config.maxRoomsPerBooking,
+      maxRoomsPerBooking: 3,
       items: evaluated.itemQuotes.map((item) => ({
         roomTypeId: item.roomType.id,
         roomTypeName: item.roomType.name,
@@ -940,10 +942,10 @@ export class DirectBookingPublicService {
       hotel: {
         id: config.hotelId,
         slug: config.slug,
-        name: config.displayName ?? hotel.name,
-        address: config.address ?? hotel.area ?? null,
-        city: config.city ?? hotel.province ?? null,
-        hotlinePhone: config.hotlinePhone ?? null,
+        name: hotel.name,
+        address: hotel.area ?? null,
+        city: hotel.province ?? null,
+        hotlinePhone: hotel.hotlinePhone ?? null,
       },
       roomType: {
         id: roomItems[0]?.roomTypeId ?? fallbackRoomType?.id ?? "",
@@ -1233,7 +1235,7 @@ export class DirectBookingPublicService {
     const template = await ensureHotelConfirmationTemplate(
       this.prisma,
       evaluated.config.hotelId,
-      evaluated.config.displayName ?? evaluated.config.hotel.name,
+      evaluated.config.hotel.name,
     );
 
     return {
@@ -1365,7 +1367,6 @@ export class DirectBookingPublicService {
       primary.hotel?.directBookingConfig ?? {
         hotelId: primary.hotelId,
         slug: "",
-        displayName: primary.hotel?.name ?? "Khách sạn VietSage",
       },
       primary.hotel,
       primary.roomType ?? { id: primary.roomTypeId ?? "", name: primary.roomTypeSnapshot ?? "" },

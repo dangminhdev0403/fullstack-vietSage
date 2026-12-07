@@ -32,7 +32,13 @@ import {
 } from "../resources/direct-booking-resource";
 import { useBookingStore } from "../store/booking-store";
 import { guestBookingFormSchema } from "../schemas/direct-booking.schema";
-import { calculateNights, formatDateVi, formatVnd, getTodayYmd } from "../utils/formatters";
+import {
+  calculateNights,
+  formatDateVi,
+  formatHotelLocation,
+  formatVnd,
+  getTodayYmd,
+} from "../utils/formatters";
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
 import { extractErrorMessage, showErrorAlert, SwalVietSage } from "@/libs/swal";
 import type { PublicRoomTypeItem } from "../types/direct-booking-contract";
@@ -372,12 +378,12 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               <h1 className="text-2xl sm:text-4xl font-extrabold text-on-surface text-balance">
                 {hotel.displayName}
               </h1>
-              <p className="flex items-center gap-1.5 text-sm text-on-surface-variant">
-                <MapPin className="h-4 w-4 text-primary shrink-0" />
-                <span>
-                  {hotel.address}, {hotel.city}
-                </span>
-              </p>
+              {formatHotelLocation(hotel.address, hotel.city) ? (
+                <p className="flex items-center gap-1.5 text-sm text-on-surface-variant">
+                  <MapPin className="h-4 w-4 text-primary shrink-0" />
+                  <span>{formatHotelLocation(hotel.address, hotel.city)}</span>
+                </p>
+              ) : null}
             </div>
 
             {hotel.hotlinePhone ? (

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { MapPin, Star, BedDouble, ArrowRight } from "lucide-react";
 import type { PublicHotelSummary } from "../types/direct-booking-contract";
-import { formatVnd } from "../utils/formatters";
+import { formatHotelLocation, formatVnd } from "../utils/formatters";
 import { SafeMediaImage } from "./safe-media-image";
 
 interface HotelCardProps {
@@ -47,7 +47,9 @@ export function HotelCard({ hotel, checkInDate, checkOutDate, guests }: HotelCar
         <div className="space-y-2">
           <div className="flex items-center gap-1.5 text-xs font-medium text-primary">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{hotel.city}</span>
+            <span className="truncate">
+              {formatHotelLocation(hotel.address, hotel.city) || "Đang cập nhật địa điểm"}
+            </span>
           </div>
           <h3 className="text-lg font-bold text-on-surface text-balance leading-snug group-hover:text-primary transition-colors">
             {hotel.displayName}

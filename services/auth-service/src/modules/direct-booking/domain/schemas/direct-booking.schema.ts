@@ -170,26 +170,10 @@ export const confirmationTemplateInputSchema = z.object({
 
 export const updateDirectBookingConfigSchema = z.object({
   isPublished: z.boolean().optional(),
-  slug: z
-    .string()
-    .trim()
-    .min(3)
-    .max(120)
-    .regex(SLUG_REGEX, "Slug chỉ được chứa chữ thường, số và dấu gạch ngang")
-    .optional(),
-  displayName: z.string().trim().min(1).max(160).optional(),
-  city: z.string().trim().max(120).nullable().optional(),
-  address: z.string().trim().max(300).nullable().optional(),
-  description: z.string().trim().max(5000).nullable().optional(),
-  starRating: z.coerce.number().min(1).max(5).optional(),
   thumbnailUrl: safeMediaUrlSchema.nullable().optional(),
   galleryImages: z.array(safeMediaUrlSchema).max(20).optional(),
-  hotlinePhone: z.string().trim().max(40).nullable().optional(),
-  cancellationPolicy: z.string().trim().max(2000).nullable().optional(),
   autoAssignRoom: z.boolean().optional(),
   paymentMode: z.enum(["PAY_AT_HOTEL", "ONLINE_FULL"]).optional(),
-  maxRoomsPerBooking: z.coerce.number().int().min(1).max(10).optional(),
-  confirmationTemplate: confirmationTemplateInputSchema.optional(),
 });
 
 export type UpdateDirectBookingConfigDto = z.infer<typeof updateDirectBookingConfigSchema>;

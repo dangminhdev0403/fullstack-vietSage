@@ -80,6 +80,24 @@ export const updateHotelBodySchema = z
     brandSettings: jsonRecordSchema.nullable().optional(),
     googleSheetUrl: googleSheetUrlSchema.nullable().optional(),
     status: z.nativeEnum(HotelStatus).optional(),
+    hotlinePhone: z
+      .string()
+      .trim()
+      .max(40, "Số điện thoại không được vượt quá 40 ký tự")
+      .nullable()
+      .optional(),
+    province: z
+      .string()
+      .trim()
+      .max(80, "Tỉnh/Thành phố không được vượt quá 80 ký tự")
+      .nullable()
+      .optional(),
+    area: z
+      .string()
+      .trim()
+      .max(120, "Địa điểm chi tiết không được vượt quá 120 ký tự")
+      .nullable()
+      .optional(),
     googleMapsUrl: z
       .string()
       .url()

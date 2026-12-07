@@ -22,6 +22,9 @@ const ownerUpdateHotelSchema = z
     name: z.string().trim().min(1).optional(),
     timezone: z.string().trim().min(1).optional(),
     brandSettings: jsonRecordSchema.nullable().optional(),
+    hotlinePhone: z.string().trim().max(40).nullable().optional(),
+    province: z.string().trim().max(80).nullable().optional(),
+    area: z.string().trim().max(120).nullable().optional(),
 
     googleMapsUrl: z.string().trim().nullable().optional(),
     latitude: z.number().nullable().optional(),
@@ -82,6 +85,9 @@ export async function PATCH(request: Request, context: HotelParams) {
         ...(parsed.data.name?.trim() ? { name: parsed.data.name.trim() } : {}),
         ...(parsed.data.timezone?.trim() ? { timezone: parsed.data.timezone.trim() } : {}),
         ...("brandSettings" in parsed.data ? { brandSettings: parsed.data.brandSettings } : {}),
+        ...("hotlinePhone" in parsed.data ? { hotlinePhone: parsed.data.hotlinePhone } : {}),
+        ...("province" in parsed.data ? { province: parsed.data.province } : {}),
+        ...("area" in parsed.data ? { area: parsed.data.area } : {}),
 
         ...("googleMapsUrl" in parsed.data ? { googleMapsUrl: parsed.data.googleMapsUrl } : {}),
         ...("latitude" in parsed.data ? { latitude: parsed.data.latitude } : {}),

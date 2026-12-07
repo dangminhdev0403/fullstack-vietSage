@@ -774,6 +774,7 @@ model Hotel {
   provinceCode                  String?                       @db.VarChar(40)
   province                      String?                       @db.VarChar(80)
   area                          String?                       @db.VarChar(120)
+  hotlinePhone                  String?                       @db.VarChar(40)
   createdAt                     DateTime                      @default(now())
   updatedAt                     DateTime                      @updatedAt
   tenant                        Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -3819,24 +3820,16 @@ enum DirectBookingPaymentMode {
 }
 
 model HotelDirectBookingConfig {
-  hotelId            String                   @id
-  isPublished        Boolean                  @default(false)
-  slug               String                   @unique @db.VarChar(120)
-  displayName        String?                  @db.VarChar(160)
-  city               String?                  @db.VarChar(120)
-  address            String?                  @db.VarChar(300)
-  description        String?                  @db.Text
-  starRating         Float                    @default(4.0)
-  thumbnailUrl       String?                  @db.VarChar(500)
-  galleryImages      Json?
-  hotlinePhone       String?                  @db.VarChar(40)
-  cancellationPolicy String?                  @db.Text
-  autoAssignRoom     Boolean                  @default(false)
-  paymentMode        DirectBookingPaymentMode @default(PAY_AT_HOTEL)
-  maxRoomsPerBooking Int                      @default(3)
-  createdAt          DateTime                 @default(now())
-  updatedAt          DateTime                 @updatedAt
-  hotel              Hotel                    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  hotelId         String                   @id
+  isPublished     Boolean                  @default(false)
+  slug            String                   @unique @db.VarChar(120)
+  thumbnailUrl    String?                  @db.VarChar(500)
+  galleryImages   Json?
+  autoAssignRoom  Boolean                  @default(false)
+  paymentMode     DirectBookingPaymentMode @default(PAY_AT_HOTEL)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  hotel           Hotel                    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
-  @@index([isPublished, city])
+  @@index([isPublished])
 }

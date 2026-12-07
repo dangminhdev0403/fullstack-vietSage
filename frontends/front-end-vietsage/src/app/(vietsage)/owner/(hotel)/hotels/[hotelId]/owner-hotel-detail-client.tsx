@@ -18,6 +18,9 @@ type OwnerHotelDetailClientProps = {
 
 type FormState = {
   name: string;
+  hotlinePhone: string;
+  province: string;
+  area: string;
 };
 
 function toApiErrorMessage(data: unknown): string {
@@ -52,6 +55,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>({
     name: hotel.name,
+    hotlinePhone: hotel.hotlinePhone ?? "",
+    province: hotel.province ?? "",
+    area: hotel.area ?? "",
   });
   const [location, setLocation] = useState<LocationValue>(() => locationFromHotel(hotel));
   const [isSaving, setIsSaving] = useState(false);
@@ -68,6 +74,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
   function handleReset() {
     setForm({
       name: hotel.name,
+      hotlinePhone: hotel.hotlinePhone ?? "",
+      province: hotel.province ?? "",
+      area: hotel.area ?? "",
     });
     setLocation(locationFromHotel(hotel));
   }
@@ -198,6 +207,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
         method: "PATCH",
         body: {
           name: form.name.trim(),
+          hotlinePhone: form.hotlinePhone.trim() || null,
+          province: form.province.trim() || null,
+          area: form.area.trim() || null,
           googleMapsUrl: location.googleMapsUrl.trim() || null,
           latitude: location.latitude ? Number(location.latitude) : null,
           longitude: location.longitude ? Number(location.longitude) : null,
@@ -268,7 +280,7 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           </p>
         </div>
 
-        <div>
+        <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor="hotel-name" className={labelClass}>Tên khách sạn</label>
             <input
@@ -280,6 +292,25 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
             />
           </div>
 
+          <div>
+            <label htmlFor="hotel-hotline-phone" className={labelClass}>
+              Số điện thoại lễ tân / hotline
+            </label>
+            <input
+              id="hotel-hotline-phone"
+              type="tel"
+              maxLength={40}
+              value={form.hotlinePhone}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, hotlinePhone: event.target.value }))
+              }
+              placeholder="Ví dụ: 0912 345 678 hoặc 024 3823 4567"
+              className={inputClass}
+            />
+            <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
+              Hiển thị trên kênh đặt phòng VietSage Booking để khách liên hệ trực tiếp.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -292,6 +323,41 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           <p className="mt-1 text-sm font-medium text-[#5a6760]">
             Cập nhật tọa độ GPS và liên kết Google Maps để đối tác & Khách đặt phòng dễ dàng tìm thấy.
           </p>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="hotel-province" className={labelClass}>
+              Tỉnh / Thành phố
+            </label>
+            <input
+              id="hotel-province"
+              maxLength={80}
+              value={form.province}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, province: event.target.value }))
+              }
+              placeholder="Ví dụ: Lào Cai, Hà Nội, TP. Hồ Chí Minh"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="hotel-area" className={labelClass}>
+              Địa điểm chi tiết
+            </label>
+            <input
+              id="hotel-area"
+              maxLength={120}
+              value={form.area}
+              onChange={(event) => setForm((current) => ({ ...current, area: event.target.value }))}
+              placeholder="Ví dụ: 311 Đường Trần Phú, P. Văn Phú"
+              className={inputClass}
+            />
+            <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
+              Số nhà, tên đường, phường/xã hiển thị trên kênh đặt phòng.
+            </p>
+          </div>
         </div>
 
         <LocationFields value={location} onChange={setLocation} hideMapPreview />
