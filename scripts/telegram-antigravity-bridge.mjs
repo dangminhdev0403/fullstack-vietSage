@@ -34,6 +34,19 @@ const SESSION_FILE = path.join(ROOT_DIR, "secrets", ".antigravity-session.json")
 const QUEUE_FILE = path.join(ROOT_DIR, "secrets", ".pending-fix-queue.json");
 const CHAT_HISTORY_FILE = path.join(ROOT_DIR, "secrets", ".telegram-chat-history.json");
 const PID_FILE = path.join(os.tmpdir(), "vietsage-telegram-bridge.pid.json");
+const LOG_FILE = path.join(os.tmpdir(), "vietsage-telegram-bridge.log");
+const WINDOWS_TASK_NAME = "VietSageTelegramAntigravityBridge";
+
+function logLine(level, msg) {
+  const line = `[${new Date().toISOString()}] [${level}] ${msg}`;
+  try {
+    fs.appendFileSync(LOG_FILE, `${line}\n`, "utf8");
+  } catch {
+    // ignore
+  }
+  if (level === "ERROR") console.error(line);
+  else console.log(line);
+}
 
 function loadDotEnv(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -752,18 +765,31 @@ if (args[0] === "--ensure-running") {
     if (BOT_TOKEN && ALLOWED_CHAT_ID) {
       const pidState = readJsonSafe(PID_FILE);
       if (!pidState || !isPidAlive(Number(pidState.pid))) {
-        const child = spawn(process.execPath, [SCRIPT_PATH], {
-          cwd: ROOT_DIR,
-          env: process.env,
-          detached: true,
-          stdio: "ignore",
-          windowsHide: true,
-        });
-        child.unref();
-        writeJsonSafe(PID_FILE, {
-          pid: child.pid,
-          startedAt: new Date().toISOString(),
-        });
+        let startedViaTask = false;
+        if (process.platform === "win32") {
+          const res = await execCmd(
+            "schtasks",
+            ["/Run", "/TN", WINDOWS_TASK_NAME],
+            5000
+          );
+          if (res.ok) {
+            startedViaTask = true;
+          }
+        }
+        if (!startedViaTask) {
+          const child = spawn(process.execPath, [SCRIPT_PATH], {
+            cwd: ROOT_DIR,
+            env: process.env,
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          });
+          child.unref();
+          writeJsonSafe(PID_FILE, {
+            pid: child.pid,
+            startedAt: new Date().toISOString(),
+          });
+        }
       }
 
       if (session) {
@@ -1178,8 +1204,9 @@ async function handleMessage(msg) {
 }
 
 async function runBridge() {
-  console.log(
-    `[BRIDGE] Running Telegram Ops & Fix bridge (PID=${process.pid}, chat=${ALLOWED_CHAT_ID}, repo=${GITHUB_REPO})`
+  logLine(
+    "INFO",
+    `Running Telegram Ops & Fix bridge (PID=${process.pid}, chat=${ALLOWED_CHAT_ID}, repo=${GITHUB_REPO})`
   );
 
   await registerBotMenu();
@@ -1195,10 +1222,10 @@ async function runBridge() {
       offset = initial[initial.length - 1].update_id + 1;
     }
   } catch (err) {
-    console.warn("[BRIDGE] Initial drain warning:", err.message);
+    logLine("WARN", `Initial drain warning: ${err.message}`);
   }
 
-  console.log(`[BRIDGE] Listening for commands & callbacks (offset=${offset})...`);
+  logLine("INFO", `Listening for commands & callbacks (offset=${offset})...`);
 
   while (true) {
     try {
@@ -1211,13 +1238,15 @@ async function runBridge() {
       for (const upd of updates) {
         offset = upd.update_id + 1;
         if (upd.callback_query) {
+          logLine("INFO", `Callback: ${upd.callback_query.data} from ${upd.callback_query.from?.id}`);
           await handleCallbackQuery(upd.callback_query);
         } else if (upd.message) {
+          logLine("INFO", `Message from ${upd.message.from?.id}: ${(upd.message.text || "").slice(0, 60)}`);
           await handleMessage(upd.message);
         }
       }
     } catch (err) {
-      console.error("[BRIDGE] Poll error:", err.message || err);
+      logLine("ERROR", `Poll error: ${err.message || err}`);
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
