@@ -16,12 +16,17 @@
  * (gitignored).
  */
 
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { fileURLToPath } from "node:url";
 
-const ROOT_DIR = process.cwd();
+const SCRIPT_PATH = fileURLToPath(import.meta.url);
+const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
 const DEFAULT_ENV_FILE = path.join(ROOT_DIR, "secrets", "telegram-bridge.env");
+const STATE_FILE = path.join(os.tmpdir(), "vietsage-telegram-bridge.json");
 
 function loadDotEnv(filePath) {
   if (!fs.existsSync(filePath)) return;
@@ -155,6 +160,77 @@ async function createAntigravityConversation({ runId, kind, requestedBy }) {
 
 // CLI one-shot modes
 const args = process.argv.slice(2);
+
+function isPidAlive(pid) {
+  if (!pid || typeof pid !== "number") return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (args[0] === "--ensure-running") {
+  // Hook-safe mode for Antigravity SessionStart: never fail the session, always print valid JSON.
+  try {
+    if (!BOT_TOKEN || !ALLOWED_CHAT_ID || !LS_ADDRESS || !CSRF_TOKEN) {
+      process.stdout.write("{}\n");
+      process.exit(0);
+    }
+
+    let state = null;
+    if (fs.existsSync(STATE_FILE)) {
+      try {
+        state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+      } catch {
+        state = null;
+      }
+    }
+
+    if (
+      state &&
+      state.lsAddress === LS_ADDRESS &&
+      isPidAlive(Number(state.pid))
+    ) {
+      process.stdout.write("{}\n");
+      process.exit(0);
+    }
+
+    // Stop stale bridge bound to an older Antigravity session
+    if (state && isPidAlive(Number(state.pid))) {
+      try {
+        process.kill(Number(state.pid));
+      } catch {
+        // ignore
+      }
+    }
+
+    const child = spawn(process.execPath, [SCRIPT_PATH], {
+      cwd: ROOT_DIR,
+      env: process.env,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.unref();
+
+    fs.writeFileSync(
+      STATE_FILE,
+      JSON.stringify({
+        pid: child.pid,
+        lsAddress: LS_ADDRESS,
+        startedAt: new Date().toISOString(),
+      }),
+      "utf8"
+    );
+  } catch {
+    // Keep SessionStart hook non-blocking
+  }
+  process.stdout.write("{}\n");
+  process.exit(0);
+}
+
 if (args[0] === "--notify") {
   if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
     console.error("[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID");
