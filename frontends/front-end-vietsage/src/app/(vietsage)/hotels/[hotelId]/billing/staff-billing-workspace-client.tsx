@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   escapeHtml,
@@ -45,6 +45,8 @@ type Props = {
   foliosPage: BillingPage<FolioListItem>;
   targetFolio: FolioListItem | null;
   canManage: boolean;
+  workspacePath?: string;
+  invoiceBasePath?: string;
 };
 
 type StatusFilter = "ALL" | "CHECKOUT_PENDING" | "OPEN" | "CLOSED";
@@ -272,15 +274,27 @@ export function StaffBillingWorkspaceClient({
   foliosPage,
   targetFolio,
   canManage,
+  workspacePath,
+  invoiceBasePath,
 }: Props) {
   const folios = useMemo(
     () => sortFoliosOpenFirst(foliosPage.items),
     [foliosPage.items],
   );
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const apiBase = `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing`;
+  const encodedHotelId = encodeURIComponent(hotelId);
+  const resolvedWorkspacePath =
+    pathname || workspacePath || `/hotels/${encodedHotelId}/billing`;
+  const isOwnerWorkspace = resolvedWorkspacePath.startsWith("/owner/hotels/");
+  const resolvedInvoiceBasePath =
+    invoiceBasePath ||
+    (isOwnerWorkspace
+      ? `/owner/hotels/${encodedHotelId}/billing/invoices`
+      : `/hotels/${encodedHotelId}/billing/invoices`);
+  const apiBase = `/api/hotel-ops/hotels/${encodedHotelId}/billing`;
 
   const queryRoomNumber =
     searchParams?.get("roomNumber") ?? searchParams?.get("room") ?? "";
@@ -351,6 +365,20 @@ export function StaffBillingWorkspaceClient({
       setCheckoutMode("SINGLE");
     }
   }
+  const hasSelectedFolioInView = Boolean(
+    selectedFolioId &&
+      (folios.some((entry) => entry.id === selectedFolioId) ||
+        (hasFolioTarget && targetFolio?.id === selectedFolioId)),
+  );
+  if (selectedFolioId && !hasSelectedFolioInView) {
+    const nextFolioId = hasFolioTarget
+      ? (targetFolio?.id ?? folios[0]?.id ?? "")
+      : (folios[0]?.id ?? "");
+    if (nextFolioId !== selectedFolioId) {
+      setSelectedFolioId(nextFolioId);
+      setSelectedSingleFolio(null);
+    }
+  }
   const [itemsPage, setItemsPage] = useState(1);
   const detailQuery = useQuery({
     ...folioPreviewResource.bind({ hotelId }).queries.detail.options(selectedFolioId),
@@ -369,7 +397,11 @@ export function StaffBillingWorkspaceClient({
       if (value) next.set(name, value);
       else next.delete(name);
     }
-    router.replace(`/hotels/${encodeURIComponent(hotelId)}/billing?${next}`, { scroll: false });
+    const queryString = next.toString();
+    router.replace(
+      queryString ? `${resolvedWorkspacePath}?${queryString}` : resolvedWorkspacePath,
+      { scroll: false },
+    );
   }
 
   function setStatusFilter(status: StatusFilter) {
@@ -1433,7 +1465,7 @@ export function StaffBillingWorkspaceClient({
         });
         if (confirmResult.isConfirmed) {
           router.push(
-            `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(firstInvoiceId)}`,
+            `${resolvedInvoiceBasePath}/${encodeURIComponent(firstInvoiceId)}`,
           );
           return;
         }
@@ -1490,7 +1522,7 @@ export function StaffBillingWorkspaceClient({
 
           {/* Shortcut to Cash Movements / Sổ thu chi */}
           <Link
-            href={`/hotels/${encodeURIComponent(hotelId)}/billing?tab=cashbook`}
+            href={`${resolvedWorkspacePath}?tab=cashbook`}
             className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer"
           >
             <div className="flex items-center gap-2">
@@ -2615,7 +2647,7 @@ export function StaffBillingWorkspaceClient({
                     });
                     if (result.isConfirmed) {
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(closedInvoiceId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(closedInvoiceId)}`,
                       );
                     }
                   }}
@@ -3253,7 +3285,7 @@ export function StaffBillingWorkspaceClient({
                     });
                     if (result.isConfirmed) {
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(invoiceId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(invoiceId)}`,
                       );
                     }
                   }}
@@ -3438,7 +3470,7 @@ export function StaffBillingWorkspaceClient({
                     if (invId) {
                       setPreviewFolioId(null);
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(invId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(invId)}`,
                       );
                     }
                   }}

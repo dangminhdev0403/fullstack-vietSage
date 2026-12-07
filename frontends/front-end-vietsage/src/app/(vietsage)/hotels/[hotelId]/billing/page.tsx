@@ -9,6 +9,7 @@ import { formatMoney } from "@/features/billing/utils/money";
 import { assertCanAccessHotelOps, canUseHotelId, requireHotelOpsServerTokens } from "@/features/hotel-ops/utils/hotel-route-auth";
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 import { loadServerWorkspaceContext } from "@/libs/server-workspace-context";
+import { resolveWorkspacePersona } from "@/features/workspace/config/workspace-registry";
 import { StaffBillingWorkspaceClient } from "./staff-billing-workspace-client";
 import { StaffSaasReminder } from "./staff-saas-reminder";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
@@ -31,7 +32,10 @@ type PageProps = {
 };
 export const dynamic = "force-dynamic";
 
-export default async function StaffBillingPage({ params, searchParams }: PageProps) {
+export default async function StaffBillingPage({
+  params,
+  searchParams,
+}: PageProps) {
   const { hotelId } = await Promise.resolve(params);
   const callbackUrl = `/hotels/${hotelId}/billing` as const;
   const session = await auth();
@@ -39,11 +43,24 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
   const tokens = await requireHotelOpsServerTokens(callbackUrl);
   const context = await loadServerWorkspaceContext(callbackUrl, tokens.accessToken);
   if (!canUseHotelId(context, hotelId) || !context.permissions.includes("hotel.billing.view")) notFound();
+  const effectiveRoleCode = context.activeRole.baseRoleCode ?? context.activeRole.code;
+  const isOwnerCheckout = resolveWorkspacePersona(effectiveRoleCode) === "owner";
+  const encodedHotelId = encodeURIComponent(hotelId);
+  const workspacePath = (
+    isOwnerCheckout
+      ? `/owner/hotels/${encodedHotelId}/checkout`
+      : `/hotels/${encodedHotelId}/billing`
+  ) as `/${string}`;
+  const invoiceBasePath = (
+    isOwnerCheckout
+      ? `/owner/hotels/${encodedHotelId}/billing/invoices`
+      : `/hotels/${encodedHotelId}/billing/invoices`
+  ) as `/${string}`;
   const filters = await searchParams;
   if (filters.tab === "cashbook") {
     return (
       <div className="space-y-4">
-        <Link href={callbackUrl} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--primary)]">
+        <Link href={workspacePath} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--primary)]">
           <VsIcon name="arrow_back" /> Hóa đơn lưu trú
         </Link>
         <DailyCashMovementsClient hotelId={hotelId} />
@@ -149,6 +166,8 @@ export default async function StaffBillingPage({ params, searchParams }: PagePro
           hotelId={hotelId}
           foliosPage={folios}
           targetFolio={targetFolio}
+          workspacePath={workspacePath}
+          invoiceBasePath={invoiceBasePath}
           canManage={
             context.permissions.includes("hotel.billing.manage") ||
             context.permissions.includes("hotel.billing.checkout") ||

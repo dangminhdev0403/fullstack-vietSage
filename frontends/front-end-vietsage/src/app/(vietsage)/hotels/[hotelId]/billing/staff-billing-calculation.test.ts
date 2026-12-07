@@ -237,4 +237,48 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
     assert.ok(code.includes("sortFoliosOpenFirst(groupQuery.data)"), "Group room list must sort OPEN folios first");
     assert.ok(code.includes("a.statusRank - b.statusRank"), "Group queue must sort groups with OPEN folios first");
   });
+
+  await t.test("StaffBillingWorkspaceClient preserves active workspace pathname on filter, cashbook, and invoice navigation", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const billingPageFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/page.tsx",
+    );
+    const ownerCheckoutFile = resolveRepoFile(
+      "src/app/(vietsage)/owner/(hotel)/hotels/[hotelId]/checkout/page.tsx",
+    );
+    const clientCode = fs.readFileSync(clientFile, "utf-8");
+    const pageCode = fs.readFileSync(billingPageFile, "utf-8");
+    const ownerCheckoutCode = fs.readFileSync(ownerCheckoutFile, "utf-8");
+
+    assert.ok(
+      ownerCheckoutCode.includes("<StaffBillingPage"),
+      "OwnerHotelCheckoutPage must render StaffBillingPage",
+    );
+
+    assert.ok(clientCode.includes("usePathname"), "Workspace client must read usePathname()");
+    assert.ok(clientCode.includes("resolvedWorkspacePath"), "Workspace client must derive resolvedWorkspacePath");
+    assert.ok(clientCode.includes("resolvedInvoiceBasePath"), "Workspace client must derive resolvedInvoiceBasePath");
+    assert.ok(
+      !clientCode.includes("router.replace(`/hotels/${encodeURIComponent(hotelId)}/billing?"),
+      "updateList must not hardcode staff /hotels/.../billing route when mounted on /owner/hotels/.../checkout",
+    );
+    assert.ok(
+      !clientCode.includes("href={`/hotels/${encodeURIComponent(hotelId)}/billing?tab=cashbook`}"),
+      "Cashbook shortcut must preserve current workspace path",
+    );
+    assert.ok(
+      !clientCode.includes("`/hotels/${encodeURIComponent(hotelId)}/billing/invoices/"),
+      "Invoice navigation must use resolvedInvoiceBasePath instead of hardcoded staff route",
+    );
+    assert.ok(
+      clientCode.includes("hasSelectedFolioInView"),
+      "Workspace client must reconcile selectedFolioId when filtered folio list changes",
+    );
+    assert.ok(
+      pageCode.includes('resolveWorkspacePersona(effectiveRoleCode) === "owner"'),
+      "StaffBillingPage must resolve owner checkout workspacePath and invoiceBasePath",
+    );
+  });
 });
