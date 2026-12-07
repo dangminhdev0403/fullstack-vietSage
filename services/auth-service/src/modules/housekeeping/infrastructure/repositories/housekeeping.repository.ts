@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   HousekeepingNotificationStatus,
   HousekeepingTaskPriority,
@@ -88,19 +84,31 @@ export class HousekeepingRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   private readonly roomDetailSelect = {
-    id: true, hotelId: true, roomNumber: true, floor: true, status: true, updatedAt: true,
+    id: true,
+    hotelId: true,
+    roomNumber: true,
+    floor: true,
+    status: true,
+    updatedAt: true,
     roomType: { select: { name: true } },
   } as const;
 
   async findRoom(hotelId: string, roomId: string) {
-    return this.prisma.room.findFirst({ where: { id: roomId, hotelId }, select: this.roomDetailSelect });
+    return this.prisma.room.findFirst({
+      where: { id: roomId, hotelId },
+      select: this.roomDetailSelect,
+    });
   }
 
   async findRoomByQr(publicCode: string) {
     const now = new Date();
     const qr = await this.prisma.roomQRCode.findFirst({
-      where: { publicCode, status: RoomQRCodeStatus.ACTIVE, revokedAt: null,
-        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      where: {
+        publicCode,
+        status: RoomQRCodeStatus.ACTIVE,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
       select: { room: { select: this.roomDetailSelect } },
     });
     return qr?.room ?? null;
@@ -125,7 +133,8 @@ export class HousekeepingRepository {
       ...(filter.roomId ? { roomId: filter.roomId } : {}),
       ...(filter.assignedToUserId ? { assignedToUserId: filter.assignedToUserId } : {}),
       ...(filter.allowedRoomIds !== undefined && filter.allowedRoomIds !== null
-        ? { AND: [{ roomId: { in: filter.allowedRoomIds } }] } : {}),
+        ? { AND: [{ roomId: { in: filter.allowedRoomIds } }] }
+        : {}),
     };
 
     const skip = (page - 1) * limit;
@@ -507,10 +516,7 @@ export class HousekeepingRepository {
       }
 
       // Idempotency: if already blocked with same reason
-      if (
-        task.status === HousekeepingTaskStatus.BLOCKED &&
-        task.blockReason === input.reason
-      ) {
+      if (task.status === HousekeepingTaskStatus.BLOCKED && task.blockReason === input.reason) {
         return { task, changed: false as const };
       }
 
@@ -779,11 +785,7 @@ export class HousekeepingRepository {
           where: { id: task.roomId, hotelId: input.hotelId },
           select: { id: true, status: true },
         });
-        if (
-          room &&
-          room.status !== RoomStatus.AVAILABLE &&
-          room.status !== RoomStatus.PROCESSING
-        ) {
+        if (room && room.status !== RoomStatus.AVAILABLE && room.status !== RoomStatus.PROCESSING) {
           throw new ConflictException(
             `Không thể mở lại công việc khi phòng đang ở trạng thái ${room.status}`,
           );
@@ -794,7 +796,9 @@ export class HousekeepingRepository {
             data: { status: RoomStatus.PROCESSING },
           });
           if (roomUpdate.count !== 1) {
-            throw new ConflictException("Trạng thái phòng đã thay đổi trong quá trình mở lại công việc");
+            throw new ConflictException(
+              "Trạng thái phòng đã thay đổi trong quá trình mở lại công việc",
+            );
           }
           roomStatusTransition = { roomId: task.roomId, previousStatus: RoomStatus.AVAILABLE };
         }
@@ -886,17 +890,25 @@ export class HousekeepingRepository {
         hotelId,
         ...(filter.status ? { status: filter.status } : {}),
         ...(filter.allowedRoomIds !== undefined && filter.allowedRoomIds !== null
-          ? { task: { roomId: { in: filter.allowedRoomIds } } } : {}),
+          ? { task: { roomId: { in: filter.allowedRoomIds } } }
+          : {}),
       },
       orderBy: { createdAt: "desc" },
       take: limit,
     });
   }
 
-  async markNotificationRead(hotelId: string, notificationId: string, allowedRoomIds: string[] | null = null) {
+  async markNotificationRead(
+    hotelId: string,
+    notificationId: string,
+    allowedRoomIds: string[] | null = null,
+  ) {
     const notification = await this.prisma.housekeepingNotification.findFirst({
-      where: { id: notificationId, hotelId,
-        ...(allowedRoomIds === null ? {} : { task: { roomId: { in: allowedRoomIds } } }) },
+      where: {
+        id: notificationId,
+        hotelId,
+        ...(allowedRoomIds === null ? {} : { task: { roomId: { in: allowedRoomIds } } }),
+      },
     });
     if (!notification) {
       throw new NotFoundException("Không tìm thấy thông báo");

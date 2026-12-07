@@ -51,7 +51,12 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
           findFirst: jest.fn().mockResolvedValue(null),
           create: jest.fn().mockImplementation(({ data }) => {
             createdData = data;
-            return Promise.resolve({ id: "bp-2", ...data, createdAt: new Date(), updatedAt: new Date() });
+            return Promise.resolve({
+              id: "bp-2",
+              ...data,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
           }),
         },
         reservation: {
@@ -63,7 +68,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         {} as never,
         {
           assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+          resolveRoomScope: jest.fn().mockResolvedValue({
+            hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+            allowedRoomId: null,
+          }),
           assertRoomAccess: jest.fn(),
         } as never,
         { $transaction: jest.fn().mockImplementation((cb) => cb(txMock)) } as never,
@@ -91,7 +99,12 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
           findFirst: jest.fn().mockResolvedValue(null),
           create: jest.fn().mockImplementation(({ data }) => {
             createdLegs.push(data);
-            return Promise.resolve({ id: `bp-leg-${createdLegs.length}`, ...data, createdAt: new Date(), updatedAt: new Date() });
+            return Promise.resolve({
+              id: `bp-leg-${createdLegs.length}`,
+              ...data,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
           }),
         },
         bookingPaymentAllocation: {
@@ -106,7 +119,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         {} as never,
         {
           assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+          resolveRoomScope: jest.fn().mockResolvedValue({
+            hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+            allowedRoomId: null,
+          }),
           assertRoomAccess: jest.fn(),
         } as never,
         { $transaction: jest.fn().mockImplementation((cb) => cb(txMock)) } as never,
@@ -154,7 +170,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         {} as never,
         {
           assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+          resolveRoomScope: jest.fn().mockResolvedValue({
+            hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+            allowedRoomId: null,
+          }),
           assertRoomAccess: jest.fn(),
         } as never,
         { $transaction: jest.fn().mockImplementation((cb) => cb(txMock)) } as never,
@@ -162,12 +181,17 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         { log: jest.fn(), warn: jest.fn() } as never,
       );
 
-      const replayResult = await billingService.recordBookingPayment(actorUserId, activeRoleId, hotelId, {
-        reservationId: "res-1",
-        amount: 500_000,
-        paymentMethod: PaymentMethod.CASH,
-        idempotencyKey: "idem-dep-123",
-      });
+      const replayResult = await billingService.recordBookingPayment(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        {
+          reservationId: "res-1",
+          amount: 500_000,
+          paymentMethod: PaymentMethod.CASH,
+          idempotencyKey: "idem-dep-123",
+        },
+      );
       expect(replayResult.id).toBe("bp-existing");
       expect(txMock.bookingPayment.create).not.toHaveBeenCalled();
 
@@ -218,7 +242,9 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
             balanceAmount: new Prisma.Decimal(800_000),
             stay: { roomId: "room-1", checkedInAt: new Date() },
           }),
-          update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "inv-1", ...data })),
+          update: jest
+            .fn()
+            .mockImplementation(({ data }) => Promise.resolve({ id: "inv-1", ...data })),
         },
         payment: {
           create: jest.fn().mockImplementation(({ data }) => {
@@ -296,7 +322,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         } as never,
         {
           assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+          resolveRoomScope: jest.fn().mockResolvedValue({
+            hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+            allowedRoomId: null,
+          }),
           assertRoomAccess: jest.fn(),
         } as never,
         { $transaction: jest.fn().mockImplementation((cb) => cb(tx)) } as never,
@@ -331,12 +360,18 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
             balanceAmount: new Prisma.Decimal(1_000_000),
             stay: { roomId: "room-2", checkedInAt: new Date() },
           }),
-          update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "inv-2", ...data })),
+          update: jest
+            .fn()
+            .mockImplementation(({ data }) => Promise.resolve({ id: "inv-2", ...data })),
         },
         payment: {
           create: jest.fn().mockImplementation(({ data }) => {
             createdPayments.push(data);
-            return Promise.resolve({ id: `pay-${createdPayments.length}`, paymentNumber: `PM-${createdPayments.length}`, ...data });
+            return Promise.resolve({
+              id: `pay-${createdPayments.length}`,
+              paymentNumber: `PM-${createdPayments.length}`,
+              ...data,
+            });
           }),
         },
         paymentTransaction: {
@@ -406,7 +441,10 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         } as never,
         {
           assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-          resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+          resolveRoomScope: jest.fn().mockResolvedValue({
+            hotel: { id: hotelId, tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+            allowedRoomId: null,
+          }),
           assertRoomAccess: jest.fn(),
         } as never,
         { $transaction: jest.fn().mockImplementation((cb) => cb(tx)) } as never,
@@ -455,11 +493,19 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
 
       const accessMock = {
         resolveRoomScope: jest.fn().mockResolvedValue({
-          hotel: { id: hotelId, tenantId: "tenant-1", name: "Hotel Test", timezone: "Asia/Ho_Chi_Minh" },
+          hotel: {
+            id: hotelId,
+            tenantId: "tenant-1",
+            name: "Hotel Test",
+            timezone: "Asia/Ho_Chi_Minh",
+          },
           allowedRoomId: null,
           allowedRoomIds: null,
         }),
-        loadActorContext: jest.fn().mockResolvedValue({ isSuperAdmin: false, permissions: new Set(["hotel.billing.manage"]) }),
+        loadActorContext: jest.fn().mockResolvedValue({
+          isSuperAdmin: false,
+          permissions: new Set(["hotel.billing.manage"]),
+        }),
         assertRoomAccess: jest.fn(),
       };
 
@@ -518,11 +564,19 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
 
       const accessMock = {
         resolveRoomScope: jest.fn().mockResolvedValue({
-          hotel: { id: hotelId, tenantId: "tenant-1", name: "Hotel Test", timezone: "Asia/Ho_Chi_Minh" },
+          hotel: {
+            id: hotelId,
+            tenantId: "tenant-1",
+            name: "Hotel Test",
+            timezone: "Asia/Ho_Chi_Minh",
+          },
           allowedRoomId: null,
           allowedRoomIds: null,
         }),
-        loadActorContext: jest.fn().mockResolvedValue({ isSuperAdmin: false, permissions: new Set(["hotel.billing.manage"]) }),
+        loadActorContext: jest.fn().mockResolvedValue({
+          isSuperAdmin: false,
+          permissions: new Set(["hotel.billing.manage"]),
+        }),
         assertRoomAccess: jest.fn(),
       };
 
@@ -531,15 +585,21 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         accessMock as never,
       );
 
-      const result = await revenueService.collect(actorUserId, activeRoleId, hotelId, "rev-entry-2", {
-        receivedAt: new Date().toISOString(),
-        idempotencyKey: "collect-idem-1",
-        version: 1,
-        splits: [
-          { method: "CASH", amount: 400_000, destinationAccount: "Két lễ tân" },
-          { method: "BANK_TRANSFER", amount: 600_000, destinationAccount: "ACB - 987654321" },
-        ],
-      });
+      const result = await revenueService.collect(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        "rev-entry-2",
+        {
+          receivedAt: new Date().toISOString(),
+          idempotencyKey: "collect-idem-1",
+          version: 1,
+          splits: [
+            { method: "CASH", amount: 400_000, destinationAccount: "Két lễ tân" },
+            { method: "BANK_TRANSFER", amount: 600_000, destinationAccount: "ACB - 987654321" },
+          ],
+        },
+      );
 
       expect(result.id).toBe("rev-entry-2");
       expect(result.version).toBe(2);

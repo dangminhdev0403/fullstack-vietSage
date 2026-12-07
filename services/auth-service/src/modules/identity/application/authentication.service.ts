@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { AuthSessionRevokeReason, AuthSessionStatus, UserStatus } from "@prisma/client";
 import { JwtService } from "@nestjs/jwt";
 import { Interval } from "@nestjs/schedule";
@@ -164,7 +169,14 @@ export class AuthService {
       if (scannerClient || refreshToken.split(".").length !== 3) {
         throw this.unauthorized("AUTH_REFRESH_INVALID", "Invalid refresh token");
       }
-      return { tokens: await this.migrateLegacyRefresh(refreshToken, tokenHash, idempotencyKey, fingerprint) };
+      return {
+        tokens: await this.migrateLegacyRefresh(
+          refreshToken,
+          tokenHash,
+          idempotencyKey,
+          fingerprint,
+        ),
+      };
     }
 
     const current = await this.authRepository.findAuthSessionByCurrentRefreshHash(tokenHash);
@@ -181,7 +193,11 @@ export class AuthService {
     if (historical) {
       this.assertClient(Boolean(historical.session.scannerClient), scannerClient);
       return {
-        tokens: await this.resolveHistoricalRefresh(historical.session, idempotencyKey, fingerprint),
+        tokens: await this.resolveHistoricalRefresh(
+          historical.session,
+          idempotencyKey,
+          fingerprint,
+        ),
         email: historical.session.user.email,
       };
     }
@@ -193,7 +209,11 @@ export class AuthService {
     refreshToken: string,
     suppliedIdempotencyKey?: string,
   ): Promise<AuthTokensResponse & { email: string; accessTokenExpiresAt: number }> {
-    const { tokens, email } = await this.refreshForClient(refreshToken, suppliedIdempotencyKey, true);
+    const { tokens, email } = await this.refreshForClient(
+      refreshToken,
+      suppliedIdempotencyKey,
+      true,
+    );
 
     return {
       ...tokens,
@@ -279,7 +299,10 @@ export class AuthService {
     await this.authRepository.deleteExpiredAuthArtifacts(new Date());
   }
 
-  async validateJwtPayload(payload: AccessTokenPayload, scannerClient = false): Promise<AuthenticatedUser> {
+  async validateJwtPayload(
+    payload: AccessTokenPayload,
+    scannerClient = false,
+  ): Promise<AuthenticatedUser> {
     if (payload.type !== ACCESS_TOKEN_TYPE || !payload.sid) {
       throw this.unauthorized("AUTH_ACCESS_TOKEN_INVALID", "Invalid access token");
     }
@@ -641,7 +664,9 @@ export class AuthService {
       refreshToken,
       tokenType: "Bearer",
       accessTtl: this.config.auth.jwtAccessTtl,
-      refreshTtl: scannerClient ? this.config.auth.scannerSessionIdleTtl : this.config.auth.sessionIdleTtl,
+      refreshTtl: scannerClient
+        ? this.config.auth.scannerSessionIdleTtl
+        : this.config.auth.sessionIdleTtl,
       accessExpiresAt: accessExpiresAt.toISOString(),
       refreshExpiresAt: refreshExpiresAt.toISOString(),
       sessionId,
@@ -688,12 +713,11 @@ export class AuthService {
   }
 
   private nextIdleExpiry(now: Date, absoluteExpiresAt: Date, scannerClient = false): Date {
-    const idleTtl = scannerClient ? this.config.auth.scannerSessionIdleTtl : this.config.auth.sessionIdleTtl;
+    const idleTtl = scannerClient
+      ? this.config.auth.scannerSessionIdleTtl
+      : this.config.auth.sessionIdleTtl;
     return new Date(
-      Math.min(
-        now.getTime() + this.parseTtlToMs(idleTtl),
-        absoluteExpiresAt.getTime(),
-      ),
+      Math.min(now.getTime() + this.parseTtlToMs(idleTtl), absoluteExpiresAt.getTime()),
     );
   }
 

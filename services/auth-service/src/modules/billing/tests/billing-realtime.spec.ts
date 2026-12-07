@@ -9,17 +9,23 @@ import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
 function fixture() {
   let committed = false;
   const result = {
-    received: true, idempotent: false, matched: true, paid: true,
+    received: true,
+    idempotent: false,
+    matched: true,
+    paid: true,
     transaction: { id: "payment-transaction" },
     conversation: { hotelId: "hotel", stayId: "stay", roomId: "room" },
   };
   const prisma = {
     paymentTransaction: { findFirst: jest.fn().mockResolvedValue(null) },
     guestStay: { findFirst: jest.fn().mockResolvedValue({ roomId: "room" }) },
-    room: { findFirst: jest.fn().mockResolvedValue({
-      roomNumber: "101", status: RoomStatus.PROCESSING,
-      updatedAt: new Date("2026-11-06T05:00:00Z"),
-    }) },
+    room: {
+      findFirst: jest.fn().mockResolvedValue({
+        roomNumber: "101",
+        status: RoomStatus.PROCESSING,
+        updatedAt: new Date("2026-11-06T05:00:00Z"),
+      }),
+    },
     $transaction: jest.fn().mockImplementation(async () => {
       committed = true;
       return result;
@@ -29,15 +35,22 @@ function fixture() {
   const service = new BillingService(
     {} as never,
     { assertHotelAccess: jest.fn().mockResolvedValue(undefined) } as never,
-    prisma as never, {} as never,
-    { log: jest.fn(), warn: jest.fn() } as never, publisher as never,
+    prisma as never,
+    {} as never,
+    { log: jest.fn(), warn: jest.fn() } as never,
+    publisher as never,
   );
-  const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
-    .mockImplementation(() => { expect(committed).toBe(true); });
-  const webhook = () => service.processPaymentWebhook(PaymentProvider.MOMO, {
-    providerEventId: "local-test-event", eventType: "payment.succeeded",
-    signatureVerified: true,
-  });
+  const emit = jest
+    .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+    .mockImplementation(() => {
+      expect(committed).toBe(true);
+    });
+  const webhook = () =>
+    service.processPaymentWebhook(PaymentProvider.MOMO, {
+      providerEventId: "local-test-event",
+      eventType: "payment.succeeded",
+      signatureVerified: true,
+    });
   return { prisma, publisher, service, emit, webhook, result };
 }
 
@@ -48,12 +61,18 @@ describe("Billing post-commit room realtime", () => {
     const f = fixture();
     const response = await f.webhook();
     expect(response).toEqual({
-      received: true, idempotent: false, matched: true, paid: true,
+      received: true,
+      idempotent: false,
+      matched: true,
+      paid: true,
       transaction: f.result.transaction,
     });
     expect(f.emit).toHaveBeenCalledWith({
-      hotelId: "hotel", roomId: "room", roomNumber: "101",
-      status: RoomStatus.PROCESSING, previousStatus: RoomStatus.OCCUPIED,
+      hotelId: "hotel",
+      roomId: "room",
+      roomNumber: "101",
+      status: RoomStatus.PROCESSING,
+      previousStatus: RoomStatus.OCCUPIED,
       updatedAt: new Date("2026-11-06T05:00:00Z"),
     });
     expect(f.publisher.publishConversationClosed).toHaveBeenCalledWith(f.result.conversation);
@@ -62,7 +81,8 @@ describe("Billing post-commit room realtime", () => {
   it("does not announce a dirty room when it has already been cleaned", async () => {
     const f = fixture();
     f.prisma.room.findFirst.mockResolvedValue({
-      roomNumber: "101", status: RoomStatus.AVAILABLE,
+      roomNumber: "101",
+      status: RoomStatus.AVAILABLE,
       updatedAt: new Date("2026-11-06T05:01:00Z"),
     });
     await expect(f.webhook()).resolves.toMatchObject({ paid: true });
@@ -89,8 +109,9 @@ describe("Billing post-commit room realtime", () => {
   it("keeps a committed receivable transfer successful when the stay lookup fails", async () => {
     const f = fixture();
     f.prisma.guestStay.findFirst.mockRejectedValue(new Error("stay read unavailable"));
-    await expect(f.service.transferStayToReceivable("actor", "role", "hotel", "stay", {}))
-      .resolves.toBe(f.result);
+    await expect(
+      f.service.transferStayToReceivable("actor", "role", "hotel", "stay", {}),
+    ).resolves.toBe(f.result);
     expect(f.emit).not.toHaveBeenCalled();
     expect(f.publisher.publishConversationClosed).toHaveBeenCalledWith(
       expect.objectContaining({ hotelId: "hotel", stayId: "stay" }),

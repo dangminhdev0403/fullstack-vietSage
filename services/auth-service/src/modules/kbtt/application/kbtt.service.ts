@@ -1,4 +1,7 @@
-import { KbttProviderReadClient, KbttProviderReadError } from "../infrastructure/kbtt-provider-read.client";
+import {
+  KbttProviderReadClient,
+  KbttProviderReadError,
+} from "../infrastructure/kbtt-provider-read.client";
 import {
   KBTT_READ_RETRIES,
   KBTT_TEMP_DISCONNECT_COOLDOWN_MS,
@@ -345,7 +348,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       recoveredAt?: number;
     }
   >();
-  private readonly tokenAcquisitions = new Map<string, { ciphertext: string; controller: AbortController; task: Promise<KbttSession> }>();
+  private readonly tokenAcquisitions = new Map<
+    string,
+    { ciphertext: string; controller: AbortController; task: Promise<KbttSession> }
+  >();
   private readonly readPreparations = new Map<string, Promise<{ ready: true }>>();
   private readonly recoveries = new Map<
     string,
@@ -569,7 +575,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         outcome: { outcome: "SUCCESS", code: "200", message: "Hồ sơ đã được gửi trước đó." },
         declarationId: existing.id,
         outboundPayload: Array.isArray(existing.submittedPayloadJson)
-          ? (existing.submittedPayloadJson as unknown[])
+          ? existing.submittedPayloadJson
           : null,
       };
     }
@@ -583,12 +589,15 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         },
         declarationId: existing.id,
         outboundPayload: Array.isArray(existing.submittedPayloadJson)
-          ? (existing.submittedPayloadJson as unknown[])
+          ? existing.submittedPayloadJson
           : null,
       };
     }
 
-    const kind = inferKbttCitizenshipKind(occupant, existing?.declarationKind ?? params.declarationKind);
+    const kind = inferKbttCitizenshipKind(
+      occupant,
+      existing?.declarationKind ?? params.declarationKind,
+    );
     const nationalityCatalog =
       kind === "FOREIGN" ? await this.getCachedNationalityCatalog() : undefined;
     const draft = this.withOccupantDefaults(
@@ -609,7 +618,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const validated = schema.safeParse(outboundDraft);
     const dateCheck = validateKbttSubmissionDates(
       kind,
-      (validated.success ? validated.data : outboundDraft) as Record<string, unknown>,
+      validated.success ? validated.data : outboundDraft,
       now,
       {
         enforceArrivalWindow: true,
@@ -623,7 +632,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         !dateCheck.valid ? dateCheck.issues : [],
       );
       const code = dateCheck.outOfWindow ? "OUT_OF_DATE_WINDOW" : "LOCAL_VALIDATION";
-      const fp = createHash("sha256").update(JSON.stringify([outboundDraft])).digest("hex");
+      const fp = createHash("sha256")
+        .update(JSON.stringify([outboundDraft]))
+        .digest("hex");
       const savedDecl = existing
         ? await this.repository.updateDeclaration({
             id: existing.id,
@@ -767,7 +778,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           providerMessage: null,
           providerResponseJson: Prisma.JsonNull,
           submittedAt: null,
-          submittedPayloadJson: wirePayload as Prisma.InputJsonValue,
+          submittedPayloadJson: wirePayload,
           submittedPayloadFingerprint: fingerprint,
           submittedCsltId: session.CsltId,
           submittedConnectionCiphertext: baselineCiphertext,
@@ -858,21 +869,35 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     csltId: string,
   ): Promise<KbttSubmitOutcome | null> {
     const deferred: KbttSubmitOutcome = {
-      outcome: "BUSINESS_REJECTION", code: "RECONCILIATION_REQUIRED",
-      message: "Chưa đối soát đầy đủ BCA; chưa gửi hồ sơ để tránh trùng. Hệ thống sẽ thử lại ở đợt tiếp theo.",
+      outcome: "BUSINESS_REJECTION",
+      code: "RECONCILIATION_REQUIRED",
+      message:
+        "Chưa đối soát đầy đủ BCA; chưa gửi hồ sơ để tránh trùng. Hệ thống sẽ thử lại ở đợt tiếp theo.",
     };
     if (!this.providerRead) return deferred;
     const arrival = typeof guest.ngayDenCsltStr === "string" ? guest.ngayDenCsltStr : "";
     if (!isValidCalendarDateTime(arrival)) return deferred;
     try {
-      const [residents, history] = await withKbttDeadline(async signal => Promise.all([
-        this.providerRead!.readAllResidents(kind, accessToken, signal),
-        this.providerRead!.readAllHistory(kind, accessToken, { dateFrom: arrival.slice(0, 10), dateTo: arrival.slice(0, 10) }, signal),
-      ]));
+      const [residents, history] = await withKbttDeadline(async (signal) =>
+        Promise.all([
+          this.providerRead!.readAllResidents(kind, accessToken, signal),
+          this.providerRead!.readAllHistory(
+            kind,
+            accessToken,
+            { dateFrom: arrival.slice(0, 10), dateTo: arrival.slice(0, 10) },
+            signal,
+          ),
+        ]),
+      );
       const mergedRemote = new Map<string, ProviderReconciliationGuest>();
       for (const [idx, list] of [residents, history].entries()) {
         for (const rawRow of list) {
-          const normalized = this.normalizeProviderReconciliationRow(rawRow, kind, csltId, idx === 0);
+          const normalized = this.normalizeProviderReconciliationRow(
+            rawRow,
+            kind,
+            csltId,
+            idx === 0,
+          );
           const prev = mergedRemote.get(normalized.id);
           if (
             prev &&
@@ -896,23 +921,47 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const remote = [...mergedRemote.values()];
       const instant = new Date(arrival.replace(" ", "T") + "+07:00").toISOString();
       const local: LocalReconciliationGuest = {
-        id: declarationId, stayId: declarationId, roomId: "", roomNumber: String(guest.soPhong ?? ""),
-        groupCode: null, fullName: String(guest.hoTen ?? ""),
-        identityNumber: String(kind === "FOREIGN" ? guest.soHoChieu ?? "" : guest.soGiayTo ?? ""),
-        kind, documentType: typeof guest.loaiGiayTo === "number" ? guest.loaiGiayTo : null,
+        id: declarationId,
+        stayId: declarationId,
+        roomId: "",
+        roomNumber: typeof guest.soPhong === "string" ? guest.soPhong : "",
+        groupCode: null,
+        fullName: typeof guest.hoTen === "string" ? guest.hoTen : "",
+        identityNumber:
+          kind === "FOREIGN"
+            ? typeof guest.soHoChieu === "string"
+              ? guest.soHoChieu
+              : ""
+            : typeof guest.soGiayTo === "string"
+              ? guest.soGiayTo
+              : "",
+        kind,
+        documentType: typeof guest.loaiGiayTo === "number" ? guest.loaiGiayTo : null,
         nationality: typeof guest.quocTich === "string" ? guest.quocTich : null,
-        checkedInAt: instant, submittedArrivalAt: instant, plannedCheckOutAt: null,
-        declarationStatus: null, providerMessage: null, linkedBcaId: null,
+        checkedInAt: instant,
+        submittedArrivalAt: instant,
+        plannedCheckOutAt: null,
+        declarationStatus: null,
+        providerMessage: null,
+        linkedBcaId: null,
       };
       const row = reconcileGuests([local], remote, new Set([kind]), csltId, {
         coveredHistoryDays: new Set([arrival.slice(0, 10)]),
       })[0];
-      if (row?.status === "MATCHED" && row.bcaRecordId) return {
-        outcome: "SUCCESS", code: "200", message: "Đã đối soát có hồ sơ trên BCA; không gửi lại.",
-        data: { reconciled: true, bcaRecordId: row.bcaRecordId },
-      };
-      const activeIdentityConflict = remote.some(record => record.isActive && !record.departed
-        && record.identityNumber?.trim().toUpperCase() === local.identityNumber?.trim().toUpperCase());
+      if (row?.status === "MATCHED" && row.bcaRecordId)
+        return {
+          outcome: "SUCCESS",
+          code: "200",
+          message: "Đã đối soát có hồ sơ trên BCA; không gửi lại.",
+          data: { reconciled: true, bcaRecordId: row.bcaRecordId },
+        };
+      const activeIdentityConflict = remote.some(
+        (record) =>
+          record.isActive &&
+          !record.departed &&
+          record.identityNumber?.trim().toUpperCase() ===
+            local.identityNumber?.trim().toUpperCase(),
+      );
       if (row?.status === "NOT_FOUND" && !activeIdentityConflict) return null;
       this.logger.warn(
         JSON.stringify({
@@ -927,9 +976,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       );
       return deferred;
     } catch (error) {
-      if (error instanceof KbttProviderReadError && [401, 403].includes(Number(error.details.httpStatus))) {
+      if (
+        error instanceof KbttProviderReadError &&
+        [401, 403].includes(Number(error.details.httpStatus))
+      ) {
         const session = this.sessions.get(hotelId)?.session;
-        if (session?.AccessToken === accessToken) void this.recoverRejectedSession(hotelId, session).catch(() => null);
+        if (session?.AccessToken === accessToken)
+          void this.recoverRejectedSession(hotelId, session).catch(() => null);
       }
       this.logger.warn(
         JSON.stringify({
@@ -938,7 +991,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           kind,
           csltId,
           errorKind: error instanceof KbttProviderReadError ? error.kind : "UNKNOWN",
-          reason: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
+          reason:
+            error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300),
         }),
       );
       return deferred;
@@ -969,11 +1023,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         !("ngayDiDuKienStr" in guest) ||
         providerDay(guest.ngayDiDuKienStr) !==
           providerDay(
-            normalizeKbttSubmissionDates(kind, composeKbttDraft(
+            normalizeKbttSubmissionDates(
               kind,
-              (current.draftPayloadJson ?? {}) as Record<string, unknown>,
-              { fullName: "", stay: current.stay },
-            ), new Date()).ngayDiDuKienStr,
+              composeKbttDraft(kind, (current.draftPayloadJson ?? {}) as Record<string, unknown>, {
+                fullName: "",
+                stay: current.stay,
+              }),
+              new Date(),
+            ).ngayDiDuKienStr,
           )
       ) {
         return {
@@ -1022,7 +1079,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         };
       }
       const reconciled = await this.reconcileBeforeInitialSend(
-        hotelId, declarationId, kind, guest as Record<string, unknown>, accessToken, csltId,
+        hotelId,
+        declarationId,
+        kind,
+        guest,
+        accessToken,
+        csltId,
       );
       // Recheck connection generation, status and session immediately before calling the provider after every awaited precondition.
       const finalConnection = await this.repository.find(hotelId);
@@ -1050,7 +1112,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           message: "Luồng gửi BCA đang tạm dừng.",
         };
       }
-      const dateCheck = validateKbttSubmissionDates(kind, guest as Record<string, unknown>, new Date(), { enforceArrivalWindow: true });
+      const dateCheck = validateKbttSubmissionDates(kind, guest, new Date(), {
+        enforceArrivalWindow: true,
+      });
       if (!dateCheck.valid) {
         return {
           outcome: "BUSINESS_REJECTION",
@@ -1076,12 +1140,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const cachedAfterProvider = this.sessions.get(hotelId);
       const sameGenerationAfterProvider = Boolean(
         latestAfterProvider &&
-          latestAfterProvider.status === "CONNECTED" &&
-          latestAfterProvider.csltId === csltId &&
-          latestAfterProvider.ciphertext === baselineCiphertext &&
-          cachedAfterProvider &&
-          cachedAfterProvider.ciphertext === baselineCiphertext &&
-          cachedAfterProvider.session.AccessToken === accessToken,
+        latestAfterProvider.status === "CONNECTED" &&
+        latestAfterProvider.csltId === csltId &&
+        latestAfterProvider.ciphertext === baselineCiphertext &&
+        cachedAfterProvider &&
+        cachedAfterProvider.ciphertext === baselineCiphertext &&
+        cachedAfterProvider.session.AccessToken === accessToken,
       );
       if (!sameGenerationAfterProvider && outcome.outcome === "BUSINESS_REJECTION") {
         return {
@@ -1119,7 +1183,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         try {
           await this.handleProviderSessionFailure(hotelId, failed, false);
         } catch {
-          this.logger.error("Could not persist BCA temporary disconnection after delivery failure.");
+          this.logger.error(
+            "Could not persist BCA temporary disconnection after delivery failure.",
+          );
         }
       }
       return {
@@ -1148,7 +1214,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     for (const run of runs) {
       const trigger = (run.summaryJson as any)?.trigger;
       const isFuture = run.scheduledFor.getTime() > now.getTime();
-      const resumableUnknown = (run.summaryJson as any)?.unknownResume?.day === toYmd(now, VIETNAM_TIME_ZONE);
+      const resumableUnknown =
+        (run.summaryJson as any)?.unknownResume?.day === toYmd(now, VIETNAM_TIME_ZONE);
       if (!isFuture && trigger !== "MANUAL_DELAYED" && !resumableUnknown) {
         try {
           await this.repository.finalizeAutoSubmitRun(run.id, {
@@ -1159,11 +1226,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             unknownCount: 0,
             telegramSent: false,
             summaryJson: {
-              ...(typeof run.summaryJson === "object" && run.summaryJson
-                ? (run.summaryJson as Record<string, unknown>)
-                : {}),
+              ...(typeof run.summaryJson === "object" && run.summaryJson ? run.summaryJson : {}),
               reason: "STALE_ON_RESTART",
-            } as Prisma.InputJsonValue,
+            },
           });
         } catch {
           // ignore stale cleanup error
@@ -1185,8 +1250,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     citizenshipKind: "VIETNAMESE" | "FOREIGN",
     data: Record<string, unknown>,
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
     nationalityCatalog?: readonly KbttNationalityCatalogOption[],
   ): Record<string, unknown> {
     return composeKbttDraft(citizenshipKind, data, occupant, { nationalityCatalog });
@@ -1196,8 +1260,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     citizenshipKind: "VIETNAMESE" | "FOREIGN",
     data: Record<string, unknown>,
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
   ): Prisma.InputJsonValue {
     return compactKbttDeclarationDraft(citizenshipKind, data, occupant) as Prisma.InputJsonValue;
   }
@@ -1316,7 +1379,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             lastErrorCode: null,
             lastErrorMessage: null,
           };
-          const saved = await this.repository.save(payload as any);
+          const saved = await this.repository.save(payload);
           for (const [fKey, owner] of KbttService.activeFacilities.entries()) {
             if (owner === hotelId) KbttService.activeFacilities.delete(fKey);
           }
@@ -1363,7 +1426,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         session = await this.waitForInteractiveSession(hotelId, connection);
       } catch (error) {
         const failure = stableKbttError(error);
-        if ((error as any)?.kbttBackgroundAcquisition) throw error;
+        if (error?.kbttBackgroundAcquisition) throw error;
         if (cached) {
           await this.handleProviderSessionFailure(
             hotelId,
@@ -1479,8 +1542,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           );
       })
       .finally(() => {
-        if (this.revocations.get(accessToken)?.task === task)
-          this.revocations.delete(accessToken);
+        if (this.revocations.get(accessToken)?.task === task) this.revocations.delete(accessToken);
       });
     this.revocations.set(accessToken, { controller, task });
   }
@@ -1521,7 +1583,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
   ) {
     const previous = this.sessions.get(hotelId);
     this.cancelRecovery(hotelId);
-    if (previous && previous.session !== session) this.notifySessionEnded(hotelId, previous.session);
+    if (previous && previous.session !== session)
+      this.notifySessionEnded(hotelId, previous.session);
     const cached: {
       ciphertext: string;
       session: KbttSession;
@@ -1529,9 +1592,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       cooldownUntil?: number;
       recoveredAt?: number;
     } = {
-      ciphertext: connection.ciphertext, session,
-      profile: previous?.ciphertext === connection.ciphertext && previous.session.CsltId === session.CsltId
-        ? previous.profile : undefined,
+      ciphertext: connection.ciphertext,
+      session,
+      profile:
+        previous?.ciphertext === connection.ciphertext && previous.session.CsltId === session.CsltId
+          ? previous.profile
+          : undefined,
       recoveredAt: previous?.session === session ? previous.recoveredAt : undefined,
     };
     this.sessions.set(hotelId, cached);
@@ -1608,11 +1674,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     this.cooldownTimers.set(hotelId, timer);
   }
 
-  async handleProviderSessionFailure(
-    hotelId: string,
-    session: KbttSession,
-    authRejected = false,
-  ) {
+  async handleProviderSessionFailure(hotelId: string, session: KbttSession, authRejected = false) {
     if (authRejected) {
       await this.recoverRejectedSession(hotelId, session).catch(() => null);
       return;
@@ -1640,13 +1702,29 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         let renewed: KbttSession | undefined;
         try {
           renewed = await this.recoverRejectedSession(hotelId, session);
-          if (controller.signal.aborted || this.recoveries.get(hotelId) !== recovery || this.sessions.get(hotelId)?.session !== renewed) return;
+          if (
+            controller.signal.aborted ||
+            this.recoveries.get(hotelId) !== recovery ||
+            this.sessions.get(hotelId)?.session !== renewed
+          )
+            return;
           recovery.session = renewed;
-          const recovered = await withKbttDeadline((signal) => retry(signal, renewed), controller.signal);
-          if (!recovered && this.sessions.get(hotelId)?.session === renewed) await this.enterTemporaryDisconnectCooldown(hotelId, renewed);
+          const recovered = await withKbttDeadline(
+            (signal) => retry(signal, renewed),
+            controller.signal,
+          );
+          if (!recovered && this.sessions.get(hotelId)?.session === renewed)
+            await this.enterTemporaryDisconnectCooldown(hotelId, renewed);
         } catch {
-          if (renewed && !controller.signal.aborted && this.sessions.get(hotelId)?.session === renewed) await this.enterTemporaryDisconnectCooldown(hotelId, renewed);
-        } finally { if (this.recoveries.get(hotelId) === recovery) this.recoveries.delete(hotelId); }
+          if (
+            renewed &&
+            !controller.signal.aborted &&
+            this.sessions.get(hotelId)?.session === renewed
+          )
+            await this.enterTemporaryDisconnectCooldown(hotelId, renewed);
+        } finally {
+          if (this.recoveries.get(hotelId) === recovery) this.recoveries.delete(hotelId);
+        }
       })();
       return;
     }
@@ -1744,12 +1822,17 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
   async runDueCooldownHealthProbes(now: Date = new Date()) {
     const tasks: Array<Promise<unknown>> = [];
-    const persisted = await this.repository.findHotelsForTokenRecovery?.(now) ?? [];
-    for (const { hotelId } of persisted) tasks.push(this.probeTemporarilyDisconnectedSession(hotelId, false).catch(() => false));
+    const persisted = (await this.repository.findHotelsForTokenRecovery?.(now)) ?? [];
+    for (const { hotelId } of persisted)
+      tasks.push(this.probeTemporarilyDisconnectedSession(hotelId, false).catch(() => false));
     for (const [hotelId, cached] of this.sessions.entries()) {
       if (cached.cooldownUntil && now.getTime() >= cached.cooldownUntil) {
         tasks.push(this.probeTemporarilyDisconnectedSession(hotelId, false).catch(() => false));
-      } else if (!cached.cooldownUntil && !this.recoveries.has(hotelId) && !this.healthProbes.has(hotelId)) {
+      } else if (
+        !cached.cooldownUntil &&
+        !this.recoveries.has(hotelId) &&
+        !this.healthProbes.has(hotelId)
+      ) {
         tasks.push(
           (async () => {
             const connection = await this.repository.find(hotelId).catch(() => null);
@@ -1771,44 +1854,68 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     if (tasks.length > 0) await Promise.allSettled(tasks);
   }
 
-  async probeTemporarilyDisconnectedSession(hotelId: string, forceExplicitRead = false): Promise<boolean> {
+  async probeTemporarilyDisconnectedSession(
+    hotelId: string,
+    forceExplicitRead = false,
+  ): Promise<boolean> {
     const running = this.healthProbes.get(hotelId);
     if (running) return running;
     const probe = (async () => {
       const connection = await this.repository.find(hotelId);
-      if (!connection || connection.status !== "DISCONNECTED" || connection.lastErrorCode !== "KBTT_TEMP_DISCONNECTED") return false;
+      if (
+        !connection ||
+        connection.status !== "DISCONNECTED" ||
+        connection.lastErrorCode !== "KBTT_TEMP_DISCONNECTED"
+      )
+        return false;
       if (!forceExplicitRead && !connection.autoSubmitEnabled) return false;
       try {
         const session = await this.getOrRefreshSession(hotelId, connection, false);
         if (this.providerRead) {
-          let profile = await this.readConnectionProfile(session);
+          const profile = await this.readConnectionProfile(session);
           if (profile.state !== "READY") {
-            if (profile.error?.code === "KBTT_AUTH_FAILED") await this.recoverRejectedSession(hotelId, session);
+            if (profile.error?.code === "KBTT_AUTH_FAILED")
+              await this.recoverRejectedSession(hotelId, session);
             else await this.enterTemporaryDisconnectCooldown(hotelId, session);
             return false;
           }
         }
         const latest = await this.repository.find(hotelId);
-        if (!latest || latest.ciphertext !== connection.ciphertext || latest.csltId !== session.CsltId || this.sessions.get(hotelId)?.session !== session) return false;
+        if (
+          !latest ||
+          latest.ciphertext !== connection.ciphertext ||
+          latest.csltId !== session.CsltId ||
+          this.sessions.get(hotelId)?.session !== session
+        )
+          return false;
         const cached = this.sessions.get(hotelId)!;
         cached.cooldownUntil = undefined;
-        await this.repository.update(latest, { status: "CONNECTED", lastCheckedAt: new Date(), lastErrorCode: null, lastErrorMessage: null });
+        await this.repository.update(latest, {
+          status: "CONNECTED",
+          lastCheckedAt: new Date(),
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        });
         if (connection.autoSubmitEnabled) {
           await this.reconcilePendingUnknownDeclarationsForHotel(hotelId).catch(() => null);
           await this.scheduleEligibleSameDayCatchUp(hotelId).catch(() => null);
         }
         return true;
-      } catch { return false; }
+      } catch {
+        return false;
+      }
     })();
     this.healthProbes.set(hotelId, probe);
-    try { return await probe; }
-    finally { if (this.healthProbes.get(hotelId) === probe) this.healthProbes.delete(hotelId); }
+    try {
+      return await probe;
+    } finally {
+      if (this.healthProbes.get(hotelId) === probe) this.healthProbes.delete(hotelId);
+    }
   }
 
   private getOccupantArrivalInstant(
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
   ): Date | null {
     const raw =
       (occupant as any).checkedInAt ??
@@ -1822,8 +1929,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
   private getOccupantArrivalVietnamYmd(
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
     draft?: Record<string, unknown> | null,
   ): string | null {
     const arrivalInstant = this.getOccupantArrivalInstant(occupant);
@@ -1835,8 +1941,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
   private hasMismatchedDraftArrivalVietnamYmd(
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
     draft?: Record<string, unknown> | null,
   ): boolean {
     const arrivalInstant = this.getOccupantArrivalInstant(occupant);
@@ -1864,14 +1969,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     },
     draft?: Record<string, unknown>,
   ): boolean {
-    const billingMode = "billingMode" in occupant ? occupant.billingMode : occupant.stay?.billingMode;
+    const billingMode =
+      "billingMode" in occupant ? occupant.billingMode : occupant.stay?.billingMode;
     return billingMode === "HOURLY" && !this.hasOccupantIdentityNumber(occupant, draft);
   }
 
   private isDeclarationEligibleForAutoCatchUp(
     occupant:
-      | NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>
-      | ActiveStayOccupantRow,
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
     declaration: KbttGuestDeclaration | null | undefined,
     nowOrContext: Date | string | KbttSubmissionDateContext,
     cutoffInstant?: Date | null,
@@ -1952,11 +2057,20 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       if (!declaration.submittedPayloadFingerprint) {
         return true;
       }
-      const ready = (kind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema).safeParse(outboundDraft);
+      const ready = (
+        kind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema
+      ).safeParse(outboundDraft);
       const lastAttemptAt = declaration.attemptedAt ?? declaration.updatedAt;
-      const confirmedProviderFailure = /^(?:HTTP_)?[1-5]\d{2}$/.test(declaration.providerCode ?? "");
-      if (confirmedProviderFailure && ready.success && dateCheck.valid && lastAttemptAt &&
-          toYmd(lastAttemptAt, VIETNAM_TIME_ZONE) < context.todayYmd) {
+      const confirmedProviderFailure = /^(?:HTTP_)?[1-5]\d{2}$/.test(
+        declaration.providerCode ?? "",
+      );
+      if (
+        confirmedProviderFailure &&
+        ready.success &&
+        dateCheck.valid &&
+        lastAttemptAt &&
+        toYmd(lastAttemptAt, VIETNAM_TIME_ZONE) < context.todayYmd
+      ) {
         return true;
       }
       const currentFp = createHash("sha256")
@@ -2054,10 +2168,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       typeof v === "string" && v.trim() ? v.trim() : null;
     const hasExplicitScope =
       row?.csltId != null ||
-      (row?.cslt && typeof row.cslt === "object" && (row.cslt as Record<string, unknown>).id != null);
+      (row?.cslt &&
+        typeof row.cslt === "object" &&
+        (row.cslt as Record<string, unknown>).id != null);
     const rawCslt =
-      row?.csltId ??
-      (row?.cslt && typeof row.cslt === "object" ? (row.cslt as any).id : undefined);
+      row?.csltId ?? (row?.cslt && typeof row.cslt === "object" ? (row.cslt as any).id : undefined);
     const scope = hasExplicitScope
       ? typeof rawCslt === "number" && Number.isSafeInteger(rawCslt) && rawCslt > 0
         ? String(rawCslt)
@@ -2164,14 +2279,17 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     if (existing && existing.expiresAt > nowMs) {
       return existing.rows;
     }
-    const rowsPromise = this.providerRead!
-      .readAllHistory(kind, accessToken, { dateFrom: dayYmd, dateTo: dayYmd }, signal)
-      .catch((err) => {
-        if (this.historyDayCache.get(cacheKey)?.rows === rowsPromise) {
-          this.historyDayCache.delete(cacheKey);
-        }
-        throw err;
-      });
+    const rowsPromise = this.providerRead!.readAllHistory(
+      kind,
+      accessToken,
+      { dateFrom: dayYmd, dateTo: dayYmd },
+      signal,
+    ).catch((err) => {
+      if (this.historyDayCache.get(cacheKey)?.rows === rowsPromise) {
+        this.historyDayCache.delete(cacheKey);
+      }
+      throw err;
+    });
     if (this.historyDayCache.size >= 200) {
       const oldestKey = this.historyDayCache.keys().next().value;
       if (oldestKey) this.historyDayCache.delete(oldestKey);
@@ -2221,7 +2339,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       }
       let hasFacilityConflict = false;
       try {
-        hasFacilityConflict = await this.hasConflictingFacilityOwnership(hotelId, connection.csltId);
+        hasFacilityConflict = await this.hasConflictingFacilityOwnership(
+          hotelId,
+          connection.csltId,
+        );
       } catch {
         return {
           settledCount: 0,
@@ -2245,7 +2366,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         this.unknownReconciliationCursors.set(`${hotelId}:day`, todayYmd);
       }
       if (resume?.day === todayYmd) {
-        if (resume.next === "window") this.unknownReconciliationCursors.set(`${hotelId}:next`, "window");
+        if (resume.next === "window")
+          this.unknownReconciliationCursors.set(`${hotelId}:next`, "window");
         for (const cohort of ["recent", "window"] as const) {
           const cursor = resume[cohort];
           if (cursor) this.unknownReconciliationCursors.set(`${hotelId}:${cohort}`, cursor);
@@ -2266,7 +2388,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       let hasMoreUnknownPages = false;
       let nextResumeCursor: string | null = null;
 
-      const startCohort = this.unknownReconciliationCursors.get(`${hotelId}:next`) === "window" ? 1 : 0;
+      const startCohort =
+        this.unknownReconciliationCursors.get(`${hotelId}:next`) === "window" ? 1 : 0;
       for (const cohort of cohorts.slice(startCohort)) {
         if (pagesUsed >= maxPages) {
           hasMoreUnknownPages = true;
@@ -2300,7 +2423,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               hasMoreUnknownPages = true;
               nextResumeCursor = cursor;
               this.unknownReconciliationCursors.set(cohort.key, cursor);
-              this.unknownReconciliationCursors.set(`${hotelId}:next`, cohort.key.endsWith(":window") ? "window" : "recent");
+              this.unknownReconciliationCursors.set(
+                `${hotelId}:next`,
+                cohort.key.endsWith(":window") ? "window" : "recent",
+              );
               break;
             }
           } else {
@@ -2329,9 +2455,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           };
           const pending = await this.repository.findPendingScheduledAutoSubmitRuns(hotelId);
           const existing = pending.find(
-            (r) =>
-              r.status === "RUNNING" &&
-              r.scheduledFor.getTime() === nextBoundary.getTime(),
+            (r) => r.status === "RUNNING" && r.scheduledFor.getTime() === nextBoundary.getTime(),
           );
           if (existing) {
             await this.repository.saveUnknownContinuation(existing.id, unknownResume);
@@ -2447,11 +2571,16 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           (nat === "VNM" ? "VIETNAMESE" : "FOREIGN");
         neededKinds.add(kind);
         const draft = this.declarationDraft(declaration, occupant);
-        const submitted = declaration.submittedCsltId === connection.csltId && Array.isArray(declaration.submittedPayloadJson)
-          ? declaration.submittedPayloadJson[0] as Record<string, unknown> | undefined : undefined;
+        const submitted =
+          declaration.submittedCsltId === connection.csltId &&
+          Array.isArray(declaration.submittedPayloadJson)
+            ? (declaration.submittedPayloadJson[0] as Record<string, unknown> | undefined)
+            : undefined;
         const submittedArrival = submitted?.ngayDenCsltStr;
-        const arrivalYmd = typeof submittedArrival === "string" && isValidCalendarDateTime(submittedArrival)
-          ? submittedArrival.slice(0, 10) : this.getOccupantArrivalVietnamYmd(occupant, draft);
+        const arrivalYmd =
+          typeof submittedArrival === "string" && isValidCalendarDateTime(submittedArrival)
+            ? submittedArrival.slice(0, 10)
+            : this.getOccupantArrivalVietnamYmd(occupant, draft);
         if (arrivalYmd && arrivalYmd >= minWindowDay && arrivalYmd <= todayYmd) {
           neededDaysByKind[kind].add(arrivalYmd);
         }
@@ -2528,7 +2657,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               }
               merged.set(
                 normalized.id,
-                prev ? { ...normalized, isActive: prev.isActive || normalized.isActive } : normalized,
+                prev
+                  ? { ...normalized, isActive: prev.isActive || normalized.isActive }
+                  : normalized,
               );
             }
           }
@@ -2591,56 +2722,62 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         };
       }
 
-      const localGuests: LocalReconciliationGuest[] = reconcilableUnknowns.map(({ occupant: row, declaration: decl }) => {
-        const nat = row.nationality?.trim().toUpperCase();
-        const kind =
-          decl?.declarationKind ?? row.citizenshipKind ?? (nat === "VNM" ? "VIETNAMESE" : null);
-        const snapshot =
-          decl && Array.isArray(decl.submittedPayloadJson) && decl.submittedPayloadJson[0]
-            ? (decl.submittedPayloadJson[0] as Record<string, unknown>)
-            : kind
-              ? this.withOccupantDefaults(
-                  kind,
-                  (decl?.draftPayloadJson ?? {}) as Record<string, unknown>,
-                  row,
-                )
-              : {};
-        const identity =
-          (typeof (kind === "FOREIGN" ? snapshot.soHoChieu : snapshot.soGiayTo) === "string"
-            ? String(kind === "FOREIGN" ? snapshot.soHoChieu : snapshot.soGiayTo).trim()
-            : "") || row.identityNumber;
-        const documentType =
-          typeof snapshot.loaiGiayTo === "number"
-            ? snapshot.loaiGiayTo
-            : kind === "VIETNAMESE" && /^\d{12}$/.test(identity ?? "")
-              ? 1
-              : kind === "VIETNAMESE" && /^\d{9}$/.test(identity ?? "")
-                ? 2
-                : null;
-        const arrivalInstant = this.getOccupantArrivalInstant(row);
-        return {
-          id: row.id,
-          stayId: row.stayId,
-          roomId: row.roomId,
-          roomNumber: row.roomNumber,
-          groupCode: row.groupCode ?? null,
-          fullName: row.fullName,
-          identityNumber: identity ?? null,
-          kind,
-          documentType,
-          nationality:
-            (typeof snapshot.quocTich === "string" && snapshot.quocTich.trim()
-              ? snapshot.quocTich.trim()
-              : null) ?? row.nationality,
-          checkedInAt: arrivalInstant ? arrivalInstant.toISOString() : null,
-          submittedArrivalAt: decl.submittedCsltId === connection.csltId && typeof snapshot.ngayDenCsltStr === "string" && isValidCalendarDateTime(snapshot.ngayDenCsltStr)
-            ? new Date(snapshot.ngayDenCsltStr.replace(" ", "T") + "+07:00").toISOString() : null,
-          plannedCheckOutAt: row.plannedCheckOutAt.toISOString(),
-          declarationStatus: decl?.status ?? null,
-          providerMessage: decl?.providerMessage ?? null,
-          linkedBcaId: null,
-        };
-      });
+      const localGuests: LocalReconciliationGuest[] = reconcilableUnknowns.map(
+        ({ occupant: row, declaration: decl }) => {
+          const nat = row.nationality?.trim().toUpperCase();
+          const kind =
+            decl?.declarationKind ?? row.citizenshipKind ?? (nat === "VNM" ? "VIETNAMESE" : null);
+          const snapshot =
+            decl && Array.isArray(decl.submittedPayloadJson) && decl.submittedPayloadJson[0]
+              ? (decl.submittedPayloadJson[0] as Record<string, unknown>)
+              : kind
+                ? this.withOccupantDefaults(
+                    kind,
+                    (decl?.draftPayloadJson ?? {}) as Record<string, unknown>,
+                    row,
+                  )
+                : {};
+          const identity =
+            (typeof (kind === "FOREIGN" ? snapshot.soHoChieu : snapshot.soGiayTo) === "string"
+              ? String(kind === "FOREIGN" ? snapshot.soHoChieu : snapshot.soGiayTo).trim()
+              : "") || row.identityNumber;
+          const documentType =
+            typeof snapshot.loaiGiayTo === "number"
+              ? snapshot.loaiGiayTo
+              : kind === "VIETNAMESE" && /^\d{12}$/.test(identity ?? "")
+                ? 1
+                : kind === "VIETNAMESE" && /^\d{9}$/.test(identity ?? "")
+                  ? 2
+                  : null;
+          const arrivalInstant = this.getOccupantArrivalInstant(row);
+          return {
+            id: row.id,
+            stayId: row.stayId,
+            roomId: row.roomId,
+            roomNumber: row.roomNumber,
+            groupCode: row.groupCode ?? null,
+            fullName: row.fullName,
+            identityNumber: identity ?? null,
+            kind,
+            documentType,
+            nationality:
+              (typeof snapshot.quocTich === "string" && snapshot.quocTich.trim()
+                ? snapshot.quocTich.trim()
+                : null) ?? row.nationality,
+            checkedInAt: arrivalInstant ? arrivalInstant.toISOString() : null,
+            submittedArrivalAt:
+              decl.submittedCsltId === connection.csltId &&
+              typeof snapshot.ngayDenCsltStr === "string" &&
+              isValidCalendarDateTime(snapshot.ngayDenCsltStr)
+                ? new Date(snapshot.ngayDenCsltStr.replace(" ", "T") + "+07:00").toISOString()
+                : null,
+            plannedCheckOutAt: row.plannedCheckOutAt.toISOString(),
+            declarationStatus: decl?.status ?? null,
+            providerMessage: decl?.providerMessage ?? null,
+            linkedBcaId: null,
+          };
+        },
+      );
 
       const reconciledRows = reconcileGuests(
         localGuests,
@@ -2662,10 +2799,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       let remainingUnknownCount = fencedInFlightCount;
 
       for (const { occupant, declaration } of reconcilableUnknowns) {
-        if (
-          declaration.submittedCsltId &&
-          declaration.submittedCsltId !== connection.csltId
-        ) {
+        if (declaration.submittedCsltId && declaration.submittedCsltId !== connection.csltId) {
           remainingUnknownCount++;
           continue;
         }
@@ -2697,7 +2831,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               providerResponseJson: {
                 reconciled: true,
                 bcaRecordId: matchedRow.bcaRecordId,
-              } as Prisma.InputJsonValue,
+              },
               submittedAt: declaration.submittedAt ?? now,
             },
           });
@@ -2713,7 +2847,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         await scheduleBoundedUnknownContinuationIfNeeded();
       }
 
-      const isIncomplete = hasMoreUnknownPages || incompleteRead || completeKinds.size < neededKinds.size;
+      const isIncomplete =
+        hasMoreUnknownPages || incompleteRead || completeKinds.size < neededKinds.size;
       return {
         settledCount,
         retryScheduledCount,
@@ -2741,7 +2876,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const yesterdayBounds = getDayBounds(addDaysYmd(context.todayYmd, -29), VIETNAM_TIME_ZONE);
     const cohorts = [
       { key: `${hotelId}:today`, arrivalStart: todayBounds.start, arrivalEnd: todayBounds.end },
-      { key: `${hotelId}:yesterday`, arrivalStart: yesterdayBounds.start, arrivalEnd: todayBounds.start },
+      {
+        key: `${hotelId}:yesterday`,
+        arrivalStart: yesterdayBounds.start,
+        arrivalEnd: todayBounds.start,
+      },
     ];
     const pageSize = 100;
     const maxPages = 100;
@@ -2822,9 +2961,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     try {
       const pending = await this.repository.findPendingScheduledAutoSubmitRuns(hotelId);
       const existing = pending.find(
-        (r) =>
-          r.status === "RUNNING" &&
-          r.scheduledFor.getTime() === nextBoundary.getTime(),
+        (r) => r.status === "RUNNING" && r.scheduledFor.getTime() === nextBoundary.getTime(),
       );
       if (existing) {
         this.armScheduledRun(existing);
@@ -2867,11 +3004,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             unknownCount: 0,
             telegramSent: false,
             summaryJson: {
-              ...(typeof run.summaryJson === "object" && run.summaryJson
-                ? (run.summaryJson as Record<string, unknown>)
-                : {}),
+              ...(typeof run.summaryJson === "object" && run.summaryJson ? run.summaryJson : {}),
               reason,
-            } as Prisma.InputJsonValue,
+            },
           });
         }
       }
@@ -2910,29 +3045,44 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const checkInBounds = pagination?.checkInDate
       ? getDayBounds(pagination.checkInDate, VIETNAM_TIME_ZONE)
       : null;
-    const restrictedRooms = scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE"
-      ? scope.allowedRoomId ? [scope.allowedRoomId] : []
-      : undefined);
+    const restrictedRooms =
+      scope.allowedRoomIds ??
+      (scope.mode === "ROOM_EXCLUSIVE"
+        ? scope.allowedRoomId
+          ? [scope.allowedRoomId]
+          : []
+        : undefined);
     const baseScope = {
       ...(pagination?.stayIds ? { stayIds: pagination.stayIds } : {}),
       ...(restrictedRooms ? { roomIds: restrictedRooms } : {}),
-      ...(checkInBounds ? { arrivalStart: checkInBounds.start, arrivalEnd: checkInBounds.end } : {}),
+      ...(checkInBounds
+        ? { arrivalStart: checkInBounds.start, arrivalEnd: checkInBounds.end }
+        : {}),
     };
     // Draft fields can override the values used by search/classification. Preserve those
     // filters until their projected fields are available directly at the data source.
-    const databasePaged = !pagination?.q && !pagination?.status && !pagination?.nationality && !pagination?.skipMissingIdentity
-      && typeof this.occupantsReadService?.countActiveStayOccupants === "function";
+    const databasePaged =
+      !pagination?.q &&
+      !pagination?.status &&
+      !pagination?.nationality &&
+      !pagination?.skipMissingIdentity &&
+      typeof this.occupantsReadService?.countActiveStayOccupants === "function";
     const [readOccupants, scopedTotal] = await Promise.all([
       this.occupantsReadService?.getActiveStayOccupants(
         hotelId,
-        databasePaged ? { ...baseScope, take: limit, offset: (page - 1) * limit }
-          : Object.keys(baseScope).length ? baseScope : undefined,
+        databasePaged
+          ? { ...baseScope, take: limit, offset: (page - 1) * limit }
+          : Object.keys(baseScope).length
+            ? baseScope
+            : undefined,
       ),
-      databasePaged ? this.occupantsReadService?.countActiveStayOccupants(hotelId, baseScope) : undefined,
+      databasePaged
+        ? this.occupantsReadService?.countActiveStayOccupants(hotelId, baseScope)
+        : undefined,
     ]);
     const occupants = restrictedRooms
       ? (readOccupants ?? []).filter((occupant) => restrictedRooms.includes(occupant.roomId))
-      : readOccupants ?? [];
+      : (readOccupants ?? []);
     const occupantIds = occupants.map((o) => o.id);
     const [declarations, connection, pendingRuns] = await Promise.all([
       this.repository.findDeclarationsByHotel(hotelId, occupantIds),
@@ -2985,13 +3135,17 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const classification = inferredKind;
       const derivedStatus: KbttDerivedStatus = decl ? decl.status : "MISSING_PROFILE";
       const arrivalYmd = this.getOccupantArrivalVietnamYmd(occupant, draft);
-      const isInArrivalWindow =
-        Boolean(arrivalYmd && arrivalYmd <= dateContext.todayYmd);
+      const isInArrivalWindow = Boolean(arrivalYmd && arrivalYmd <= dateContext.todayYmd);
       const dateCheck = classification
-        ? validateKbttSubmissionDates(classification, this.applyOutboundDatePolicy(classification, draft, dateContext), dateContext, {
-            enforceArrivalWindow: true,
-            authoritativeArrivalYmd: arrivalYmd,
-          })
+        ? validateKbttSubmissionDates(
+            classification,
+            this.applyOutboundDatePolicy(classification, draft, dateContext),
+            dateContext,
+            {
+              enforceArrivalWindow: true,
+              authoritativeArrivalYmd: arrivalYmd,
+            },
+          )
         : { valid: true, outOfWindow: !isInArrivalWindow, issues: [] };
       const isEligibleCatchUp = this.isDeclarationEligibleForAutoCatchUp(
         occupant,
@@ -3036,7 +3190,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           typeof draft.ngayThangNamSinhStr === "string"
             ? draft.ngayThangNamSinhStr
             : /^\d{4}$/.test(occupant.dateOfBirth?.trim() ?? "")
-              ? occupant.dateOfBirth?.trim() ?? null
+              ? (occupant.dateOfBirth?.trim() ?? null)
               : (normalizeDateStringToIso(occupant.dateOfBirth) ?? occupant.dateOfBirth),
         gender:
           draft.gioiTinh === "M" || draft.gioiTinh === "F"
@@ -3114,8 +3268,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               status: decl.status,
               declarationKind: decl.declarationKind,
               providerCode: decl.providerCode,
-              providerMessage: decl.status === "READY" && decl.providerCode === "LOCAL_QUEUED"
-                ? "Hồ sơ chưa được gửi BCA. Kiểm tra dữ liệu trước khi gửi." : decl.providerMessage,
+              providerMessage:
+                decl.status === "READY" && decl.providerCode === "LOCAL_QUEUED"
+                  ? "Hồ sơ chưa được gửi BCA. Kiểm tra dữ liệu trước khi gửi."
+                  : decl.providerMessage,
               submittedAt: decl.submittedAt ? decl.submittedAt.toISOString() : null,
               createdAt: decl.createdAt.toISOString(),
               updatedAt: decl.updatedAt.toISOString(),
@@ -3127,21 +3283,62 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     });
 
     const query = pagination?.q?.trim().toLocaleLowerCase("vi") ?? "";
-    const localFailureCodes = new Set(["LOCAL_VALIDATION","LOCAL_STATE_CHANGED","CONNECTION_SCOPE_CHANGED","DELIVERY_BUSY","RECONCILIATION_REQUIRED","LOCAL_PREPARATION","LOCAL_STAY_ENDED","DELIVERY_PAUSED","KBTT_NOT_CONFIGURED","KBTT_AUTH_FAILED","KBTT_PROVIDER_UNAVAILABLE","KBTT_TEMP_DISCONNECTED","KBTT_RETRY_PENDING","KBTT_SESSION_ENDED","PRIOR_DAY_MANUAL_REQUIRED","OUT_OF_DATE_WINDOW","KBTT_FACILITY_CONFLICT","KBTT_UNAVAILABLE"]);
+    const localFailureCodes = new Set([
+      "LOCAL_VALIDATION",
+      "LOCAL_STATE_CHANGED",
+      "CONNECTION_SCOPE_CHANGED",
+      "DELIVERY_BUSY",
+      "RECONCILIATION_REQUIRED",
+      "LOCAL_PREPARATION",
+      "LOCAL_STAY_ENDED",
+      "DELIVERY_PAUSED",
+      "KBTT_NOT_CONFIGURED",
+      "KBTT_AUTH_FAILED",
+      "KBTT_PROVIDER_UNAVAILABLE",
+      "KBTT_TEMP_DISCONNECTED",
+      "KBTT_RETRY_PENDING",
+      "KBTT_SESSION_ENDED",
+      "PRIOR_DAY_MANUAL_REQUIRED",
+      "OUT_OF_DATE_WINDOW",
+      "KBTT_FACILITY_CONFLICT",
+      "KBTT_UNAVAILABLE",
+    ]);
     const filteredItems = items.filter((item) => {
-      if (query && ![item.roomNumber, item.fullName, item.identityNumber]
-        .some((value) => value?.toLocaleLowerCase("vi").includes(query))) return false;
+      if (
+        query &&
+        ![item.roomNumber, item.fullName, item.identityNumber].some((value) =>
+          value?.toLocaleLowerCase("vi").includes(query),
+        )
+      )
+        return false;
       if (pagination?.skipMissingIdentity && !item.identityNumber?.trim()) return false;
-      if (pagination?.nationality === "VNM" && item.citizenshipKind !== "VIETNAMESE" && item.nationality !== "VNM") return false;
-      if (pagination?.nationality === "FOREIGN" && (item.citizenshipKind !== "FOREIGN" || item.nationality === "VNM")) return false;
+      if (
+        pagination?.nationality === "VNM" &&
+        item.citizenshipKind !== "VIETNAMESE" &&
+        item.nationality !== "VNM"
+      )
+        return false;
+      if (
+        pagination?.nationality === "FOREIGN" &&
+        (item.citizenshipKind !== "FOREIGN" || item.nationality === "VNM")
+      )
+        return false;
       const arrival = new Date(item.checkedInAt ?? item.plannedCheckInAt);
-      if (checkInBounds && (arrival < checkInBounds.start || arrival >= checkInBounds.end)) return false;
+      if (checkInBounds && (arrival < checkInBounds.start || arrival >= checkInBounds.end))
+        return false;
       if (pagination?.status) {
         const declaration = item.declaration;
         const status = declaration?.status;
-        const displayStatus = status === "READY" && declaration?.providerCode === "LOCAL_QUEUED" ? "LOCAL_ERROR"
-          : status === "FAILED" ? localFailureCodes.has(declaration?.providerCode ?? "") ? "LOCAL_ERROR" : "REJECTED"
-            : status === "SUBMITTED" || status === "UNKNOWN" || status === "CANCELLED" ? status : "UNSENT";
+        const displayStatus =
+          status === "READY" && declaration?.providerCode === "LOCAL_QUEUED"
+            ? "LOCAL_ERROR"
+            : status === "FAILED"
+              ? localFailureCodes.has(declaration?.providerCode ?? "")
+                ? "LOCAL_ERROR"
+                : "REJECTED"
+              : status === "SUBMITTED" || status === "UNKNOWN" || status === "CANCELLED"
+                ? status
+                : "UNSENT";
         if (displayStatus !== pagination.status) return false;
       }
       return true;
@@ -3150,8 +3347,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const total = scopedTotal ?? filteredItems.length;
     return {
       items: databasePaged ? filteredItems : filteredItems.slice((page - 1) * limit, page * limit),
-      delivery: await this.deliverySummary(hotelId,
-        scope.mode === "ROOM_EXCLUSIVE" ? scope.allowedRoomId ?? "" : null),
+      delivery: await this.deliverySummary(
+        hotelId,
+        scope.mode === "ROOM_EXCLUSIVE" ? (scope.allowedRoomId ?? "") : null,
+      ),
       total,
       totalPages: Math.max(1, Math.ceil(total / limit)),
       page,
@@ -3190,7 +3389,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       LOCAL_STATE_CHANGED: "Lượt lưu trú đã thay đổi; cần kiểm tra hồ sơ trước khi gửi.",
       DELIVERY_BUSY: "Chưa thể bắt đầu lần gửi; cần kiểm tra trước khi gửi lại.",
       RECONCILIATION_REQUIRED: "Có lần gửi trước chưa rõ kết quả; cần đối soát trước khi gửi tiếp.",
-      DECLARATION_CSLT_REQUIRED: "Hồ sơ gốc chưa xác định được cơ sở BCA; cần đối soát trước khi cập nhật.",
+      DECLARATION_CSLT_REQUIRED:
+        "Hồ sơ gốc chưa xác định được cơ sở BCA; cần đối soát trước khi cập nhật.",
       CONNECTION_REQUIRED: "Cần khôi phục đúng kết nối BCA của cơ sở đã khai báo.",
       CONNECTION_SCOPE_CHANGED: "Cần khôi phục đúng kết nối BCA của cơ sở đã khai báo.",
       RESIDENCE_VALIDITY_REQUIRED: "Cần kiểm tra thời hạn tạm trú của khách trước khi gia hạn.",
@@ -3200,23 +3400,36 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     };
     return {
       mode: "BACKGROUND" as const,
-      state: !connection ? "NOT_CONFIGURED" as const
-        : connection.status === "CONNECTED" && connection.autoSubmitEnabled ? "RUNNING" as const : "PAUSED" as const,
+      state: !connection
+        ? ("NOT_CONFIGURED" as const)
+        : connection.status === "CONNECTED" && connection.autoSubmitEnabled
+          ? ("RUNNING" as const)
+          : ("PAUSED" as const),
       lifecycleEnabled: process.env.KBTT_STAY_LIFECYCLE_ENABLED === "true",
       pendingCount: snapshot.pendingCount,
       reviewCount: snapshot.reviewCount,
       lastSucceededAt: snapshot.lastSucceededAt?.toISOString() ?? null,
-      nextScheduledSlotAt: connection?.autoSubmitEnabled ? nextSlot.scheduledFor.toISOString() : null,
-      nextCatchUpAt: connection?.autoSubmitEnabled && pendingCatchUp ? pendingCatchUp.scheduledFor.toISOString() : null,
+      nextScheduledSlotAt: connection?.autoSubmitEnabled
+        ? nextSlot.scheduledFor.toISOString()
+        : null,
+      nextCatchUpAt:
+        connection?.autoSubmitEnabled && pendingCatchUp
+          ? pendingCatchUp.scheduledFor.toISOString()
+          : null,
       recentIssues: snapshot.recentIssues.map((issue) => ({
-        id: issue.id, kind: issue.kind, status: issue.status,
-        roomNumber: issue.roomNumber, fullName: issue.fullName,
+        id: issue.id,
+        kind: issue.kind,
+        status: issue.status,
+        roomNumber: issue.roomNumber,
+        fullName: issue.fullName,
         updatedAt: new Date(issue.updatedAt).toISOString(),
-        message: issue.status === "UNKNOWN"
-          ? "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp."
-          : localIssueMessages[issue.providerCode ?? ""] ?? (issue.status === "BLOCKED"
-            ? "Hồ sơ cần được kiểm tra trước khi cập nhật BCA."
-            : "BCA chưa chấp nhận hồ sơ; cần kiểm tra và đối soát."),
+        message:
+          issue.status === "UNKNOWN"
+            ? "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp."
+            : (localIssueMessages[issue.providerCode ?? ""] ??
+              (issue.status === "BLOCKED"
+                ? "Hồ sơ cần được kiểm tra trước khi cập nhật BCA."
+                : "BCA chưa chấp nhận hồ sơ; cần kiểm tra và đối soát.")),
       })),
     };
   }
@@ -3329,7 +3542,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         phone: occupant.phone,
         identityNumber: occupant.identityNumber,
         dateOfBirth: /^\d{4}$/.test(occupant.dateOfBirth?.trim() ?? "")
-          ? occupant.dateOfBirth?.trim() ?? null
+          ? (occupant.dateOfBirth?.trim() ?? null)
           : (normalizeDateStringToIso(occupant.dateOfBirth) ?? occupant.dateOfBirth),
         gender: occupant.gender,
         nationality: occupant.nationality,
@@ -3386,7 +3599,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       occupant,
     );
 
-    const identityNumber = citizenshipKind === 'VIETNAMESE' ? draftData.soGiayTo : draftData.soHoChieu;
+    const identityNumber =
+      citizenshipKind === "VIETNAMESE" ? draftData.soGiayTo : draftData.soHoChieu;
     const arrival = draftData.ngayDenCsltStr;
     const departure = draftData.ngayDiDuKienStr;
     if (
@@ -3396,27 +3610,52 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       !isValidCalendarDateTime(departure) ||
       departure.slice(0, 10) < arrival.slice(0, 10)
     ) {
-      throw new BadRequestException({ code: "KBTT_PAYLOAD_INVALID", message: "Ngày nhận/trả không hợp lệ; ngày trả phải từ ngày nhận trở đi." });
+      throw new BadRequestException({
+        code: "KBTT_PAYLOAD_INVALID",
+        message: "Ngày nhận/trả không hợp lệ; ngày trả phải từ ngày nhận trở đi.",
+      });
     }
     const profile = {
       citizenshipKind,
-      identityNumber: typeof identityNumber === 'string' ? identityNumber : undefined,
+      identityNumber: typeof identityNumber === "string" ? identityNumber : undefined,
       // Provider permits longer names than the PMS profile; retain those losslessly as BCA deltas.
-      fullName: typeof draftData.hoTen === 'string' && draftData.hoTen.length <= 120 ? draftData.hoTen : undefined,
-      gender: typeof draftData.gioiTinh === 'string' ? draftData.gioiTinh : undefined,
-      nationality: typeof draftData.quocTich === 'string' ? draftData.quocTich : undefined,
-      dateOfBirth: typeof draftData.ngayThangNamSinhStr === 'string'
-        ? citizenshipKind === 'FOREIGN' && draftData.loaiNgayThangNamSinh === 'Y'
-          ? draftData.ngayThangNamSinhStr.slice(0, 4) : draftData.ngayThangNamSinhStr : undefined,
-      phone: Object.prototype.hasOwnProperty.call(data, 'soDienThoai')
-        ? typeof data.soDienThoai === 'string' || data.soDienThoai === null ? data.soDienThoai : undefined : undefined,
-      residencePlace: data.diaChi === null ? null : typeof draftData.diaChi === 'string' ? draftData.diaChi : undefined,
+      fullName:
+        typeof draftData.hoTen === "string" && draftData.hoTen.length <= 120
+          ? draftData.hoTen
+          : undefined,
+      gender: typeof draftData.gioiTinh === "string" ? draftData.gioiTinh : undefined,
+      nationality: typeof draftData.quocTich === "string" ? draftData.quocTich : undefined,
+      dateOfBirth:
+        typeof draftData.ngayThangNamSinhStr === "string"
+          ? citizenshipKind === "FOREIGN" && draftData.loaiNgayThangNamSinh === "Y"
+            ? draftData.ngayThangNamSinhStr.slice(0, 4)
+            : draftData.ngayThangNamSinhStr
+          : undefined,
+      phone: Object.prototype.hasOwnProperty.call(data, "soDienThoai")
+        ? typeof data.soDienThoai === "string" || data.soDienThoai === null
+          ? data.soDienThoai
+          : undefined
+        : undefined,
+      residencePlace:
+        data.diaChi === null
+          ? null
+          : typeof draftData.diaChi === "string"
+            ? draftData.diaChi
+            : undefined,
     };
-    const canonical = { ...occupant, ...Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== undefined)) };
+    const canonical = {
+      ...occupant,
+      ...Object.fromEntries(Object.entries(profile).filter(([, value]) => value !== undefined)),
+    };
     const savedDeclaration = await this.repository.saveCanonicalDraft({
-      hotelId, stayId: occupant.stayId, occupantId, expectedOccupantUpdatedAt: occupant.updatedAt,
-      existing: existing ? { id: existing.id, version: existing.version } : null, declarationKind: citizenshipKind,
-      profile, draftPayloadJson: this.compactDraft(citizenshipKind, draftData, canonical),
+      hotelId,
+      stayId: occupant.stayId,
+      occupantId,
+      expectedOccupantUpdatedAt: occupant.updatedAt,
+      existing: existing ? { id: existing.id, version: existing.version } : null,
+      declarationKind: citizenshipKind,
+      profile,
+      draftPayloadJson: this.compactDraft(citizenshipKind, draftData, canonical),
     });
     const now = new Date();
     const dateContext = getKbttSubmissionDateContext(now);
@@ -3424,11 +3663,20 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const schema =
         citizenshipKind === "VIETNAMESE" ? kbttVietnameseReadySchema : kbttForeignReadySchema;
       const arrivalYmd = this.getOccupantArrivalVietnamYmd(canonical, draftData);
-      const outboundDraftData = this.applyOutboundDatePolicy(citizenshipKind, draftData, dateContext);
-      const dateCheck = validateKbttSubmissionDates(citizenshipKind, outboundDraftData, dateContext, {
-        enforceArrivalWindow: true,
-        authoritativeArrivalYmd: arrivalYmd,
-      });
+      const outboundDraftData = this.applyOutboundDatePolicy(
+        citizenshipKind,
+        draftData,
+        dateContext,
+      );
+      const dateCheck = validateKbttSubmissionDates(
+        citizenshipKind,
+        outboundDraftData,
+        dateContext,
+        {
+          enforceArrivalWindow: true,
+          authoritativeArrivalYmd: arrivalYmd,
+        },
+      );
       if (schema.safeParse(outboundDraftData).success && dateCheck.valid) {
         await this.scheduleEligibleSameDayCatchUp(hotelId, now).catch(() => null);
       }
@@ -3440,27 +3688,46 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
   getCachedReadSession(hotelId: string, connection: KbttHotelConnection): KbttSession | null {
     const cached = this.sessions.get(hotelId);
     if (this.recoveries.has(hotelId)) return null;
-    if (!cached || connection.status !== "CONNECTED" || cached.ciphertext !== connection.ciphertext ||
-        cached.session.CsltId !== connection.csltId || cached.session.Exp * 1000 <= Date.now() + 5_000) return null;
+    if (
+      !cached ||
+      connection.status !== "CONNECTED" ||
+      cached.ciphertext !== connection.ciphertext ||
+      cached.session.CsltId !== connection.csltId ||
+      cached.session.Exp * 1000 <= Date.now() + 5_000
+    )
+      return null;
     return cached.session;
   }
 
   /** Explicit POST preparation shared by front-desk entry and its connection action. */
   async ensureReconciliationSession(userId: string, roleId: string, hotelId: string) {
     await this.access.assertHotelAccess(userId, roleId, hotelId);
-    if (this.recoveries.has(hotelId)) throw kbttAuthFailed("BCA đang tạm ngắt kết nối và thử lại. Vui lòng chờ.");
+    if (this.recoveries.has(hotelId))
+      throw kbttAuthFailed("BCA đang tạm ngắt kết nối và thử lại. Vui lòng chờ.");
     const running = this.readPreparations.get(hotelId);
     if (running) return running;
     const preparation = this.serialize(hotelId, async () => {
-      let connection = await this.repository.find(hotelId);
-      if (!connection) throw new NotFoundException({ code: "KBTT_NOT_CONFIGURED", message: "Khách sạn chưa cấu hình kết nối BCA." });
-      if (connection.status !== "CONNECTED" && !(connection.status === "DISCONNECTED" && ["KBTT_TEMP_DISCONNECTED", "KBTT_RETRY_PENDING"].includes(connection.lastErrorCode ?? ""))) throw kbttAuthFailed();
+      const connection = await this.repository.find(hotelId);
+      if (!connection)
+        throw new NotFoundException({
+          code: "KBTT_NOT_CONFIGURED",
+          message: "Khách sạn chưa cấu hình kết nối BCA.",
+        });
+      if (
+        connection.status !== "CONNECTED" &&
+        !(
+          connection.status === "DISCONNECTED" &&
+          ["KBTT_TEMP_DISCONNECTED", "KBTT_RETRY_PENDING"].includes(connection.lastErrorCode ?? "")
+        )
+      )
+        throw kbttAuthFailed();
       let session: KbttSession;
       try {
         session = await this.waitForInteractiveSession(hotelId, connection);
-        if (session.Exp * 1000 <= Date.now() + 5_000) throw kbttProviderError("KBTT_PROVIDER_INVALID_RESPONSE");
+        if (session.Exp * 1000 <= Date.now() + 5_000)
+          throw kbttProviderError("KBTT_PROVIDER_INVALID_RESPONSE");
       } catch (error) {
-        if ((error as any)?.kbttBackgroundAcquisition) throw error;
+        if (error?.kbttBackgroundAcquisition) throw error;
         const failure = stableKbttError(error);
         const failed = this.sessions.get(hotelId)?.session;
         if (failed) {
@@ -3470,7 +3737,11 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
       }
       const current = await this.repository.find(hotelId);
-      if (!current || current.ciphertext !== connection.ciphertext || current.csltId !== session.CsltId) {
+      if (
+        !current ||
+        current.ciphertext !== connection.ciphertext ||
+        current.csltId !== session.CsltId
+      ) {
         if (this.sessions.get(hotelId)?.session === session) this.sessions.delete(hotelId);
         throw new ConflictException("Kết nối BCA đã thay đổi. Vui lòng thử lại.");
       }
@@ -3478,54 +3749,99 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       // token acquisition itself persists connection metadata when it renews the access.
       if (current.status !== "CONNECTED" || current.lastErrorCode || current.lastErrorMessage) {
         await this.repository.update(current, {
-          ...kbttMetadata(session), status: "CONNECTED", lastErrorCode: null, lastErrorMessage: null,
+          ...kbttMetadata(session),
+          status: "CONNECTED",
+          lastErrorCode: null,
+          lastErrorMessage: null,
         });
       }
       void this.reconcilePendingUnknownDeclarationsForHotel(hotelId, true).catch(() => null);
       return { ready: true as const };
     });
     this.readPreparations.set(hotelId, preparation);
-    try { return await preparation; }
-    finally { if (this.readPreparations.get(hotelId) === preparation) this.readPreparations.delete(hotelId); }
+    try {
+      return await preparation;
+    } finally {
+      if (this.readPreparations.get(hotelId) === preparation) this.readPreparations.delete(hotelId);
+    }
   }
 
   expireRejectedReadSession(hotelId: string, session: KbttSession) {
     const cached = this.sessions.get(hotelId);
-    if (cached?.session === session) this.sessions.set(hotelId, { ...cached, session: { ...session, Exp: 0 } });
+    if (cached?.session === session)
+      this.sessions.set(hotelId, { ...cached, session: { ...session, Exp: 0 } });
   }
 
-  private async waitForInteractiveSession(hotelId: string, connection: KbttHotelConnection): Promise<KbttSession> {
+  private async waitForInteractiveSession(
+    hotelId: string,
+    connection: KbttHotelConnection,
+  ): Promise<KbttSession> {
     let timer: NodeJS.Timeout | undefined;
     const pending = this.getOrRefreshSession(hotelId, connection, false);
     try {
-      return await Promise.race([pending, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          const error = kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
-          Object.assign(error, { kbttBackgroundAcquisition: true });
-          reject(error);
-        }, 8_000);
-      })]);
-    } finally { if (timer) clearTimeout(timer); }
+      return await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            const error = kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
+            Object.assign(error, { kbttBackgroundAcquisition: true });
+            reject(error);
+          }, 8_000);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
-  private async getOrRefreshSession(hotelId: string, connection: KbttHotelConnection, _revokePrevious = true): Promise<KbttSession> {
+  private async getOrRefreshSession(
+    hotelId: string,
+    connection: KbttHotelConnection,
+    _revokePrevious = true,
+  ): Promise<KbttSession> {
     const running = this.tokenAcquisitions.get(hotelId);
     if (running?.ciphertext === connection.ciphertext) return running.task;
     const controller = new AbortController();
-    const acquisition = { ciphertext: connection.ciphertext, controller, task: undefined as unknown as Promise<KbttSession> };
+    const acquisition = {
+      ciphertext: connection.ciphertext,
+      controller,
+      task: undefined as unknown as Promise<KbttSession>,
+    };
     acquisition.task = (async () => {
       const assertCurrent = async () => {
         const current = await this.repository.find(hotelId);
-        if (controller.signal.aborted || !current || current.ciphertext !== connection.ciphertext || current.csltId !== connection.csltId) throw new ConflictException("Kết nối BCA đã thay đổi. Vui lòng kết nối lại.");
-        if (current.status !== "CONNECTED" && !(current.status === "DISCONNECTED" && ["KBTT_TEMP_DISCONNECTED", "KBTT_RETRY_PENDING"].includes(current.lastErrorCode ?? ""))) throw kbttAuthFailed();
+        if (
+          controller.signal.aborted ||
+          !current ||
+          current.ciphertext !== connection.ciphertext ||
+          current.csltId !== connection.csltId
+        )
+          throw new ConflictException("Kết nối BCA đã thay đổi. Vui lòng kết nối lại.");
+        if (
+          current.status !== "CONNECTED" &&
+          !(
+            current.status === "DISCONNECTED" &&
+            ["KBTT_TEMP_DISCONNECTED", "KBTT_RETRY_PENDING"].includes(current.lastErrorCode ?? "")
+          )
+        )
+          throw kbttAuthFailed();
         return current;
       };
       let current = await assertCurrent();
       const cached = this.sessions.get(hotelId);
-      const cooldownUntil = cached?.ciphertext === current.ciphertext && cached.cooldownUntil ? cached.cooldownUntil : current.lastErrorCode === "KBTT_TEMP_DISCONNECTED" && current.lastCheckedAt ? current.lastCheckedAt.getTime() + KBTT_TEMP_DISCONNECT_COOLDOWN_MS : 0;
+      const cooldownUntil =
+        cached?.ciphertext === current.ciphertext && cached.cooldownUntil
+          ? cached.cooldownUntil
+          : current.lastErrorCode === "KBTT_TEMP_DISCONNECTED" && current.lastCheckedAt
+            ? current.lastCheckedAt.getTime() + KBTT_TEMP_DISCONNECT_COOLDOWN_MS
+            : 0;
       if (cooldownUntil > Date.now()) throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
-      if (cached?.ciphertext === current.ciphertext && cached.session.Exp * 1000 > Date.now() + 60_000) {
-        if (cached.session.CsltId !== current.csltId) throw new ConflictException("Phiên BCA không thuộc cơ sở đã kết nối.");
+      if (
+        cached?.ciphertext === current.ciphertext &&
+        cached.session.Exp * 1000 > Date.now() + 60_000
+      ) {
+        if (cached.session.CsltId !== current.csltId)
+          throw new ConflictException("Phiên BCA không thuộc cơ sở đã kết nối.");
         return cached.session;
       }
       const credentials = this.cipher.decrypt(hotelId, current);
@@ -3533,44 +3849,89 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         if (attempt) await waitForKbttRetry(controller.signal);
         current = await assertCurrent();
         let session: KbttSession;
-        try { session = await this.provider.login(credentials, controller.signal); }
-        catch (error) {
+        try {
+          session = await this.provider.login(credentials, controller.signal);
+        } catch (error) {
           current = await assertCurrent();
           if (stableKbttError(error).authenticationFailed) {
             this.sessions.delete(hotelId);
             if (cached) this.notifySessionEnded(hotelId, cached.session);
-            await this.repository.update(current, { status: "AUTH_FAILED", lastCheckedAt: new Date(), lastErrorCode: "KBTT_AUTH_FAILED", lastErrorMessage: KBTT_AUTH_FAILED_MESSAGE });
+            await this.repository.update(current, {
+              status: "AUTH_FAILED",
+              lastCheckedAt: new Date(),
+              lastErrorCode: "KBTT_AUTH_FAILED",
+              lastErrorMessage: KBTT_AUTH_FAILED_MESSAGE,
+            });
             throw error;
           }
           if (attempt < 2) continue;
-          if (cached?.ciphertext === current.ciphertext) cached.cooldownUntil = Date.now() + KBTT_TEMP_DISCONNECT_COOLDOWN_MS;
-          await this.repository.update(current, { status: "DISCONNECTED", lastCheckedAt: new Date(), lastErrorCode: "KBTT_TEMP_DISCONNECTED", lastErrorMessage: "Tạm ngắt kết nối BCA. Hệ thống sẽ thử lại sau 60 giây." });
+          if (cached?.ciphertext === current.ciphertext)
+            cached.cooldownUntil = Date.now() + KBTT_TEMP_DISCONNECT_COOLDOWN_MS;
+          await this.repository.update(current, {
+            status: "DISCONNECTED",
+            lastCheckedAt: new Date(),
+            lastErrorCode: "KBTT_TEMP_DISCONNECTED",
+            lastErrorMessage: "Tạm ngắt kết nối BCA. Hệ thống sẽ thử lại sau 60 giây.",
+          });
           throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
         }
         try {
           current = await assertCurrent();
-          if (session.CsltId !== current.csltId || await this.hasConflictingFacilityOwnership(hotelId, session.CsltId)) throw new ConflictException("Cơ sở BCA đã thay đổi hoặc đang liên kết với khách sạn khác.");
+          if (
+            session.CsltId !== current.csltId ||
+            (await this.hasConflictingFacilityOwnership(hotelId, session.CsltId))
+          )
+            throw new ConflictException(
+              "Cơ sở BCA đã thay đổi hoặc đang liên kết với khách sạn khác.",
+            );
           current = await assertCurrent();
-        } catch (error) { void this.revoke(session.AccessToken); throw error; }
+        } catch (error) {
+          void this.revoke(session.AccessToken);
+          throw error;
+        }
         try {
-          await this.repository.update(current, { ...kbttMetadata(session), status: "CONNECTED", lastCheckedAt: new Date(), lastConnectedAt: new Date(), lastErrorCode: null, lastErrorMessage: null });
+          await this.repository.update(current, {
+            ...kbttMetadata(session),
+            status: "CONNECTED",
+            lastCheckedAt: new Date(),
+            lastConnectedAt: new Date(),
+            lastErrorCode: null,
+            lastErrorMessage: null,
+          });
           await assertCurrent();
-        } catch (error) { void this.revoke(session.AccessToken); throw error; }
-        this.sessions.set(hotelId, { ciphertext: current.ciphertext, session, recoveredAt: Date.now(), profile: cached?.ciphertext === current.ciphertext ? cached.profile : undefined });
+        } catch (error) {
+          void this.revoke(session.AccessToken);
+          throw error;
+        }
+        this.sessions.set(hotelId, {
+          ciphertext: current.ciphertext,
+          session,
+          recoveredAt: Date.now(),
+          profile: cached?.ciphertext === current.ciphertext ? cached.profile : undefined,
+        });
         return session;
       }
       throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
     })();
     this.tokenAcquisitions.set(hotelId, acquisition);
-    try { return await acquisition.task; }
-    finally { if (this.tokenAcquisitions.get(hotelId) === acquisition) this.tokenAcquisitions.delete(hotelId); }
+    try {
+      return await acquisition.task;
+    } finally {
+      if (this.tokenAcquisitions.get(hotelId) === acquisition)
+        this.tokenAcquisitions.delete(hotelId);
+    }
   }
 
   async recoverRejectedSession(hotelId: string, session: KbttSession): Promise<KbttSession> {
     const connection = await this.repository.find(hotelId);
     const cached = this.sessions.get(hotelId);
-    if (!connection || !cached || cached.ciphertext !== connection.ciphertext) throw kbttAuthFailed();
-    if (cached.session === session && cached.recoveredAt !== undefined && Date.now() < cached.recoveredAt + KBTT_TEMP_DISCONNECT_COOLDOWN_MS) {
+    if (!connection || !cached || cached.ciphertext !== connection.ciphertext)
+      throw kbttAuthFailed();
+    if (
+      cached.session === session &&
+      cached.recoveredAt !== undefined &&
+      Date.now() < cached.recoveredAt + KBTT_TEMP_DISCONNECT_COOLDOWN_MS
+    ) {
       await this.enterTemporaryDisconnectCooldown(hotelId, session);
       throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");
     }
@@ -3784,21 +4145,27 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     if (latest?.status === "UNKNOWN" && this.isDeclarationClaimActive(latest)) {
       return this.viewDeclaration(latest, occupant);
     }
-    const { preparedDeclaration, declarationKind, payload } =
-      await this.prepareInitialDeclaration(
-        hotelId,
-        occupantId,
-        occupant,
-        options?.dateNormalizationPolicy ?? "CLAMP_OUTBOUND_TO_WINDOW",
-      );
+    const { preparedDeclaration, declarationKind, payload } = await this.prepareInitialDeclaration(
+      hotelId,
+      occupantId,
+      occupant,
+      options?.dateNormalizationPolicy ?? "CLAMP_OUTBOUND_TO_WINDOW",
+    );
     const fingerprint = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
     const connection = await this.repository.find(hotelId);
     if (!connection) {
       const failed = await this.repository.updateDeclaration({
-        id: preparedDeclaration.id, hotelId, expectedVersion: preparedDeclaration.version,
-        data: { status: "FAILED", providerCode: "KBTT_NOT_CONFIGURED",
+        id: preparedDeclaration.id,
+        hotelId,
+        expectedVersion: preparedDeclaration.version,
+        data: {
+          status: "FAILED",
+          providerCode: "KBTT_NOT_CONFIGURED",
           providerMessage: "Khách sạn chưa cấu hình kết nối BCA.",
-          submittedAt: null, submittedPayloadFingerprint: fingerprint, claimToken: null },
+          submittedAt: null,
+          submittedPayloadFingerprint: fingerprint,
+          claimToken: null,
+        },
       });
       if (options?.queueRef) {
         await this.settleQueueItemWithOutcome(options.queueRef, failed.id, payload, {
@@ -3812,26 +4179,53 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const claimToken = randomUUID();
     const attemptedAt = new Date();
     const claimed = await this.repository.updateDeclaration({
-      id: preparedDeclaration.id, hotelId, expectedVersion: preparedDeclaration.version,
-      data: { status: "UNKNOWN", providerCode: null, providerMessage: null,
-        providerResponseJson: Prisma.JsonNull, submittedAt: null,
-        submittedPayloadJson: payload as Prisma.InputJsonValue, submittedPayloadFingerprint: fingerprint,
+      id: preparedDeclaration.id,
+      hotelId,
+      expectedVersion: preparedDeclaration.version,
+      data: {
+        status: "UNKNOWN",
+        providerCode: null,
+        providerMessage: null,
+        providerResponseJson: Prisma.JsonNull,
+        submittedAt: null,
+        submittedPayloadJson: payload as Prisma.InputJsonValue,
+        submittedPayloadFingerprint: fingerprint,
         submittedCsltId: connection.csltId,
         submittedConnectionCiphertext: connection.ciphertext,
         claimToken,
-        attemptedAt },
+        attemptedAt,
+      },
     });
     const queueRef = options?.queueRef ?? null;
     const delivery = this.serialize(`delivery:${connection.csltId}`, () =>
-      this.deliverInitialDeclaration(hotelId, claimed, declarationKind, payload, fingerprint, queueRef))
+      this.deliverInitialDeclaration(
+        hotelId,
+        claimed,
+        declarationKind,
+        payload,
+        fingerprint,
+        queueRef,
+      ),
+    )
       .catch(async () => {
         try {
           const current = await this.repository.findLatestDeclaration(hotelId, occupantId);
-          if (current?.id === claimed.id && current.version === claimed.version && current.status === "UNKNOWN") {
+          if (
+            current?.id === claimed.id &&
+            current.version === claimed.version &&
+            current.status === "UNKNOWN"
+          ) {
             await this.repository.updateDeclaration({
-              id: current.id, hotelId, expectedVersion: current.version,
-              data: { status: "UNKNOWN", claimToken: null, providerCode: "INTERRUPTED_DELIVERY",
-                providerMessage: "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp.", submittedAt: null },
+              id: current.id,
+              hotelId,
+              expectedVersion: current.version,
+              data: {
+                status: "UNKNOWN",
+                claimToken: null,
+                providerCode: "INTERRUPTED_DELIVERY",
+                providerMessage: "Lần gửi chưa rõ kết quả; cần đối soát trước khi gửi tiếp.",
+                submittedAt: null,
+              },
             });
           }
           if (queueRef) {
@@ -3843,7 +4237,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           }
         } catch {
           // The persisted UNKNOWN record already fences an unresolved delivery.
-          this.logger.error("Could not persist BCA delivery result; the in-flight record requires reconciliation.");
+          this.logger.error(
+            "Could not persist BCA delivery result; the in-flight record requires reconciliation.",
+          );
         }
       })
       .finally(() => this.initialDeliveries.delete(claimed.id));
@@ -3869,14 +4265,29 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     } | null,
   ): Promise<void> {
     const attemptCiphertext =
-      ((declaration as any).submittedConnectionCiphertext as string | null | undefined) ?? undefined;
+      ((declaration as any).submittedConnectionCiphertext as string | null | undefined) ??
+      undefined;
     const connection = await this.repository.find(hotelId);
     if (!connection) {
       const notConfigured: KbttSubmitOutcome = {
-        outcome: "BUSINESS_REJECTION", code: "KBTT_NOT_CONFIGURED", message: "Khách sạn chưa cấu hình kết nối BCA.",
+        outcome: "BUSINESS_REJECTION",
+        code: "KBTT_NOT_CONFIGURED",
+        message: "Khách sạn chưa cấu hình kết nối BCA.",
       };
-      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, notConfigured, attemptCiphertext);
-      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, notConfigured).catch(() => null);
+      await this.persistDeclarationFailed(
+        hotelId,
+        declaration,
+        fingerprint,
+        notConfigured,
+        attemptCiphertext,
+      );
+      if (queueRef)
+        await this.settleQueueItemWithOutcome(
+          queueRef,
+          declaration.id,
+          payload,
+          notConfigured,
+        ).catch(() => null);
       return;
     }
     if (
@@ -3895,19 +4306,38 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         scopeChanged,
         attemptCiphertext ?? connection.ciphertext,
       );
-      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, scopeChanged).catch(() => null);
+      if (queueRef)
+        await this.settleQueueItemWithOutcome(
+          queueRef,
+          declaration.id,
+          payload,
+          scopeChanged,
+        ).catch(() => null);
       return;
     }
     let session: KbttSession;
     try {
-      session = await this.serialize(`session:${hotelId}`, () => this.getOrRefreshSession(hotelId, connection));
+      session = await this.serialize(`session:${hotelId}`, () =>
+        this.getOrRefreshSession(hotelId, connection),
+      );
     } catch (error) {
       const issue = stableKbttError(error);
       const authErr: KbttSubmitOutcome = {
-        outcome: "BUSINESS_REJECTION", code: issue.code, message: issue.message,
+        outcome: "BUSINESS_REJECTION",
+        code: issue.code,
+        message: issue.message,
       };
-      await this.persistDeclarationFailed(hotelId, declaration, fingerprint, authErr, attemptCiphertext ?? connection.ciphertext);
-      if (queueRef) await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, authErr).catch(() => null);
+      await this.persistDeclarationFailed(
+        hotelId,
+        declaration,
+        fingerprint,
+        authErr,
+        attemptCiphertext ?? connection.ciphertext,
+      );
+      if (queueRef)
+        await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, authErr).catch(
+          () => null,
+        );
       if (!issue.authenticationFailed && connection.autoSubmitEnabled) {
         await this.scheduleEligibleSameDayCatchUp(hotelId).catch(() => null);
       }
@@ -3947,15 +4377,27 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       }
     } else {
       await this.repository.updateDeclaration({
-        id: declaration.id, hotelId, expectedVersion: declaration.version,
-        data: { status: "UNKNOWN", claimToken: null, providerCode: outcome.code.slice(0, 32),
-          providerMessage: sanitizeProviderText(outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát."),
-          providerResponseJson: outcome.data ? sanitizeProviderData(outcome.data) as Prisma.InputJsonValue : Prisma.JsonNull,
-          submittedAt: null },
+        id: declaration.id,
+        hotelId,
+        expectedVersion: declaration.version,
+        data: {
+          status: "UNKNOWN",
+          claimToken: null,
+          providerCode: outcome.code.slice(0, 32),
+          providerMessage: sanitizeProviderText(
+            outcome.message || "Lần gửi chưa rõ kết quả; cần đối soát.",
+          ),
+          providerResponseJson: outcome.data
+            ? (sanitizeProviderData(outcome.data) as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
+          submittedAt: null,
+        },
       });
     }
     if (queueRef) {
-      await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, outcome).catch(() => null);
+      await this.settleQueueItemWithOutcome(queueRef, declaration.id, payload, outcome).catch(
+        () => null,
+      );
     }
   }
 
@@ -3965,8 +4407,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     occupant: NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>>,
     dateNormalizationPolicy: BcaDateNormalizationPolicy = "CLAMP_OUTBOUND_TO_WINDOW",
   ) {
-    if (occupant.stay.checkedOutAt ||
-        !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status)) {
+    if (
+      occupant.stay.checkedOutAt ||
+      !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status)
+    ) {
       throw new ConflictException("Chỉ gửi khai báo ban đầu cho khách đang thực tế lưu trú.");
     }
 
@@ -4030,8 +4474,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           .join("; "),
       });
     }
-    const identityNumber =
-      "soGiayTo" in parsed.data ? parsed.data.soGiayTo : parsed.data.soHoChieu;
+    const identityNumber = "soGiayTo" in parsed.data ? parsed.data.soGiayTo : parsed.data.soHoChieu;
     const conflict = await this.repository.findActiveSubmittedOccupantByIdentity(
       hotelId,
       identityNumber,
@@ -4064,18 +4507,28 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
   private declarationDraft(
     decl: KbttGuestDeclaration,
-    occupant: NonNullable<Awaited<ReturnType<KbttRepository['findOccupant']>>> | ActiveStayOccupantRow,
+    occupant:
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
   ): Record<string, unknown> {
-    if (['SUBMITTED', 'UNKNOWN'].includes(decl.status) && Array.isArray(decl.submittedPayloadJson)) {
+    if (
+      ["SUBMITTED", "UNKNOWN"].includes(decl.status) &&
+      Array.isArray(decl.submittedPayloadJson)
+    ) {
       const snapshot = decl.submittedPayloadJson[0];
-      if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) return { ...snapshot };
+      if (snapshot && typeof snapshot === "object" && !Array.isArray(snapshot))
+        return { ...snapshot };
     }
-    return this.withOccupantDefaults(decl.declarationKind, (decl.draftPayloadJson ?? {}) as Record<string, unknown>, occupant);
+    return this.withOccupantDefaults(
+      decl.declarationKind,
+      (decl.draftPayloadJson ?? {}) as Record<string, unknown>,
+      occupant,
+    );
   }
 
   private viewDeclaration(
     decl: KbttGuestDeclaration,
-    occupant?: NonNullable<Awaited<ReturnType<KbttRepository['findOccupant']>>> | ActiveStayOccupantRow,
+    occupant?:
+      NonNullable<Awaited<ReturnType<KbttRepository["findOccupant"]>>> | ActiveStayOccupantRow,
   ) {
     return {
       id: decl.id,
@@ -4085,9 +4538,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       declarationKind: decl.declarationKind,
       revision: decl.revision,
       status: decl.status,
-      draftPayload: occupant ? this.declarationDraft(decl, occupant)
-        : decl.draftPayloadJson && typeof decl.draftPayloadJson === 'object' && !Array.isArray(decl.draftPayloadJson)
-          ? decl.draftPayloadJson as Record<string, unknown> : null,
+      draftPayload: occupant
+        ? this.declarationDraft(decl, occupant)
+        : decl.draftPayloadJson &&
+            typeof decl.draftPayloadJson === "object" &&
+            !Array.isArray(decl.draftPayloadJson)
+          ? (decl.draftPayloadJson as Record<string, unknown>)
+          : null,
       providerCode: decl.providerCode,
       providerMessage: decl.providerMessage,
       submittedAt: decl.submittedAt ? decl.submittedAt.toISOString() : null,
@@ -4097,27 +4554,76 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     };
   }
 
-  private async readConnectionProfile(session: KbttSession, signal?: AbortSignal): Promise<KbttConnectionProfile> {
-    if (!this.providerRead) return { state: "NOT_LOADED", accommodation: null, fetchedAt: null, error: null };
+  private async readConnectionProfile(
+    session: KbttSession,
+    signal?: AbortSignal,
+  ): Promise<KbttConnectionProfile> {
+    if (!this.providerRead)
+      return { state: "NOT_LOADED", accommodation: null, fetchedAt: null, error: null };
     try {
-      const { data } = signal ? await this.providerRead.getAccommodation(session.AccessToken, signal)
-        : await withKbttDeadline((bounded) => this.providerRead!.getAccommodation(session.AccessToken, bounded), undefined, 8_000);
+      const { data } = signal
+        ? await this.providerRead.getAccommodation(session.AccessToken, signal)
+        : await withKbttDeadline(
+            (bounded) => this.providerRead!.getAccommodation(session.AccessToken, bounded),
+            undefined,
+            8_000,
+          );
       if (!Number.isSafeInteger(data.id) || String(data.id) !== session.CsltId) {
-        return { state: "FAILED", accommodation: null, fetchedAt: null,
-          error: { code: "KBTT_PROFILE_SCOPE_MISMATCH", message: "Thông tin cơ sở BCA không khớp với tài khoản đã kết nối." } };
+        return {
+          state: "FAILED",
+          accommodation: null,
+          fetchedAt: null,
+          error: {
+            code: "KBTT_PROFILE_SCOPE_MISMATCH",
+            message: "Thông tin cơ sở BCA không khớp với tài khoản đã kết nối.",
+          },
+        };
       }
       const value = (text?: string) => text?.trim() || null;
-      return { state: "READY", fetchedAt: new Date().toISOString(), error: null,
-        accommodation: { name: value(data.tenCSLT), address: value(data.diaChi),
-          representative: value(data.nguoiDD), phone: value(data.sdt), email: value(data.email), managingUnit: value(data.tenDvql) } };
+      return {
+        state: "READY",
+        fetchedAt: new Date().toISOString(),
+        error: null,
+        accommodation: {
+          name: value(data.tenCSLT),
+          address: value(data.diaChi),
+          representative: value(data.nguoiDD),
+          phone: value(data.sdt),
+          email: value(data.email),
+          managingUnit: value(data.tenDvql),
+        },
+      };
     } catch (error) {
-      const clean = (text: string) => sanitizeProviderText(text.replaceAll(session.AccessToken, "[REDACTED]").replaceAll(session.RefreshToken, "[REDACTED]")).slice(0, 500);
+      const clean = (text: string) =>
+        sanitizeProviderText(
+          text
+            .replaceAll(session.AccessToken, "[REDACTED]")
+            .replaceAll(session.RefreshToken, "[REDACTED]"),
+        ).slice(0, 500);
       const known = error instanceof KbttProviderReadError ? error : null;
       const providerMessage = known?.details.providerMessage;
       const providerCode = known?.details.providerCode;
-      return { state: "FAILED", accommodation: null, fetchedAt: null,
-        error: { code: known?.details.httpStatus === 401 || known?.details.httpStatus === 403 || ["401", "403"].includes(String(providerCode)) ? "KBTT_AUTH_FAILED" : clean(providerCode !== undefined && known && ["HTTP", "PROVIDER"].includes(known.kind) ? String(providerCode) : "KBTT_PROFILE_" + (known?.kind ?? "UNAVAILABLE")),
-          message: providerMessage && known && ["HTTP", "PROVIDER"].includes(known.kind) ? clean(providerMessage) : "Chưa tải được thông tin cơ sở từ BCA. Vui lòng kiểm tra kết nối để thử lại." } };
+      return {
+        state: "FAILED",
+        accommodation: null,
+        fetchedAt: null,
+        error: {
+          code:
+            known?.details.httpStatus === 401 ||
+            known?.details.httpStatus === 403 ||
+            ["401", "403"].includes(String(providerCode))
+              ? "KBTT_AUTH_FAILED"
+              : clean(
+                  providerCode !== undefined && known && ["HTTP", "PROVIDER"].includes(known.kind)
+                    ? String(providerCode)
+                    : "KBTT_PROFILE_" + (known?.kind ?? "UNAVAILABLE"),
+                ),
+          message:
+            providerMessage && known && ["HTTP", "PROVIDER"].includes(known.kind)
+              ? clean(providerMessage)
+              : "Chưa tải được thông tin cơ sở từ BCA. Vui lòng kiểm tra kết nối để thử lại.",
+        },
+      };
     }
   }
 
@@ -4133,9 +4639,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     const cached = connection ? this.sessions.get(connection.hotelId) : undefined;
     const hasValidGeneration = Boolean(
       connection &&
-        cached &&
-        cached.ciphertext === connection.ciphertext &&
-        cached.session.CsltId === connection.csltId,
+      cached &&
+      cached.ciphertext === connection.ciphertext &&
+      cached.session.CsltId === connection.csltId,
     );
     const profile =
       connection?.status === "CONNECTED" &&
@@ -4153,8 +4659,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       },
       configured: Boolean(connection),
       status:
-        connection &&
-        (this.recoveries.has(connection.hotelId) || username === null)
+        connection && (this.recoveries.has(connection.hotelId) || username === null)
           ? "DISCONNECTED"
           : (connection?.status ?? "DISCONNECTED"),
       maskedUsername: connection ? "••••••" : null,
@@ -4342,11 +4847,19 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
     return { autoSubmitEnabled: connection?.autoSubmitEnabled ?? false };
   }
 
-  async updateAutoSubmitEnabled(userId: string, roleId: string, hotelId: string, autoSubmitEnabled: boolean) {
+  async updateAutoSubmitEnabled(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    autoSubmitEnabled: boolean,
+  ) {
     await this.access.assertHotelAccess(userId, roleId, hotelId);
     const connection = await this.repository.find(hotelId);
     if (!connection) {
-      throw new NotFoundException({ code: "KBTT_NOT_CONFIGURED", message: "Khách sạn chưa cấu hình kết nối KBTT." });
+      throw new NotFoundException({
+        code: "KBTT_NOT_CONFIGURED",
+        message: "Khách sạn chưa cấu hình kết nối KBTT.",
+      });
     }
     const updated = await this.repository.update(connection, { autoSubmitEnabled });
     if (autoSubmitEnabled) {
@@ -4440,7 +4953,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       });
     }
     const updated = await this.repository.update(connection, {
-      ...(body.autoSubmitEnabled !== undefined ? { autoSubmitEnabled: body.autoSubmitEnabled } : {}),
+      ...(body.autoSubmitEnabled !== undefined
+        ? { autoSubmitEnabled: body.autoSubmitEnabled }
+        : {}),
       autoSubmitTime: null,
     });
     if (body.autoSubmitEnabled === true) {
@@ -4529,9 +5044,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         status: "SUBMITTED",
         claimToken: null,
         ...(effectiveCsltId ? { submittedCsltId: effectiveCsltId } : {}),
-        ...(expectedCiphertext
-          ? { submittedConnectionCiphertext: expectedCiphertext }
-          : {}),
+        ...(expectedCiphertext ? { submittedConnectionCiphertext: expectedCiphertext } : {}),
         draftPayloadJson: declaration.draftPayloadJson ?? Prisma.JsonNull,
         submittedPayloadJson: payload as Prisma.InputJsonValue,
         submittedPayloadFingerprint: fingerprint,
@@ -4554,10 +5067,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       expectedCiphertext ??
       ((declaration as any).submittedConnectionCiphertext as string | null | undefined);
     const liveConn = await this.repository.find(hotelId).catch(() => null);
-    if (
-      baselineCiphertext &&
-      (!liveConn || liveConn.ciphertext !== baselineCiphertext)
-    ) {
+    if (baselineCiphertext && (!liveConn || liveConn.ciphertext !== baselineCiphertext)) {
       // Logout or a newer login generation superseded the in-flight attempt; do not overwrite with a terminal rejection.
       try {
         await this.repository.updateDeclaration({
@@ -4707,14 +5217,22 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
 
       if (!isDryRun && !isManualDelayed && !connection.autoSubmitEnabled) {
         return this.repository.finalizeAutoSubmitRun(run.id, {
-          status: "CANCELLED", totalCount: 0, successCount: 0, failedCount: 0, unknownCount: 0,
-          telegramSent: false, summaryJson: { trigger, reason: "DELIVERY_PAUSED" },
+          status: "CANCELLED",
+          totalCount: 0,
+          successCount: 0,
+          failedCount: 0,
+          unknownCount: 0,
+          telegramSent: false,
+          summaryJson: { trigger, reason: "DELIVERY_PAUSED" },
         });
       }
 
       let hasFacilityConflict = false;
       try {
-        hasFacilityConflict = await this.hasConflictingFacilityOwnership(hotelId, connection.csltId);
+        hasFacilityConflict = await this.hasConflictingFacilityOwnership(
+          hotelId,
+          connection.csltId,
+        );
       } catch {
         return await this.repository.finalizeAutoSubmitRun(run.id, {
           status: "FAILED",
@@ -4725,7 +5243,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           telegramSent: false,
           summaryJson: {
             trigger,
-            error: "Không thể xác minh quyền sở hữu cơ sở lưu trú BCA trong hệ thống; đã chặn gửi để đảm bảo an toàn.",
+            error:
+              "Không thể xác minh quyền sở hữu cơ sở lưu trú BCA trong hệ thống; đã chặn gửi để đảm bảo an toàn.",
           },
         });
       }
@@ -4749,7 +5268,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       const baselineCiphertext = connection.ciphertext;
       const tenantIdForRun =
         (connection as { hotel?: { tenantId?: string } }).hotel?.tenantId ??
-        (this.bcaSubmission ? (await this.bcaSubmission.findHotelScope(hotelId))?.tenantId : undefined);
+        (this.bcaSubmission
+          ? (await this.bcaSubmission.findHotelScope(hotelId))?.tenantId
+          : undefined);
       const effectiveBcaConfig =
         !isDryRun && this.bcaSubmission && tenantIdForRun
           ? await this.bcaSubmission.getEffectiveConfig(tenantIdForRun, hotelId)
@@ -4767,11 +5288,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           const failure = stableKbttError(authError);
           const failed = this.sessions.get(hotelId)?.session;
           if (failed) {
-            await this.handleProviderSessionFailure(
-              hotelId,
-              failed,
-              failure.authenticationFailed,
-            );
+            await this.handleProviderSessionFailure(hotelId, failed, failure.authenticationFailed);
           }
           if (!failure.authenticationFailed && !isManualDelayed && connection.autoSubmitEnabled) {
             await this.scheduleEligibleSameDayCatchUp(hotelId).catch(() => null);
@@ -4798,7 +5315,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       }
 
       const savedResumeCursor =
-        (trigger !== "CONTINUATION_UNKNOWN" && typeof (run.summaryJson as any)?.resumeCursor === "string" &&
+        (trigger !== "CONTINUATION_UNKNOWN" &&
+        typeof (run.summaryJson as any)?.resumeCursor === "string" &&
         (run.summaryJson as any).resumeCursor.trim()
           ? (run.summaryJson as any).resumeCursor.trim()
           : undefined) ?? this.autoSubmitResumeCursors.get(hotelId);
@@ -4813,7 +5331,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
       );
       const MAX_SCAN_PAGES = 20;
       let pagesScanned = 0;
-      const arrivalStart = getDayBounds(addDaysYmd(dateContext.todayYmd, -29), VIETNAM_TIME_ZONE).start;
+      const arrivalStart = getDayBounds(
+        addDaysYmd(dateContext.todayYmd, -29),
+        VIETNAM_TIME_ZONE,
+      ).start;
       const arrivalEnd = cutoffInstant;
       let totalEligibleCount = 0;
       let directSuccessCount = 0;
@@ -5024,7 +5545,13 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                   occupantId: decl.occupantId,
                   declarationKind: decl.declarationKind,
                   status: "FAILED",
-                  draftPayloadJson: occupant ? this.compactDraft(decl.declarationKind, draft as Record<string, unknown>, occupant) : (draft ?? {}) as Prisma.InputJsonValue as Prisma.InputJsonValue,
+                  draftPayloadJson: occupant
+                    ? this.compactDraft(
+                        decl.declarationKind,
+                        draft as Record<string, unknown>,
+                        occupant,
+                      )
+                    : ((draft ?? {}) as Prisma.InputJsonValue),
                   submittedPayloadFingerprint: draftFp,
                   providerCode: failureCode,
                   providerMessage: error,
@@ -5057,14 +5584,28 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               occupantId: decl.occupantId,
               declarationKind: decl.declarationKind,
               status: "READY",
-              draftPayloadJson: occupant ? this.compactDraft(decl.declarationKind, draft as Record<string, unknown>, occupant) : (draft ?? {}) as Prisma.InputJsonValue,
+              draftPayloadJson: occupant
+                ? this.compactDraft(
+                    decl.declarationKind,
+                    draft as Record<string, unknown>,
+                    occupant,
+                  )
+                : ((draft ?? {}) as Prisma.InputJsonValue),
             });
           } else if (!isDryRun && occupant) {
             submitDeclaration = await this.repository.updateDeclaration({
               id: decl.id,
               hotelId,
               expectedVersion: decl.version,
-              data: { draftPayloadJson: occupant ? this.compactDraft(decl.declarationKind, draft as Record<string, unknown>, occupant) : (draft ?? {}) as Prisma.InputJsonValue },
+              data: {
+                draftPayloadJson: occupant
+                  ? this.compactDraft(
+                      decl.declarationKind,
+                      draft as Record<string, unknown>,
+                      occupant,
+                    )
+                  : ((draft ?? {}) as Prisma.InputJsonValue),
+              },
             });
           }
 
@@ -5126,8 +5667,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                   claimToken: null,
                   submittedPayloadFingerprint: item.fingerprint,
                   providerCode: "CONNECTION_SCOPE_CHANGED",
-                  providerMessage:
-                    "Kết nối BCA đã thay đổi; cần xác nhận lại cơ sở trước khi gửi.",
+                  providerMessage: "Kết nối BCA đã thay đổi; cần xác nhận lại cơ sở trước khi gửi.",
                   submittedAt: null,
                 },
               });
@@ -5182,11 +5722,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           } | null = null;
           if (effectiveBcaConfig && this.bcaSubmission) {
             const occRow = occupantById.get(item.declaration.occupantId);
-            const origIn =
-              (occRow ? this.getOccupantArrivalInstant(occRow) : null) ?? new Date();
+            const origIn = (occRow ? this.getOccupantArrivalInstant(occRow) : null) ?? new Date();
             const origOut =
-              (occRow as { plannedCheckOutAt?: Date; stay?: { plannedCheckOutAt?: Date } } | undefined)
-                ?.plannedCheckOutAt ??
+              (
+                occRow as
+                  { plannedCheckOutAt?: Date; stay?: { plannedCheckOutAt?: Date } } | undefined
+              )?.plannedCheckOutAt ??
               (occRow as { stay?: { plannedCheckOutAt?: Date } } | undefined)?.stay
                 ?.plannedCheckOutAt ??
               origIn;
@@ -5231,20 +5772,31 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           const attemptedAt = new Date();
           try {
             claimedDeclaration = await this.repository.updateDeclaration({
-              id: item.declaration.id, hotelId, expectedVersion: item.declaration.version,
-              data: { status: "UNKNOWN", submittedPayloadJson: item.payload as Prisma.InputJsonValue,
-                submittedPayloadFingerprint: item.fingerprint, submittedCsltId: session!.CsltId,
+              id: item.declaration.id,
+              hotelId,
+              expectedVersion: item.declaration.version,
+              data: {
+                status: "UNKNOWN",
+                submittedPayloadJson: item.payload as Prisma.InputJsonValue,
+                submittedPayloadFingerprint: item.fingerprint,
+                submittedCsltId: session!.CsltId,
                 submittedConnectionCiphertext: baselineCiphertext,
                 claimToken,
-                attemptedAt },
+                attemptedAt,
+              },
             });
           } catch {
             if (sweepQueueRef) {
-              await this.settleQueueItemWithOutcome(sweepQueueRef, item.declaration.id, item.payload, {
-                outcome: "BUSINESS_REJECTION",
-                code: "DELIVERY_BUSY",
-                message: "Hồ sơ đang được xử lý bởi tiến trình khác.",
-              }).catch(() => null);
+              await this.settleQueueItemWithOutcome(
+                sweepQueueRef,
+                item.declaration.id,
+                item.payload,
+                {
+                  outcome: "BUSINESS_REJECTION",
+                  code: "DELIVERY_BUSY",
+                  message: "Hồ sơ đang được xử lý bởi tiến trình khác.",
+                },
+              ).catch(() => null);
             }
             continue; // Another writer owns the current declaration version.
           }
@@ -5257,7 +5809,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               ? dedupeIdentityRaw.trim().toUpperCase()
               : null;
           const dedupeArrival =
-            typeof item.draftData.ngayDenCsltStr === "string" && item.draftData.ngayDenCsltStr.length >= 10
+            typeof item.draftData.ngayDenCsltStr === "string" &&
+            item.draftData.ngayDenCsltStr.length >= 10
               ? item.draftData.ngayDenCsltStr.slice(0, 10)
               : item.arrivalYmd;
           const runDedupeKey =
@@ -5296,13 +5849,28 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
               baselineCiphertext,
             );
             directSuccessCount++;
-          } else if (outcome.outcome === "BUSINESS_REJECTION" && outcome.code === "DELIVERY_PAUSED") {
+          } else if (
+            outcome.outcome === "BUSINESS_REJECTION" &&
+            outcome.code === "DELIVERY_PAUSED"
+          ) {
             await this.repository.updateDeclaration({
-              id: claimedDeclaration.id, hotelId, expectedVersion: claimedDeclaration.version,
-              data: { status: "FAILED", claimToken: null, providerCode: "DELIVERY_PAUSED", providerMessage: "Luồng gửi BCA đang tạm dừng." },
+              id: claimedDeclaration.id,
+              hotelId,
+              expectedVersion: claimedDeclaration.version,
+              data: {
+                status: "FAILED",
+                claimToken: null,
+                providerCode: "DELIVERY_PAUSED",
+                providerMessage: "Luồng gửi BCA đang tạm dừng.",
+              },
             });
             if (sweepQueueRef) {
-              await this.settleQueueItemWithOutcome(sweepQueueRef, claimedDeclaration.id, item.payload, outcome).catch(() => null);
+              await this.settleQueueItemWithOutcome(
+                sweepQueueRef,
+                claimedDeclaration.id,
+                item.payload,
+                outcome,
+              ).catch(() => null);
             }
             deliveryPaused = true;
             break;
@@ -5329,7 +5897,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             transientExhaustedCount++;
           }
           if (sweepQueueRef) {
-            await this.settleQueueItemWithOutcome(sweepQueueRef, claimedDeclaration.id, item.payload, outcome).catch(() => null);
+            await this.settleQueueItemWithOutcome(
+              sweepQueueRef,
+              claimedDeclaration.id,
+              item.payload,
+              outcome,
+            ).catch(() => null);
           }
         }
         if (leaseFenced || deliveryPaused) break;
@@ -5370,7 +5943,9 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             const nextCheckContext = getKbttSubmissionDateContext(new Date());
             for (const occ of nextOccupants) {
               const decl = declByOcc.get(occ.id);
-              if (this.isDeclarationEligibleForAutoCatchUp(occ, decl, nextCheckContext, cutoffInstant)) {
+              if (
+                this.isDeclarationEligibleForAutoCatchUp(occ, decl, nextCheckContext, cutoffInstant)
+              ) {
                 hasBacklog = true;
                 break;
               }
@@ -5700,11 +6275,14 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
         );
 
         try {
-          if (occupant.stay.checkedOutAt ||
-              !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status) ||
-              this.isHourlyGuestWithoutIdentity(occupant, draft) ||
-              (existingDecl && (["SUBMITTED", "UNKNOWN", "CANCELLED", "FAILED"].includes(existingDecl.status) ||
-                existingDecl.providerCode === "LOCAL_QUEUED"))) {
+          if (
+            occupant.stay.checkedOutAt ||
+            !["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(occupant.stay.status) ||
+            this.isHourlyGuestWithoutIdentity(occupant, draft) ||
+            (existingDecl &&
+              (["SUBMITTED", "UNKNOWN", "CANCELLED", "FAILED"].includes(existingDecl.status) ||
+                existingDecl.providerCode === "LOCAL_QUEUED"))
+          ) {
             continue;
           }
 
@@ -5723,7 +6301,7 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             citizenshipKind,
             this.applyOutboundDatePolicy(
               citizenshipKind,
-              (validated.success ? validated.data : draft) as Record<string, unknown>,
+              validated.success ? validated.data : draft,
               now,
               checkInPolicy,
             ),
@@ -5923,7 +6501,8 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
                 hotelId,
                 stayId,
                 occupantId: occupant.id,
-                declarationKind: existingDecl?.declarationKind ?? occupant.citizenshipKind ?? "VIETNAMESE",
+                declarationKind:
+                  existingDecl?.declarationKind ?? occupant.citizenshipKind ?? "VIETNAMESE",
                 status: "FAILED",
                 draftPayloadJson: draftPayload,
                 providerCode: failureCode,
@@ -5980,7 +6559,10 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
             hotelId,
             expectedVersion: latestDecl.version,
             data: {
-              draftPayloadJson: this.compactDraft(latestDecl.declarationKind, draft, { ...occ, identityNumber: newIdentity }),
+              draftPayloadJson: this.compactDraft(latestDecl.declarationKind, draft, {
+                ...occ,
+                identityNumber: newIdentity,
+              }),
               status: "DRAFT",
               submittedAt: null,
               providerCode: null,
@@ -6065,7 +6647,12 @@ export class KbttService implements OnModuleDestroy, OnModuleInit {
           hotelId,
           expectedVersion: latestDecl.version,
           data: {
-            draftPayloadJson: this.compactDraft(latestDecl.declarationKind, draft, { ...occ, ...Object.fromEntries(Object.entries(item).filter(([, value]) => value !== undefined)) }),
+            draftPayloadJson: this.compactDraft(latestDecl.declarationKind, draft, {
+              ...occ,
+              ...Object.fromEntries(
+                Object.entries(item).filter(([, value]) => value !== undefined),
+              ),
+            }),
             ...(shouldReset
               ? {
                   status: "DRAFT",

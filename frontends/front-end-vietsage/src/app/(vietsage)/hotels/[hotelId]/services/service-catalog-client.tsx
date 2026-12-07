@@ -118,14 +118,14 @@ export function ServiceCatalogClient({
   useEffect(() => {
     const totalPages = Math.max(1, Math.ceil(categoriesTotal / pageSize));
     if (categoriesPageQuery.data && !categoriesPageQuery.isFetching && categoryPage > totalPages) {
-      setCategoryPage(totalPages);
+      queueMicrotask(() => setCategoryPage(totalPages));
     }
   }, [categoriesPageQuery.data, categoriesPageQuery.isFetching, categoryPage, categoriesTotal, pageSize]);
 
   useEffect(() => {
     const totalPages = Math.max(1, Math.ceil(itemsTotal / pageSize));
     if (itemsPageQuery.data && !itemsPageQuery.isFetching && itemPage > totalPages) {
-      setItemPage(totalPages);
+      queueMicrotask(() => setItemPage(totalPages));
     }
   }, [itemsPageQuery.data, itemsPageQuery.isFetching, itemPage, itemsTotal, pageSize]);
 

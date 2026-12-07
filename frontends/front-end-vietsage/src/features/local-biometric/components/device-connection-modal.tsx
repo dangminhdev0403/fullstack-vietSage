@@ -22,7 +22,7 @@ export function DeviceConnectionModal({
   const [activeTab, setActiveTab] = useState<"scanner" | "mobile">(defaultTab);
 
   useEffect(() => {
-    setActiveTab(defaultTab);
+    queueMicrotask(() => setActiveTab(defaultTab));
   }, [defaultTab]);
 
   useEffect(() => {

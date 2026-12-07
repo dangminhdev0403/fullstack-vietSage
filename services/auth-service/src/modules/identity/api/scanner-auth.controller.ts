@@ -11,13 +11,7 @@ import {
   Req,
   UnauthorizedException,
 } from "@nestjs/common";
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiHeader,
-  ApiOkResponse,
-  ApiTags,
-} from "@nestjs/swagger";
+import { ApiBearerAuth, ApiBody, ApiHeader, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { successEnvelopeSchema } from "../../../common/openapi/contract-schemas";
 import { AuthRateLimit } from "../../../common/security/auth-rate-limit.decorator";
@@ -53,10 +47,28 @@ interface RequestWithUser extends Request {
 const scannerAuthorizeBodyOpenApiSchema = {
   type: "object",
   properties: {
-    port: { type: "integer", minimum: 1024, maximum: 65535, example: 45678, description: "Cổng loopback cục bộ của Windows Scanner" },
-    state: { type: "string", pattern: "^[A-Za-z0-9_-]{8,255}$", description: "Chuỗi trạng thái chống CSRF" },
-    challenge: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$", description: "PKCE S256 code challenge" },
-    trustedConsent: { type: "boolean", default: false, description: "Cấp quyền tin cậy máy tính quét này" },
+    port: {
+      type: "integer",
+      minimum: 1024,
+      maximum: 65535,
+      example: 45678,
+      description: "Cổng loopback cục bộ của Windows Scanner",
+    },
+    state: {
+      type: "string",
+      pattern: "^[A-Za-z0-9_-]{8,255}$",
+      description: "Chuỗi trạng thái chống CSRF",
+    },
+    challenge: {
+      type: "string",
+      pattern: "^[A-Za-z0-9_-]{43}$",
+      description: "PKCE S256 code challenge",
+    },
+    trustedConsent: {
+      type: "boolean",
+      default: false,
+      description: "Cấp quyền tin cậy máy tính quét này",
+    },
   },
   required: ["port", "state", "challenge"],
 };
@@ -65,8 +77,14 @@ const scannerAuthorizeDataOpenApiSchema = {
   type: "object",
   properties: {
     code: { type: "string", example: "auth_code_xyz" },
-    redirectUrl: { type: "string", example: "http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=..." },
-    consentProof: { type: "string", description: "Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền." },
+    redirectUrl: {
+      type: "string",
+      example: "http://127.0.0.1:45678/vietsage-scanner/account?code=...&state=...",
+    },
+    consentProof: {
+      type: "string",
+      description: "Bằng chứng tin cậy trình duyệt, rỗng nếu người dùng chưa cấp quyền.",
+    },
   },
   required: ["code", "redirectUrl", "consentProof"],
 };
@@ -100,7 +118,10 @@ const scannerLogoutDataOpenApiSchema = {
 const scannerWebTicketDataOpenApiSchema = {
   type: "object",
   properties: {
-    url: { type: "string", description: "URL VietSage với vé khôi phục dùng một lần trong fragment." },
+    url: {
+      type: "string",
+      description: "URL VietSage với vé khôi phục dùng một lần trong fragment.",
+    },
   },
   required: ["url"],
 };
@@ -144,7 +165,9 @@ export class ScannerAuthController {
   @AuthRateLimit("login")
   @HttpCode(HttpStatus.OK)
   @SuccessMessage("Đăng nhập tài khoản trạm thành công")
-  @ApiDescript("Đăng nhập trực tiếp tài khoản vào ứng dụng Trạm lễ tân (tách biệt phiên trình duyệt)")
+  @ApiDescript(
+    "Đăng nhập trực tiếp tài khoản vào ứng dụng Trạm lễ tân (tách biệt phiên trình duyệt)",
+  )
   @Post("login")
   async login(@Body() body: unknown): Promise<ScannerLoginResponse> {
     const dto = parseWithZod(scannerLoginBodySchema, body);
@@ -155,7 +178,9 @@ export class ScannerAuthController {
   @SkipAuthorization()
   @HttpCode(HttpStatus.OK)
   @SuccessMessage("Lấy ngữ cảnh tài khoản trạm thành công")
-  @ApiDescript("Lấy vai trò, danh sách khách sạn và quyền tính năng mới nhất cho ứng dụng Trạm lễ tân")
+  @ApiDescript(
+    "Lấy vai trò, danh sách khách sạn và quyền tính năng mới nhất cho ứng dụng Trạm lễ tân",
+  )
   @Get("context")
   async context(@Req() request: RequestWithUser): Promise<ScannerAccountContextResponse> {
     if (!request.user?.userId || !request.user?.sessionId) {

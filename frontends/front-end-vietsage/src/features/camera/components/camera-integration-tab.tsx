@@ -212,7 +212,7 @@ export function CameraIntegrationTab({
   const pageCount = Math.max(1, Math.ceil((summary?.total ?? 0) / (summary?.limit ?? 20)));
   useEffect(() => {
     if (summary && !isUpdatingJournal && eventPage > pageCount) {
-      setEventPage(pageCount);
+      queueMicrotask(() => setEventPage(pageCount));
     }
   }, [eventPage, isUpdatingJournal, pageCount, summary]);
 

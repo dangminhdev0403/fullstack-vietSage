@@ -501,8 +501,9 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         "90d") as StringValue,
       scannerSessionIdleTtl: (normalizeOptionalEnvText(validated.SCANNER_SESSION_IDLE_TTL) ??
         "30d") as StringValue,
-      scannerSessionAbsoluteTtl: (normalizeOptionalEnvText(validated.SCANNER_SESSION_ABSOLUTE_TTL) ??
-        "365d") as StringValue,
+      scannerSessionAbsoluteTtl: (normalizeOptionalEnvText(
+        validated.SCANNER_SESSION_ABSOLUTE_TTL,
+      ) ?? "365d") as StringValue,
       refreshIdempotencyTtlSeconds: parsePositiveIntegerEnv(
         validated.AUTH_REFRESH_IDEMPOTENCY_TTL_SECONDS,
         300,

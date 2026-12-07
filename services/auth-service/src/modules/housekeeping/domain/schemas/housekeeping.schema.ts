@@ -14,7 +14,8 @@ export const housekeepingTaskPriorityValues = ["NORMAL", "URGENT"] as const;
 export type HousekeepingTaskPriorityType = (typeof housekeepingTaskPriorityValues)[number];
 
 export const housekeepingNotificationStatusValues = ["UNREAD", "READ", "DISMISSED"] as const;
-export type HousekeepingNotificationStatusType = (typeof housekeepingNotificationStatusValues)[number];
+export type HousekeepingNotificationStatusType =
+  (typeof housekeepingNotificationStatusValues)[number];
 
 export const taskIdParamSchema = z.string().trim().min(1, "Mã công việc không được để trống");
 export const notificationIdParamSchema = z

@@ -51,8 +51,8 @@ export function ScannerAccountForm({
         if (data.redirectUrl) {
           window.location.href = data.redirectUrl;
         }
-      } catch (err: any) {
-        setError(err.message || "Đã xảy ra lỗi khi kết nối");
+      } catch (err: unknown) {
+        setError(err instanceof Error && err.message ? err.message : "Đã xảy ra lỗi khi kết nối");
       }
     });
   };

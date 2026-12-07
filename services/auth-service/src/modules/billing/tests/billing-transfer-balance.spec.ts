@@ -108,12 +108,16 @@ describe("F1 authoritative receivable balance", () => {
       expect(f.tx.$queryRaw).toHaveBeenCalledTimes(3);
       expect(f.tx.payment.create).not.toHaveBeenCalled();
       expect(f.tx.invoice.update).not.toHaveBeenCalled();
-      expect(f.tx.guestStay.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: "stay", hotelId: "hotel", status: { not: GuestStayStatus.CHECKED_OUT } },
-      }));
-      expect(f.tx.domainEvent.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ eventType: "GUEST_CHECKED_OUT", aggregateId: "stay" }),
-      }));
+      expect(f.tx.guestStay.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: "stay", hotelId: "hotel", status: { not: GuestStayStatus.CHECKED_OUT } },
+        }),
+      );
+      expect(f.tx.domainEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ eventType: "GUEST_CHECKED_OUT", aggregateId: "stay" }),
+        }),
+      );
     },
   );
 

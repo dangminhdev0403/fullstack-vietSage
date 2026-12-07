@@ -66,11 +66,7 @@ export class BcaSubmissionConfigService {
       this.bcaRepository.getEffectiveConfig(scope.tenantId, scope.hotelId),
       this.kbttRepository.find(scope.hotelId),
     ]);
-    const usageToday = await this.bcaRepository.getDailyUsage(
-      scope.tenantId,
-      scope.hotelId,
-      null,
-    );
+    const usageToday = await this.bcaRepository.getDailyUsage(scope.tenantId, scope.hotelId, null);
 
     return {
       tenantId: scope.tenantId,

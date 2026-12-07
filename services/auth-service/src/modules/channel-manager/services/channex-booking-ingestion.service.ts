@@ -1185,11 +1185,13 @@ export class ChannexBookingIngestionService {
    */
   async listOtaBookings(hotelId: string, query: OtaBookingPageQuery) {
     const needle = query.q?.toLowerCase();
-    const search = needle ? Prisma.sql`(
+    const search = needle
+      ? Prisma.sql`(
       strpos(lower(coalesce(m.metadata->>'otaReservationCode', '')), ${needle}) > 0 OR
       strpos(lower(concat_ws(' ', r."reservationCode", r."guestDisplayName", r."guestPhone",
         room."roomNumber", coalesce(r."roomTypeSnapshot", room.type), r."groupCode", m.metadata->>'groupCode')), ${needle}) > 0
-    )` : Prisma.sql`true`;
+    )`
+      : Prisma.sql`true`;
     const channel = query.channel ? Prisma.sql`AND channel = ${query.channel}` : Prisma.empty;
     const statusFilter = {
       TODAY_ARRIVALS: Prisma.sql`AND arrival`,
@@ -1201,15 +1203,23 @@ export class ChannexBookingIngestionService {
     };
     const status = query.status ? statusFilter[query.status] : Prisma.empty;
     const skip = (query.page - 1) * query.limit;
-    const rows = await this.prisma.$queryRaw<Array<{
-      id: string | null;
-      total: number;
-      channels: string[];
-      stats: {
-        total: number; confirmed: number; checkedIn: number; cancelled: number;
-        arrivals: number; departures: number; unassigned: number; revenue: Record<string, number>;
-      };
-    }>>`
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        id: string | null;
+        total: number;
+        channels: string[];
+        stats: {
+          total: number;
+          confirmed: number;
+          checkedIn: number;
+          cancelled: number;
+          arrivals: number;
+          departures: number;
+          unassigned: number;
+          revenue: Record<string, number>;
+        };
+      }>
+    >`
       WITH facts AS (
         SELECT m.id, m."createdAt",
           coalesce(nullif(m.metadata->>'otaName', ''), 'OTA') AS channel,
@@ -1260,20 +1270,36 @@ export class ChannexBookingIngestionService {
       ) summary
       LEFT JOIN page ON TRUE ORDER BY page."createdAt" DESC, page.id DESC
     `;
-    const ids = rows.flatMap((row) => row.id === null ? [] : [row.id]);
-    const mappings = ids.length ? await this.prisma.channexMapping.findMany({
-      where: { hotelId, kind: "booking", id: { in: ids } },
-    }) : [];
+    const ids = rows.flatMap((row) => (row.id === null ? [] : [row.id]));
+    const mappings = ids.length
+      ? await this.prisma.channexMapping.findMany({
+          where: { hotelId, kind: "booking", id: { in: ids } },
+        })
+      : [];
     const mappingsById = new Map(mappings.map((mapping) => [mapping.id, mapping]));
-    const items = await this.projectBookings(hotelId, ids.flatMap((id) => {
-      const mapping = mappingsById.get(id);
-      return mapping ? [mapping] : [];
-    }));
+    const items = await this.projectBookings(
+      hotelId,
+      ids.flatMap((id) => {
+        const mapping = mappingsById.get(id);
+        return mapping ? [mapping] : [];
+      }),
+    );
     return {
-      page: query.page, limit: query.limit, total: rows[0]?.total ?? 0, items,
+      page: query.page,
+      limit: query.limit,
+      total: rows[0]?.total ?? 0,
+      items,
       channels: rows[0]?.channels ?? [],
-      stats: rows[0]?.stats ?? { total: 0, confirmed: 0, checkedIn: 0, cancelled: 0,
-        arrivals: 0, departures: 0, unassigned: 0, revenue: {} },
+      stats: rows[0]?.stats ?? {
+        total: 0,
+        confirmed: 0,
+        checkedIn: 0,
+        cancelled: 0,
+        arrivals: 0,
+        departures: 0,
+        unassigned: 0,
+        revenue: {},
+      },
     };
   }
 

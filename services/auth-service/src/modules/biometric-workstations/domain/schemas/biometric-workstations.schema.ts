@@ -16,7 +16,10 @@ export type EnrollBiometricWorkstationInput = z.infer<typeof enrollBiometricWork
 
 export const issueBiometricPairingSchema = z
   .object({
-    challenge: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/),
+    challenge: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]{43}$/),
   })
   .strict();
 

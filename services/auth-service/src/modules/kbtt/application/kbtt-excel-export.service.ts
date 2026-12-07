@@ -7,14 +7,8 @@ import {
   HotelStayOccupantsReadService,
   type ActiveStayOccupantRow,
 } from "../../property/property-public";
-import {
-  getDayBounds,
-  VIETNAM_TIME_ZONE,
-} from "../../../common/time/vietnam-temporal";
-import {
-  composeKbttDraft,
-  inferKbttCitizenshipKind,
-} from "../domain/kbtt-draft-profile";
+import { getDayBounds, VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
+import { composeKbttDraft, inferKbttCitizenshipKind } from "../domain/kbtt-draft-profile";
 import {
   addCalendarDays,
   BCA_DOB_PRECISIONS,
@@ -103,14 +97,7 @@ const booleanQueryParam = z
 export const kbttExcelExportQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   status: z
-    .enum([
-      "UNSENT",
-      "SUBMITTED",
-      "LOCAL_ERROR",
-      "REJECTED",
-      "UNKNOWN",
-      "CANCELLED",
-    ])
+    .enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"])
     .optional(),
   nationality: z.enum(["VNM", "FOREIGN"]).optional(),
   checkInDate: z
@@ -126,9 +113,7 @@ export const kbttExcelDownloadQuerySchema = kbttExcelExportQuerySchema.extend({
 });
 
 export type KbttExcelExportQuery = z.infer<typeof kbttExcelExportQuerySchema>;
-export type KbttExcelDownloadQuery = z.infer<
-  typeof kbttExcelDownloadQuerySchema
->;
+export type KbttExcelDownloadQuery = z.infer<typeof kbttExcelDownloadQuerySchema>;
 
 export type KbttExcelPreviewValidItem = {
   occupantId: string;
@@ -240,9 +225,7 @@ function getDisplayStatus(
     return "LOCAL_ERROR";
   }
   if (status === "FAILED") {
-    return KBTT_LOCAL_FAILURE_CODES.has(decl?.providerCode ?? "")
-      ? "LOCAL_ERROR"
-      : "REJECTED";
+    return KBTT_LOCAL_FAILURE_CODES.has(decl?.providerCode ?? "") ? "LOCAL_ERROR" : "REJECTED";
   }
   if (status === "SUBMITTED" || status === "UNKNOWN" || status === "CANCELLED") {
     return status;
@@ -261,13 +244,9 @@ function rebaseDatesToToday(
   originalDepartureYmd: string | null;
 } {
   const rawArrival =
-    typeof payload.ngayDenCsltStr === "string"
-      ? payload.ngayDenCsltStr.trim()
-      : "";
+    typeof payload.ngayDenCsltStr === "string" ? payload.ngayDenCsltStr.trim() : "";
   const rawDeparture =
-    typeof payload.ngayDiDuKienStr === "string"
-      ? payload.ngayDiDuKienStr.trim()
-      : "";
+    typeof payload.ngayDiDuKienStr === "string" ? payload.ngayDiDuKienStr.trim() : "";
 
   if (!isValidCalendarDateTime(rawArrival)) {
     return {
@@ -316,9 +295,7 @@ function rebaseDatesToToday(
 
   if (kind === "FOREIGN") {
     const rawRes =
-      typeof payload.thoiHanTamTruStr === "string"
-        ? payload.thoiHanTamTruStr.trim()
-        : "";
+      typeof payload.thoiHanTamTruStr === "string" ? payload.thoiHanTamTruStr.trim() : "";
     if (isValidCalendarDateTime(rawRes)) {
       const resYmd = rawRes.slice(0, 10);
       const resTime = rawRes.slice(11, 19) || "23:59:59";
@@ -367,8 +344,7 @@ export class KbttExcelExportService {
       if (dataset.vietnameseRows.length === 0) {
         throw new BadRequestException({
           code: "KBTT_EXPORT_EMPTY",
-          message:
-            "Không có hồ sơ Công dân Việt Nam nào hợp lệ để xuất Excel BCA.",
+          message: "Không có hồ sơ Công dân Việt Nam nào hợp lệ để xuất Excel BCA.",
         });
       }
       const buffer = await this.buildVietnameseWorkbook(dataset);
@@ -382,8 +358,7 @@ export class KbttExcelExportService {
     if (dataset.foreignRows.length === 0) {
       throw new BadRequestException({
         code: "KBTT_EXPORT_EMPTY",
-        message:
-          "Không có hồ sơ Người nước ngoài nào hợp lệ để xuất Excel BCA.",
+        message: "Không có hồ sơ Người nước ngoài nào hợp lệ để xuất Excel BCA.",
       });
     }
     const buffer = await this.buildForeignWorkbook(dataset);
@@ -401,11 +376,7 @@ export class KbttExcelExportService {
     query: KbttExcelExportQuery,
   ): Promise<PreparedExportDataset> {
     await this.access.assertHotelAccess(userId, roleId, hotelId);
-    const scope = (await this.access.resolveRoomScope?.(
-      userId,
-      roleId,
-      hotelId,
-    )) ?? {
+    const scope = (await this.access.resolveRoomScope?.(userId, roleId, hotelId)) ?? {
       hotel: {} as any,
       allowedRoomId: null,
       mode: "HOTEL_WIDE",
@@ -537,7 +508,7 @@ export class KbttExcelExportService {
             ? composed.soGiayTo
             : typeof composed.soHoChieu === "string"
               ? composed.soHoChieu
-              : occupant.identityNumber ?? "",
+              : (occupant.identityNumber ?? ""),
           occupant.reservationCode ?? "",
         ]
           .join(" ")
@@ -569,20 +540,19 @@ export class KbttExcelExportService {
 
       if (inferredKind === "VIETNAMESE") {
         const parsed = kbttVietnameseReadySchema.safeParse(candidate);
-        const dateCheck = validateKbttSubmissionDates(
-          "VIETNAMESE",
-          candidate,
-          dateContext,
-          { enforceArrivalWindow: true },
-        );
+        const dateCheck = validateKbttSubmissionDates("VIETNAMESE", candidate, dateContext, {
+          enforceArrivalWindow: true,
+        });
 
         if (!parsed.success) {
           for (const issue of parsed.error.issues) {
             const key = String(issue.path[0] ?? "");
             const label = FIELD_LABELS[key] ?? key;
-            const msg = label && !issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
-              ? `${label}: ${issue.message}`
-              : issue.message;
+            const msg =
+              label &&
+              !issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
+                ? `${label}: ${issue.message}`
+                : issue.message;
             if (!reasons.includes(msg)) reasons.push(msg);
           }
         }
@@ -656,8 +626,7 @@ export class KbttExcelExportService {
                 ngayDiDuKien: departureExcel,
                 soPhong: data.soPhong,
                 lyDoCuTru: stayReasonDisplay,
-                nhapLyDo:
-                  data.lyDoCuTru === 20 ? (data.lyDoChiTiet?.trim() ?? "") : "",
+                nhapLyDo: data.lyDoCuTru === 20 ? (data.lyDoChiTiet?.trim() ?? "") : "",
                 ghiChu: data.ghiChu?.trim() ?? "",
               },
             });
@@ -666,20 +635,19 @@ export class KbttExcelExportService {
         }
       } else {
         const parsed = kbttForeignReadySchema.safeParse(candidate);
-        const dateCheck = validateKbttSubmissionDates(
-          "FOREIGN",
-          candidate,
-          dateContext,
-          { enforceArrivalWindow: true },
-        );
+        const dateCheck = validateKbttSubmissionDates("FOREIGN", candidate, dateContext, {
+          enforceArrivalWindow: true,
+        });
 
         if (!parsed.success) {
           for (const issue of parsed.error.issues) {
             const key = String(issue.path[0] ?? "");
             const label = FIELD_LABELS[key] ?? key;
-            const msg = label && !issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
-              ? `${label}: ${issue.message}`
-              : issue.message;
+            const msg =
+              label &&
+              !issue.message.toLocaleLowerCase("vi").includes(label.toLocaleLowerCase("vi"))
+                ? `${label}: ${issue.message}`
+                : issue.message;
             if (!reasons.includes(msg)) reasons.push(msg);
           }
         }
@@ -692,14 +660,9 @@ export class KbttExcelExportService {
 
         if (parsed.success && dateCheck.valid) {
           const data = parsed.data;
-          const natDisplay = resolveBcaNationalityDisplay(
-            data.quocTich,
-            nationalityNameMap,
-          );
+          const natDisplay = resolveBcaNationalityDisplay(data.quocTich, nationalityNameMap);
           if (!natDisplay) {
-            reasons.push(
-              `Quốc tịch (${data.quocTich}) chưa khớp danh mục chuẩn của BCA.`,
-            );
+            reasons.push(`Quốc tịch (${data.quocTich}) chưa khớp danh mục chuẩn của BCA.`);
           }
 
           const dedupeKey = `${natDisplay?.code ?? data.quocTich}:${data.soHoChieu.toUpperCase()}`;
@@ -716,9 +679,7 @@ export class KbttExcelExportService {
 
             const arrivalExcel = formatIsoYmdToBcaExcelDate(data.ngayDenCsltStr);
             const departureExcel = formatIsoYmdToBcaExcelDate(data.ngayDiDuKienStr);
-            const residenceLimitExcel = formatIsoYmdToBcaExcelDate(
-              data.thoiHanTamTruStr,
-            );
+            const residenceLimitExcel = formatIsoYmdToBcaExcelDate(data.thoiHanTamTruStr);
 
             foreignRows.push({
               preview: {
@@ -743,9 +704,7 @@ export class KbttExcelExportService {
               excelRow: {
                 hoTen: data.hoTen.trim().toLocaleUpperCase("vi-VN"),
                 ngaySinh: formatIsoYmdToBcaExcelDate(data.ngayThangNamSinhStr),
-                ngaySinhDungDen: formatBcaDobPrecisionDisplay(
-                  data.loaiNgayThangNamSinh,
-                ),
+                ngaySinhDungDen: formatBcaDobPrecisionDisplay(data.loaiNgayThangNamSinh),
                 gioiTinh: formatBcaGenderDisplay(data.gioiTinh),
                 maQuocTich: natDisplay.display,
                 soHoChieu: data.soHoChieu.trim().toUpperCase(),
@@ -766,8 +725,7 @@ export class KbttExcelExportService {
       }
 
       const rawArrival =
-        typeof candidate.ngayDenCsltStr === "string" &&
-        candidate.ngayDenCsltStr.length >= 10
+        typeof candidate.ngayDenCsltStr === "string" && candidate.ngayDenCsltStr.length >= 10
           ? formatIsoYmdToBcaExcelDate(candidate.ngayDenCsltStr)
           : null;
 
@@ -785,13 +743,11 @@ export class KbttExcelExportService {
             ? composed.soGiayTo
             : typeof composed.soHoChieu === "string"
               ? composed.soHoChieu
-              : occupant.identityNumber ?? null,
+              : (occupant.identityNumber ?? null),
         arrivalDate: rawArrival,
         outOfWindow,
         reasons:
-          reasons.length > 0
-            ? reasons
-            : ["Hồ sơ chưa đầy đủ thông tin theo yêu cầu của BCA."],
+          reasons.length > 0 ? reasons : ["Hồ sơ chưa đầy đủ thông tin theo yêu cầu của BCA."],
       });
     }
 
@@ -855,9 +811,7 @@ export class KbttExcelExportService {
     }
   }
 
-  private async buildVietnameseWorkbook(
-    dataset: PreparedExportDataset,
-  ): Promise<Buffer> {
+  private async buildVietnameseWorkbook(dataset: PreparedExportDataset): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "VietSage PMS";
     workbook.created = new Date();
@@ -993,9 +947,7 @@ export class KbttExcelExportService {
       });
     });
 
-    const widths = [
-      6, 26, 14, 12, 18, 22, 18, 18, 15, 18, 22, 26, 28, 14, 16, 14, 20, 20, 22,
-    ];
+    const widths = [6, 26, 14, 12, 18, 22, 18, 18, 15, 18, 22, 26, 28, 14, 16, 14, 20, 20, 22];
     widths.forEach((w, idx) => {
       sheet.getColumn(idx + 1).width = w;
     });
@@ -1041,13 +993,7 @@ export class KbttExcelExportService {
       r.getCell(1).numFmt = "@";
       r.getCell(3).numFmt = "@";
     }
-    pxSheet.columns = [
-      { width: 16 },
-      { width: 28 },
-      { width: 10 },
-      { width: 38 },
-      { width: 64 },
-    ];
+    pxSheet.columns = [{ width: 16 }, { width: 28 }, { width: 10 }, { width: 38 }, { width: 64 }];
 
     // Sheet 4: DANH_MUC
     const dmSheet = workbook.addWorksheet("DANH_MUC");
@@ -1074,21 +1020,13 @@ export class KbttExcelExportService {
         BCA_NATIONALITIES_DEFAULT[i]?.display ?? "",
       ]);
     }
-    dmSheet.columns = [
-      { width: 34 },
-      { width: 22 },
-      { width: 26 },
-      { width: 14 },
-      { width: 42 },
-    ];
+    dmSheet.columns = [{ width: 34 }, { width: 22 }, { width: 26 }, { width: 14 }, { width: 42 }];
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     return Buffer.from(arrayBuffer);
   }
 
-  private async buildForeignWorkbook(
-    dataset: PreparedExportDataset,
-  ): Promise<Buffer> {
+  private async buildForeignWorkbook(dataset: PreparedExportDataset): Promise<Buffer> {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "VietSage PMS";
     workbook.created = new Date();

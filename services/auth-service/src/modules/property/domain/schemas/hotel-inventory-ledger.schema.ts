@@ -3,12 +3,7 @@ import { z } from "zod";
 const ymdRegex = /^\d{4}-\d{2}-\d{2}$/;
 const ymRegex = /^\d{4}-\d{2}$/;
 
-export const INVENTORY_TX_TYPES = [
-  "IMPORT",
-  "EXPORT_SALE",
-  "EXPORT_FREE",
-  "ADJUSTMENT",
-] as const;
+export const INVENTORY_TX_TYPES = ["IMPORT", "EXPORT_SALE", "EXPORT_FREE", "ADJUSTMENT"] as const;
 export type InventoryTransactionType = (typeof INVENTORY_TX_TYPES)[number];
 
 export const inventoryCategoryIdParamSchema = z.string().trim().min(1).max(120);
@@ -64,7 +59,11 @@ export const createInventoryTransactionSchema = z.object({
   recordDate: z.string().regex(ymdRegex, "Ngày ghi sổ phải có định dạng YYYY-MM-DD"),
   voucherNo: z.string().trim().max(40).nullable().optional(),
   voucherDate: z
-    .union([z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"), z.literal(""), z.null()])
+    .union([
+      z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"),
+      z.literal(""),
+      z.null(),
+    ])
     .transform((v) => (v === "" ? null : v))
     .optional(),
   roomId: z.string().trim().max(120).nullable().optional(),
@@ -80,7 +79,11 @@ export const createInventoryBatchSchema = z.object({
   recordDate: z.string().regex(ymdRegex, "Ngày ghi sổ phải có định dạng YYYY-MM-DD"),
   voucherNo: z.string().trim().max(40).nullable().optional(),
   voucherDate: z
-    .union([z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"), z.literal(""), z.null()])
+    .union([
+      z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"),
+      z.literal(""),
+      z.null(),
+    ])
     .transform((v) => (v === "" ? null : v))
     .optional(),
   roomId: z.string().trim().max(120).nullable().optional(),
@@ -106,7 +109,11 @@ export const updateInventoryTransactionSchema = z.object({
   recordDate: z.string().regex(ymdRegex, "Ngày ghi sổ phải có định dạng YYYY-MM-DD"),
   voucherNo: z.string().trim().max(40).nullable().optional(),
   voucherDate: z
-    .union([z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"), z.literal(""), z.null()])
+    .union([
+      z.string().regex(ymdRegex, "Ngày chứng từ phải có định dạng YYYY-MM-DD"),
+      z.literal(""),
+      z.null(),
+    ])
     .transform((v) => (v === "" ? null : v))
     .optional(),
   roomId: z.string().trim().max(120).nullable().optional(),
@@ -136,4 +143,6 @@ export const upsertInventoryOpeningBalanceSchema = z.object({
   openingAmount: z.coerce.number().finite().min(0, "Thành tiền đầu kỳ không được âm"),
   isLocked: z.boolean().optional(),
 });
-export type UpsertInventoryOpeningBalanceInput = z.infer<typeof upsertInventoryOpeningBalanceSchema>;
+export type UpsertInventoryOpeningBalanceInput = z.infer<
+  typeof upsertInventoryOpeningBalanceSchema
+>;

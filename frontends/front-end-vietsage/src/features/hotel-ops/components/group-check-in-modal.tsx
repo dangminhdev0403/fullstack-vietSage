@@ -512,11 +512,8 @@ function GroupCheckInForm({
 
   useEffect(() => {
     if (reassigningItem) {
-      if (sameTypeAvailableRooms.length === 0 && differentTypeAvailableRooms.length > 0) {
-        setAllowDifferentRoomType(true);
-      } else {
-        setAllowDifferentRoomType(false);
-      }
+      const shouldAllowDifferent = sameTypeAvailableRooms.length === 0 && differentTypeAvailableRooms.length > 0;
+      queueMicrotask(() => setAllowDifferentRoomType(shouldAllowDifferent));
     }
   }, [reassigningItem, sameTypeAvailableRooms.length, differentTypeAvailableRooms.length]);
 

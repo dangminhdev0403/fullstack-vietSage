@@ -434,7 +434,7 @@ export function EditReservationModal({
   const isLoadingRooms = isPendingRooms || isRefreshingRooms;
 
   useEffect(() => {
-    setCleanedRoomIds([]);
+    queueMicrotask(() => setCleanedRoomIds([]));
   }, [roomsUpdatedAt]);
 
   // Query group arrivals if reservation has groupCode

@@ -524,7 +524,9 @@ export class RequestRealtimeEmitter {
 
   static invalidateOwnerScope(hotelId: string, userId: string): void {
     const room = this.ownerUserHotelRoom(hotelId, userId);
-    this.serverRef?.to(room).emit("request_realtime.error", { code: "SCOPE_CHANGED", retryable: true });
+    this.serverRef
+      ?.to(room)
+      .emit("request_realtime.error", { code: "SCOPE_CHANGED", retryable: true });
     this.serverRef?.in(room).disconnectSockets(true);
   }
 

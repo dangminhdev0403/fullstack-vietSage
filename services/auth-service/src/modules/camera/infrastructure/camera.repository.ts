@@ -1,5 +1,17 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { AuthSessionStatus, CameraDirection, CameraOccupancyStatus, GuestStayStatus, Prisma, UserStatus } from "@prisma/client";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  AuthSessionStatus,
+  CameraDirection,
+  CameraOccupancyStatus,
+  GuestStayStatus,
+  Prisma,
+  UserStatus,
+} from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { hashOpaqueToken } from "../../../common/security/token-hash.util";
 import { getDayBounds, resolveTimeZone, toYmd } from "../../../common/time/vietnam-temporal";
@@ -85,7 +97,8 @@ function hasFreshInventory(
   now: Date,
 ) {
   return (
-    workstation !== null && workstation.id === camera.cameraWorkstationId &&
+    workstation !== null &&
+    workstation.id === camera.cameraWorkstationId &&
     workstation.cameraInventoryAt !== null &&
     workstation.cameraInventoryAt.getTime() >= now.getTime() - CAMERA_HEARTBEAT_MAX_AGE_MS
   );
@@ -310,12 +323,7 @@ export class CameraRepository {
       const toInsert = batchUnique.filter(
         (event) =>
           !existingKeys.has(
-            getDailyCameraDedupKey(
-              event.roomId,
-              event.cameraId,
-              event.occurredAt,
-              timeZone,
-            ),
+            getDailyCameraDedupKey(event.roomId, event.cameraId, event.occurredAt, timeZone),
           ),
       );
 
@@ -358,12 +366,15 @@ export class CameraRepository {
       const where = { ...activeWorkstation(workstation.hotelId, new Date()), id: workstation.id };
       const accepted = await tx.biometricWorkstation.updateMany({
         where: {
-          AND: [where, { OR: [{ cameraInventoryAt: null }, { cameraInventoryAt: { lt: receivedAt } }] }],
+          AND: [
+            where,
+            { OR: [{ cameraInventoryAt: null }, { cameraInventoryAt: { lt: receivedAt } }] },
+          ],
         },
         data: { cameraInventoryAt: receivedAt },
       });
       if (accepted.count === 0) {
-        const stillActive = await tx.biometricWorkstation.count({ where }) > 0;
+        const stillActive = (await tx.biometricWorkstation.count({ where })) > 0;
         if (!stillActive) return false;
       }
 
@@ -399,11 +410,12 @@ export class CameraRepository {
 
       for (const { cameraId, name, status } of input.cameras) {
         const camera = byCode.get(cameraId);
-        if (camera && (
-          camera.name !== name ||
-          camera.streamStatus !== status ||
-          camera.cameraWorkstationId !== workstation.id
-        )) {
+        if (
+          camera &&
+          (camera.name !== name ||
+            camera.streamStatus !== status ||
+            camera.cameraWorkstationId !== workstation.id)
+        ) {
           await tx.hotelCamera.update({
             where: { id: camera.id },
             data: { name, streamStatus: status, cameraWorkstationId: workstation.id },
@@ -431,9 +443,7 @@ export class CameraRepository {
       const syncedRoomIds = [
         ...new Set(syncedCameras.flatMap((cam) => (cam.room?.id ? [cam.room.id] : []))),
       ];
-      const syncedAreaCodes = syncedCameras
-        .filter((cam) => !cam.room)
-        .map((cam) => cam.code);
+      const syncedAreaCodes = syncedCameras.filter((cam) => !cam.room).map((cam) => cam.code);
       const todayScopeFilters: Prisma.CameraEventWhereInput[] = [
         ...(syncedRoomIds.length > 0 ? [{ roomId: { in: syncedRoomIds } }] : []),
         ...(syncedAreaCodes.length > 0
@@ -553,12 +563,16 @@ export class CameraRepository {
     return this.prisma.$transaction(async (tx) => {
       await this.lockHotel(tx, hotelId);
       const cameraIds = input.assignments.map(({ cameraId }) => cameraId);
-      const roomIds = [...new Set(input.assignments.flatMap(({ roomId }) => roomId ? [roomId] : []))];
+      const roomIds = [
+        ...new Set(input.assignments.flatMap(({ roomId }) => (roomId ? [roomId] : []))),
+      ];
       const [cameras, validRooms] = await Promise.all([
         tx.hotelCamera.findMany({
           where: { hotelId, id: { in: cameraIds }, streamStatus: { not: null } },
           select: {
-            id: true, roomId: true, assignmentKind: true,
+            id: true,
+            roomId: true,
+            assignmentKind: true,
             roomAssignments: {
               orderBy: { effectiveAt: "desc" },
               take: 1,
@@ -584,12 +598,15 @@ export class CameraRepository {
 
         if (camera.roomId !== roomId) {
           const lastChange = camera.roomAssignments[0];
-          const effectiveAt = lastChange && lastChange.effectiveAt >= changedAt
-            ? new Date(lastChange.effectiveAt.getTime() + 1)
-            : changedAt;
+          const effectiveAt =
+            lastChange && lastChange.effectiveAt >= changedAt
+              ? new Date(lastChange.effectiveAt.getTime() + 1)
+              : changedAt;
           await tx.hotelCameraRoomAssignment.createMany({
             data: [
-              ...(!lastChange ? [{ hotelCameraId: cameraId, effectiveAt: new Date(0), roomId: camera.roomId }] : []),
+              ...(!lastChange
+                ? [{ hotelCameraId: cameraId, effectiveAt: new Date(0), roomId: camera.roomId }]
+                : []),
               { hotelCameraId: cameraId, effectiveAt, roomId },
             ],
           });
@@ -610,9 +627,20 @@ export class CameraRepository {
       this.prisma.hotelCamera.findMany({
         where: { hotelId },
         select: {
-          id: true, hotelId: true, code: true, name: true, roomId: true, status: true, zone: true,
-          lastSeenAt: true, createdAt: true, updatedAt: true, assignmentKind: true,
-          streamStatus: true, cameraWorkstationId: true, room: { select: roomSummary },
+          id: true,
+          hotelId: true,
+          code: true,
+          name: true,
+          roomId: true,
+          status: true,
+          zone: true,
+          lastSeenAt: true,
+          createdAt: true,
+          updatedAt: true,
+          assignmentKind: true,
+          streamStatus: true,
+          cameraWorkstationId: true,
+          room: { select: roomSummary },
         },
         orderBy: { createdAt: "asc" },
       }),
@@ -621,12 +649,14 @@ export class CameraRepository {
 
     return cameras.map(({ assignmentKind, streamStatus, cameraWorkstationId, ...camera }) => ({
       ...camera,
-      assignment: camera.roomId ? "ROOM" : assignmentKind === "AREA" || (!assignmentKind && camera.zone)
-        ? "AREA"
-        : "UNASSIGNED",
-      connectionStatus: streamStatus && (
-        hasFreshInventory({ cameraWorkstationId }, workstation, now) ? streamStatus : "OFFLINE"
-      ),
+      assignment: camera.roomId
+        ? "ROOM"
+        : assignmentKind === "AREA" || (!assignmentKind && camera.zone)
+          ? "AREA"
+          : "UNASSIGNED",
+      connectionStatus:
+        streamStatus &&
+        (hasFreshInventory({ cameraWorkstationId }, workstation, now) ? streamStatus : "OFFLINE"),
     }));
   }
 
@@ -656,10 +686,12 @@ export class CameraRepository {
     });
     if (!camera) return null;
     const workstationId = camera.cameraWorkstationId;
-    const workstation = workstationId ? await this.prisma.biometricWorkstation.findFirst({
-      where: { ...activeWorkstation(hotelId, now), id: workstationId },
-      select: { id: true, cameraInventoryAt: true },
-    }) : null;
+    const workstation = workstationId
+      ? await this.prisma.biometricWorkstation.findFirst({
+          where: { ...activeWorkstation(hotelId, now), id: workstationId },
+          select: { id: true, cameraInventoryAt: true },
+        })
+      : null;
     return { ...camera, workstationId, isOnline: hasFreshInventory(camera, workstation, now) };
   }
 
@@ -671,7 +703,10 @@ export class CameraRepository {
     return this.prisma.$transaction(async (tx) => {
       await this.lockHotel(tx, hotelId);
       const where = { hotelId_code: { hotelId, code: input.code } };
-      const camera = await tx.hotelCamera.findUnique({ where, select: { cameraWorkstationId: true } });
+      const camera = await tx.hotelCamera.findUnique({
+        where,
+        select: { cameraWorkstationId: true },
+      });
       if (camera?.cameraWorkstationId) {
         throw new ConflictException("Camera này được quản lý trong app Trạm lễ tân");
       }
@@ -691,8 +726,17 @@ export class CameraRepository {
           roomId: input.roomId,
         },
         select: {
-          id: true, hotelId: true, code: true, name: true, roomId: true, status: true, zone: true,
-          lastSeenAt: true, createdAt: true, updatedAt: true, room: { select: roomSummary },
+          id: true,
+          hotelId: true,
+          code: true,
+          name: true,
+          roomId: true,
+          status: true,
+          zone: true,
+          lastSeenAt: true,
+          createdAt: true,
+          updatedAt: true,
+          room: { select: roomSummary },
         },
       });
     });
@@ -701,7 +745,9 @@ export class CameraRepository {
   async deleteCamera(hotelId: string, cameraId: string) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockHotel(tx, hotelId);
-      return tx.hotelCamera.deleteMany({ where: { hotelId, id: cameraId, cameraWorkstationId: null } });
+      return tx.hotelCamera.deleteMany({
+        where: { hotelId, id: cameraId, cameraWorkstationId: null },
+      });
     });
   }
 
@@ -749,21 +795,29 @@ export class CameraRepository {
         ORDER BY "localDay", "roomId", "areaCameraId", "occurredAt", id
       ), filtered AS (
         SELECT e.* FROM canonical e
-        ${query.q ? Prisma.sql`
+        ${
+          query.q
+            ? Prisma.sql`
           LEFT JOIN "Room" r ON r.id = e."roomId"
           LEFT JOIN "HotelCamera" c ON c.id = e."hotelCameraId"
           LEFT JOIN "GuestStay" s ON s.id = e."guestStayId"
-        ` : Prisma.empty}
+        `
+            : Prisma.empty
+        }
         WHERE TRUE
           ${query.eventOccupancy ? Prisma.sql`AND e."occupancyAtEvent" = ${query.eventOccupancy}::"CameraOccupancyStatus"` : Prisma.empty}
-          ${query.q ? Prisma.sql`AND EXISTS (
+          ${
+            query.q
+              ? Prisma.sql`AND EXISTS (
             SELECT 1
             FROM unnest(ARRAY[
               r."roomNumber", CASE WHEN r."roomNumber" IS NULL THEN 'khu vực chung' ELSE 'phòng ' || r."roomNumber" END,
               s."guestDisplayName", s."reservationCode", c.name, e."cameraId"
             ]) AS term(value)
             WHERE strpos(lower(term.value), lower(${query.q})) > 0
-          )` : Prisma.empty}
+          )`
+              : Prisma.empty
+          }
       ), page_rows AS (
         SELECT * FROM filtered ORDER BY "occurredAt" DESC, id DESC
         LIMIT ${limit} OFFSET ${(page - 1) * limit}
@@ -795,9 +849,10 @@ export class CameraRepository {
     const checkedInCount = Number(journal.checkedInCount);
     const notCheckedInCount = Number(journal.notCheckedInCount);
     const areaCount = Number(journal.areaCount);
-    const onlineCameras = cameras.filter((camera) => (
-      camera.streamStatus === "RUNNING" && hasFreshInventory(camera, latestWorkstation, now)
-    )).length;
+    const onlineCameras = cameras.filter(
+      (camera) =>
+        camera.streamStatus === "RUNNING" && hasFreshInventory(camera, latestWorkstation, now),
+    ).length;
     const latestTimestamp = cameras.reduce(
       (latest, camera) => Math.max(latest, camera.lastSeenAt?.getTime() ?? -Infinity),
       journal.latestEventAt?.getTime() ?? -Infinity,
@@ -816,9 +871,13 @@ export class CameraRepository {
         onlineCamerasCount: onlineCameras,
         workstationBound: Boolean(latestWorkstation),
         workstationOnline: Boolean(
-          latestWorkstation && latestWorkstation.lastSeenAt.getTime() >= now.getTime() - WORKSTATION_HEARTBEAT_MAX_AGE_MS,
+          latestWorkstation &&
+          latestWorkstation.lastSeenAt.getTime() >=
+            now.getTime() - WORKSTATION_HEARTBEAT_MAX_AGE_MS,
         ),
-        lastUpdatedAt: Number.isFinite(latestTimestamp) ? new Date(latestTimestamp).toISOString() : null,
+        lastUpdatedAt: Number.isFinite(latestTimestamp)
+          ? new Date(latestTimestamp).toISOString()
+          : null,
       },
       events: journal.events.map((event) => ({
         ...event,

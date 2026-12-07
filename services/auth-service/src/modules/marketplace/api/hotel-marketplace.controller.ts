@@ -76,7 +76,11 @@ export class HotelMarketplaceController {
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "q", required: false, type: String })
   @Get("orders")
-  async list(@Req() req: RequestWithRequiredUser, @Param("hotelId") id: string, @Query() query: unknown) {
+  async list(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") id: string,
+    @Query() query: unknown,
+  ) {
     const hotelId = await this.hotel(req, id);
     const scope = (await this.access.resolveRoomScope?.(
       req.user.userId,
@@ -85,13 +89,20 @@ export class HotelMarketplaceController {
     )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
     const input = parseWithZod(marketplaceOrderListQuerySchema, query ?? {});
     if (input.page) {
-      const roomIds = scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE"
-        ? scope.allowedRoomId ? [scope.allowedRoomId] : []
-        : null);
-      return this.orders.listOrdersPage({
-        hotelId,
-        ...(roomIds === null ? {} : { stay: { roomId: { in: roomIds } } }),
-      }, input);
+      const roomIds =
+        scope.allowedRoomIds ??
+        (scope.mode === "ROOM_EXCLUSIVE"
+          ? scope.allowedRoomId
+            ? [scope.allowedRoomId]
+            : []
+          : null);
+      return this.orders.listOrdersPage(
+        {
+          hotelId,
+          ...(roomIds === null ? {} : { stay: { roomId: { in: roomIds } } }),
+        },
+        input,
+      );
     }
     return this.orders.listHotelOrders(hotelId, scope.allowedRoomId);
   }

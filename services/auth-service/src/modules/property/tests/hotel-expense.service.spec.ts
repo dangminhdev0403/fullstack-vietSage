@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, ServiceUnavailableException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { HotelExpenseService } from "../application/hotel-expense.service";
@@ -27,30 +31,51 @@ describe("Hotel expense validation", () => {
     "2026-00-01",
     "2026-2-28",
   ])("rejects invalid calendar date %s on every date input", (expenseDate) => {
-    expect(() => parseWithZod(createHotelExpenseSchema, {
-      ...payload, expenseDate, idempotencyKey: "date-validation",
-    })).toThrow(BadRequestException);
-    expect(() => parseWithZod(updateHotelExpenseSchema, {
-      ...payload, expenseDate, version: 0,
-    })).toThrow(BadRequestException);
-    expect(() => parseWithZod(listHotelExpensesQuerySchema, { from: expenseDate }))
-      .toThrow(BadRequestException);
-    expect(() => parseWithZod(listHotelExpensesQuerySchema, { to: expenseDate }))
-      .toThrow(BadRequestException);
+    expect(() =>
+      parseWithZod(createHotelExpenseSchema, {
+        ...payload,
+        expenseDate,
+        idempotencyKey: "date-validation",
+      }),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      parseWithZod(updateHotelExpenseSchema, {
+        ...payload,
+        expenseDate,
+        version: 0,
+      }),
+    ).toThrow(BadRequestException);
+    expect(() => parseWithZod(listHotelExpensesQuerySchema, { from: expenseDate })).toThrow(
+      BadRequestException,
+    );
+    expect(() => parseWithZod(listHotelExpensesQuerySchema, { to: expenseDate })).toThrow(
+      BadRequestException,
+    );
   });
 
   it.each(["2024-02-29", "2000-02-29", "2026-02-28"])(
     "accepts valid calendar date %s, including leap centuries",
     (expenseDate) => {
-      expect(createHotelExpenseSchema.safeParse({
-        ...payload, expenseDate, idempotencyKey: "valid-date",
-      }).success).toBe(true);
-      expect(updateHotelExpenseSchema.safeParse({
-        ...payload, expenseDate, version: 0,
-      }).success).toBe(true);
-      expect(listHotelExpensesQuerySchema.safeParse({
-        from: expenseDate, to: expenseDate,
-      }).success).toBe(true);
+      expect(
+        createHotelExpenseSchema.safeParse({
+          ...payload,
+          expenseDate,
+          idempotencyKey: "valid-date",
+        }).success,
+      ).toBe(true);
+      expect(
+        updateHotelExpenseSchema.safeParse({
+          ...payload,
+          expenseDate,
+          version: 0,
+        }).success,
+      ).toBe(true);
+      expect(
+        listHotelExpensesQuerySchema.safeParse({
+          from: expenseDate,
+          to: expenseDate,
+        }).success,
+      ).toBe(true);
     },
   );
 
@@ -59,9 +84,12 @@ describe("Hotel expense validation", () => {
     (value) => {
       for (const field of ["amount", "paidAmount"]) {
         const input = { ...payload, amount: 9_999_999_999.99, [field]: value };
-        expect(createHotelExpenseSchema.safeParse({
-          ...input, idempotencyKey: "invalid-money",
-        }).success).toBe(false);
+        expect(
+          createHotelExpenseSchema.safeParse({
+            ...input,
+            idempotencyKey: "invalid-money",
+          }).success,
+        ).toBe(false);
         expect(updateHotelExpenseSchema.safeParse({ ...input, version: 0 }).success).toBe(false);
       }
       expect(payHotelExpenseSchema.safeParse({ version: 0, payAmount: value }).success).toBe(false);
@@ -71,23 +99,42 @@ describe("Hotel expense validation", () => {
   it.each([0.01, 0.1, 0.29, 12.34, 9_999_999_999.99, "9999999999.99"])(
     "accepts exactly representable stored money %s",
     (value) => {
-      expect(createHotelExpenseSchema.safeParse({
-        ...payload, amount: value, paidAmount: value, idempotencyKey: "valid-money",
-      }).success).toBe(true);
-      expect(updateHotelExpenseSchema.safeParse({
-        ...payload, amount: value, paidAmount: value, version: 0,
-      }).success).toBe(true);
+      expect(
+        createHotelExpenseSchema.safeParse({
+          ...payload,
+          amount: value,
+          paidAmount: value,
+          idempotencyKey: "valid-money",
+        }).success,
+      ).toBe(true);
+      expect(
+        updateHotelExpenseSchema.safeParse({
+          ...payload,
+          amount: value,
+          paidAmount: value,
+          version: 0,
+        }).success,
+      ).toBe(true);
       expect(payHotelExpenseSchema.safeParse({ version: 0, payAmount: value }).success).toBe(true);
     },
   );
 
   it("allows zero paid amount for unpaid expenses while requiring a positive expense", () => {
-    expect(createHotelExpenseSchema.safeParse({
-      ...payload, paidAmount: 0, paymentStatus: "UNPAID", idempotencyKey: "unpaid",
-    }).success).toBe(true);
-    expect(createHotelExpenseSchema.safeParse({
-      ...payload, amount: 0, idempotencyKey: "zero-expense",
-    }).success).toBe(false);
+    expect(
+      createHotelExpenseSchema.safeParse({
+        ...payload,
+        paidAmount: 0,
+        paymentStatus: "UNPAID",
+        idempotencyKey: "unpaid",
+      }).success,
+    ).toBe(true);
+    expect(
+      createHotelExpenseSchema.safeParse({
+        ...payload,
+        amount: 0,
+        idempotencyKey: "zero-expense",
+      }).success,
+    ).toBe(false);
   });
 });
 
@@ -219,16 +266,25 @@ describe("HotelExpenseService", () => {
     ["hotelExpense", "P2022"],
     ["platformBillableDay", "P2021"],
     ["platformBillableDay", "P2022"],
-  ])("reports unavailable when %s fails with %s instead of returning zero totals", async (model, code) => {
-    mockPrisma[model].findMany.mockRejectedValue(new Prisma.PrismaClientKnownRequestError(
-      "Required financial storage is unavailable",
-      { code, clientVersion: "7.9.1" },
-    ));
+  ])(
+    "reports unavailable when %s fails with %s instead of returning zero totals",
+    async (model, code) => {
+      mockPrisma[model].findMany.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError("Required financial storage is unavailable", {
+          code,
+          clientVersion: "7.9.1",
+        }),
+      );
 
-    await expect(service.listExpenses("u1", "r1", "hotel-1", {
-      from: "2026-11-01", to: "2026-11-30", includeVoided: false,
-    })).rejects.toBeInstanceOf(ServiceUnavailableException);
-  });
+      await expect(
+        service.listExpenses("u1", "r1", "hotel-1", {
+          from: "2026-11-01",
+          to: "2026-11-30",
+          includeVoided: false,
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    },
+  );
 
   it.each(["hotelExpense", "platformBillableDay", "room"])(
     "propagates unexpected %s read errors instead of fabricating financial totals",
@@ -236,15 +292,21 @@ describe("HotelExpenseService", () => {
       const error = new Error("Storage connection lost");
       mockPrisma[model].findMany.mockRejectedValue(error);
 
-      await expect(service.listExpenses("u1", "r1", "hotel-1", {
-        from: "2026-11-01", to: "2026-11-30", includeVoided: false,
-      })).rejects.toBe(error);
+      await expect(
+        service.listExpenses("u1", "r1", "hotel-1", {
+          from: "2026-11-01",
+          to: "2026-11-30",
+          includeVoided: false,
+        }),
+      ).rejects.toBe(error);
     },
   );
 
   it("returns zero totals only after successful empty financial reads", async () => {
     const result = await service.listExpenses("u1", "r1", "hotel-1", {
-      from: "2026-11-01", to: "2026-11-30", includeVoided: false,
+      from: "2026-11-01",
+      to: "2026-11-30",
+      includeVoided: false,
     });
 
     expect(result.summary).toEqual({
@@ -442,9 +504,11 @@ describe("HotelExpenseService", () => {
         legs.push(leg);
         return Promise.resolve(leg);
       }),
-      findFirst: jest.fn().mockImplementation(({ where }) =>
-        Promise.resolve(legs.find((l) => l.idempotencyKey === where.idempotencyKey) ?? null),
-      ),
+      findFirst: jest
+        .fn()
+        .mockImplementation(({ where }) =>
+          Promise.resolve(legs.find((l) => l.idempotencyKey === where.idempotencyKey) ?? null),
+        ),
     };
 
     mockTx.hotelExpense.findFirst.mockResolvedValue({

@@ -188,18 +188,14 @@ export function computeS2dLedger(params: {
       runningQty = roundInventoryMoney(runningQty + importQty);
       runningAmount = roundInventoryMoney(runningAmount + importAmount);
     } else if (isExport) {
-      const avgCost =
-        runningQty > 0 ? runningAmount / runningQty : params.defaultImportPrice;
+      const avgCost = runningQty > 0 ? runningAmount / runningQty : params.defaultImportPrice;
       exportQty = roundInventoryMoney(tx.quantity);
-      exportUnitPrice =
-        tx.type === "EXPORT_FREE" ? 0 : roundInventoryMoney(tx.unitPrice);
+      exportUnitPrice = tx.type === "EXPORT_FREE" ? 0 : roundInventoryMoney(tx.unitPrice);
       exportAmount = roundInventoryMoney(exportQty * exportUnitPrice);
       const costOut = roundInventoryMoney(exportQty * avgCost);
       runningQty = roundInventoryMoney(runningQty - exportQty);
       runningAmount =
-        runningQty <= 0
-          ? 0
-          : roundInventoryMoney(Math.max(0, runningAmount - costOut));
+        runningQty <= 0 ? 0 : roundInventoryMoney(Math.max(0, runningAmount - costOut));
     } else {
       // ADJUSTMENT: adds quantity at unitPrice (or 0)
       importQty = roundInventoryMoney(tx.quantity);

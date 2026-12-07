@@ -59,8 +59,10 @@ export function HotelPartnerSettlementsTab({
   const lastPage = Math.max(1, Math.ceil((queries.list.data?.total ?? 0) / pageSize));
   useEffect(() => {
     if (queries.list.data && page > lastPage) {
-      setSelectedIds([]);
-      setPage(lastPage);
+      queueMicrotask(() => {
+        setSelectedIds([]);
+        setPage(lastPage);
+      });
     }
   }, [lastPage, page, queries.list.data]);
 

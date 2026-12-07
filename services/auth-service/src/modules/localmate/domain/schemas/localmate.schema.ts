@@ -244,7 +244,12 @@ export type ListLocalMateToursQueryDto = z.infer<typeof listLocalMateToursQueryS
 
 export const listAdminLocalMateToursQuerySchema = z.object({
   search: z.string().trim().max(160).optional(),
-  provinceCodes: z.string().max(450).transform((value) => value.split(",")).pipe(z.array(z.string().trim().min(1).max(40)).max(40)).optional(),
+  provinceCodes: z
+    .string()
+    .max(450)
+    .transform((value) => value.split(","))
+    .pipe(z.array(z.string().trim().min(1).max(40)).max(40))
+    .optional(),
   scope: tourScopeEnumSchema.optional(),
   duration: z.string().trim().max(80).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),

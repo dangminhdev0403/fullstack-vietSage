@@ -526,6 +526,7 @@ describe("HotelRoomStaffScope (Phase 1)", () => {
         }),
         expect.any(Number),
         expect.any(Number),
+        { sortBy: undefined, sortDirection: undefined },
       );
     });
 
@@ -612,7 +613,7 @@ describe("HotelRoomStaffScope (Phase 1)", () => {
       expect(mockBillingRepo.listFolios).toHaveBeenCalledWith(
         expect.objectContaining({
           hotelId: "hotel-1",
-          roomId: "room-101",
+          allowedRoomIds: ["room-101"],
         }),
       );
     });

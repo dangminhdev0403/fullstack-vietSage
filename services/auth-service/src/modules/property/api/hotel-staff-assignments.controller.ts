@@ -42,19 +42,33 @@ export class HotelStaffAssignmentsController {
   @ApiDescript("Phân công buồng phòng theo tầng hoặc nhóm phòng")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "userId", type: String })
-  @ApiBody({ schema: { type: "object", required: ["mode"], properties: {
-    mode: { type: "string", enum: ["ALL", "FLOORS", "ROOMS"] },
-    floors: { type: "array", items: { type: "string" } },
-    roomIds: { type: "array", items: { type: "string" } },
-    label: { type: "string", nullable: true },
-  } } })
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["mode"],
+      properties: {
+        mode: { type: "string", enum: ["ALL", "FLOORS", "ROOMS"] },
+        floors: { type: "array", items: { type: "string" } },
+        roomIds: { type: "array", items: { type: "string" } },
+        label: { type: "string", nullable: true },
+      },
+    },
+  })
   @ApiOkResponse({ description: "Phân công buồng phòng đã lưu" })
   @Put(":userId/housekeeping-scope")
-  async updateHousekeepingScope(@Req() request: RequestWithUser, @Param("hotelId") hotelIdRaw: string,
-    @Param("userId") userIdRaw: string, @Body() body: unknown) {
-    return this.hotelStaffAssignmentsService.updateHousekeepingScope(request.user.userId, request.user.roleId,
-      parseWithZod(hotelIdParamSchema, hotelIdRaw), parseWithZod(hotelStaffUserIdParamSchema, userIdRaw),
-      parseWithZod(housekeepingScopeSchema, body));
+  async updateHousekeepingScope(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdRaw: string,
+    @Param("userId") userIdRaw: string,
+    @Body() body: unknown,
+  ) {
+    return this.hotelStaffAssignmentsService.updateHousekeepingScope(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelIdRaw),
+      parseWithZod(hotelStaffUserIdParamSchema, userIdRaw),
+      parseWithZod(housekeepingScopeSchema, body),
+    );
   }
 
   @RequirePermission(["hotel.staff.view", "hotel.reservations.view"])

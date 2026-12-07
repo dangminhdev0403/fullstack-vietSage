@@ -333,7 +333,7 @@ describe("business-permissions.registry capability contract", () => {
         }
       }
       expect(migrationSql).toContain("role.\"code\" = 'HOTEL_OWNER'");
-      expect(migrationSql).toContain('WHERE "code" = \'TENANT_OWNER\'');
+      expect(migrationSql).toContain("WHERE \"code\" = 'TENANT_OWNER'");
       expect(migrationSql).toContain("SET \"status\" = 'DISABLED'");
       expect(migrationSql).toContain('DELETE FROM "RolePermission"');
       expect(migrationSql).toContain('ON CONFLICT ("method", "path") DO UPDATE SET');

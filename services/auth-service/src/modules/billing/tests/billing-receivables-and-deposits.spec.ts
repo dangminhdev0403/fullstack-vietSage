@@ -38,7 +38,10 @@ function createBillingService(
     repository as never,
     {
       assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-      resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: "hotel", tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+      resolveRoomScope: jest.fn().mockResolvedValue({
+        hotel: { id: "hotel", tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+        allowedRoomId: null,
+      }),
       assertRoomAccess: jest.fn(),
     } as never,
     prisma as never,
@@ -259,9 +262,7 @@ describe("Billing Receivables & Deposits Suite", () => {
       const mockUpdateFolio = jest
         .fn()
         .mockResolvedValue({ id: folioId, status: FolioStatus.CLOSED });
-      const mockUpdateStay = jest
-        .fn()
-        .mockResolvedValue({ count: 1 });
+      const mockUpdateStay = jest.fn().mockResolvedValue({ count: 1 });
       const mockUpdateSessions = jest.fn().mockResolvedValue({ count: 1 });
       const mockUpdateRoom = jest.fn().mockResolvedValue({ count: 1 });
       const mockPaymentCreate = jest.fn();
@@ -279,10 +280,15 @@ describe("Billing Receivables & Deposits Suite", () => {
         domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
         housekeepingTask: {
           findFirst: jest.fn().mockResolvedValue(null),
-          create: jest.fn().mockImplementation(({ data }) => Promise.resolve({
-            id: "checkout-task", ...data, room: { roomNumber: "101" },
-            createdAt: new Date(), updatedAt: new Date(),
-          })),
+          create: jest.fn().mockImplementation(({ data }) =>
+            Promise.resolve({
+              id: "checkout-task",
+              ...data,
+              room: { roomNumber: "101" },
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            }),
+          ),
         },
         housekeepingTaskHistory: { create: jest.fn().mockResolvedValue({}) },
         housekeepingNotification: { create: jest.fn().mockResolvedValue({}) },

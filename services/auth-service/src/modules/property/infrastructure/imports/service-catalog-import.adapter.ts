@@ -417,10 +417,7 @@ export class ServiceCatalogImportAdapter
     const disabledItems = state.items
       .filter(
         (item) =>
-          item.importKey &&
-          !itemKeys.has(item.importKey) &&
-          !preservedItemKeys.has(item.importKey)
-
+          item.importKey && !itemKeys.has(item.importKey) && !preservedItemKeys.has(item.importKey),
       )
       .map((item) => this.disableDiff("serviceItem", item.importKey!, item.name));
     const disabledCategories = state.categories
@@ -428,8 +425,7 @@ export class ServiceCatalogImportAdapter
         (category) =>
           category.importKey &&
           !categoryKeys.has(category.importKey) &&
-          !preservedCategoryKeys.has(category.importKey)
-
+          !preservedCategoryKeys.has(category.importKey),
       )
       .map((category) => this.disableDiff("serviceCategory", category.importKey!, category.name));
     return [...changes, ...disabledItems, ...disabledCategories];

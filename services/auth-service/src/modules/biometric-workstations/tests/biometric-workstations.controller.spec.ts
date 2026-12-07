@@ -100,7 +100,11 @@ describe("BiometricWorkstationsController", () => {
       const challenge = "E9Melhoa2OwvFrGMTJguCH5rtx64ZWqiJ61Z35nyP8g";
       await controller.issuePairing(mockRequest, "hotel-1", { challenge });
 
-      expect(hotelAccessService.assertHotelAccess).toHaveBeenCalledWith("user-1", "role-1", "hotel-1");
+      expect(hotelAccessService.assertHotelAccess).toHaveBeenCalledWith(
+        "user-1",
+        "role-1",
+        "hotel-1",
+      );
       expect(service.issuePairing).toHaveBeenCalledWith("hotel-1", "user-1", { challenge });
     });
 

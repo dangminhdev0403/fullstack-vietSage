@@ -172,9 +172,13 @@ export class KbttRepository {
 
   async removeIfCurrent(hotelId: string, ciphertext: string): Promise<boolean> {
     try {
-      const result = await this.prisma.kbttHotelConnection.deleteMany({ where: { hotelId, ciphertext } });
+      const result = await this.prisma.kbttHotelConnection.deleteMany({
+        where: { hotelId, ciphertext },
+      });
       return result.count === 1;
-    } catch { throw kbttUnavailable(); }
+    } catch {
+      throw kbttUnavailable();
+    }
   }
 
   async findDeclarationsByHotel(
@@ -230,12 +234,22 @@ export class KbttRepository {
   }
 
   async getDeliverySnapshot(hotelId: string, allowedRoomId: string | null) {
-    const [summary] = await this.prisma.$queryRaw<Array<{
-      pendingCount: number; reviewCount: number; lastSucceededAt: Date | null;
-      recentIssues: Array<{ id: string; kind: "INITIAL" | "EXTEND" | "CHECKOUT" | "RECOVER";
-        status: "FAILED" | "REJECTED" | "UNKNOWN" | "BLOCKED"; providerCode: string | null;
-        roomNumber: string; fullName: string; updatedAt: string }>;
-    }>>`WITH scoped_declarations AS (
+    const [summary] = await this.prisma.$queryRaw<
+      Array<{
+        pendingCount: number;
+        reviewCount: number;
+        lastSucceededAt: Date | null;
+        recentIssues: Array<{
+          id: string;
+          kind: "INITIAL" | "EXTEND" | "CHECKOUT" | "RECOVER";
+          status: "FAILED" | "REJECTED" | "UNKNOWN" | "BLOCKED";
+          providerCode: string | null;
+          roomNumber: string;
+          fullName: string;
+          updatedAt: string;
+        }>;
+      }>
+    >`WITH scoped_declarations AS (
       SELECT d.*, o."fullName", r."roomNumber"
       FROM "KbttGuestDeclaration" d
       JOIN "GuestStay" s ON s.id = d."stayId"
@@ -294,7 +308,8 @@ export class KbttRepository {
 
   findDeclarationForDispatch(hotelId: string, id: string) {
     return this.prisma.kbttGuestDeclaration.findFirst({
-      where: { id, hotelId }, include: { stay: true },
+      where: { id, hotelId },
+      include: { stay: true },
     });
   }
 
@@ -729,7 +744,9 @@ export class KbttRepository {
         orderBy: [{ lastCheckedAt: "asc" }, { hotelId: "asc" }],
         take: 100,
       });
-    } catch { throw kbttUnavailable(); }
+    } catch {
+      throw kbttUnavailable();
+    }
   }
 
   async findDueHotelsForAutoSubmit(_currentHHmm?: string) {
@@ -865,7 +882,7 @@ export class KbttRepository {
           status: "RUNNING",
           leaseExpiresAt: new Date(scheduledFor.getTime() - 1),
           dryRun,
-          summaryJson: { trigger, ...(extraSummary ?? {}) } as Prisma.InputJsonValue,
+          summaryJson: { trigger, ...(extraSummary ?? {}) },
         },
       });
     } catch (error: any) {
@@ -999,55 +1016,124 @@ export class KbttRepository {
   }
 
   async saveCanonicalDraft(params: {
-    hotelId: string; stayId: string; occupantId: string; expectedOccupantUpdatedAt?: Date;
-    existing: { id: string; version: number } | null; declarationKind: CitizenshipKind;
+    hotelId: string;
+    stayId: string;
+    occupantId: string;
+    expectedOccupantUpdatedAt?: Date;
+    existing: { id: string; version: number } | null;
+    declarationKind: CitizenshipKind;
     draftPayloadJson: Prisma.InputJsonValue;
-    profile: { fullName?: string; phone?: string | null; identityNumber?: string; gender?: string; dateOfBirth?: string; nationality?: string; residencePlace?: string | null; citizenshipKind: CitizenshipKind };
+    profile: {
+      fullName?: string;
+      phone?: string | null;
+      identityNumber?: string;
+      gender?: string;
+      dateOfBirth?: string;
+      nationality?: string;
+      residencePlace?: string | null;
+      citizenshipKind: CitizenshipKind;
+    };
   }): Promise<KbttGuestDeclaration> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const stays = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "GuestStay" WHERE id = ${params.stayId} AND "hotelId" = ${params.hotelId} FOR UPDATE
         `;
-        if (!stays.length) throw new NotFoundException("Không tìm thấy lượt lưu trú trong khách sạn này.");
+        if (!stays.length)
+          throw new NotFoundException("Không tìm thấy lượt lưu trú trong khách sạn này.");
         const occupant = await tx.guestStayOccupant.findFirst({
           where: { id: params.occupantId, hotelId: params.hotelId, stayId: params.stayId },
         });
-        if (!occupant || (params.expectedOccupantUpdatedAt && occupant.updatedAt.getTime() !== params.expectedOccupantUpdatedAt.getTime())) {
-          throw new ConflictException({ code: 'DECLARATION_CONFLICT', message: 'Thông tin khách đã thay đổi. Vui lòng làm mới trước khi lưu.' });
+        if (
+          !occupant ||
+          (params.expectedOccupantUpdatedAt &&
+            occupant.updatedAt.getTime() !== params.expectedOccupantUpdatedAt.getTime())
+        ) {
+          throw new ConflictException({
+            code: "DECLARATION_CONFLICT",
+            message: "Thông tin khách đã thay đổi. Vui lòng làm mới trước khi lưu.",
+          });
         }
-        const declarationData = { declarationKind: params.declarationKind, draftPayloadJson: params.draftPayloadJson,
-          status: 'DRAFT' as const, providerCode: null, providerMessage: null, providerResponseJson: Prisma.JsonNull, submittedAt: null };
+        const declarationData = {
+          declarationKind: params.declarationKind,
+          draftPayloadJson: params.draftPayloadJson,
+          status: "DRAFT" as const,
+          providerCode: null,
+          providerMessage: null,
+          providerResponseJson: Prisma.JsonNull,
+          submittedAt: null,
+        };
         let declaration: KbttGuestDeclaration;
         if (params.existing) {
           const changed = await tx.kbttGuestDeclaration.updateMany({
-            where: { id: params.existing.id, hotelId: params.hotelId, stayId: params.stayId, occupantId: params.occupantId,
-              version: params.existing.version, status: { in: ['DRAFT', 'READY', 'FAILED'] } },
+            where: {
+              id: params.existing.id,
+              hotelId: params.hotelId,
+              stayId: params.stayId,
+              occupantId: params.occupantId,
+              version: params.existing.version,
+              status: { in: ["DRAFT", "READY", "FAILED"] },
+            },
             data: { ...declarationData, version: { increment: 1 } },
           });
-          if (changed.count !== 1) throw new ConflictException({ code: 'DECLARATION_CONFLICT', message: 'Hồ sơ đã thay đổi hoặc đang gửi. Vui lòng làm mới trước khi lưu.' });
-          declaration = (await tx.kbttGuestDeclaration.findFirst({ where: { id: params.existing.id, hotelId: params.hotelId } }))!;
+          if (changed.count !== 1)
+            throw new ConflictException({
+              code: "DECLARATION_CONFLICT",
+              message: "Hồ sơ đã thay đổi hoặc đang gửi. Vui lòng làm mới trước khi lưu.",
+            });
+          declaration = (await tx.kbttGuestDeclaration.findFirst({
+            where: { id: params.existing.id, hotelId: params.hotelId },
+          }))!;
         } else {
-          declaration = await tx.kbttGuestDeclaration.create({ data: { ...declarationData,
-            hotelId: params.hotelId, stayId: params.stayId, occupantId: params.occupantId, revision: 1, version: 1 } });
+          declaration = await tx.kbttGuestDeclaration.create({
+            data: {
+              ...declarationData,
+              hotelId: params.hotelId,
+              stayId: params.stayId,
+              occupantId: params.occupantId,
+              revision: 1,
+              version: 1,
+            },
+          });
         }
         const changedProfile = await tx.guestStayOccupant.updateMany({
-          where: { id: params.occupantId, hotelId: params.hotelId, stayId: params.stayId, updatedAt: occupant.updatedAt },
+          where: {
+            id: params.occupantId,
+            hotelId: params.hotelId,
+            stayId: params.stayId,
+            updatedAt: occupant.updatedAt,
+          },
           data: params.profile,
         });
-        if (changedProfile.count !== 1) throw new ConflictException({ code: 'DECLARATION_CONFLICT', message: 'Thông tin khách đã thay đổi. Vui lòng làm mới trước khi lưu.' });
+        if (changedProfile.count !== 1)
+          throw new ConflictException({
+            code: "DECLARATION_CONFLICT",
+            message: "Thông tin khách đã thay đổi. Vui lòng làm mới trước khi lưu.",
+          });
         if (occupant.isPrimary) {
           const p = params.profile;
-          await tx.guestStay.updateMany({ where: { id: params.stayId, hotelId: params.hotelId }, data: {
-            guestDisplayName: p.fullName, guestPhone: p.phone, guestIdentityNumber: p.identityNumber,
-            guestGender: p.gender, guestDateOfBirth: p.dateOfBirth, guestNationality: p.nationality, guestResidencePlace: p.residencePlace,
-          } });
+          await tx.guestStay.updateMany({
+            where: { id: params.stayId, hotelId: params.hotelId },
+            data: {
+              guestDisplayName: p.fullName,
+              guestPhone: p.phone,
+              guestIdentityNumber: p.identityNumber,
+              guestGender: p.gender,
+              guestDateOfBirth: p.dateOfBirth,
+              guestNationality: p.nationality,
+              guestResidencePlace: p.residencePlace,
+            },
+          });
         }
         return declaration;
       });
     } catch (error: any) {
       if (error instanceof ConflictException || error instanceof NotFoundException) throw error;
-      if (error?.code === 'P2002') throw new ConflictException({ code: 'DECLARATION_CONFLICT', message: 'Hồ sơ khai báo đã tồn tại. Vui lòng làm mới trước khi lưu.' });
+      if (error?.code === "P2002")
+        throw new ConflictException({
+          code: "DECLARATION_CONFLICT",
+          message: "Hồ sơ khai báo đã tồn tại. Vui lòng làm mới trước khi lưu.",
+        });
       throw kbttUnavailable();
     }
   }

@@ -44,9 +44,11 @@ describe("BiometricWorkstationsService", () => {
 
     repository = {
       hasBoundWorkstation: jest.fn(async (hotelId: string, at: Date) =>
-        [...workstations.values()].some((item) =>
-          item.hotelId === hotelId && !item.revokedAt &&
-          (item.expiresAt === null || item.expiresAt > at),
+        [...workstations.values()].some(
+          (item) =>
+            item.hotelId === hotelId &&
+            !item.revokedAt &&
+            (item.expiresAt === null || item.expiresAt > at),
         ),
       ),
       createPairing: jest.fn(
@@ -86,7 +88,10 @@ describe("BiometricWorkstationsService", () => {
             revokedAt: null,
             lastSeenAt: input.consumedAt,
           });
-          return { hotelId: pairing.hotelId, workstationId: "ws-" + input.workstationTokenHash.slice(0, 8) };
+          return {
+            hotelId: pairing.hotelId,
+            workstationId: "ws-" + input.workstationTokenHash.slice(0, 8),
+          };
         },
       ),
       bindForAccount: jest.fn(
@@ -151,9 +156,11 @@ describe("BiometricWorkstationsService", () => {
         return { id: tokenHash, hotelId: workstation.hotelId };
       }),
       getWorkstationStatus: jest.fn(async (hotelId: string, cutoff: Date, at: Date) => {
-        const valid = [...workstations.values()].filter((item) =>
-          item.hotelId === hotelId && !item.revokedAt &&
-          (item.expiresAt === null || item.expiresAt > at),
+        const valid = [...workstations.values()].filter(
+          (item) =>
+            item.hotelId === hotelId &&
+            !item.revokedAt &&
+            (item.expiresAt === null || item.expiresAt > at),
         );
         return { bound: valid.length > 0, online: valid.some((item) => item.lastSeenAt >= cutoff) };
       }),
@@ -303,7 +310,13 @@ describe("BiometricWorkstationsService", () => {
       const challenge1 = computeS256Challenge(verifier1);
       const challenge2 = computeS256Challenge(verifier2);
 
-      const secrets = ["enroll-code-1", "enroll-code-2", "token-station-1", "conflict-token", "token-station-2"];
+      const secrets = [
+        "enroll-code-1",
+        "enroll-code-2",
+        "token-station-1",
+        "conflict-token",
+        "token-station-2",
+      ];
       const service = new BiometricWorkstationsService(
         repository,
         entitlementsService,
@@ -311,23 +324,45 @@ describe("BiometricWorkstationsService", () => {
         () => secrets.shift()!,
       );
 
-      const pairing1 = await service.issuePairing("hotel-1", "operator-1", { challenge: challenge1 });
-      const pairing2 = await service.issuePairing("hotel-1", "operator-1", { challenge: challenge2 });
+      const pairing1 = await service.issuePairing("hotel-1", "operator-1", {
+        challenge: challenge1,
+      });
+      const pairing2 = await service.issuePairing("hotel-1", "operator-1", {
+        challenge: challenge2,
+      });
       const station1 = await service.enroll(pairing1.code, verifier1);
 
-      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({ bound: true, online: true });
-      await expect(service.enroll(pairing2.code, verifier2)).rejects.toBeInstanceOf(ConflictException);
-      await expect(service.issuePairing("hotel-1", "operator-1", { challenge: challenge2 }))
-        .rejects.toBeInstanceOf(ConflictException);
-      await expect(service.authenticate(station1.token)).resolves.toMatchObject({ hotelId: "hotel-1" });
+      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({
+        bound: true,
+        online: true,
+      });
+      await expect(service.enroll(pairing2.code, verifier2)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(
+        service.issuePairing("hotel-1", "operator-1", { challenge: challenge2 }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.authenticate(station1.token)).resolves.toMatchObject({
+        hotelId: "hotel-1",
+      });
       now = new Date(now.getTime() + 30_000);
-      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({ bound: true, online: false });
+      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({
+        bound: true,
+        online: false,
+      });
 
       await service.revokeCurrentWorkstation(station1.token);
-      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({ bound: false, online: false });
+      await expect(service.getWorkstationStatus("hotel-1")).resolves.toEqual({
+        bound: false,
+        online: false,
+      });
       const station2 = await service.enroll(pairing2.code, verifier2);
-      await expect(service.authenticate(station1.token)).rejects.toBeInstanceOf(UnauthorizedException);
-      await expect(service.authenticate(station2.token)).resolves.toMatchObject({ hotelId: "hotel-1" });
+      await expect(service.authenticate(station1.token)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(service.authenticate(station2.token)).resolves.toMatchObject({
+        hotelId: "hotel-1",
+      });
     });
   });
 
@@ -399,7 +434,9 @@ describe("BiometricWorkstationsService", () => {
         lastSeenAt: now,
       });
 
-      await expect(service.authenticate(activeToken)).resolves.toMatchObject({ hotelId: "hotel-1" });
+      await expect(service.authenticate(activeToken)).resolves.toMatchObject({
+        hotelId: "hotel-1",
+      });
       await expect(service.revokeCurrentWorkstation(activeToken)).resolves.toMatchObject({
         revoked: true,
         hotelId: "hotel-1",
@@ -413,7 +450,9 @@ describe("BiometricWorkstationsService", () => {
         lastSeenAt: now,
       });
 
-      await expect(service.authenticate(expiredToken)).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.authenticate(expiredToken)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
       await expect(service.revokeCurrentWorkstation(expiredToken)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );

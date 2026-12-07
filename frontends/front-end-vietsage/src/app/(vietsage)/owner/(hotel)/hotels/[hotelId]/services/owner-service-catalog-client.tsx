@@ -593,13 +593,13 @@ export function OwnerServiceCatalogClient({
 
   useEffect(() => {
     if (categoriesPageQuery.data && !categoriesPageQuery.isFetching && categoryPage > categoryPageCount) {
-      setCategoryPage(categoryPageCount);
+      queueMicrotask(() => setCategoryPage(categoryPageCount));
     }
   }, [categoriesPageQuery.data, categoriesPageQuery.isFetching, categoryPage, categoryPageCount]);
 
   useEffect(() => {
     if (itemsPageQuery.data && !itemsPageQuery.isFetching && itemPage > itemPageCount) {
-      setItemPage(itemPageCount);
+      queueMicrotask(() => setItemPage(itemPageCount));
     }
   }, [itemsPageQuery.data, itemsPageQuery.isFetching, itemPage, itemPageCount]);
 

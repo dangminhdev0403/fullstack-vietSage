@@ -17,7 +17,6 @@ describe("ScannerAuthService", () => {
   let authService: Record<string, jest.Mock>;
   let jwtService: { signAsync: jest.Mock; verifyAsync: jest.Mock };
   beforeEach(() => {
-
     repository = {
       createScannerAuthTicket: jest.fn().mockImplementation(async (data) => ({
         ...data,
@@ -90,7 +89,10 @@ describe("ScannerAuthService", () => {
       expect(result.accessToken).toBe("test-access-token");
       expect(result.email).toBe("staff@vietsage.vn");
       expect(typeof result.accessTokenExpiresAt).toBe("number");
-      expect(repository.redeemScannerAuthTicket).toHaveBeenCalledWith("ticket-1", expect.objectContaining({ sourceScannerSessionId: "web-sid-1" }));
+      expect(repository.redeemScannerAuthTicket).toHaveBeenCalledWith(
+        "ticket-1",
+        expect.objectContaining({ sourceScannerSessionId: "web-sid-1" }),
+      );
     });
 
     it("denies code replay: already consumed code throws AUTH_TICKET_ALREADY_USED", async () => {
@@ -129,7 +131,9 @@ describe("ScannerAuthService", () => {
       });
       repository.redeemScannerAuthTicket.mockResolvedValue(false);
 
-      await expect(service.exchange({ code: rawCode, verifier: rawVerifier })).rejects.toThrow(UnauthorizedException);
+      await expect(service.exchange({ code: rawCode, verifier: rawVerifier })).rejects.toThrow(
+        UnauthorizedException,
+      );
       expect(jwtService.signAsync).not.toHaveBeenCalled();
     });
 
@@ -151,9 +155,9 @@ describe("ScannerAuthService", () => {
         user: { email: "staff@vietsage.vn", status: "ACTIVE" },
       });
 
-      await expect(
-        service.restoreWebSession(rawTicket, null, null),
-      ).rejects.toThrow(UnauthorizedException);
+      await expect(service.restoreWebSession(rawTicket, null, null)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
   });
 
@@ -208,9 +212,9 @@ describe("ScannerAuthService", () => {
     });
 
     it("rejects restore if consent proof is missing/undefined and throws ForbiddenException", async () => {
-      await expect(
-        service.restoreWebSession(rawTicket, null, undefined),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.restoreWebSession(rawTicket, null, undefined)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       expect(repository.redeemScannerAuthTicket).not.toHaveBeenCalled();
     });
@@ -227,9 +231,9 @@ describe("ScannerAuthService", () => {
       });
       const validProof = service.createConsentProof("consent-web-session-1", "user-1");
 
-      await expect(
-        service.restoreWebSession(rawTicket, null, validProof),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.restoreWebSession(rawTicket, null, validProof)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       expect(repository.redeemScannerAuthTicket).not.toHaveBeenCalled();
     });
@@ -237,9 +241,9 @@ describe("ScannerAuthService", () => {
     it("rejects restore if consent proof is from a mismatched or forged browser session", async () => {
       const mismatchedProof = service.createConsentProof("foreign-web-session-999", "user-1");
 
-      await expect(
-        service.restoreWebSession(rawTicket, null, mismatchedProof),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.restoreWebSession(rawTicket, null, mismatchedProof)).rejects.toThrow(
+        ForbiddenException,
+      );
 
       expect(repository.redeemScannerAuthTicket).not.toHaveBeenCalled();
     });
@@ -313,9 +317,9 @@ describe("ScannerAuthService", () => {
       });
 
       const validProof = service.createConsentProof("desktop-session-logged-out", "user-1");
-      await expect(
-        service.restoreWebSession(rawTicket, null, validProof),
-      ).rejects.toThrow(UnauthorizedException);
+      await expect(service.restoreWebSession(rawTicket, null, validProof)).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it("denies already-issued restore ticket after trust was disabled", async () => {
@@ -345,9 +349,9 @@ describe("ScannerAuthService", () => {
       });
 
       const validProof = service.createConsentProof("desktop-session-untrusted", "user-1");
-      await expect(
-        service.restoreWebSession(rawTicket, null, validProof),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.restoreWebSession(rawTicket, null, validProof)).rejects.toThrow(
+        ForbiddenException,
+      );
     });
 
     it("explicit desktop logout revokes desktop session and linked web sessions", async () => {
@@ -405,9 +409,7 @@ describe("ScannerAuthService", () => {
         sourceScannerSessionId: null,
       });
 
-      await expect(
-        service.createWebTicket(desktopSessionId),
-      ).rejects.toThrow(ForbiddenException);
+      await expect(service.createWebTicket(desktopSessionId)).rejects.toThrow(ForbiddenException);
     });
   });
 

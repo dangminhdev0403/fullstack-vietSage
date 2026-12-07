@@ -1,5 +1,12 @@
-import { kbttVietnameseReadySchema, normalizeKbttSubmissionDates } from "../domain/schemas/kbtt.schema";
-import { KbttProviderReadClient, KbttProviderReadError } from "../infrastructure/kbtt-provider-read.client";
+import {
+  kbttVietnameseReadySchema,
+  normalizeKbttOutboundPayloadDates,
+  normalizeKbttSubmissionDates,
+} from "../domain/schemas/kbtt.schema";
+import {
+  KbttProviderReadClient,
+  KbttProviderReadError,
+} from "../infrastructure/kbtt-provider-read.client";
 import {
   BadRequestException,
   ConflictException,
@@ -94,7 +101,11 @@ function session(overrides: Partial<KbttSession> = {}): KbttSession {
 
 function fixture(providerRead?: KbttProviderReadClient) {
   providerRead ??= {
-    getAccommodation: jest.fn().mockResolvedValue({ httpStatus: 200, envelope: { code: "200" }, data: { id: 1000227, tenCSLT: "Fixture" } }),
+    getAccommodation: jest.fn().mockResolvedValue({
+      httpStatus: 200,
+      envelope: { code: "200" },
+      data: { id: 1000227, tenCSLT: "Fixture" },
+    }),
     readAllResidents: jest.fn().mockResolvedValue([]),
     readAllHistory: jest.fn().mockResolvedValue([]),
   } as unknown as KbttProviderReadClient;
@@ -103,11 +114,10 @@ function fixture(providerRead?: KbttProviderReadClient) {
   const occupants = new Map<string, any>();
   const repository = {
     find: jest.fn(async (hotelId: string) => rows.get(hotelId) ?? null),
-    findConflictingFacilityConnections: jest.fn(
-      async (csltId: string, excludeHotelId?: string) =>
-        [...rows.values()].filter(
-          (r) => r.csltId === csltId.trim() && (!excludeHotelId || r.hotelId !== excludeHotelId),
-        ),
+    findConflictingFacilityConnections: jest.fn(async (csltId: string, excludeHotelId?: string) =>
+      [...rows.values()].filter(
+        (r) => r.csltId === csltId.trim() && (!excludeHotelId || r.hotelId !== excludeHotelId),
+      ),
     ),
     save: jest.fn(async (connection: KbttHotelConnection) => {
       const conflicts = [...rows.values()].filter(
@@ -143,16 +153,26 @@ function fixture(providerRead?: KbttProviderReadClient) {
     }),
     findPendingScheduledAutoSubmitRuns: jest.fn(async () => []),
     findOccupantsByStay: jest.fn(async (hotelId: string, stayId: string) =>
-      [...occupants.values()].filter((occupant) => occupant.hotelId === hotelId && occupant.stayId === stayId)),
-    getDeliverySnapshot: jest.fn(async (_hotelId: string, _allowedRoomId: string | null): Promise<{
-      pendingCount: number; reviewCount: number;
-      lastSucceededAt: Date | null; recentIssues: any[];
-    }> => ({
-      pendingCount: 0,
-      reviewCount: 0,
-      lastSucceededAt: null,
-      recentIssues: [],
-    })),
+      [...occupants.values()].filter(
+        (occupant) => occupant.hotelId === hotelId && occupant.stayId === stayId,
+      ),
+    ),
+    getDeliverySnapshot: jest.fn(
+      async (
+        _hotelId: string,
+        _allowedRoomId: string | null,
+      ): Promise<{
+        pendingCount: number;
+        reviewCount: number;
+        lastSucceededAt: Date | null;
+        recentIssues: any[];
+      }> => ({
+        pendingCount: 0,
+        reviewCount: 0,
+        lastSucceededAt: null,
+        recentIssues: [],
+      }),
+    ),
     findDeclarationsByHotel: jest.fn(async (hotelId: string) => {
       return [...declarations.values()].filter((d) => d.hotelId === hotelId);
     }),
@@ -170,7 +190,12 @@ function fixture(providerRead?: KbttProviderReadClient) {
     findDeclarationForDispatch: jest.fn(async (hotelId: string, declarationId: string) => {
       const declaration = declarations.get(declarationId);
       const occupant = declaration ? occupants.get(declaration.occupantId) : null;
-      if (!declaration || declaration.hotelId !== hotelId || !occupant || occupant.hotelId !== hotelId) {
+      if (
+        !declaration ||
+        declaration.hotelId !== hotelId ||
+        !occupant ||
+        occupant.hotelId !== hotelId
+      ) {
         return null;
       }
       return {
@@ -330,7 +355,13 @@ function fixture(providerRead?: KbttProviderReadClient) {
     renewAutoSubmitRunLease: jest.fn(async () => true),
     saveUnknownContinuation: jest.fn().mockResolvedValue(undefined),
     createScheduledAutoSubmitRun: jest.fn(
-      async (hotelId: string, scheduledFor: Date, dryRun: boolean, trigger = "MANUAL_DELAYED", extraSummary: Record<string, any> = {}) => ({
+      async (
+        hotelId: string,
+        scheduledFor: Date,
+        dryRun: boolean,
+        trigger = "MANUAL_DELAYED",
+        extraSummary: Record<string, any> = {},
+      ) => ({
         id: "run-scheduled-" + Math.random().toString(36).substring(2, 9),
         hotelId,
         scheduledFor,
@@ -368,14 +399,37 @@ function fixture(providerRead?: KbttProviderReadClient) {
     })),
     saveCanonicalDraft: jest.fn(async (params: any) => {
       const occupant = occupants.get(params.occupantId);
-      if (!occupant || occupant.hotelId !== params.hotelId || occupant.stayId !== params.stayId) throw new ConflictException('Profile conflict');
+      if (!occupant || occupant.hotelId !== params.hotelId || occupant.stayId !== params.stayId)
+        throw new ConflictException("Profile conflict");
       const saved = params.existing
-        ? await repository.updateDeclaration({ id: params.existing.id, hotelId: params.hotelId, expectedVersion: params.existing.version, data: {
-            declarationKind: params.declarationKind, draftPayloadJson: params.draftPayloadJson, status: 'DRAFT',
-            providerCode: null, providerMessage: null, providerResponseJson: null, submittedAt: null } })
-        : await repository.createDeclaration({ hotelId: params.hotelId, stayId: params.stayId, occupantId: params.occupantId,
-            declarationKind: params.declarationKind, draftPayloadJson: params.draftPayloadJson, status: 'DRAFT' });
-      Object.assign(occupant, Object.fromEntries(Object.entries(params.profile).filter(([, value]) => value !== undefined)));
+        ? await repository.updateDeclaration({
+            id: params.existing.id,
+            hotelId: params.hotelId,
+            expectedVersion: params.existing.version,
+            data: {
+              declarationKind: params.declarationKind,
+              draftPayloadJson: params.draftPayloadJson,
+              status: "DRAFT",
+              providerCode: null,
+              providerMessage: null,
+              providerResponseJson: null,
+              submittedAt: null,
+            },
+          })
+        : await repository.createDeclaration({
+            hotelId: params.hotelId,
+            stayId: params.stayId,
+            occupantId: params.occupantId,
+            declarationKind: params.declarationKind,
+            draftPayloadJson: params.draftPayloadJson,
+            status: "DRAFT",
+          });
+      Object.assign(
+        occupant,
+        Object.fromEntries(
+          Object.entries(params.profile).filter(([, value]) => value !== undefined),
+        ),
+      );
       return saved;
     }),
     updateOccupantCitizenship: jest.fn(
@@ -386,8 +440,11 @@ function fixture(providerRead?: KbttProviderReadClient) {
     ),
     updateOccupantDetails: jest.fn(async (occupantId: string, hotelId: string, data: any) => {
       const occ = occupants.get(occupantId);
-      if (occ && occ.hotelId === hotelId) Object.assign(occ,
-        Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)));
+      if (occ && occ.hotelId === hotelId)
+        Object.assign(
+          occ,
+          Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
+        );
     }),
     resetAllDeclarationsToDraft: jest.fn(async (hotelId: string) => {
       let count = 0;
@@ -577,7 +634,10 @@ function fixture(providerRead?: KbttProviderReadClient) {
     cipher,
     provider as never,
     occupantsReadService as never,
-    undefined, undefined, undefined, providerRead,
+    undefined,
+    undefined,
+    undefined,
+    providerRead,
   );
   return {
     rows,
@@ -680,12 +740,19 @@ describe("KBTT secure manual authentication", () => {
       global.fetch = jest.fn(() => new Promise<Response>(() => {}));
       const provider = new KbttProviderClient();
       try {
-        const pending = operation === "login" ? provider.login(credentials) : provider[operation]("synthetic-token");
-        const assertion = expect(pending).rejects.toMatchObject({ response: { code: "KBTT_PROVIDER_UNAVAILABLE" } });
+        const pending =
+          operation === "login"
+            ? provider.login(credentials)
+            : provider[operation]("synthetic-token");
+        const assertion = expect(pending).rejects.toMatchObject({
+          response: { code: "KBTT_PROVIDER_UNAVAILABLE" },
+        });
         expect(timeout).toHaveBeenCalledWith(10_000);
         controller.abort();
         await assertion;
-      } finally { timeout.mockRestore(); }
+      } finally {
+        timeout.mockRestore();
+      }
     }
   });
 
@@ -693,16 +760,31 @@ describe("KBTT secure manual authentication", () => {
     const controller = new AbortController();
     const timeout = jest.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
     let reading!: () => void;
-    const entered = new Promise<void>((resolve) => { reading = resolve; });
-    global.fetch = jest.fn().mockResolvedValue(new Response(new ReadableStream<Uint8Array>({
-      pull() { reading(); }, cancel() { return new Promise<void>(() => {}); },
-    })));
+    const entered = new Promise<void>((resolve) => {
+      reading = resolve;
+    });
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull() {
+            reading();
+          },
+          cancel() {
+            return new Promise<void>(() => {});
+          },
+        }),
+      ),
+    );
     try {
-      const assertion = expect(new KbttProviderClient().refresh("synthetic-token")).rejects.toBeInstanceOf(HttpException);
+      const assertion = expect(
+        new KbttProviderClient().refresh("synthetic-token"),
+      ).rejects.toBeInstanceOf(HttpException);
       await entered;
       controller.abort();
       await assertion;
-    } finally { timeout.mockRestore(); }
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("rejects provider failures, missing authority, expired tokens and invalid replies without leaking errors", async () => {
@@ -757,14 +839,12 @@ describe("KBTT secure manual authentication", () => {
     await expect(service.connect("owner", "owner-role", "hotel-1", credentials)).rejects.toThrow();
     expect(rows.get("hotel-1")).toEqual(stored);
     expect(connected).toMatchObject({
-      configured: true, status: "CONNECTED", csltId: "1000227", username: credentials.username,
+      configured: true,
+      status: "CONNECTED",
+      csltId: "1000227",
+      username: credentials.username,
     });
-    for (const value of [
-      credentials.password,
-      stored!.ciphertext,
-      stored!.iv,
-      stored!.authTag,
-    ])
+    for (const value of [credentials.password, stored!.ciphertext, stored!.iv, stored!.authTag])
       expect(JSON.stringify(connected)).not.toContain(value);
     expect(stored).not.toHaveProperty("AccessToken");
     expect(stored).not.toHaveProperty("RefreshToken");
@@ -780,7 +860,14 @@ describe("KBTT secure manual authentication", () => {
     const result = await service.get("owner", "owner-role", "hotel-1");
     expect(result).toMatchObject({ configured: true, status: "DISCONNECTED", username: null });
     expect(provider.login).not.toHaveBeenCalled();
-    for (const field of ["password", "AccessToken", "RefreshToken", "ciphertext", "iv", "authTag"]) {
+    for (const field of [
+      "password",
+      "AccessToken",
+      "RefreshToken",
+      "ciphertext",
+      "iv",
+      "authTag",
+    ]) {
       expect(result).not.toHaveProperty(field);
     }
   });
@@ -795,10 +882,12 @@ describe("KBTT secure manual authentication", () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     f.provider.login.mockClear();
-    expect(await f.service.updateAutoSubmitEnabled("front-desk", "staff-role", "hotel-1", true))
-      .toEqual({ autoSubmitEnabled: true });
-    expect(await f.service.getAutoSubmitEnabled("owner", "owner-role", "hotel-1"))
-      .toEqual({ autoSubmitEnabled: true });
+    expect(
+      await f.service.updateAutoSubmitEnabled("front-desk", "staff-role", "hotel-1", true),
+    ).toEqual({ autoSubmitEnabled: true });
+    expect(await f.service.getAutoSubmitEnabled("owner", "owner-role", "hotel-1")).toEqual({
+      autoSubmitEnabled: true,
+    });
     const cfg = await f.service.getAutoSubmitConfig("owner", "owner-role", "hotel-1");
     expect(cfg).toMatchObject({
       autoSubmitEnabled: true,
@@ -808,10 +897,12 @@ describe("KBTT secure manual authentication", () => {
     });
     expect(cfg.nextScheduledSlotAt).toEqual(expect.any(String));
     await f.service.updateAutoSubmitEnabled("owner", "owner-role", "hotel-1", false);
-    expect(await f.service.getAutoSubmitEnabled("front-desk", "staff-role", "hotel-1"))
-      .toEqual({ autoSubmitEnabled: false });
-    expect(await f.service.getAutoSubmitEnabled("owner", "owner-role", "hotel-2"))
-      .toEqual({ autoSubmitEnabled: false });
+    expect(await f.service.getAutoSubmitEnabled("front-desk", "staff-role", "hotel-1")).toEqual({
+      autoSubmitEnabled: false,
+    });
+    expect(await f.service.getAutoSubmitEnabled("owner", "owner-role", "hotel-2")).toEqual({
+      autoSubmitEnabled: false,
+    });
     expect(f.provider.login).not.toHaveBeenCalled();
     expect(f.provider.refresh).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
@@ -820,14 +911,27 @@ describe("KBTT secure manual authentication", () => {
   it("rejects out-of-scope switch access before persistence and restricts writes to KBTT managers", async () => {
     const f = fixture();
     f.access.assertHotelAccess.mockRejectedValue(new ForbiddenException("Outside hotel"));
-    await expect(f.service.getAutoSubmitEnabled("staff", "staff-role", "hotel-2")).rejects.toThrow(ForbiddenException);
-    await expect(f.service.updateAutoSubmitEnabled("staff", "staff-role", "hotel-2", true)).rejects.toThrow(ForbiddenException);
+    await expect(f.service.getAutoSubmitEnabled("staff", "staff-role", "hotel-2")).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      f.service.updateAutoSubmitEnabled("staff", "staff-role", "hotel-2", true),
+    ).rejects.toThrow(ForbiddenException);
     expect(f.repository.find).not.toHaveBeenCalled();
     expect(f.repository.update).not.toHaveBeenCalled();
-    expect(Reflect.getMetadata(REQUIRED_PERMISSION_KEY, KbttController.prototype.updateAutoSubmitEnabled))
-      .toEqual(["hotel.kbtt.manage", "hotel.kbtt.declarations.manage"]);
-    expect(kbttAutoSubmitEnabledSchema.safeParse({ autoSubmitEnabled: "false" }).success).toBe(false);
-    expect(kbttAutoSubmitEnabledSchema.safeParse({ autoSubmitEnabled: false, autoSubmitTime: "09:00" }).success).toBe(false);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_PERMISSION_KEY,
+        KbttController.prototype.updateAutoSubmitEnabled,
+      ),
+    ).toEqual(["hotel.kbtt.manage", "hotel.kbtt.declarations.manage"]);
+    expect(kbttAutoSubmitEnabledSchema.safeParse({ autoSubmitEnabled: "false" }).success).toBe(
+      false,
+    );
+    expect(
+      kbttAutoSubmitEnabledSchema.safeParse({ autoSubmitEnabled: false, autoSubmitTime: "09:00" })
+        .success,
+    ).toBe(false);
     expect(kbttAutoSubmitConfigSchema.safeParse({}).success).toBe(false);
   });
 
@@ -851,14 +955,21 @@ describe("KBTT secure manual authentication", () => {
     f.occupants.set(pausedOccupant.id, pausedOccupant);
     const result = await f.service.submit("owner", "owner-role", "hotel-1", pausedOccupant.id);
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED", providerCode: "200" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "SUBMITTED",
+      providerCode: "200",
+    });
     expect(f.rows.get("hotel-1")?.autoSubmitEnabled).toBe(false);
     expect(f.provider.login).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     jest.setSystemTime(new Date("2026-09-16T05:00:00.000Z"));
     await f.service.updateAutoSubmitEnabled("front-desk", "staff-role", "hotel-1", true);
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 00:00:00" })], expect.any(String));
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      "VIETNAMESE",
+      [expect.objectContaining({ ngayDenCsltStr: "2026-09-14 00:00:00" })],
+      expect.any(String),
+    );
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.declarations.get(result.id)?.status).toBe("SUBMITTED");
   });
@@ -869,23 +980,35 @@ describe("KBTT secure manual authentication", () => {
     await f.service.connect("owner", "owner-role", "hotel-1", credentials);
     enableAutomaticDelivery(f);
     const current = f.repository.findDeclarationForDispatch.getMockImplementation()!;
-    f.repository.findDeclarationForDispatch.mockImplementationOnce(async (hotelId, declarationId) => {
-      const declaration = await current(hotelId, declarationId);
-      await f.service.updateAutoSubmitEnabled("owner", "owner-role", "hotel-1", false);
-      return declaration;
-    });
+    f.repository.findDeclarationForDispatch.mockImplementationOnce(
+      async (hotelId, declarationId) => {
+        const declaration = await current(hotelId, declarationId);
+        await f.service.updateAutoSubmitEnabled("owner", "owner-role", "hotel-1", false);
+        return declaration;
+      },
+    );
     const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
     await finishInitialDeliveries(f);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED", providerCode: "200" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "SUBMITTED",
+      providerCode: "200",
+    });
   });
 
   it("stops the remaining guests in an active automatic run when either workspace pauses delivery", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] }).setSystemTime(new Date("2026-09-14T05:00:00.000Z"));
+    jest
+      .useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] })
+      .setSystemTime(new Date("2026-09-14T05:00:00.000Z"));
     try {
       const f = fixture();
       f.occupants.set(primaryOccupant.id, primaryOccupant);
-      f.occupants.set("occ-second", { ...primaryOccupant, id: "occ-second", fullName: "Tran Van B", identityNumber: "001090012346" });
+      f.occupants.set("occ-second", {
+        ...primaryOccupant,
+        id: "occ-second",
+        fullName: "Tran Van B",
+        identityNumber: "001090012346",
+      });
       await f.service.connect("owner", "owner-role", "hotel-1", credentials);
       await f.service.updateAutoSubmitEnabled("owner", "owner-role", "hotel-1", true);
       f.provider.submitDeclaration.mockImplementationOnce(async () => {
@@ -895,10 +1018,16 @@ describe("KBTT secure manual authentication", () => {
       await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
       expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
       expect([...f.declarations.values()].filter((d) => d.status === "READY")).toHaveLength(1);
-      expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith("run-auto-1", expect.objectContaining({
-        status: "CANCELLED", successCount: 1, failedCount: 0, unknownCount: 0,
-        summaryJson: expect.objectContaining({ reason: "DELIVERY_PAUSED" }),
-      }));
+      expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
+        "run-auto-1",
+        expect.objectContaining({
+          status: "CANCELLED",
+          successCount: 1,
+          failedCount: 0,
+          unknownCount: 0,
+          summaryJson: expect.objectContaining({ reason: "DELIVERY_PAUSED" }),
+        }),
+      );
       f.service.onModuleDestroy();
     } finally {
       jest.useRealTimers();
@@ -910,9 +1039,13 @@ describe("KBTT secure manual authentication", () => {
     await f.service.connect("owner", "owner-role", "hotel-1", credentials);
     f.provider.login.mockClear();
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
-    expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith("run-auto-1", expect.objectContaining({
-      status: "CANCELLED", summaryJson: { trigger: "DAILY", reason: "DELIVERY_PAUSED" },
-    }));
+    expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
+      "run-auto-1",
+      expect.objectContaining({
+        status: "CANCELLED",
+        summaryJson: { trigger: "DAILY", reason: "DELIVERY_PAUSED" },
+      }),
+    );
     expect(f.provider.login).not.toHaveBeenCalled();
     expect(f.provider.refresh).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
@@ -944,7 +1077,9 @@ describe("KBTT secure manual authentication", () => {
       username: credentials.username,
     });
     expect(provider.login).not.toHaveBeenCalled();
-    await expect(service.check("owner", "owner-role", "hotel-1")).resolves.toMatchObject({ status: "CONNECTED" });
+    await expect(service.check("owner", "owner-role", "hotel-1")).resolves.toMatchObject({
+      status: "CONNECTED",
+    });
     expect(rows.get("hotel-1")).toMatchObject({ ciphertext, status: "CONNECTED" });
     expect(JSON.stringify(await service.get("owner", "owner-role", "hotel-1"))).not.toContain(
       credentials.password,
@@ -958,13 +1093,19 @@ describe("KBTT secure manual authentication", () => {
     );
     // A passive GET must not hide a persisted connection after RAM tokens are lost.
     await expect(restarted.get("owner", "owner-role", "hotel-1")).resolves.toMatchObject({
-      configured: true, status: "CONNECTED", lastErrorCode: null,
+      configured: true,
+      status: "CONNECTED",
+      lastErrorCode: null,
     });
     expect(provider.login).not.toHaveBeenCalled();
     expect(restarted.getCachedReadSession("hotel-1", rows.get("hotel-1")!)).toBeNull();
-    await expect(restarted.ensureReconciliationSession("owner", "owner-role", "hotel-1")).resolves.toEqual({ ready: true });
+    await expect(
+      restarted.ensureReconciliationSession("owner", "owner-role", "hotel-1"),
+    ).resolves.toEqual({ ready: true });
     expect(restarted.getCachedReadSession("hotel-1", rows.get("hotel-1")!)).not.toBeNull();
-    await expect(restarted.check("owner", "owner-role", "hotel-1")).resolves.toMatchObject({status: "CONNECTED"});
+    await expect(restarted.check("owner", "owner-role", "hotel-1")).resolves.toMatchObject({
+      status: "CONNECTED",
+    });
     expect(provider.login).toHaveBeenCalledTimes(1);
     provider.revoke.mockRejectedValue(new Error("Unavailable"));
     await expect(restarted.disconnect("owner", "owner-role", "hotel-1")).resolves.toMatchObject({
@@ -987,7 +1128,9 @@ describe("KBTT secure manual authentication", () => {
       ),
     );
 
-    const failedCheck = expect(service.check("owner", "owner-role", "hotel-1")).rejects.toBeDefined();
+    const failedCheck = expect(
+      service.check("owner", "owner-role", "hotel-1"),
+    ).rejects.toBeDefined();
     await jest.advanceTimersByTimeAsync(20_000);
     await failedCheck;
     expect(rows.has("hotel-1")).toBe(true);
@@ -1030,10 +1173,16 @@ describe("KBTT secure manual authentication", () => {
       sendKbttAutoSubmitSummary: jest.fn(),
     };
     (f.service as any).telegramNotificationService = sender;
-    await expect(f.service.testTelegram("owner", "owner-role", "hotel-1")).resolves.toEqual({ sent: false });
-    await expect(f.service.sendBatchSummary("owner", "owner-role", "hotel-1", {
-      totalEligible: 1, successCount: 1, failureCount: 0,
-    })).resolves.toEqual({ sent: false });
+    await expect(f.service.testTelegram("owner", "owner-role", "hotel-1")).resolves.toEqual({
+      sent: false,
+    });
+    await expect(
+      f.service.sendBatchSummary("owner", "owner-role", "hotel-1", {
+        totalEligible: 1,
+        successCount: 1,
+        failureCount: 0,
+      }),
+    ).resolves.toEqual({ sent: false });
     expect(sender.sendKbttTestMessage).not.toHaveBeenCalled();
     expect(sender.sendKbttAutoSubmitSummary).not.toHaveBeenCalled();
     f.service.onModuleDestroy();
@@ -1077,7 +1226,9 @@ describe("KBTT secure manual authentication", () => {
   });
 
   it("does not call BCA or Telegram during auto-submit dry run", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] }).setSystemTime(new Date("2026-09-14T05:00:00.000Z"));
+    jest
+      .useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] })
+      .setSystemTime(new Date("2026-09-14T05:00:00.000Z"));
     try {
       const f = fixture();
       f.occupants.set("occ-vn", primaryOccupant);
@@ -1127,72 +1278,147 @@ describe("KBTT secure manual authentication", () => {
 });
 
 describe("KBTT edit and submit", () => {
-  it.each(['VIETNAMESE', 'FOREIGN'] as const)('keeps %s provider payload identical while storing canonical shared fields once', async (kind) => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-09-15T03:00:00.000Z'));
+  it.each(["VIETNAMESE", "FOREIGN"] as const)(
+    "keeps %s provider payload identical while storing canonical shared fields once",
+    async (kind) => {
+      jest.useFakeTimers().setSystemTime(new Date("2026-09-15T03:00:00.000Z"));
+      const f = fixture();
+      const occupant = {
+        ...primaryOccupant,
+        id: "compact-" + kind,
+        citizenshipKind: kind,
+        fullName: "Nguyen Hoang Nam",
+        identityNumber: kind === "VIETNAMESE" ? "001090012345" : "P1234567",
+        nationality: kind === "VIETNAMESE" ? "VNM" : "KOR",
+        dateOfBirth: kind === "FOREIGN" ? "1990" : "1990-01-01",
+      };
+      f.occupants.set(occupant.id, occupant);
+      const data =
+        kind === "VIETNAMESE"
+          ? {
+              lyDoCuTru: 1,
+              loaiGiayTo: 8,
+              hoTen: "Nguyen Hoang Nam",
+              soGiayTo: "001090012345",
+              soDienThoai: null,
+            }
+          : {
+              quocTich: "PROVIDER_KR_7",
+              loaiNgayThangNamSinh: "Y",
+              thoiHanTamTruStr: "2026-10-15 23:59:59",
+            };
+      const saved = await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+        citizenshipKind: kind,
+        data,
+      });
+      const stored = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
+      for (const key of [
+        "hoTen",
+        "gioiTinh",
+        "ngayThangNamSinhStr",
+        "soGiayTo",
+        "soHoChieu",
+        "soPhong",
+        "ngayDenCsltStr",
+        "ngayDiDuKienStr",
+      ])
+        expect(stored.draftPayloadJson).not.toHaveProperty(key);
+      const expected = {
+        hoTen: "Nguyen Hoang Nam",
+        gioiTinh: "M",
+        ngayThangNamSinhStr: "1990-01-01",
+        soPhong: "101",
+        ngayDenCsltStr: "2026-09-14 10:00:00",
+        ngayDiDuKienStr: "2026-09-15 12:00:00",
+        ...(kind === "VIETNAMESE"
+          ? { soGiayTo: "001090012345", loaiGiayTo: 8, lyDoCuTru: 1, soDienThoai: null }
+          : {
+              soHoChieu: "P1234567",
+              quocTich: "PROVIDER_KR_7",
+              loaiNgayThangNamSinh: "Y",
+              thoiHanTamTruStr: "2026-10-15 23:59:59",
+            }),
+      };
+      expect(saved.draftPayload).toEqual(expected);
+      if (kind === "FOREIGN") expect(occupant.nationality).toBe("PROVIDER_KR_7");
+      await f.service.connect("user-1", "role-1", "hotel-1", credentials);
+      enableAutomaticDelivery(f);
+      await f.service.submit("user-1", "role-1", "hotel-1", occupant.id);
+      await finishInitialDeliveries(f);
+      expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+        kind,
+        [
+          {
+            ...expected,
+            ngayDenCsltStr: "2026-09-14 00:00:00",
+            ngayDiDuKienStr: "2026-09-15 23:59:59",
+          },
+        ],
+        expect.any(String),
+      );
+      const sent = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
+      const snapshot = JSON.stringify(sent.submittedPayloadJson);
+      const fingerprint = sent.submittedPayloadFingerprint;
+      occupant.fullName = "Bui Thanh Hong";
+      occupant.identityNumber = "NEW12345";
+      const view = await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id);
+      expect(view.declaration?.draftPayload).toEqual({
+        ...expected,
+        ngayDenCsltStr: "2026-09-14 00:00:00",
+        ngayDiDuKienStr: "2026-09-15 23:59:59",
+      });
+      expect(JSON.stringify(sent.submittedPayloadJson)).toBe(snapshot);
+      expect(sent.submittedPayloadFingerprint).toBe(fingerprint);
+      jest.useRealTimers();
+    },
+  );
+
+  it("reads current canonical data after a later profile edit while preserving provider-only and legacy deltas", async () => {
     const f = fixture();
-    const occupant = { ...primaryOccupant, id: 'compact-' + kind, citizenshipKind: kind,
-      fullName: 'Nguyen Hoang Nam', identityNumber: kind === 'VIETNAMESE' ? '001090012345' : 'P1234567',
-      nationality: kind === 'VIETNAMESE' ? 'VNM' : 'KOR', dateOfBirth: kind === 'FOREIGN' ? '1990' : '1990-01-01' };
+    const occupant = { ...primaryOccupant, id: "canonical-edit" };
     f.occupants.set(occupant.id, occupant);
-    const data = kind === 'VIETNAMESE'
-      ? { lyDoCuTru: 1, loaiGiayTo: 8, hoTen: 'Nguyen Hoang Nam', soGiayTo: '001090012345', soDienThoai: null }
-      : { quocTich: 'PROVIDER_KR_7', loaiNgayThangNamSinh: 'Y', thoiHanTamTruStr: '2026-10-15 23:59:59' };
-    const saved = await f.service.saveDraft('user-1', 'role-1', 'hotel-1', occupant.id, { citizenshipKind: kind, data });
-    const stored = await f.repository.findLatestDeclaration('hotel-1', occupant.id);
-    for (const key of ['hoTen', 'gioiTinh', 'ngayThangNamSinhStr', 'soGiayTo', 'soHoChieu', 'soPhong', 'ngayDenCsltStr', 'ngayDiDuKienStr'])
-      expect(stored.draftPayloadJson).not.toHaveProperty(key);
-    const expected = { hoTen: 'Nguyen Hoang Nam', gioiTinh: 'M', ngayThangNamSinhStr: '1990-01-01',
-      soPhong: '101', ngayDenCsltStr: '2026-09-14 10:00:00', ngayDiDuKienStr: '2026-09-15 12:00:00',
-      ...(kind === 'VIETNAMESE' ? { soGiayTo: '001090012345', loaiGiayTo: 8, lyDoCuTru: 1, soDienThoai: null }
-        : { soHoChieu: 'P1234567', quocTich: 'PROVIDER_KR_7', loaiNgayThangNamSinh: 'Y', thoiHanTamTruStr: '2026-10-15 23:59:59' }) };
-    expect(saved.draftPayload).toEqual(expected);
-    if (kind === 'FOREIGN') expect(occupant.nationality).toBe('PROVIDER_KR_7');
-    await f.service.connect('user-1', 'role-1', 'hotel-1', credentials);
-    enableAutomaticDelivery(f);
-    await f.service.submit('user-1', 'role-1', 'hotel-1', occupant.id);
-    await finishInitialDeliveries(f);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
-      kind,
-      [{ ...expected, ngayDenCsltStr: '2026-09-14 00:00:00', ngayDiDuKienStr: '2026-09-15 23:59:59' }],
-      expect.any(String),
-    );
-    const sent = await f.repository.findLatestDeclaration('hotel-1', occupant.id);
-    const snapshot = JSON.stringify(sent.submittedPayloadJson);
-    const fingerprint = sent.submittedPayloadFingerprint;
-    occupant.fullName = 'Bui Thanh Hong';
-    occupant.identityNumber = 'NEW12345';
-    const view = await f.service.getDeclaration('user-1', 'role-1', 'hotel-1', occupant.id);
-    expect(view.declaration?.draftPayload).toEqual(expected);
-    expect(JSON.stringify(sent.submittedPayloadJson)).toBe(snapshot);
-    expect(sent.submittedPayloadFingerprint).toBe(fingerprint);
-    jest.useRealTimers();
+    await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+      citizenshipKind: "VIETNAMESE",
+      data: { lyDoCuTru: 20, lyDoChiTiet: "Cong tac" },
+    });
+    occupant.fullName = "Bui Thanh Hong";
+    occupant.gender = "F";
+    const view = await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id);
+    expect(view.declaration?.draftPayload).toMatchObject({
+      hoTen: "Bui Thanh Hong",
+      gioiTinh: "F",
+      lyDoCuTru: 20,
+      lyDoChiTiet: "Cong tac",
+    });
+    const longName = Array(50).fill("Nguyen").join(" ").slice(0, 150).trim();
+    const saved = await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+      citizenshipKind: "VIETNAMESE",
+      data: { hoTen: longName },
+    });
+    expect(occupant.fullName).toBe("Bui Thanh Hong");
+    expect(saved.draftPayload).toHaveProperty("hoTen", longName);
+    expect(
+      (await f.repository.findLatestDeclaration("hotel-1", occupant.id)).draftPayloadJson.hoTen,
+    ).toBe(longName);
   });
 
-  it('reads current canonical data after a later profile edit while preserving provider-only and legacy deltas', async () => {
+  it("clears explicit shared phone/address values without restoring stale canonical data", async () => {
     const f = fixture();
-    const occupant = { ...primaryOccupant, id: 'canonical-edit' };
+    const occupant = {
+      ...primaryOccupant,
+      id: "clear-shared",
+      residencePlace: "Ha Noi",
+      phone: "0901234567",
+    };
     f.occupants.set(occupant.id, occupant);
-    await f.service.saveDraft('user-1', 'role-1', 'hotel-1', occupant.id, { citizenshipKind: 'VIETNAMESE', data: { lyDoCuTru: 20, lyDoChiTiet: 'Cong tac' } });
-    occupant.fullName = 'Bui Thanh Hong';
-    occupant.gender = 'F';
-    const view = await f.service.getDeclaration('user-1', 'role-1', 'hotel-1', occupant.id);
-    expect(view.declaration?.draftPayload).toMatchObject({ hoTen: 'Bui Thanh Hong', gioiTinh: 'F', lyDoCuTru: 1, lyDoChiTiet: 'Cong tac' });
-    const longName = Array(50).fill('Nguyen').join(' ').slice(0, 150).trim();
-    const saved = await f.service.saveDraft('user-1', 'role-1', 'hotel-1', occupant.id, { citizenshipKind: 'VIETNAMESE', data: { hoTen: longName } });
-    expect(occupant.fullName).toBe('Bui Thanh Hong');
-    expect(saved.draftPayload).toHaveProperty('hoTen', longName);
-    expect((await f.repository.findLatestDeclaration('hotel-1', occupant.id)).draftPayloadJson.hoTen).toBe(longName);
-  });
-
-  it('clears explicit shared phone/address values without restoring stale canonical data', async () => {
-    const f = fixture();
-    const occupant = { ...primaryOccupant, id: 'clear-shared', residencePlace: 'Ha Noi', phone: '0901234567' };
-    f.occupants.set(occupant.id, occupant);
-    const result = await f.service.saveDraft('user-1', 'role-1', 'hotel-1', occupant.id, { citizenshipKind: 'VIETNAMESE', data: { soDienThoai: null, diaChi: null } });
+    const result = await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+      citizenshipKind: "VIETNAMESE",
+      data: { soDienThoai: null, diaChi: null },
+    });
     expect(occupant.phone).toBeNull();
     expect(occupant.residencePlace).toBeNull();
     expect(result.draftPayload).toMatchObject({ soDienThoai: null, diaChi: null });
-    const next = await f.service.getDeclaration('user-1', 'role-1', 'hotel-1', occupant.id);
+    const next = await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id);
     expect(next.occupant).toMatchObject({ phone: null, residencePlace: null });
   });
 
@@ -1232,10 +1458,16 @@ describe("KBTT edit and submit", () => {
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
     await f.service.saveDraft("user-1", "role-1", "hotel-1", "occ-vn", {
-      citizenshipKind: "VIETNAMESE", data: { lyDoCuTru: 1, loaiGiayTo: 1, soGiayTo: "001090012345" },
+      citizenshipKind: "VIETNAMESE",
+      data: { lyDoCuTru: 1, loaiGiayTo: 1, soGiayTo: "001090012345" },
     });
     let complete!: (value: any) => void;
-    f.provider.submitDeclaration.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    f.provider.submitDeclaration.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
     const result = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
     expect(result).toMatchObject({ status: "UNKNOWN", providerCode: null, submittedAt: null });
     await new Promise((resolve) => setImmediate(resolve));
@@ -1243,36 +1475,53 @@ describe("KBTT edit and submit", () => {
     const repeated = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
     expect(repeated.id).toBe(result.id);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    await expect(f.service.saveDraft("user-1", "role-1", "hotel-1", "occ-vn", {
-      citizenshipKind: "VIETNAMESE", data: { hoTen: "Changed" },
-    })).rejects.toMatchObject({ status: 409 });
+    await expect(
+      f.service.saveDraft("user-1", "role-1", "hotel-1", "occ-vn", {
+        citizenshipKind: "VIETNAMESE",
+        data: { hoTen: "Changed" },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
     complete({ outcome: "SUCCESS", code: "200", message: "Thành công" });
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED", providerCode: "200" });
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE",
-      [expect.objectContaining({ loaiGiayTo: 1, lyDoCuTru: 1 })], expect.any(String));
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "SUBMITTED",
+      providerCode: "200",
+    });
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      "VIETNAMESE",
+      [expect.objectContaining({ loaiGiayTo: 1, lyDoCuTru: 1 })],
+      expect.any(String),
+    );
   });
 
   it.each([
     ["2026-09-15T16:59:59Z", "SUBMITTED"],
     ["2026-09-15T17:00:00Z", "FAILED"],
-  ])("rechecks the initial BCA calendar day at dispatch for %s", async (departure, expectedStatus) => {
-    const f = fixture();
-    f.occupants.set("occ-vn", primaryOccupant);
-    await f.service.connect("user-1", "role-1", "hotel-1", credentials);
-    enableAutomaticDelivery(f);
-    const readCurrent = f.repository.findDeclarationForDispatch.getMockImplementation();
-    f.repository.findDeclarationForDispatch.mockImplementationOnce(async (hotelId, declarationId) => {
-      const current = await readCurrent?.(hotelId, declarationId);
-      if (!current) throw new Error("Missing queued declaration");
-      return { ...current, stay: { ...current.stay, plannedCheckOutAt: new Date(departure) } };
-    });
-    const queued = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
-    await finishInitialDeliveries(f);
-    expect(f.declarations.get(queued.id)?.status).toBe(expectedStatus);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(expectedStatus === "SUBMITTED" ? 1 : 0);
-    if (expectedStatus === "FAILED") expect(f.declarations.get(queued.id)?.providerCode).toBe("LOCAL_STATE_CHANGED");
-  });
+  ])(
+    "rechecks the initial BCA calendar day at dispatch for %s",
+    async (departure, expectedStatus) => {
+      const f = fixture();
+      f.occupants.set("occ-vn", primaryOccupant);
+      await f.service.connect("user-1", "role-1", "hotel-1", credentials);
+      enableAutomaticDelivery(f);
+      const readCurrent = f.repository.findDeclarationForDispatch.getMockImplementation();
+      f.repository.findDeclarationForDispatch.mockImplementationOnce(
+        async (hotelId, declarationId) => {
+          const current = await readCurrent?.(hotelId, declarationId);
+          if (!current) throw new Error("Missing queued declaration");
+          return { ...current, stay: { ...current.stay, plannedCheckOutAt: new Date(departure) } };
+        },
+      );
+      const queued = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
+      await finishInitialDeliveries(f);
+      expect(f.declarations.get(queued.id)?.status).toBe(expectedStatus);
+      expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(
+        expectedStatus === "SUBMITTED" ? 1 : 0,
+      );
+      if (expectedStatus === "FAILED")
+        expect(f.declarations.get(queued.id)?.providerCode).toBe("LOCAL_STATE_CHANGED");
+    },
+  );
 
   it("rechecks checkout before the immediate provider transmission", async () => {
     const f = fixture();
@@ -1282,14 +1531,24 @@ describe("KBTT edit and submit", () => {
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     f.service.expireRejectedReadSession("hotel-1", old);
     let finishLogin!: (value: any) => void;
-    f.provider.login.mockImplementationOnce(() => new Promise((resolve) => { finishLogin = resolve; }));
+    f.provider.login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishLogin = resolve;
+        }),
+    );
     const result = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
     await new Promise((resolve) => setImmediate(resolve));
-    f.occupants.set("occ-vn", { ...primaryOccupant,
-      stay: { ...primaryOccupant.stay, status: "CHECKED_OUT", checkedOutAt: new Date() } });
+    f.occupants.set("occ-vn", {
+      ...primaryOccupant,
+      stay: { ...primaryOccupant.stay, status: "CHECKED_OUT", checkedOutAt: new Date() },
+    });
     finishLogin(session());
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "FAILED", providerCode: "LOCAL_STATE_CHANGED" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "FAILED",
+      providerCode: "LOCAL_STATE_CHANGED",
+    });
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -1333,7 +1592,8 @@ describe("KBTT edit and submit", () => {
     };
     f.occupants.set(foreignOccupant.id, foreignOccupant);
     await f.service.saveDraft("user-1", "role-1", "hotel-1", foreignOccupant.id, {
-      citizenshipKind: "FOREIGN", data: { thoiHanTamTruStr: "2026-10-15 23:59:59" },
+      citizenshipKind: "FOREIGN",
+      data: { thoiHanTamTruStr: "2026-10-15 23:59:59" },
     });
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
@@ -1354,19 +1614,28 @@ describe("KBTT edit and submit", () => {
     jest.useRealTimers();
   });
 
-  it("keeps missing foreign residence validity invalid instead of copying hotel departure", async () => {
+  it("defaults missing foreign residence validity to hotel departure on outbound push while keeping draft compact", async () => {
     const f = fixture();
-    const occupant = { ...primaryOccupant, id: "foreign-no-validity", citizenshipKind: "FOREIGN",
-      nationality: "KOR", identityNumber: "M1234567" };
+    const occupant = {
+      ...primaryOccupant,
+      id: "foreign-no-validity",
+      citizenshipKind: "FOREIGN",
+      nationality: "KOR",
+      identityNumber: "M1234567",
+    };
     f.occupants.set(occupant.id, occupant);
     (f.repository as any).findOccupantsByStay = jest.fn(async () => [occupant]);
     await f.service.triggerCheckInBcaPush("hotel-1", occupant.stayId);
     const declaration = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
-    expect(declaration).toMatchObject({ status: "FAILED", providerCode: "LOCAL_VALIDATION" });
+    expect(declaration).toMatchObject({ status: "READY", providerCode: null });
     expect(declaration.draftPayloadJson.thoiHanTamTruStr).toBeUndefined();
-    expect((await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration?.draftPayload?.ngayDiDuKienStr).toBe("2026-09-15 12:00:00");
-    await expect(f.service.submit("user-1", "role-1", "hotel-1", occupant.id))
-      .rejects.toMatchObject({ response: { code: "KBTT_PAYLOAD_INVALID", message: expect.stringContaining("Thời hạn tạm trú") } });
+    expect(
+      (await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration
+        ?.draftPayload?.ngayDiDuKienStr,
+    ).toBe("2026-09-15 12:00:00");
+    await expect(
+      f.service.submit("user-1", "role-1", "hotel-1", occupant.id),
+    ).resolves.toMatchObject({ status: "FAILED", providerCode: "KBTT_NOT_CONFIGURED" });
     enableAutomaticDelivery(f);
     await finishInitialDeliveries(f);
     expect(f.provider.login).not.toHaveBeenCalled();
@@ -1376,31 +1645,61 @@ describe("KBTT edit and submit", () => {
   it("maps foreign birth year to Y and leaves domestic year-only DOB incomplete", async () => {
     const f = fixture();
     for (const kind of ["FOREIGN", "VIETNAMESE"] as const) {
-      const occupant = { ...primaryOccupant, id: "year-" + kind, dateOfBirth: "1990", citizenshipKind: kind };
+      const occupant = {
+        ...primaryOccupant,
+        id: "year-" + kind,
+        dateOfBirth: "1990",
+        citizenshipKind: kind,
+      };
       f.occupants.set(occupant.id, occupant);
-      await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, { citizenshipKind: kind, data: {} });
-      const declaration = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
-      if (kind === "FOREIGN") expect((await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration?.draftPayload).toMatchObject({
-        loaiNgayThangNamSinh: "Y", ngayThangNamSinhStr: "1990-01-01",
+      await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+        citizenshipKind: kind,
+        data: {},
       });
+      const declaration = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
+      if (kind === "FOREIGN")
+        expect(
+          (await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration
+            ?.draftPayload,
+        ).toMatchObject({
+          loaiNgayThangNamSinh: "Y",
+          ngayThangNamSinhStr: "1990-01-01",
+        });
       else expect(declaration.draftPayloadJson.ngayThangNamSinhStr).toBeUndefined();
       expect(f.occupants.get(occupant.id).dateOfBirth).toBe("1990");
     }
     const listed = await f.service.listDeclarations("user-1", "role-1", "hotel-1");
-    expect(listed.items.find((row) => row.occupantId === "year-VIETNAMESE")?.dateOfBirth).toBe("1990");
+    expect(listed.items.find((row) => row.occupantId === "year-VIETNAMESE")?.dateOfBirth).toBe(
+      "1990",
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
   it("preserves operator-supplied birth precision and residence validity", async () => {
     const f = fixture();
-    const occupant = { ...primaryOccupant, id: "operator-foreign", dateOfBirth: "1990", citizenshipKind: "FOREIGN" };
+    const occupant = {
+      ...primaryOccupant,
+      id: "operator-foreign",
+      dateOfBirth: "1990",
+      citizenshipKind: "FOREIGN",
+    };
     f.occupants.set(occupant.id, occupant);
-    await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, { citizenshipKind: "FOREIGN", data: {
-      loaiNgayThangNamSinh: "D", ngayThangNamSinhStr: "1990-04-06", thoiHanTamTruStr: "2026-12-31 23:59:59",
-    } });
+    await f.service.saveDraft("user-1", "role-1", "hotel-1", occupant.id, {
+      citizenshipKind: "FOREIGN",
+      data: {
+        loaiNgayThangNamSinh: "D",
+        ngayThangNamSinhStr: "1990-04-06",
+        thoiHanTamTruStr: "2026-12-31 23:59:59",
+      },
+    });
     const declaration = await f.repository.findLatestDeclaration("hotel-1", occupant.id);
-    expect((await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration?.draftPayload).toMatchObject({
-      loaiNgayThangNamSinh: "D", ngayThangNamSinhStr: "1990-04-06", thoiHanTamTruStr: "2026-12-31 23:59:59",
+    expect(
+      (await f.service.getDeclaration("user-1", "role-1", "hotel-1", occupant.id)).declaration
+        ?.draftPayload,
+    ).toMatchObject({
+      loaiNgayThangNamSinh: "D",
+      ngayThangNamSinhStr: "1990-04-06",
+      thoiHanTamTruStr: "2026-12-31 23:59:59",
     });
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
@@ -1506,11 +1805,18 @@ describe("KBTT edit and submit", () => {
     f.occupants.set("occ-vn", primaryOccupant);
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
-    f.provider.submitDeclaration.mockRejectedValueOnce(new Error("Connection reset after transmission"));
+    f.provider.submitDeclaration.mockRejectedValueOnce(
+      new Error("Connection reset after transmission"),
+    );
     const result = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "UNKNOWN", providerCode: "INTERRUPTED_DELIVERY" });
-    await expect(f.service.submit("user-1", "role-1", "hotel-1", "occ-vn")).rejects.toMatchObject({ status: 409 });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "UNKNOWN",
+      providerCode: "INTERRUPTED_DELIVERY",
+    });
+    await expect(f.service.submit("user-1", "role-1", "hotel-1", "occ-vn")).rejects.toMatchObject({
+      status: 409,
+    });
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
   });
@@ -1522,7 +1828,10 @@ describe("KBTT edit and submit", () => {
     f.provider.login.mockClear();
     const result = await f.service.submit("user-1", "role-1", "hotel-1", "occ-vn");
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED", providerCode: "200" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "SUBMITTED",
+      providerCode: "200",
+    });
     expect(f.rows.get("hotel-1")?.autoSubmitEnabled).toBe(false);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.provider.login).not.toHaveBeenCalled();
@@ -1531,17 +1840,30 @@ describe("KBTT edit and submit", () => {
   it("starts both guests from one check-in without establishment lease collisions or waiting on the provider reply", async () => {
     const f = fixture();
     f.occupants.set(primaryOccupant.id, primaryOccupant);
-    f.occupants.set("second-guest", { ...primaryOccupant, id: "second-guest", identityNumber: "001090012346" });
+    f.occupants.set("second-guest", {
+      ...primaryOccupant,
+      id: "second-guest",
+      identityNumber: "001090012346",
+    });
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
     let completeFirst!: (value: any) => void;
-    f.provider.submitDeclaration.mockImplementationOnce(() => new Promise((resolve) => { completeFirst = resolve; }));
+    f.provider.submitDeclaration.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          completeFirst = resolve;
+        }),
+    );
     let establishmentBusy = false;
     const sendInitial = jest.fn(async (_hotelId, kind, payload, token) => {
-      if (establishmentBusy) return { outcome: "BUSINESS_REJECTION", code: "DELIVERY_BUSY", message: "Busy" };
+      if (establishmentBusy)
+        return { outcome: "BUSINESS_REJECTION", code: "DELIVERY_BUSY", message: "Busy" };
       establishmentBusy = true;
-      try { return await f.provider.submitDeclaration(kind, payload, token); }
-      finally { establishmentBusy = false; }
+      try {
+        return await f.provider.submitDeclaration(kind, payload, token);
+      } finally {
+        establishmentBusy = false;
+      }
     });
     (f.service as any).staySync = { enabled: () => true, sendInitial };
     await f.service.triggerCheckInBcaPush("hotel-1", primaryOccupant.stayId);
@@ -1559,16 +1881,25 @@ describe("KBTT edit and submit", () => {
   it("isolates one guest preparation failure while starting the next guest from the same check-in", async () => {
     const f = fixture();
     f.occupants.set(primaryOccupant.id, primaryOccupant);
-    f.occupants.set("second-guest", { ...primaryOccupant, id: "second-guest", identityNumber: "001090012346" });
+    f.occupants.set("second-guest", {
+      ...primaryOccupant,
+      id: "second-guest",
+      identityNumber: "001090012346",
+    });
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
-    f.repository.findActiveSubmittedOccupantByIdentity.mockRejectedValueOnce(new Error("First guest preparation conflict"));
+    f.repository.findActiveSubmittedOccupantByIdentity.mockRejectedValueOnce(
+      new Error("First guest preparation conflict"),
+    );
     await f.service.triggerCheckInBcaPush("hotel-1", primaryOccupant.stayId);
     await finishInitialDeliveries(f);
-    expect(await f.repository.findLatestDeclaration("hotel-1", primaryOccupant.id))
-      .toMatchObject({ status: "FAILED", providerCode: "LOCAL_PREPARATION" });
-    expect(await f.repository.findLatestDeclaration("hotel-1", "second-guest"))
-      .toMatchObject({ status: "SUBMITTED" });
+    expect(await f.repository.findLatestDeclaration("hotel-1", primaryOccupant.id)).toMatchObject({
+      status: "FAILED",
+      providerCode: "LOCAL_PREPARATION",
+    });
+    expect(await f.repository.findLatestDeclaration("hotel-1", "second-guest")).toMatchObject({
+      status: "SUBMITTED",
+    });
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
   });
 
@@ -1578,17 +1909,29 @@ describe("KBTT edit and submit", () => {
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
     const draft = await f.service.saveDraft("user-1", "role-1", "hotel-1", primaryOccupant.id, {
-      citizenshipKind: "VIETNAMESE", data: { loaiGiayTo: 1, lyDoCuTru: 1, soGiayTo: primaryOccupant.identityNumber },
+      citizenshipKind: "VIETNAMESE",
+      data: { loaiGiayTo: 1, lyDoCuTru: 1, soGiayTo: primaryOccupant.identityNumber },
     });
-    await f.repository.updateDeclaration({ id: draft.id, hotelId: "hotel-1", expectedVersion: draft.version,
-      data: { status: "READY", providerCode: "LOCAL_QUEUED", providerMessage: "Đang chờ gửi BCA." } });
+    await f.repository.updateDeclaration({
+      id: draft.id,
+      hotelId: "hotel-1",
+      expectedVersion: draft.version,
+      data: { status: "READY", providerCode: "LOCAL_QUEUED", providerMessage: "Đang chờ gửi BCA." },
+    });
     await f.service.triggerCheckInBcaPush("hotel-1", primaryOccupant.stayId);
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.declarations.get(draft.id)).toMatchObject({ status: "READY", providerCode: "LOCAL_QUEUED" });
-    const list = await f.service.listDeclarations("user-1", "role-1", "hotel-1", { status: "LOCAL_ERROR" });
+    expect(f.declarations.get(draft.id)).toMatchObject({
+      status: "READY",
+      providerCode: "LOCAL_QUEUED",
+    });
+    const list = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      status: "LOCAL_ERROR",
+    });
     expect(list.items).toHaveLength(1);
-    expect(list.items[0].declaration?.providerMessage).toBe("Hồ sơ chưa được gửi BCA. Kiểm tra dữ liệu trước khi gửi.");
+    expect(list.items[0].declaration?.providerMessage).toBe(
+      "Hồ sơ chưa được gửi BCA. Kiểm tra dữ liệu trước khi gửi.",
+    );
     const explicit = await f.service.submit("user-1", "role-1", "hotel-1", primaryOccupant.id);
     expect(explicit.status).toBe("UNKNOWN");
     await finishInitialDeliveries(f);
@@ -1603,14 +1946,21 @@ describe("KBTT edit and submit", () => {
     const update = f.repository.updateDeclaration.getMockImplementation()!;
     let failedOnce = false;
     f.repository.updateDeclaration.mockImplementation(async (params) => {
-      if (params.data.status === "SUBMITTED" && !failedOnce) { failedOnce = true; throw new Error("Persistence failed"); }
+      if (params.data.status === "SUBMITTED" && !failedOnce) {
+        failedOnce = true;
+        throw new Error("Persistence failed");
+      }
       return update(params);
     });
     const result = await f.service.submit("user-1", "role-1", "hotel-1", primaryOccupant.id);
     await finishInitialDeliveries(f);
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "UNKNOWN", providerCode: "INTERRUPTED_DELIVERY" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "UNKNOWN",
+      providerCode: "INTERRUPTED_DELIVERY",
+    });
     expect(f.declarations.get(result.id).submittedPayloadJson).toEqual([
-      expect.objectContaining({ soGiayTo: primaryOccupant.identityNumber })]);
+      expect.objectContaining({ soGiayTo: primaryOccupant.identityNumber }),
+    ]);
     await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
   });
@@ -1621,7 +1971,12 @@ describe("KBTT edit and submit", () => {
     await f.service.connect("user-1", "role-1", "hotel-1", credentials);
     enableAutomaticDelivery(f);
     let complete!: (value: any) => void;
-    f.provider.submitDeclaration.mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    f.provider.submitDeclaration.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
     const result = await f.service.submit("user-1", "role-1", "hotel-1", primaryOccupant.id);
     await new Promise((resolve) => setImmediate(resolve));
     const active = f.declarations.get(result.id);
@@ -1629,7 +1984,11 @@ describe("KBTT edit and submit", () => {
     f.declarations.set("abandoned", { ...active, id: "abandoned", occupantId: "abandoned-guest" });
     f.rows.get("hotel-1")!.autoSubmitEnabled = false;
     expect(f.declarations.get(result.id).status).toBe("UNKNOWN");
-    expect(f.declarations.get("abandoned")).toMatchObject({ status: "UNKNOWN", version: active.version, providerCode: null });
+    expect(f.declarations.get("abandoned")).toMatchObject({
+      status: "UNKNOWN",
+      version: active.version,
+      providerCode: null,
+    });
     complete({ outcome: "SUCCESS", code: "200", message: "Thành công" });
     await finishInitialDeliveries(f);
     expect(f.declarations.get(result.id).status).toBe("SUBMITTED");
@@ -1638,18 +1997,34 @@ describe("KBTT edit and submit", () => {
 
   it("distinguishes unsent local delivery issues from a provider rejection in passive monitoring", async () => {
     const f = fixture();
-    const codes = ["DELIVERY_PAUSED", "KBTT_NOT_CONFIGURED", "KBTT_AUTH_FAILED", "KBTT_PROVIDER_UNAVAILABLE", "LOCAL_QUEUED"];
-    f.repository.getDeliverySnapshot.mockResolvedValueOnce({ pendingCount: 0, reviewCount: codes.length + 1, lastSucceededAt: null,
+    const codes = [
+      "DELIVERY_PAUSED",
+      "KBTT_NOT_CONFIGURED",
+      "KBTT_AUTH_FAILED",
+      "KBTT_PROVIDER_UNAVAILABLE",
+      "LOCAL_QUEUED",
+    ];
+    f.repository.getDeliverySnapshot.mockResolvedValueOnce({
+      pendingCount: 0,
+      reviewCount: codes.length + 1,
+      lastSucceededAt: null,
       recentIssues: [...codes, "400"].map((providerCode) => ({
-        id: providerCode, kind: "INITIAL", status: "FAILED", providerCode,
-        roomNumber: "101", fullName: "Nguyen Van A", updatedAt: new Date().toISOString(),
+        id: providerCode,
+        kind: "INITIAL",
+        status: "FAILED",
+        providerCode,
+        roomNumber: "101",
+        fullName: "Nguyen Van A",
+        updatedAt: new Date().toISOString(),
       })),
     });
     const list = await f.service.listDeclarations("user-1", "role-1", "hotel-1");
     for (const issue of list.delivery.recentIssues.filter((issue) => issue.id !== "400")) {
       expect(issue.message).not.toContain("BCA chưa chấp nhận");
     }
-    expect(list.delivery.recentIssues.find((issue) => issue.id === "400")?.message).toContain("BCA chưa chấp nhận");
+    expect(list.delivery.recentIssues.find((issue) => issue.id === "400")?.message).toContain(
+      "BCA chưa chấp nhận",
+    );
     expect(f.provider.login).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
@@ -1665,7 +2040,10 @@ describe("KBTT edit and submit", () => {
       const result = await f.service.testAutoSubmit("user-1", "role-1", "hotel-1", false);
       expect(result).toMatchObject({ status: "RUNNING", dryRun: false });
       expect(f.repository.createScheduledAutoSubmitRun).toHaveBeenCalledWith(
-        "hotel-1", expect.any(Date), false, "MANUAL_DELAYED",
+        "hotel-1",
+        expect.any(Date),
+        false,
+        "MANUAL_DELAYED",
       );
       expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
       expect(f.provider.login).not.toHaveBeenCalled();
@@ -1682,7 +2060,9 @@ describe("KBTT edit and submit", () => {
     f.provider.login.mockClear();
     f.provider.refresh.mockClear();
     (f.access as any).resolveRoomScope = jest.fn(async () => ({
-      hotel: {}, mode: "ROOM_EXCLUSIVE", allowedRoomId: "room-1",
+      hotel: {},
+      mode: "ROOM_EXCLUSIVE",
+      allowedRoomId: "room-1",
     }));
     const successDate = new Date("2026-11-05T02:00:00.000Z");
     const reviewDate = new Date("2026-11-05T03:00:00.000Z");
@@ -1691,8 +2071,13 @@ describe("KBTT edit and submit", () => {
       reviewCount: 25,
       lastSucceededAt: successDate,
       recentIssues: Array.from({ length: 20 }, (_, index) => ({
-        id: "op-review-" + index, kind: "EXTEND", status: "UNKNOWN", providerCode: "HTTP_504",
-        roomNumber: "101", fullName: "Le Thi C", updatedAt: reviewDate.toISOString(),
+        id: "op-review-" + index,
+        kind: "EXTEND",
+        status: "UNKNOWN",
+        providerCode: "HTTP_504",
+        roomNumber: "101",
+        fullName: "Le Thi C",
+        updatedAt: reviewDate.toISOString(),
         providerMessage: "Giấy tờ 001090012345; bearer fixture-secret-token",
       })),
     });
@@ -1703,14 +2088,20 @@ describe("KBTT edit and submit", () => {
     expect(result.items).toEqual([]);
     expect(f.repository.getDeliverySnapshot).toHaveBeenCalledWith("hotel-1", "room-1");
     expect(result.delivery).toMatchObject({
-      mode: "BACKGROUND", state: "RUNNING", pendingCount: 1, reviewCount: 25,
+      mode: "BACKGROUND",
+      state: "RUNNING",
+      pendingCount: 1,
+      reviewCount: 25,
       lastSucceededAt: successDate.toISOString(),
     });
     expect(result.delivery.recentIssues).toHaveLength(20);
     expect(JSON.stringify(result.delivery)).not.toContain("001090012345");
     expect(JSON.stringify(result.delivery)).not.toContain("fixture-secret-token");
-    expect(result.delivery.recentIssues.every((issue) => issue.kind === "EXTEND" && issue.status === "UNKNOWN"))
-      .toBe(true);
+    expect(
+      result.delivery.recentIssues.every(
+        (issue) => issue.kind === "EXTEND" && issue.status === "UNKNOWN",
+      ),
+    ).toBe(true);
     expect(f.provider.login).not.toHaveBeenCalled();
     expect(f.provider.refresh).not.toHaveBeenCalled();
     expect(f.provider.fetchCatalog).not.toHaveBeenCalled();
@@ -1722,28 +2113,53 @@ describe("KBTT declaration list filters", () => {
   it("finds projected draft fields beyond the old page before paginating and preserves scoped totals", async () => {
     const f = fixture();
     for (let index = 0; index < 12; index += 1) {
-      f.occupants.set("search-" + index, { ...primaryOccupant, id: "search-" + index,
-        roomId: index === 11 ? "other-room" : "room-1", fullName: "Guest " + index });
+      f.occupants.set("search-" + index, {
+        ...primaryOccupant,
+        id: "search-" + index,
+        roomId: index === 11 ? "other-room" : "room-1",
+        fullName: "Guest " + index,
+      });
     }
     const now = new Date();
-    for (const index of [10, 11]) f.declarations.set("draft-" + index, {
-      id: "draft-" + index, hotelId: "hotel-1", occupantId: "search-" + index, revision: 1,
-      declarationKind: "VIETNAMESE", status: "FAILED", providerCode: "LOCAL_VALIDATION",
-      providerMessage: "Cần sửa ngày sinh", submittedAt: null, createdAt: now, updatedAt: now,
-      draftPayloadJson: { hoTen: "Tên đã sửa", soGiayTo: "001090999999" },
-    });
+    for (const index of [10, 11])
+      f.declarations.set("draft-" + index, {
+        id: "draft-" + index,
+        hotelId: "hotel-1",
+        occupantId: "search-" + index,
+        revision: 1,
+        declarationKind: "VIETNAMESE",
+        status: "FAILED",
+        providerCode: "LOCAL_VALIDATION",
+        providerMessage: "Cần sửa ngày sinh",
+        submittedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        draftPayloadJson: { hoTen: "Tên đã sửa", soGiayTo: "001090999999" },
+      });
     (f.access as any).resolveRoomScope = jest.fn(async () => ({
-      hotel: {}, mode: "ROOM_EXCLUSIVE", allowedRoomId: "room-1",
+      hotel: {},
+      mode: "ROOM_EXCLUSIVE",
+      allowedRoomId: "room-1",
     }));
-    const query = { page: 1, limit: 1, q: "  TÊN ĐÃ SỬA  ", status: "LOCAL_ERROR" as const,
-      nationality: "VNM" as const, checkInDate: "2026-09-14" };
+    const query = {
+      page: 1,
+      limit: 1,
+      q: "  TÊN ĐÃ SỬA  ",
+      status: "LOCAL_ERROR" as const,
+      nationality: "VNM" as const,
+      checkInDate: "2026-09-14",
+    };
     const result = await f.service.listDeclarations("user-1", "role-1", "hotel-1", query);
     expect(result.items.map((row) => row.occupantId)).toEqual(["search-10"]);
     expect(result.total).toBe(1);
     expect(result.totalPages).toBe(1);
-    const byDocument = await f.service.listDeclarations("user-1", "role-1", "hotel-1", { q: "001090999999" });
+    const byDocument = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      q: "001090999999",
+    });
     expect(byDocument.items.map((row) => row.occupantId)).toEqual(["search-10"]);
-    const rejected = await f.service.listDeclarations("user-1", "role-1", "hotel-1", { status: "REJECTED" });
+    const rejected = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      status: "REJECTED",
+    });
     expect(rejected.total).toBe(0);
     expect(rejected.items).toEqual([]);
     expect(f.provider.login).not.toHaveBeenCalled();
@@ -1753,19 +2169,44 @@ describe("KBTT declaration list filters", () => {
   it("keeps local dispatch denials out of the provider-rejected filter", async () => {
     const f = fixture();
     const now = new Date();
-    const localCodes = ["LOCAL_VALIDATION", "LOCAL_STATE_CHANGED", "CONNECTION_SCOPE_CHANGED", "DELIVERY_BUSY",
-      "RECONCILIATION_REQUIRED", "LOCAL_PREPARATION", "LOCAL_STAY_ENDED", "DELIVERY_PAUSED"];
+    const localCodes = [
+      "LOCAL_VALIDATION",
+      "LOCAL_STATE_CHANGED",
+      "CONNECTION_SCOPE_CHANGED",
+      "DELIVERY_BUSY",
+      "RECONCILIATION_REQUIRED",
+      "LOCAL_PREPARATION",
+      "LOCAL_STAY_ENDED",
+      "DELIVERY_PAUSED",
+    ];
     for (const providerCode of [...localCodes, "400"]) {
       const id = "failure-" + providerCode;
       f.occupants.set(id, { ...primaryOccupant, id });
-      f.declarations.set(id, { id, occupantId: id, hotelId: "hotel-1", status: "FAILED", providerCode,
-        revision: 1, declarationKind: "VIETNAMESE", providerMessage: "Cần kiểm tra",
-        submittedAt: null, createdAt: now, updatedAt: now, draftPayloadJson: {} });
+      f.declarations.set(id, {
+        id,
+        occupantId: id,
+        hotelId: "hotel-1",
+        status: "FAILED",
+        providerCode,
+        revision: 1,
+        declarationKind: "VIETNAMESE",
+        providerMessage: "Cần kiểm tra",
+        submittedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        draftPayloadJson: {},
+      });
     }
-    const local = await f.service.listDeclarations("user-1", "role-1", "hotel-1", { status: "LOCAL_ERROR" });
+    const local = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      status: "LOCAL_ERROR",
+    });
     expect(local.total).toBe(localCodes.length);
-    expect(local.items.map((row) => row.declaration?.providerCode).sort()).toEqual([...localCodes].sort());
-    const rejected = await f.service.listDeclarations("user-1", "role-1", "hotel-1", { status: "REJECTED" });
+    expect(local.items.map((row) => row.declaration?.providerCode).sort()).toEqual(
+      [...localCodes].sort(),
+    );
+    const rejected = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      status: "REJECTED",
+    });
     expect(rejected.total).toBe(1);
     expect(rejected.items[0].declaration?.providerCode).toBe("400");
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
@@ -1773,14 +2214,27 @@ describe("KBTT declaration list filters", () => {
 
   it("filters check-in by Vietnam calendar date across UTC midnight", async () => {
     const f = fixture();
-    f.occupants.set("foreign", { ...primaryOccupant, id: "foreign", citizenshipKind: "FOREIGN",
-      nationality: "FRA", identityNumber: "A123456", checkedInAt: new Date("2026-09-13T18:30:00Z") });
-    const result = await f.service.listDeclarations("user-1", "role-1", "hotel-1",
-      { nationality: "FOREIGN", checkInDate: "2026-09-14" });
+    f.occupants.set("foreign", {
+      ...primaryOccupant,
+      id: "foreign",
+      citizenshipKind: "FOREIGN",
+      nationality: "FRA",
+      identityNumber: "A123456",
+      checkedInAt: new Date("2026-09-13T18:30:00Z"),
+    });
+    const result = await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+      nationality: "FOREIGN",
+      checkInDate: "2026-09-14",
+    });
     expect(result.items.map((row) => row.occupantId)).toEqual(["foreign"]);
     expect(result.total).toBe(1);
-    expect((await f.service.listDeclarations("user-1", "role-1", "hotel-1",
-      { checkInDate: "2026-09-13" })).total).toBe(0);
+    expect(
+      (
+        await f.service.listDeclarations("user-1", "role-1", "hotel-1", {
+          checkInDate: "2026-09-13",
+        })
+      ).total,
+    ).toBe(0);
   });
 
   it("rejects malformed list filters at the query boundary", () => {
@@ -2551,12 +3005,11 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
         },
       });
 
-      f.provider.submitDeclaration
-        .mockResolvedValueOnce({
-          outcome: "AMBIGUOUS",
-          code: "HTTP_504",
-          message: "Gateway Timeout",
-        });
+      f.provider.submitDeclaration.mockResolvedValueOnce({
+        outcome: "AMBIGUOUS",
+        code: "HTTP_504",
+        message: "Gateway Timeout",
+      });
 
       enableAutomaticDelivery(f);
 
@@ -2602,8 +3055,7 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
       f.provider.submitDeclaration.mockResolvedValueOnce({
         outcome: "BUSINESS_REJECTION",
         code: "400",
-        message:
-          "Bản khai báo 1: Số giấy tờ '001090012345' đang tạm trú tại CSLT đến 2026-09-15.",
+        message: "Bản khai báo 1: Số giấy tờ '001090012345' đang tạm trú tại CSLT đến 2026-09-15.",
       });
 
       enableAutomaticDelivery(f);
@@ -2646,8 +3098,9 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
       enableAutomaticDelivery(f);
 
       await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
-      await expect(f.service.submit("owner", "owner-role", "hotel-1", "occ-vn"))
-        .rejects.toMatchObject({ status: 409 });
+      await expect(
+        f.service.submit("owner", "owner-role", "hotel-1", "occ-vn"),
+      ).rejects.toMatchObject({ status: 409 });
       expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
       expect(f.declarations.get("decl-1")?.status).toBe("UNKNOWN");
       expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
@@ -2734,8 +3187,9 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
         loaiGiayTo: 1,
         soGiayTo: "001090012345",
       };
+      const runAt = new Date("2026-09-14T14:00:00.000Z");
       const fp2 = createHash("sha256")
-        .update(JSON.stringify([draft2]))
+        .update(JSON.stringify([normalizeKbttOutboundPayloadDates("VIETNAMESE", draft2, runAt)]))
         .digest("hex");
       f.declarations.set("decl-2", {
         id: "decl-2",
@@ -2750,7 +3204,7 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
 
       enableAutomaticDelivery(f);
 
-      await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
+      await f.service.executeAutoSubmitForHotel("hotel-1", runAt, false);
       expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
       expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
         "run-auto-1",
@@ -2928,8 +3382,13 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
           ],
           nextCursor: null,
         });
-      (f.occupantsReadService as any).getActiveStayOccupantsPaged = (hotelId: string, options: any) =>
-        options?.kbttFilter === "UNKNOWN_ONLY" ? Promise.resolve({ items: [], nextCursor: null }) : pagedMock(hotelId, options);
+      (f.occupantsReadService as any).getActiveStayOccupantsPaged = (
+        hotelId: string,
+        options: any,
+      ) =>
+        options?.kbttFilter === "UNKNOWN_ONLY"
+          ? Promise.resolve({ items: [], nextCursor: null })
+          : pagedMock(hotelId, options);
 
       let renewCount = 0;
       (f.repository as any).renewAutoSubmitRunLease = jest.fn(async () => {
@@ -3009,7 +3468,12 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
       const guests = [
         { ...primaryOccupant, id: "occ-1", fullName: "Guest One", identityNumber: "001090000001" },
         { ...primaryOccupant, id: "occ-2", fullName: "Guest Two", identityNumber: "001090000002" },
-        { ...primaryOccupant, id: "occ-3", fullName: "Guest Three", identityNumber: "001090000003" },
+        {
+          ...primaryOccupant,
+          id: "occ-3",
+          fullName: "Guest Three",
+          identityNumber: "001090000003",
+        },
       ];
       for (const guest of guests) f.occupants.set(guest.id, guest);
       await f.service.connect("owner", "owner-role", "hotel-1", credentials);
@@ -3028,7 +3492,11 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
           return { outcome: "SUCCESS", code: "200", message: "Thành công" };
         }
         if (item.hoTen === "Guest Two") {
-          return { outcome: "BUSINESS_REJECTION", code: "400", message: "Sai định dạng số giấy tờ" };
+          return {
+            outcome: "BUSINESS_REJECTION",
+            code: "400",
+            message: "Sai định dạng số giấy tờ",
+          };
         }
         return { outcome: "AMBIGUOUS", code: "HTTP_504", message: "Gateway Timeout" };
       });
@@ -3120,7 +3588,11 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
 
       enableAutomaticDelivery(f);
 
-      await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), true);
+      await f.service.executeAutoSubmitForHotel(
+        "hotel-1",
+        new Date("2026-09-14T14:00:00.000Z"),
+        true,
+      );
 
       expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
         "run-auto-1",
@@ -3142,7 +3614,7 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
           ...primaryOccupant,
           id,
           fullName: "Nguyen Van " + String.fromCharCode(65 + (i % 26)),
-          identityNumber: `001091${String(i).padStart(6, "0")}`,
+          identityNumber: `001090${String(i).padStart(6, "0")}`,
         });
         if (i <= 80) {
           f.declarations.set(`decl-p1-${i}`, {
@@ -3163,13 +3635,17 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
           ...primaryOccupant,
           id,
           fullName: "Tran Van " + String.fromCharCode(65 + (i % 26)),
-          identityNumber: `001092${String(i).padStart(6, "0")}`,
+          identityNumber: `001090${String(200 + i).padStart(6, "0")}`,
         });
       }
 
       enableAutomaticDelivery(f);
 
-      await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), true);
+      await f.service.executeAutoSubmitForHotel(
+        "hotel-1",
+        new Date("2026-09-14T14:00:00.000Z"),
+        true,
+      );
 
       expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
         "run-auto-1",
@@ -3252,7 +3728,7 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
           ...primaryOccupant,
           id,
           fullName: "Le Van " + String.fromCharCode(65 + (i % 26)),
-          identityNumber: `001094${String(i).padStart(6, "0")}`,
+          identityNumber: `001090${String(400 + i).padStart(6, "0")}`,
         });
       }
 
@@ -3268,7 +3744,11 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
 
       expect(f.rows.get("hotel-1")?.autoSubmitEnabled).toBe(false);
 
-      await f.service.executeAutoSubmitForHotel("hotel-1", new Date(), false);
+      await f.service.executeAutoSubmitForHotel(
+        "hotel-1",
+        new Date("2026-09-14T14:00:00.000Z"),
+        false,
+      );
 
       expect(f.repository.finalizeAutoSubmitRun).toHaveBeenCalledWith(
         "run-manual-5s",
@@ -3283,33 +3763,68 @@ describe("KBTT Reliability Slice (2026-09-16)", () => {
   });
 });
 
-
 describe("BCA connection safe accommodation profile", () => {
   function reader() {
     const client = new KbttProviderReadClient();
-    const get = jest.spyOn(client, "getAccommodation").mockResolvedValue({ httpStatus: 200, envelope: { code: "200" }, data: {
-      id: 1000227, tenCSLT: "Cơ sở mẫu", diaChi: "Địa chỉ mẫu", nguoiDD: "Người đại diện mẫu", sdt: "0000000000",
-      email: "fixture@example.invalid", tenDvql: "Đơn vị quản lý mẫu", password: "must-not-leak", secretExtension: "must-not-leak",
-    } });
+    const get = jest.spyOn(client, "getAccommodation").mockResolvedValue({
+      httpStatus: 200,
+      envelope: { code: "200" },
+      data: {
+        id: 1000227,
+        tenCSLT: "Cơ sở mẫu",
+        diaChi: "Địa chỉ mẫu",
+        nguoiDD: "Người đại diện mẫu",
+        sdt: "0000000000",
+        email: "fixture@example.invalid",
+        tenDvql: "Đơn vị quản lý mẫu",
+        password: "must-not-leak",
+        secretExtension: "must-not-leak",
+      },
+    });
     return { client, get };
   }
   it("loads the whitelisted profile after login and reads it locally without provider calls", async () => {
-    const r = reader(); const f = fixture(r.client);
+    const r = reader();
+    const f = fixture(r.client);
     const connected = await f.service.connect("owner", "owner-role", "hotel-1", credentials);
-    expect(connected.providerProfile).toMatchObject({ state: "READY", accommodation: { name: "Cơ sở mẫu", address: "Địa chỉ mẫu", representative: "Người đại diện mẫu", phone: "0000000000", email: "fixture@example.invalid", managingUnit: "Đơn vị quản lý mẫu" }, error: null });
+    expect(connected.providerProfile).toMatchObject({
+      state: "READY",
+      accommodation: {
+        name: "Cơ sở mẫu",
+        address: "Địa chỉ mẫu",
+        representative: "Người đại diện mẫu",
+        phone: "0000000000",
+        email: "fixture@example.invalid",
+        managingUnit: "Đơn vị quản lý mẫu",
+      },
+      error: null,
+    });
     expect(connected.providerProfile.fetchedAt).toEqual(expect.any(String));
     expect(JSON.stringify(connected)).not.toContain("must-not-leak");
     expect(r.get).toHaveBeenCalledTimes(1);
-    r.get.mockClear(); f.provider.login.mockClear();
-    expect((await f.service.get("owner", "owner-role", "hotel-1")).providerProfile).toEqual(connected.providerProfile);
-    expect(r.get).not.toHaveBeenCalled(); expect(f.provider.login).not.toHaveBeenCalled();
+    r.get.mockClear();
+    f.provider.login.mockClear();
+    expect((await f.service.get("owner", "owner-role", "hotel-1")).providerProfile).toEqual(
+      connected.providerProfile,
+    );
+    expect(r.get).not.toHaveBeenCalled();
+    expect(f.provider.login).not.toHaveBeenCalled();
     f.rows.get("hotel-1")!.ciphertext = "changed-connection";
-    expect((await f.service.get("owner", "owner-role", "hotel-1")).providerProfile.state).toBe("NOT_LOADED");
+    expect((await f.service.get("owner", "owner-role", "hotel-1")).providerProfile.state).toBe(
+      "NOT_LOADED",
+    );
   });
   it("keeps successful login distinct from failed profile GET and preserves a safe provider error", async () => {
-    const r = reader(); const f = fixture(r.client); const auth = session();
+    const r = reader();
+    const f = fixture(r.client);
+    const auth = session();
     f.provider.login.mockResolvedValueOnce(auth);
-    r.get.mockRejectedValueOnce(new KbttProviderReadError("PROVIDER", "rejected", { providerCode: "E_PROFILE", providerMessage: "Thiếu quyền đọc cơ sở " + auth.AccessToken }));
+    r.get.mockRejectedValueOnce(
+      new KbttProviderReadError("PROVIDER", "rejected", {
+        providerCode: "E_PROFILE",
+        providerMessage: "Thiếu quyền đọc cơ sở " + auth.AccessToken,
+      }),
+    );
     const result = await f.service.connect("owner", "owner-role", "hotel-1", credentials);
     expect(result.status).toBe("DISCONNECTED");
     expect(result.providerProfile).toMatchObject({ state: "NOT_LOADED", accommodation: null });
@@ -3318,8 +3833,13 @@ describe("BCA connection safe accommodation profile", () => {
     f.service.onModuleDestroy();
   });
   it("rejects profile from another accommodation without exposing its data", async () => {
-    const r = reader(); const f = fixture(r.client);
-    r.get.mockResolvedValueOnce({ httpStatus: 200, envelope: { code: "200" }, data: { id: 999999, tenCSLT: "Wrong hotel" } });
+    const r = reader();
+    const f = fixture(r.client);
+    r.get.mockResolvedValueOnce({
+      httpStatus: 200,
+      envelope: { code: "200" },
+      data: { id: 999999, tenCSLT: "Wrong hotel" },
+    });
     const result = await f.service.connect("owner", "owner-role", "hotel-1", credentials);
     expect(result.status).toBe("DISCONNECTED");
     expect(result.providerProfile).toMatchObject({ state: "NOT_LOADED", accommodation: null });
@@ -3327,59 +3847,88 @@ describe("BCA connection safe accommodation profile", () => {
     f.service.onModuleDestroy();
   });
   it("does not read profile when authentication or hotel access fails", async () => {
-    const r = reader(); const f = fixture(r.client);
+    const r = reader();
+    const f = fixture(r.client);
     f.provider.login.mockRejectedValueOnce(kbttAuthFailed());
-    await expect(f.service.connect("owner", "owner-role", "hotel-1", credentials)).rejects.toThrow();
+    await expect(
+      f.service.connect("owner", "owner-role", "hotel-1", credentials),
+    ).rejects.toThrow();
     f.access.assertHotelAccess.mockRejectedValueOnce(new ForbiddenException("Denied"));
-    await expect(f.service.connect("owner", "owner-role", "hotel-2", credentials)).rejects.toThrow();
+    await expect(
+      f.service.connect("owner", "owner-role", "hotel-2", credentials),
+    ).rejects.toThrow();
     expect(r.get).not.toHaveBeenCalled();
   });
   it("preserves loaded facility information while an explicit check refreshes in the background", async () => {
-    const r = reader(); const f = fixture(r.client);
+    const r = reader();
+    const f = fixture(r.client);
     const connected = await f.service.connect("owner", "owner-role", "hotel-1", credentials);
     let resolveRead!: (value: any) => void;
-    r.get.mockImplementationOnce(() => new Promise(resolve => { resolveRead = resolve; }));
+    r.get.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
     const checked = await f.service.check("owner", "owner-role", "hotel-1");
     expect(checked.providerProfile).toEqual(connected.providerProfile);
     expect(checked.providerProfile.state).toBe("READY");
-    resolveRead({ httpStatus: 200, envelope: { code: "200" }, data: { id: 1000227, tenCSLT: "Tên cơ sở cập nhật" } });
-    await new Promise(resolve => setImmediate(resolve));
-    expect((await f.service.get("owner", "owner-role", "hotel-1")).providerProfile.accommodation?.name).toBe("Tên cơ sở cập nhật");
+    resolveRead({
+      httpStatus: 200,
+      envelope: { code: "200" },
+      data: { id: 1000227, tenCSLT: "Tên cơ sở cập nhật" },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(
+      (await f.service.get("owner", "owner-role", "hotel-1")).providerProfile.accommodation?.name,
+    ).toBe("Tên cơ sở cập nhật");
     f.service.onModuleDestroy();
   });
 
   it("refreshes safe profile on explicit check and clears it on disconnect", async () => {
-    const r = reader(); const f = fixture(r.client);
+    const r = reader();
+    const f = fixture(r.client);
     await f.service.connect("owner", "owner-role", "hotel-1", credentials);
-    r.get.mockResolvedValueOnce({ httpStatus: 200, envelope: { code: "200" }, data: { id: 1000227, tenCSLT: "Tên cơ sở cập nhật" } });
+    r.get.mockResolvedValueOnce({
+      httpStatus: 200,
+      envelope: { code: "200" },
+      data: { id: 1000227, tenCSLT: "Tên cơ sở cập nhật" },
+    });
     await f.service.check("owner", "owner-role", "hotel-1");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     const checked = await f.service.get("owner", "owner-role", "hotel-1");
     expect(checked.providerProfile.accommodation?.name).toBe("Tên cơ sở cập nhật");
     expect(checked.providerProfile.accommodation?.phone).toBeNull();
     expect(r.get).toHaveBeenCalledTimes(2);
     const disconnected = await f.service.disconnect("owner", "owner-role", "hotel-1");
-    expect(disconnected.providerProfile).toMatchObject({ state: "NOT_LOADED", accommodation: null });
+    expect(disconnected.providerProfile).toMatchObject({
+      state: "NOT_LOADED",
+      accommodation: null,
+    });
   });
 });
-
 
 describe("BCA delayed recovery and server logout", () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
   it("blocks the session immediately, waits 10 seconds between retries and enters temporary disconnect cooldown after two failures", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const connection = f.rows.get("hotel-1")!;
     const old = f.service.getCachedReadSession("hotel-1", connection)!;
     const retry = jest.fn().mockResolvedValue(false);
     await f.service.recoverReadSession("hotel-1", old, retry);
     expect((await f.service.get("user", "role", "hotel-1")).status).toBe("DISCONNECTED");
     expect(f.service.getCachedReadSession("hotel-1", connection)).toBeNull();
-    await jest.advanceTimersByTimeAsync(9_999); expect(retry).not.toHaveBeenCalled();
-    await jest.advanceTimersByTimeAsync(1); expect(retry).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(9_999); expect(retry).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(1); expect(retry).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(retry).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(retry).toHaveBeenCalledTimes(2);
     expect(f.rows.has("hotel-1")).toBe(true);
     expect(f.rows.get("hotel-1")).toMatchObject({
       status: "DISCONNECTED",
@@ -3392,46 +3941,67 @@ describe("BCA delayed recovery and server logout", () => {
   });
 
   it("restores a session after delayed successful read without logging in or replaying declarations", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     const retry = jest.fn().mockResolvedValue(true);
-    await Promise.all([f.service.recoverReadSession("hotel-1", old, retry), f.service.recoverReadSession("hotel-1", old, retry)]);
+    await Promise.all([
+      f.service.recoverReadSession("hotel-1", old, retry),
+      f.service.recoverReadSession("hotel-1", old, retry),
+    ]);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(retry).toHaveBeenCalledTimes(1);
     expect(f.rows.get("hotel-1")?.status).toBe("CONNECTED");
     expect(f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)).toBe(old);
-    expect(f.provider.login).toHaveBeenCalledTimes(1); expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.provider.revoke).not.toHaveBeenCalled(); f.service.onModuleDestroy();
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+    expect(f.provider.revoke).not.toHaveBeenCalled();
+    f.service.onModuleDestroy();
   });
 
   it("cancels delayed retries on manual logout without waiting for remote logout", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     const retry = jest.fn().mockResolvedValue(true);
     await f.service.recoverReadSession("hotel-1", old, retry);
     f.provider.revoke.mockImplementation(() => new Promise(() => {}));
-    await expect(f.service.disconnect("user", "role", "hotel-1")).resolves.toMatchObject({ status: "DISCONNECTED" });
+    await expect(f.service.disconnect("user", "role", "hotel-1")).resolves.toMatchObject({
+      status: "DISCONNECTED",
+    });
     await jest.advanceTimersByTimeAsync(30_000);
-    expect(retry).not.toHaveBeenCalled(); expect((f.service as any).sessions.size).toBe(0);
+    expect(retry).not.toHaveBeenCalled();
+    expect((f.service as any).sessions.size).toBe(0);
     f.service.onModuleDestroy();
   });
 
   it("does not let an old delayed success restore or clear a newer login", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     let finish!: (value: boolean) => void;
-    await f.service.recoverReadSession("hotel-1", old, () => new Promise((resolve) => { finish = resolve; }));
+    await f.service.recoverReadSession(
+      "hotel-1",
+      old,
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
     await jest.advanceTimersByTimeAsync(10_000);
     await f.service.connect("user", "role", "hotel-1", credentials);
     const current = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!);
-    finish(true); await jest.advanceTimersByTimeAsync(30_000);
+    finish(true);
+    await jest.advanceTimersByTimeAsync(30_000);
     expect(f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)).toBe(current);
-    expect(current).not.toBe(old); expect(f.rows.get("hotel-1")?.status).toBe("CONNECTED");
+    expect(current).not.toBe(old);
+    expect(f.rows.get("hotel-1")?.status).toBe("CONNECTED");
     f.service.onModuleDestroy();
   });
 
   it("marks rejected authentication as AUTH_FAILED immediately without revoking or deleting saved connection", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     const retry = jest.fn();
     f.provider.login.mockRejectedValue(kbttAuthFailed());
@@ -3449,21 +4019,27 @@ describe("BCA delayed recovery and server logout", () => {
   });
 
   it("clears tokens and attempts revoke even when persisting logout fails", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     f.repository.remove.mockRejectedValueOnce(new Error("storage unavailable"));
-    await expect(f.service.disconnect("user", "role", "hotel-1")).rejects.toThrow("storage unavailable");
+    await expect(f.service.disconnect("user", "role", "hotel-1")).rejects.toThrow(
+      "storage unavailable",
+    );
     expect((f.service as any).sessions.size).toBe(0);
-    expect(f.provider.revoke).toHaveBeenCalledWith(old.AccessToken, expect.any(AbortSignal)); f.service.onModuleDestroy();
+    expect(f.provider.revoke).toHaveBeenCalledWith(old.AccessToken, expect.any(AbortSignal));
+    f.service.onModuleDestroy();
   });
 
   it("bounds stalled recovery attempts and enters temporary disconnect cooldown after the second retry deadline", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     const retry = jest.fn(() => new Promise<boolean>(() => {}));
     await f.service.recoverReadSession("hotel-1", old, retry);
     await jest.advanceTimersByTimeAsync(39_999);
-    expect(retry).toHaveBeenCalledTimes(2); expect(f.rows.has("hotel-1")).toBe(true);
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(f.rows.has("hotel-1")).toBe(true);
     await jest.advanceTimersByTimeAsync(1);
     expect(f.rows.has("hotel-1")).toBe(true);
     expect(f.rows.get("hotel-1")).toMatchObject({
@@ -3476,23 +4052,32 @@ describe("BCA delayed recovery and server logout", () => {
   });
 
   it("preserves recoverable retry state after the server loses its in-memory recovery job", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     const retry = jest.fn().mockResolvedValue(true);
     await f.service.recoverReadSession("hotel-1", old, retry);
     f.service.onModuleDestroy();
-    expect(await f.service.get("user", "role", "hotel-1")).toMatchObject({ status: "DISCONNECTED", lastErrorCode: "KBTT_RETRY_PENDING" });
+    expect(await f.service.get("user", "role", "hotel-1")).toMatchObject({
+      status: "DISCONNECTED",
+      lastErrorCode: "KBTT_RETRY_PENDING",
+    });
     await jest.advanceTimersByTimeAsync(30_000);
     expect(retry).not.toHaveBeenCalled();
   });
 
   it("does not delete another replica's newer connection when this process only has an old session", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const newer = { ...f.rows.get("hotel-1")!, ciphertext: "different-new-login" };
-    f.rows.set("hotel-1", newer); f.provider.login.mockClear();
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(HttpException);
+    f.rows.set("hotel-1", newer);
+    f.provider.login.mockClear();
+    await expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(HttpException);
     expect(f.rows.get("hotel-1")).toEqual(newer);
-    expect(f.provider.login).not.toHaveBeenCalled(); expect(f.provider.refresh).not.toHaveBeenCalled();
+    expect(f.provider.login).not.toHaveBeenCalled();
+    expect(f.provider.refresh).not.toHaveBeenCalled();
     f.service.onModuleDestroy();
   });
 });
@@ -3500,170 +4085,312 @@ describe("BCA delayed recovery and server logout", () => {
 describe("front-desk BCA read-session preparation", () => {
   it("does not authenticate a connection marked AUTH_FAILED or DISCONNECTED", async () => {
     for (const status of ["AUTH_FAILED", "DISCONNECTED"] as const) {
-      const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+      const f = fixture();
+      await f.service.connect("user", "role", "hotel-1", credentials);
       f.rows.set("hotel-1", { ...f.rows.get("hotel-1")!, status });
-      f.provider.login.mockClear(); f.provider.refresh.mockClear();
-      await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(HttpException);
-      expect(f.provider.login).not.toHaveBeenCalled(); expect(f.provider.refresh).not.toHaveBeenCalled();
+      f.provider.login.mockClear();
+      f.provider.refresh.mockClear();
+      await expect(
+        f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+      ).rejects.toBeInstanceOf(HttpException);
+      expect(f.provider.login).not.toHaveBeenCalled();
+      expect(f.provider.refresh).not.toHaveBeenCalled();
     }
   });
   it("coalesces three login attempts, waits ten seconds and persists cooldown", async () => {
     jest.useFakeTimers();
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
-    f.service.expireRejectedReadSession("hotel-1", old); f.provider.login.mockClear();
+    f.service.expireRejectedReadSession("hotel-1", old);
+    f.provider.login.mockClear();
     f.provider.login.mockRejectedValue(new Error("provider unavailable"));
-    const pending = Promise.allSettled(Array.from({ length: 4 }, () => f.service.ensureReconciliationSession("user", "role", "hotel-1")));
-    await jest.advanceTimersByTimeAsync(0); expect(f.provider.login).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(9_999); expect(f.provider.login).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(1); expect(f.provider.login).toHaveBeenCalledTimes(2);
+    const pending = Promise.allSettled(
+      Array.from({ length: 4 }, () =>
+        f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+      ),
+    );
+    await jest.advanceTimersByTimeAsync(0);
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(f.provider.login).toHaveBeenCalledTimes(2);
     await jest.advanceTimersByTimeAsync(10_000);
-    expect((await pending).every(result => result.status === "rejected")).toBe(true);
+    expect((await pending).every((result) => result.status === "rejected")).toBe(true);
     expect(f.provider.login).toHaveBeenCalledTimes(3);
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(HttpException);
+    await expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(HttpException);
     expect(f.provider.login).toHaveBeenCalledTimes(3);
-    expect(f.rows.get("hotel-1")).toMatchObject({status:"DISCONNECTED",lastErrorCode:"KBTT_TEMP_DISCONNECTED"});
-    expect(f.provider.refresh).not.toHaveBeenCalled(); f.service.onModuleDestroy();
+    expect(f.rows.get("hotel-1")).toMatchObject({
+      status: "DISCONNECTED",
+      lastErrorCode: "KBTT_TEMP_DISCONNECTED",
+    });
+    expect(f.provider.refresh).not.toHaveBeenCalled();
+    f.service.onModuleDestroy();
   });
   it("shares acquisition across check, preparation and lifecycle resolver", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const connection = f.rows.get("hotel-1")!;
-    (f.service as any).sessions.clear(); f.provider.login.mockClear();
+    (f.service as any).sessions.clear();
+    f.provider.login.mockClear();
     let release!: (value: KbttSession) => void;
-    f.provider.login.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
-    const requests = [f.service.check("user","role","hotel-1"), f.service.ensureReconciliationSession("user","role","hotel-1"), (f.service as any).getOrRefreshSession("hotel-1",connection)];
-    await new Promise(resolve => setImmediate(resolve));
+    f.provider.login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const requests = [
+      f.service.check("user", "role", "hotel-1"),
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+      (f.service as any).getOrRefreshSession("hotel-1", connection),
+    ];
+    await new Promise((resolve) => setImmediate(resolve));
     expect(f.provider.login).toHaveBeenCalledTimes(1);
-    release(session()); await Promise.all(requests);
-    expect(f.provider.login).toHaveBeenCalledTimes(1); expect(f.provider.refresh).not.toHaveBeenCalled();
+    release(session());
+    await Promise.all(requests);
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    expect(f.provider.refresh).not.toHaveBeenCalled();
     f.service.onModuleDestroy();
   });
   it("persists exhausted token cooldown across cache loss and permits recovery only after sixty seconds", async () => {
-    jest.useFakeTimers(); const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
-    (f.service as any).sessions.clear(); f.provider.login.mockClear();
+    jest.useFakeTimers();
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    (f.service as any).sessions.clear();
+    f.provider.login.mockClear();
     f.provider.login.mockRejectedValue(new Error("429 unavailable"));
-    const failure = expect((f.service as any).getOrRefreshSession("hotel-1", f.rows.get("hotel-1"))).rejects.toBeInstanceOf(HttpException);
-    await jest.advanceTimersByTimeAsync(20_000); await failure;
+    const failure = expect(
+      (f.service as any).getOrRefreshSession("hotel-1", f.rows.get("hotel-1")),
+    ).rejects.toBeInstanceOf(HttpException);
+    await jest.advanceTimersByTimeAsync(20_000);
+    await failure;
     expect(f.provider.login).toHaveBeenCalledTimes(3);
     f.service.onModuleDestroy();
-    const restarted = new KbttService(f.access as never,f.repository as never,f.cipher,f.provider as never);
+    const restarted = new KbttService(
+      f.access as never,
+      f.repository as never,
+      f.cipher,
+      f.provider as never,
+    );
     const current = f.rows.get("hotel-1")!;
-    await expect((restarted as any).getOrRefreshSession("hotel-1",current)).rejects.toBeInstanceOf(HttpException);
+    await expect((restarted as any).getOrRefreshSession("hotel-1", current)).rejects.toBeInstanceOf(
+      HttpException,
+    );
     await jest.advanceTimersByTimeAsync(59_999);
-    await expect((restarted as any).getOrRefreshSession("hotel-1",current)).rejects.toBeInstanceOf(HttpException);
+    await expect((restarted as any).getOrRefreshSession("hotel-1", current)).rejects.toBeInstanceOf(
+      HttpException,
+    );
     expect(f.provider.login).toHaveBeenCalledTimes(3);
-    f.provider.login.mockResolvedValue(session()); await jest.advanceTimersByTimeAsync(1);
-    await expect((restarted as any).getOrRefreshSession("hotel-1",current)).resolves.toBeDefined();
-    expect(f.provider.login).toHaveBeenCalledTimes(4); restarted.onModuleDestroy();
+    f.provider.login.mockResolvedValue(session());
+    await jest.advanceTimersByTimeAsync(1);
+    await expect((restarted as any).getOrRefreshSession("hotel-1", current)).resolves.toBeDefined();
+    expect(f.provider.login).toHaveBeenCalledTimes(4);
+    restarted.onModuleDestroy();
   });
   it("aborts logout during token retry delay and never restores an explicitly removed connection", async () => {
-    jest.useFakeTimers(); const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
+    jest.useFakeTimers();
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const connection = f.rows.get("hotel-1")!;
-    (f.service as any).sessions.clear(); f.provider.login.mockClear(); f.provider.login.mockRejectedValue(new Error("offline"));
-    const pending = expect((f.service as any).getOrRefreshSession("hotel-1",connection)).rejects.toBeDefined();
-    await jest.advanceTimersByTimeAsync(0); expect(f.provider.login).toHaveBeenCalledTimes(1);
-    await f.service.disconnect("user","role","hotel-1"); await pending;
+    (f.service as any).sessions.clear();
+    f.provider.login.mockClear();
+    f.provider.login.mockRejectedValue(new Error("offline"));
+    const pending = expect(
+      (f.service as any).getOrRefreshSession("hotel-1", connection),
+    ).rejects.toBeDefined();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    await f.service.disconnect("user", "role", "hotel-1");
+    await pending;
     await jest.advanceTimersByTimeAsync(60_000);
-    expect(f.provider.login).toHaveBeenCalledTimes(1); expect(f.rows.has("hotel-1")).toBe(false);
-    await expect((f.service as any).getOrRefreshSession("hotel-1",connection)).rejects.toBeDefined();
-    expect(f.provider.login).toHaveBeenCalledTimes(1); f.service.onModuleDestroy();
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    expect(f.rows.has("hotel-1")).toBe(false);
+    await expect(
+      (f.service as any).getOrRefreshSession("hotel-1", connection),
+    ).rejects.toBeDefined();
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    f.service.onModuleDestroy();
   });
   it("rejects a token minted for another facility and preserves original scope", async () => {
-    const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
-    const connection = f.rows.get("hotel-1")!; (f.service as any).sessions.clear();
-    f.provider.login.mockResolvedValueOnce(session({CsltId:"other-facility"}));
-    await expect((f.service as any).getOrRefreshSession("hotel-1",connection)).rejects.toBeInstanceOf(ConflictException);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    const connection = f.rows.get("hotel-1")!;
+    (f.service as any).sessions.clear();
+    f.provider.login.mockResolvedValueOnce(session({ CsltId: "other-facility" }));
+    await expect(
+      (f.service as any).getOrRefreshSession("hotel-1", connection),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(f.rows.get("hotel-1")?.csltId).toBe(connection.csltId);
-    expect(f.service.getCachedReadSession("hotel-1",connection)).toBeNull(); f.service.onModuleDestroy();
+    expect(f.service.getCachedReadSession("hotel-1", connection)).toBeNull();
+    f.service.onModuleDestroy();
   });
   it("returns read recovery promptly while a token request is still pending", async () => {
-    const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
-    const old = f.service.getCachedReadSession("hotel-1",f.rows.get("hotel-1")!)!;
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     let release!: (value: KbttSession) => void;
-    f.provider.login.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
+    f.provider.login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
     const retry = jest.fn().mockResolvedValue(true);
-    await f.service.recoverReadSession("hotel-1",old,retry,true);
+    await f.service.recoverReadSession("hotel-1", old, retry, true);
     expect(retry).not.toHaveBeenCalled();
-    const recovery = (f.service as any).recoveries.get("hotel-1"); expect(recovery).toBeDefined();
-    await new Promise(resolve => setImmediate(resolve)); release(session()); await recovery.task;
-    expect(retry).toHaveBeenCalledWith(expect.any(AbortSignal),expect.objectContaining({CsltId:"1000227"}));
+    const recovery = (f.service as any).recoveries.get("hotel-1");
+    expect(recovery).toBeDefined();
+    await new Promise((resolve) => setImmediate(resolve));
+    release(session());
+    await recovery.task;
+    expect(retry).toHaveBeenCalledWith(
+      expect.any(AbortSignal),
+      expect.objectContaining({ CsltId: "1000227" }),
+    );
     f.service.onModuleDestroy();
   });
   it("bounds an interactive preparation to eight seconds while background acquisition completes safely", async () => {
-    jest.useFakeTimers(); const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
+    jest.useFakeTimers();
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     (f.service as any).sessions.clear();
     let release!: (value: KbttSession) => void;
-    f.provider.login.mockImplementationOnce(() => new Promise(resolve => {release = resolve;}));
-    const result = expect(f.service.ensureReconciliationSession("user","role","hotel-1")).rejects.toBeInstanceOf(HttpException);
-    await jest.advanceTimersByTimeAsync(8_000); await result;
-    const running = (f.service as any).tokenAcquisitions.get("hotel-1"); expect(running).toBeDefined();
-    release(session()); await running.task;
-    expect(f.service.getCachedReadSession("hotel-1",f.rows.get("hotel-1")!)).not.toBeNull();
+    f.provider.login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const result = expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(HttpException);
+    await jest.advanceTimersByTimeAsync(8_000);
+    await result;
+    const running = (f.service as any).tokenAcquisitions.get("hotel-1");
+    expect(running).toBeDefined();
+    release(session());
+    await running.task;
+    expect(f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)).not.toBeNull();
     f.service.onModuleDestroy();
   });
   it("does not repeatedly login when the replacement access is also rejected", async () => {
-    jest.useFakeTimers(); const f = fixture(); await f.service.connect("user","role","hotel-1",credentials);
-    const old = f.service.getCachedReadSession("hotel-1",f.rows.get("hotel-1")!)!; f.provider.login.mockClear();
-    const replacement = await f.service.recoverRejectedSession("hotel-1",old);
-    await expect(f.service.recoverRejectedSession("hotel-1",replacement)).rejects.toBeInstanceOf(HttpException);
-    expect(f.rows.get("hotel-1")).toMatchObject({status:"DISCONNECTED",lastErrorCode:"KBTT_TEMP_DISCONNECTED"});
-    for (let i = 0; i < 4; i++) await expect(f.service.check("user","role","hotel-1")).rejects.toBeInstanceOf(HttpException);
-    expect(f.provider.login).toHaveBeenCalledTimes(1); f.service.onModuleDestroy();
+    jest.useFakeTimers();
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
+    f.provider.login.mockClear();
+    const replacement = await f.service.recoverRejectedSession("hotel-1", old);
+    await expect(f.service.recoverRejectedSession("hotel-1", replacement)).rejects.toBeInstanceOf(
+      HttpException,
+    );
+    expect(f.rows.get("hotel-1")).toMatchObject({
+      status: "DISCONNECTED",
+      lastErrorCode: "KBTT_TEMP_DISCONNECTED",
+    });
+    for (let i = 0; i < 4; i++)
+      await expect(f.service.check("user", "role", "hotel-1")).rejects.toBeInstanceOf(
+        HttpException,
+      );
+    expect(f.provider.login).toHaveBeenCalledTimes(1);
+    f.service.onModuleDestroy();
   });
   it("commits logout locally before waiting for remote token revocation", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const oldConnection = f.rows.get("hotel-1")!;
     let release!: () => void;
-    const revoking = new Promise<void>((resolve) => { release = resolve; });
+    const revoking = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let started!: () => void;
-    const entered = new Promise<void>((resolve) => { started = resolve; });
-    f.provider.revoke.mockImplementationOnce(async () => { started(); await revoking; });
+    const entered = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    f.provider.revoke.mockImplementationOnce(async () => {
+      started();
+      await revoking;
+    });
     const logout = f.service.disconnect("user", "role", "hotel-1");
     await entered;
     try {
       expect((await f.service.get("user", "role", "hotel-1")).status).toBe("DISCONNECTED");
       expect(f.service.getCachedReadSession("hotel-1", oldConnection)).toBeNull();
-    } finally { release(); await logout; }
+    } finally {
+      release();
+      await logout;
+    }
   });
   it("does not restore a session if logout removes the connection during access acquisition", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const connection = f.rows.get("hotel-1")!;
     const old = f.service.getCachedReadSession("hotel-1", connection)!;
     f.service.expireRejectedReadSession("hotel-1", old);
-    f.provider.login.mockImplementationOnce(async () => { f.rows.delete("hotel-1"); return session(); });
-    await expect((f.service as any).getOrRefreshSession("hotel-1", connection)).rejects.toBeInstanceOf(ConflictException);
+    f.provider.login.mockImplementationOnce(async () => {
+      f.rows.delete("hotel-1");
+      return session();
+    });
+    await expect(
+      (f.service as any).getOrRefreshSession("hotel-1", connection),
+    ).rejects.toBeInstanceOf(ConflictException);
     expect(f.service.getCachedReadSession("hotel-1", connection)).toBeNull();
     expect(f.rows.has("hotel-1")).toBe(false);
   });
   it("reuses valid authentication for concurrent entries without login, refresh, revoke or delivery", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
-    f.provider.login.mockClear(); f.provider.refresh.mockClear(); f.provider.revoke.mockClear();
-    expect(await Promise.all([f.service.ensureReconciliationSession("user", "role", "hotel-1"), f.service.ensureReconciliationSession("user", "role", "hotel-1")])).toEqual([{ ready: true }, { ready: true }]);
-    expect(f.provider.login).not.toHaveBeenCalled(); expect(f.provider.refresh).not.toHaveBeenCalled();
-    expect(f.provider.revoke).not.toHaveBeenCalled(); expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    f.provider.login.mockClear();
+    f.provider.refresh.mockClear();
+    f.provider.revoke.mockClear();
+    expect(
+      await Promise.all([
+        f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+        f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+      ]),
+    ).toEqual([{ ready: true }, { ready: true }]);
+    expect(f.provider.login).not.toHaveBeenCalled();
+    expect(f.provider.refresh).not.toHaveBeenCalled();
+    expect(f.provider.revoke).not.toHaveBeenCalled();
+    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
   it("restores a saved connected account after process cache loss", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
-    f.service.onModuleDestroy(); f.provider.login.mockClear();
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).resolves.toEqual({ready: true});
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    f.service.onModuleDestroy();
+    f.provider.login.mockClear();
+    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).resolves.toEqual(
+      { ready: true },
+    );
     expect(f.provider.login).toHaveBeenCalledTimes(1);
     expect((await f.service.get("user", "role", "hotel-1")).status).toBe("CONNECTED");
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
   it("obtains access through login after token rejection without refresh or revoke", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
-    const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
-    f.service.expireRejectedReadSession("hotel-1", old); f.provider.login.mockClear(); f.provider.revoke.mockClear();
-    await f.service.ensureReconciliationSession("user", "role", "hotel-1");
-    expect(f.provider.login).toHaveBeenCalledWith(credentials, expect.any(AbortSignal));
-    expect(f.provider.refresh).not.toHaveBeenCalled(); expect(f.provider.revoke).not.toHaveBeenCalled();
-  });
-  it("marks AUTH_FAILED only when credential login itself is rejected", async () => {
-    const f = fixture(); await f.service.connect("user", "role", "hotel-1", credentials);
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
     const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
     f.service.expireRejectedReadSession("hotel-1", old);
-    f.provider.login.mockRejectedValue(kbttAuthFailed()); f.provider.login.mockRejectedValue(kbttAuthFailed());
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(HttpException);
+    f.provider.login.mockClear();
+    f.provider.revoke.mockClear();
+    await f.service.ensureReconciliationSession("user", "role", "hotel-1");
+    expect(f.provider.login).toHaveBeenCalledWith(credentials, expect.any(AbortSignal));
+    expect(f.provider.refresh).not.toHaveBeenCalled();
+    expect(f.provider.revoke).not.toHaveBeenCalled();
+  });
+  it("marks AUTH_FAILED only when credential login itself is rejected", async () => {
+    const f = fixture();
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    const old = f.service.getCachedReadSession("hotel-1", f.rows.get("hotel-1")!)!;
+    f.service.expireRejectedReadSession("hotel-1", old);
+    f.provider.login.mockRejectedValue(kbttAuthFailed());
+    f.provider.login.mockRejectedValue(kbttAuthFailed());
+    await expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(HttpException);
     expect(f.rows.has("hotel-1")).toBe(true);
     expect(f.rows.get("hotel-1")).toMatchObject({
       status: "AUTH_FAILED",
@@ -3674,32 +4401,73 @@ describe("front-desk BCA read-session preparation", () => {
   });
   it("denies hotel access and missing configuration before provider calls", async () => {
     const f = fixture();
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(NotFoundException);
     f.access.assertHotelAccess.mockRejectedValue(new ForbiddenException());
-    await expect(f.service.ensureReconciliationSession("user", "role", "hotel-1")).rejects.toBeInstanceOf(ForbiddenException);
-    expect(f.provider.login).not.toHaveBeenCalled(); expect(f.provider.refresh).not.toHaveBeenCalled();
+    await expect(
+      f.service.ensureReconciliationSession("user", "role", "hotel-1"),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(f.provider.login).not.toHaveBeenCalled();
+    expect(f.provider.refresh).not.toHaveBeenCalled();
   });
   it("exposes session preparation to declaration operators without connection management permission", () => {
-    expect(Reflect.getMetadata(REQUIRED_PERMISSION_KEY, KbttController.prototype.ensureReconciliationSession)).toEqual(["hotel.kbtt.declarations.view", "hotel.kbtt.declarations.manage"]);
+    expect(
+      Reflect.getMetadata(
+        REQUIRED_PERMISSION_KEY,
+        KbttController.prototype.ensureReconciliationSession,
+      ),
+    ).toEqual(["hotel.kbtt.declarations.view", "hotel.kbtt.declarations.manage"]);
   });
 });
 
-
 describe("editable declaration date payload", () => {
   it("saves declaration dates, uses them in the transmitted payload and leaves PMS unchanged", async () => {
-    const f = fixture(); const occupant = structuredClone(primaryOccupant); f.occupants.set(occupant.id, occupant);
-    const edits = { ngayDenCsltStr: "2026-09-13 18:00:00", ngayDiDuKienStr: "2026-09-16 12:00:00", lyDoCuTru: 20, loaiGiayTo: 1 };
-    const saved = await f.service.saveDraft("user", "role", "hotel-1", occupant.id, { citizenshipKind: "VIETNAMESE", data: edits });
-    expect(saved.draftPayload).toMatchObject({ ...edits, lyDoCuTru: 1 });
+    const f = fixture();
+    const occupant = structuredClone(primaryOccupant);
+    f.occupants.set(occupant.id, occupant);
+    const edits = {
+      ngayDenCsltStr: "2026-09-14 18:00:00",
+      ngayDiDuKienStr: "2026-09-16 12:00:00",
+      lyDoCuTru: 20,
+      lyDoChiTiet: "Cong tac",
+      loaiGiayTo: 1,
+    };
+    const saved = await f.service.saveDraft("user", "role", "hotel-1", occupant.id, {
+      citizenshipKind: "VIETNAMESE",
+      data: edits,
+    });
+    expect(saved.draftPayload).toMatchObject(edits);
     expect(saved.draftPayload).not.toHaveProperty("__kbttDeclarationDates");
-    expect(occupant.stay.checkedInAt.toISOString()).toBe(primaryOccupant.stay.checkedInAt.toISOString());
-    await f.service.connect("user", "role", "hotel-1", credentials); enableAutomaticDelivery(f);
-    await f.service.submit("user", "role", "hotel-1", occupant.id); await finishInitialDeliveries(f);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({ ...edits, lyDoCuTru: 1 })], expect.any(String));
+    expect(occupant.stay.checkedInAt.toISOString()).toBe(
+      primaryOccupant.stay.checkedInAt.toISOString(),
+    );
+    await f.service.connect("user", "role", "hotel-1", credentials);
+    enableAutomaticDelivery(f);
+    await f.service.submit("user", "role", "hotel-1", occupant.id);
+    await finishInitialDeliveries(f);
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      "VIETNAMESE",
+      [
+        expect.objectContaining({
+          ...edits,
+          ngayDenCsltStr: "2026-09-14 00:00:00",
+          ngayDiDuKienStr: "2026-09-16 23:59:59",
+        }),
+      ],
+      expect.any(String),
+    );
   });
   it("rejects inverted declaration dates before any profile write", async () => {
-    const f = fixture(); const occupant = structuredClone(primaryOccupant); f.occupants.set(occupant.id, occupant);
-    await expect(f.service.saveDraft("user", "role", "hotel-1", occupant.id, { citizenshipKind: "VIETNAMESE", data: { ngayDenCsltStr: "2026-09-16 12:00:00", ngayDiDuKienStr: "2026-09-15 12:00:00" } })).rejects.toBeInstanceOf(BadRequestException);
+    const f = fixture();
+    const occupant = structuredClone(primaryOccupant);
+    f.occupants.set(occupant.id, occupant);
+    await expect(
+      f.service.saveDraft("user", "role", "hotel-1", occupant.id, {
+        citizenshipKind: "VIETNAMESE",
+        data: { ngayDenCsltStr: "2026-09-16 12:00:00", ngayDiDuKienStr: "2026-09-15 12:00:00" },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(f.declarations.size).toBe(0);
   });
 });
@@ -3715,14 +4483,18 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
   });
 
   it("computes strictly future 10-minute boundaries in Asia/Ho_Chi_Minh (12:07 -> 12:10, 21:03 -> 21:10, 12:10:00 -> 12:20, 23:55 -> 00:00 next day)", () => {
-    expect(computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T05:07:22.000Z"))?.toISOString())
-      .toBe("2026-09-14T05:10:00.000Z"); // 12:07 -> 12:10
-    expect(computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T14:03:00.000Z"))?.toISOString())
-      .toBe("2026-09-14T14:10:00.000Z"); // 21:03 -> 21:10
-    expect(computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T05:10:00.000Z"))?.toISOString())
-      .toBe("2026-09-14T05:20:00.000Z"); // exact 12:10:00 -> 12:20
-    expect(computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T16:55:00.000Z"))?.toISOString())
-      .toBe("2026-09-14T17:00:00.000Z"); // 23:55 crosses midnight into 2026-09-15 00:00 VN
+    expect(
+      computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T05:07:22.000Z"))?.toISOString(),
+    ).toBe("2026-09-14T05:10:00.000Z"); // 12:07 -> 12:10
+    expect(
+      computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T14:03:00.000Z"))?.toISOString(),
+    ).toBe("2026-09-14T14:10:00.000Z"); // 21:03 -> 21:10
+    expect(
+      computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T05:10:00.000Z"))?.toISOString(),
+    ).toBe("2026-09-14T05:20:00.000Z"); // exact 12:10:00 -> 12:20
+    expect(
+      computeVietnamNextTenMinuteBoundary(new Date("2026-09-14T16:55:00.000Z"))?.toISOString(),
+    ).toBe("2026-09-14T17:00:00.000Z"); // 23:55 crosses midnight into 2026-09-15 00:00 VN
   });
 
   it("computes next fixed daily slot at 12:00 or 21:00 Vietnam time", () => {
@@ -3740,7 +4512,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     });
   });
 
-  it("rounds historical wire payloads for each retry day while preserving local stay and draft dates", async () => {
+  it("blocks historical arrivals with OUT_OF_DATE_WINDOW without mutating local stay dates", async () => {
     const f = fixture();
     const occupant = structuredClone(primaryOccupant);
     occupant.stay.checkedInAt = new Date("2026-09-10T03:00:00.000Z");
@@ -3748,32 +4520,56 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     occupant.checkedInAt = occupant.stay.checkedInAt;
     occupant.plannedCheckInAt = occupant.stay.checkedInAt;
     f.occupants.set(occupant.id, occupant);
-    const first = await (f.service as any).prepareInitialDeclaration("hotel-1", occupant.id, occupant);
-    expect(first.payload[0].ngayDenCsltStr).toBe("2026-09-13 10:00:00");
-    expect(first.draft.ngayDenCsltStr).toBe("2026-09-10 10:00:00");
+    await expect(
+      (f.service as any).prepareInitialDeclaration("hotel-1", occupant.id, occupant),
+    ).rejects.toMatchObject({ response: { code: "OUT_OF_DATE_WINDOW" } });
     expect(occupant.stay.checkedInAt.toISOString()).toBe("2026-09-10T03:00:00.000Z");
-    const fingerprint = createHash("sha256").update(JSON.stringify(first.payload)).digest("hex");
-    const failed = { ...first.preparedDeclaration, status: "FAILED", providerCode: "400", submittedPayloadFingerprint: fingerprint };
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-14")).toBe(false);
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-15")).toBe(true);
-    jest.setSystemTime(new Date("2026-09-15T05:00:00.000Z"));
-    const retry = await (f.service as any).prepareInitialDeclaration("hotel-1", occupant.id, occupant);
-    expect(retry.payload[0].ngayDenCsltStr).toBe("2026-09-14 10:00:00");
-    expect(retry.draft.ngayDenCsltStr).toBe("2026-09-10 10:00:00");
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, undefined, "2026-09-14"),
+    ).toBe(false);
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, undefined, "2026-09-15"),
+    ).toBe(false);
     f.service.onModuleDestroy();
   });
 
   it("retries a confirmed provider failure on the next Vietnam day even when the valid wire payload is unchanged", async () => {
     const f = fixture();
     const occupant = structuredClone(primaryOccupant);
-    const prepared = await (f.service as any).prepareInitialDeclaration("hotel-1", occupant.id, occupant);
-    const failed = { ...prepared.preparedDeclaration, status: "FAILED", providerCode: "400",
+    const prepared = await (f.service as any).prepareInitialDeclaration(
+      "hotel-1",
+      occupant.id,
+      occupant,
+    );
+    const failed = {
+      ...prepared.preparedDeclaration,
+      status: "FAILED",
+      providerCode: "400",
       attemptedAt: new Date("2026-09-14T05:00:00.000Z"),
-      submittedPayloadFingerprint: createHash("sha256").update(JSON.stringify(prepared.payload)).digest("hex") };
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-14")).toBe(false);
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-15")).toBe(true);
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, { ...failed, status: "UNKNOWN" }, "2026-09-15")).toBe(false);
-    expect((f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, { ...failed, providerCode: "LOCAL_VALIDATION" }, "2026-09-15")).toBe(false);
+      submittedPayloadFingerprint: createHash("sha256")
+        .update(JSON.stringify(prepared.payload))
+        .digest("hex"),
+    };
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-14"),
+    ).toBe(false);
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(occupant, failed, "2026-09-15"),
+    ).toBe(true);
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(
+        occupant,
+        { ...failed, status: "UNKNOWN" },
+        "2026-09-15",
+      ),
+    ).toBe(false);
+    expect(
+      (f.service as any).isDeclarationEligibleForAutoCatchUp(
+        occupant,
+        { ...failed, providerCode: "LOCAL_VALIDATION" },
+        "2026-09-15",
+      ),
+    ).toBe(false);
     f.service.onModuleDestroy();
   });
 
@@ -3847,20 +4643,20 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
       false,
     );
 
-    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(3);
+    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(2);
     expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
       "VIETNAMESE",
-      [expect.objectContaining({ hoTen: "Out Of Window Guest", ngayDenCsltStr: "2026-09-13 15:00:00" })],
+      [
+        expect.objectContaining({
+          hoTen: "Yesterday Guest",
+          ngayDenCsltStr: "2026-09-13 00:00:00",
+        }),
+      ],
       expect.any(String),
     );
     expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
       "VIETNAMESE",
-      [expect.objectContaining({ hoTen: "Yesterday Guest", ngayDenCsltStr: "2026-09-13 15:00:00" })],
-      expect.any(String),
-    );
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
-      "VIETNAMESE",
-      [expect.objectContaining({ hoTen: "Nguyen Van Som", ngayDenCsltStr: "2026-09-14 11:00:00" })],
+      [expect.objectContaining({ hoTen: "Nguyen Van Som", ngayDenCsltStr: "2026-09-14 00:00:00" })],
       expect.any(String),
     );
     expect(outOfWindowGuest.checkedInAt.toISOString()).toBe("2026-09-12T08:00:00.000Z");
@@ -3880,7 +4676,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
       "VIETNAMESE",
-      [expect.objectContaining({ hoTen: "Tran Van Muon", ngayDenCsltStr: "2026-09-14 12:02:00" })],
+      [expect.objectContaining({ hoTen: "Tran Van Muon", ngayDenCsltStr: "2026-09-14 00:00:00" })],
       expect.any(String),
     );
     f.service.onModuleDestroy();
@@ -3938,7 +4734,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
       new Date("2026-09-16T05:00:00.000Z"),
       false,
     );
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({ ngayDenCsltStr: "2026-09-15 10:00:00" })], expect.any(String));
+    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
     expect(dPlus2Guest.stay.checkedInAt.toISOString()).toBe("2026-09-14T03:00:00.000Z");
     f.service.onModuleDestroy();
   });
@@ -4237,7 +5033,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     // Listing declarations surfaces OUT_OF_DATE_WINDOW with nextCatchUpAt: null
     const list = await f.service.listDeclarations("owner", "owner-role", "hotel-1");
     expect(list.items[0].declaration).toMatchObject({
-      eligibilityState: "NEEDS_CORRECTION",
+      eligibilityState: "OUT_OF_DATE_WINDOW",
       nextCatchUpAt: null,
     });
 
@@ -4384,9 +5180,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
 
     const sharedSession1 = session({ AccessToken: "tok-h1", CsltId: "1000227" });
     const sharedSession2 = session({ AccessToken: "tok-h2", CsltId: "1000227" });
-    f.provider.login
-      .mockResolvedValueOnce(sharedSession1)
-      .mockResolvedValueOnce(sharedSession2);
+    f.provider.login.mockResolvedValueOnce(sharedSession1).mockResolvedValueOnce(sharedSession2);
 
     // Concurrent connect for hotel-1 (tenant A) and hotel-2 (tenant B) with the same BCA facility CsltId
     const [res1, res2] = await Promise.allSettled([
@@ -4593,7 +5387,7 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
 
     const submitted = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
     expect(submitted.status).toBe("UNKNOWN");
-    await new Promise(resolve => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
 
     // Advance to 21:04:00 VN while POST is still in flight -> cron runs reconciliation with empty BCA reads
     jest.setSystemTime(new Date("2026-09-14T14:04:00.000Z"));
@@ -4719,7 +5513,9 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
         findMany: jest.fn().mockRejectedValue(new Error("Connection pool exhausted")),
       },
     } as never);
-    await expect(brokenRepo.findConflictingFacilityConnections("1000227", "hotel-1")).rejects.toThrow();
+    await expect(
+      brokenRepo.findConflictingFacilityConnections("1000227", "hotel-1"),
+    ).rejects.toThrow();
 
     // 2. When findConflictingFacilityConnections throws during sendInitialDeclaration, provider is NOT called
     const decl = await f.repository.createDeclaration({
@@ -4820,7 +5616,9 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     // 1. Seed a stale entry in static activeFacilities for another hotel while DB has 0 conflicting rows
     const facilityKey = (f.service as any).getFacilityKey("1000227");
     (KbttService as any).activeFacilities.set(facilityKey, "stale-deleted-hotel-99");
-    await expect(f.service.connect("owner", "owner-role", "hotel-1", credentials)).resolves.toMatchObject({
+    await expect(
+      f.service.connect("owner", "owner-role", "hotel-1", credentials),
+    ).resolves.toMatchObject({
       status: "CONNECTED",
       csltId: "1000227",
     });
@@ -4961,11 +5759,14 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
       new Date("2026-09-14T14:10:00.000Z"),
       false,
       "CONTINUATION_UNKNOWN",
-      expect.objectContaining({ unknownResume: expect.objectContaining({ recent: "cursor-page-20", day: "2026-09-14" }) }),
+      expect.objectContaining({
+        unknownResume: expect.objectContaining({ recent: "cursor-page-20", day: "2026-09-14" }),
+      }),
     );
 
     // Simulate process restart: only the persisted checkpoint survives.
-    const checkpoint = f.repository.createScheduledAutoSubmitRun.mock.calls.at(-1)![4]!.unknownResume;
+    const checkpoint =
+      f.repository.createScheduledAutoSubmitRun.mock.calls.at(-1)![4]!.unknownResume;
     (f.service as any).unknownReconciliationCursors.clear();
     f.occupantsReadService.getActiveStayOccupantsPaged.mockClear();
     f.occupantsReadService.getActiveStayOccupantsPaged.mockResolvedValue({
@@ -4990,19 +5791,45 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
     // Exactly finishing recent work at the budget must continue the older cohort,
     // including when the scheduled boundary already belongs to another trigger.
     let exactPage = 0;
-    const pendingBoundary = { id: "existing-boundary", status: "RUNNING", scheduledFor: new Date("2026-09-14T14:10:00.000Z") };
+    const pendingBoundary = {
+      id: "existing-boundary",
+      status: "RUNNING",
+      scheduledFor: new Date("2026-09-14T14:10:00.000Z"),
+    };
     f.repository.findPendingScheduledAutoSubmitRuns.mockResolvedValue([pendingBoundary] as any);
     f.occupantsReadService.getActiveStayOccupantsPaged.mockImplementation(async () => ({
       items: [recentTodayGuest],
       nextCursor: ++exactPage < 20 ? `exact-${exactPage}` : null,
     }));
-    await f.service.reconcilePendingUnknownDeclarationsForHotel("hotel-1", true, new Date("2026-09-14T14:03:00.000Z"));
-    expect(f.repository.saveUnknownContinuation).toHaveBeenLastCalledWith("existing-boundary", expect.objectContaining({ day: "2026-09-14", next: "window" }));
+    await f.service.reconcilePendingUnknownDeclarationsForHotel(
+      "hotel-1",
+      true,
+      new Date("2026-09-14T14:03:00.000Z"),
+    );
+    expect(f.repository.saveUnknownContinuation).toHaveBeenLastCalledWith(
+      "existing-boundary",
+      expect.objectContaining({ day: "2026-09-14", next: "window" }),
+    );
     (f.service as any).unknownReconciliationCursors.clear();
     f.occupantsReadService.getActiveStayOccupantsPaged.mockClear();
-    f.occupantsReadService.getActiveStayOccupantsPaged.mockResolvedValue({ items: [], nextCursor: null });
-    await f.service.reconcilePendingUnknownDeclarationsForHotel("hotel-1", true, new Date("2026-09-14T14:10:00.000Z"), { day: "2026-09-14", next: "window" });
-    expect(f.occupantsReadService.getActiveStayOccupantsPaged).toHaveBeenNthCalledWith(1, "hotel-1", expect.objectContaining({ arrivalEnd: new Date("2026-09-12T17:00:00.000Z"), cursor: undefined }));
+    f.occupantsReadService.getActiveStayOccupantsPaged.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    });
+    await f.service.reconcilePendingUnknownDeclarationsForHotel(
+      "hotel-1",
+      true,
+      new Date("2026-09-14T14:10:00.000Z"),
+      { day: "2026-09-14", next: "window" },
+    );
+    expect(f.occupantsReadService.getActiveStayOccupantsPaged).toHaveBeenNthCalledWith(
+      1,
+      "hotel-1",
+      expect.objectContaining({
+        arrivalEnd: new Date("2026-09-12T17:00:00.000Z"),
+        cursor: undefined,
+      }),
+    );
 
     // 4. hasPendingUnknownWork and hasEligibleSameDayUnsentWork never report false absence when capped with nextCursor !== null
     let unknownCheckPage = 0;
@@ -5036,7 +5863,17 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
       recentTodayGuest,
     );
     const lockedFp = createHash("sha256")
-      .update(JSON.stringify([kbttVietnameseReadySchema.parse(normalizeKbttSubmissionDates("VIETNAMESE", draftForLocked, new Date("2026-09-14T14:03:00.000Z")))]))
+      .update(
+        JSON.stringify([
+          kbttVietnameseReadySchema.parse(
+            normalizeKbttOutboundPayloadDates(
+              "VIETNAMESE",
+              draftForLocked,
+              new Date("2026-09-14T14:03:00.000Z"),
+            ),
+          ),
+        ]),
+      )
       .digest("hex");
     await f.repository.updateDeclaration({
       id: lockedFailedDecl.id,
@@ -5159,7 +5996,6 @@ describe("BCA same-day 12:00/21:00 slots, 10-minute catch-up, and temporary disc
   });
 });
 
-
 describe("BCA mandatory reconciliation before every initial transmission", () => {
   async function setup() {
     const f = fixture();
@@ -5169,22 +6005,36 @@ describe("BCA mandatory reconciliation before every initial transmission", () =>
   }
   it("settles an already accepted record without another POST", async () => {
     const { f, read } = await setup();
-    read.readAllHistory.mockResolvedValue([{
-      id: "accepted-1", csltId: 1000227, hoTen: primaryOccupant.fullName,
-      soGiayTo: primaryOccupant.identityNumber, loaiGiayTo: 1,
-      ngayDenCslt: "2026-09-14T10:00:00+07:00", ngayDiDuKien: "2026-09-15T12:00:00+07:00",
-    }]);
+    read.readAllHistory.mockResolvedValue([
+      {
+        id: "accepted-1",
+        csltId: 1000227,
+        hoTen: primaryOccupant.fullName,
+        soGiayTo: primaryOccupant.identityNumber,
+        loaiGiayTo: 1,
+        ngayDenCslt: "2026-09-14T10:00:00+07:00",
+        ngayDiDuKien: "2026-09-15T12:00:00+07:00",
+      },
+    ]);
     const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
     await finishInitialDeliveries(f);
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "SUBMITTED", providerCode: "200" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "SUBMITTED",
+      providerCode: "200",
+    });
     f.service.onModuleDestroy();
   });
   it("sends only after complete residents and arrival-day history reads prove no match", async () => {
     const { f, read } = await setup();
     f.provider.submitDeclaration.mockImplementation(async () => {
       expect(read.readAllResidents).toHaveBeenCalled();
-      expect(read.readAllHistory).toHaveBeenCalledWith("VIETNAMESE", expect.any(String), { dateFrom: "2026-09-14", dateTo: "2026-09-14" }, expect.any(AbortSignal));
+      expect(read.readAllHistory).toHaveBeenCalledWith(
+        "VIETNAMESE",
+        expect.any(String),
+        { dateFrom: "2026-09-14", dateTo: "2026-09-14" },
+        expect.any(AbortSignal),
+      );
       return { outcome: "SUCCESS", code: "200", message: "OK" };
     });
     await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
@@ -5194,27 +6044,41 @@ describe("BCA mandatory reconciliation before every initial transmission", () =>
   });
   it("blocks a different-day active BCA stay with the same document instead of creating another", async () => {
     const { f, read } = await setup();
-    read.readAllResidents.mockResolvedValue([{
-      id: "active-older", csltId: 1000227, hoTen: primaryOccupant.fullName,
-      soGiayTo: primaryOccupant.identityNumber, loaiGiayTo: 1,
-      ngayDenCslt: "2026-09-13T10:00:00+07:00",
-    }]);
+    read.readAllResidents.mockResolvedValue([
+      {
+        id: "active-older",
+        csltId: 1000227,
+        hoTen: primaryOccupant.fullName,
+        soGiayTo: primaryOccupant.identityNumber,
+        loaiGiayTo: 1,
+        ngayDenCslt: "2026-09-13T10:00:00+07:00",
+      },
+    ]);
     const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
     await finishInitialDeliveries(f);
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "FAILED", providerCode: "RECONCILIATION_REQUIRED" });
+    expect(f.declarations.get(result.id)).toMatchObject({
+      status: "FAILED",
+      providerCode: "RECONCILIATION_REQUIRED",
+    });
     f.service.onModuleDestroy();
   });
-  it.each(["unavailable", "wrong-facility"])("defers without a POST when reconciliation is %s", async reason => {
-    const { f, read } = await setup();
-    if (reason === "unavailable") read.readAllHistory.mockRejectedValue(new Error("network"));
-    else read.readAllResidents.mockResolvedValue([{ id: "other", csltId: 999, hoTen: "Other" }]);
-    const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
-    await finishInitialDeliveries(f);
-    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.declarations.get(result.id)).toMatchObject({ status: "FAILED", providerCode: "RECONCILIATION_REQUIRED" });
-    f.service.onModuleDestroy();
-  });
+  it.each(["unavailable", "wrong-facility"])(
+    "defers without a POST when reconciliation is %s",
+    async (reason) => {
+      const { f, read } = await setup();
+      if (reason === "unavailable") read.readAllHistory.mockRejectedValue(new Error("network"));
+      else read.readAllResidents.mockResolvedValue([{ id: "other", csltId: 999, hoTen: "Other" }]);
+      const result = await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
+      await finishInitialDeliveries(f);
+      expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+      expect(f.declarations.get(result.id)).toMatchObject({
+        status: "FAILED",
+        providerCode: "RECONCILIATION_REQUIRED",
+      });
+      f.service.onModuleDestroy();
+    },
+  );
   it("submits cleanly when active residents omit csltId and overlap with today's history", async () => {
     const { f, read } = await setup();
     const otherGuestResident = {
@@ -5227,7 +6091,11 @@ describe("BCA mandatory reconciliation before every initial transmission", () =>
     };
     read.readAllResidents.mockResolvedValue([otherGuestResident]);
     read.readAllHistory.mockResolvedValue([{ ...otherGuestResident, csltId: 1000227 }]);
-    f.provider.submitDeclaration.mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "OK" });
+    f.provider.submitDeclaration.mockResolvedValue({
+      outcome: "SUCCESS",
+      code: "200",
+      message: "OK",
+    });
     await f.service.submit("owner", "owner-role", "hotel-1", primaryOccupant.id);
     await finishInitialDeliveries(f);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);

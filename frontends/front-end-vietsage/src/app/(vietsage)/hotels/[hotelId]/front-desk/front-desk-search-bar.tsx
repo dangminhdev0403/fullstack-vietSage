@@ -24,7 +24,7 @@ export function FrontDeskSearchBar({
 
   // Sync internal state when external query changes (e.g. navigation or reset)
   useEffect(() => {
-    setValue(initialQuery);
+    queueMicrotask(() => setValue(initialQuery));
   }, [initialQuery]);
 
   const applySearch = (nextValue: string) => {

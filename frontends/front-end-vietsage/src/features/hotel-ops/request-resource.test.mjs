@@ -12,9 +12,9 @@ function load(path, imports) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   imports = { "@dangminhdev04032005/query-resource": queryResource, ...imports };
-  const module = { exports: {} };
-  new Function("require", "exports", "module", code)((name) => name in imports ? imports[name] : require(name), module.exports, module);
-  return module.exports;
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", code)((name) => name in imports ? imports[name] : require(name), mod.exports, mod);
+  return mod.exports;
 }
 function requests(transport) {
   const repository = load("./repositories/request-queue-repository.ts", {

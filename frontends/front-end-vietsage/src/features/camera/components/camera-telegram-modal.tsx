@@ -60,7 +60,7 @@ export function CameraTelegramModal({
     if (dialog && !dialog.open) {
       dialog.showModal();
     }
-    setNotice(null);
+    queueMicrotask(() => setNotice(null));
 
     return () => {
       if (dialog?.open) {
@@ -74,10 +74,13 @@ export function CameraTelegramModal({
     if (!isOpen || !routeQuery.data) return;
     const nextChatId = routeQuery.data.telegramChatId ?? "";
     const nextActive = routeQuery.data.routeId ? routeQuery.data.isActive : true;
-    setChatId(nextChatId);
-    setIsActive(nextActive);
-    setSavedChatId(nextChatId.trim());
-    setSavedIsActive(Boolean(routeQuery.data.routeId && routeQuery.data.isActive));
+    const nextSavedActive = Boolean(routeQuery.data.routeId && routeQuery.data.isActive);
+    queueMicrotask(() => {
+      setChatId(nextChatId);
+      setIsActive(nextActive);
+      setSavedChatId(nextChatId.trim());
+      setSavedIsActive(nextSavedActive);
+    });
   }, [isOpen, routeQuery.data]);
 
   const loading = routeQuery.isLoading || routeQuery.isFetching;
@@ -96,7 +99,7 @@ export function CameraTelegramModal({
   };
 
   const handleSave = async () => {
-    setNotice(null);
+    queueMicrotask(() => setNotice(null));
     try {
       const saved = await saveMutation.mutateAsync({
         telegramChatId: trimmedChatId,
@@ -120,7 +123,7 @@ export function CameraTelegramModal({
   };
 
   const handleTest = async () => {
-    setNotice(null);
+    queueMicrotask(() => setNotice(null));
     try {
       await testMutation.mutateAsync(undefined as never);
       setNotice({ tone: "ok", text: "Đã gửi tin nhắn kiểm tra tới Telegram." });

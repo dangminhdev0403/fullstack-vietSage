@@ -410,8 +410,16 @@ export class AuthRepository {
             userId: target.userId,
             status: AuthSessionStatus.ACTIVE,
             OR: [
-              { id: { in: [target.id, ...(target.scannerClient && target.sourceScannerSessionId
-                ? [target.sourceScannerSessionId] : [])] } },
+              {
+                id: {
+                  in: [
+                    target.id,
+                    ...(target.scannerClient && target.sourceScannerSessionId
+                      ? [target.sourceScannerSessionId]
+                      : []),
+                  ],
+                },
+              },
               { scannerClient: false, sourceScannerSessionId: { in: linkedIds } },
             ],
           },

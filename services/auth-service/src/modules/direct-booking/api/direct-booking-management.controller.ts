@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Patch,
-  Put,
-  Query,
-  Req,
-} from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Put, Query, Req } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
@@ -41,11 +32,7 @@ export class DirectBookingManagementController {
     @Param("hotelId") hotelIdParam: unknown,
   ) {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
-    await this.hotelAccessService.assertHotelAccess(
-      req.user.userId,
-      req.user.roleId,
-      hotelId,
-    );
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.getHotelConfig(hotelId);
   }
 
@@ -59,11 +46,7 @@ export class DirectBookingManagementController {
   ) {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
     const parsed = parseWithZod(updateDirectBookingConfigSchema, body);
-    await this.hotelAccessService.assertHotelAccess(
-      req.user.userId,
-      req.user.roleId,
-      hotelId,
-    );
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.updateHotelConfig(hotelId, parsed);
   }
 
@@ -75,11 +58,7 @@ export class DirectBookingManagementController {
     @Param("hotelId") hotelIdParam: unknown,
   ) {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
-    await this.hotelAccessService.assertHotelAccess(
-      req.user.userId,
-      req.user.roleId,
-      hotelId,
-    );
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.listHotelRoomTypes(hotelId);
   }
 
@@ -95,11 +74,7 @@ export class DirectBookingManagementController {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
     const roomTypeId = parseWithZod(directBookingRoomTypeIdParamSchema, roomTypeIdParam);
     const parsed = parseWithZod(updateDirectBookingRoomTypeSchema, body);
-    await this.hotelAccessService.assertHotelAccess(
-      req.user.userId,
-      req.user.roleId,
-      hotelId,
-    );
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.updateHotelRoomType(hotelId, roomTypeId, parsed);
   }
 
@@ -113,11 +88,7 @@ export class DirectBookingManagementController {
   ) {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
     const parsedQuery = parseWithZod(listDirectBookingOrdersQuerySchema, query);
-    await this.hotelAccessService.assertHotelAccess(
-      req.user.userId,
-      req.user.roleId,
-      hotelId,
-    );
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.listHotelDirectBookings(hotelId, parsedQuery);
   }
 
@@ -132,10 +103,7 @@ export class DirectBookingManagementController {
   @Patch("admin/direct-booking/hotels/:hotelId/publish")
   @RequirePermission("platform.hotels.manage")
   @SuccessMessage("Cập nhật trạng thái mở bán trực tuyến thành công")
-  async adminPublishHotel(
-    @Param("hotelId") hotelIdParam: unknown,
-    @Body() body: unknown,
-  ) {
+  async adminPublishHotel(@Param("hotelId") hotelIdParam: unknown, @Body() body: unknown) {
     const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
     const parsed = parseWithZod(adminPublishHotelBodySchema, body);
     return this.managementService.adminPublishHotel(hotelId, parsed.isPublished);

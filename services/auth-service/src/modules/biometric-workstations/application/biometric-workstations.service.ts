@@ -20,7 +20,8 @@ import { HotelFeatureEntitlementsService } from "../../property/property-public"
 export const BIOMETRIC_CLOCK = Symbol("BIOMETRIC_CLOCK");
 export const BIOMETRIC_SECRET_FACTORY = Symbol("BIOMETRIC_SECRET_FACTORY");
 
-const WORKSTATION_ALREADY_CONNECTED = "Khách sạn đã có trạm máy quét. Hãy ngắt kết nối trạm hiện tại trước khi kết nối trạm mới.";
+const WORKSTATION_ALREADY_CONNECTED =
+  "Khách sạn đã có trạm máy quét. Hãy ngắt kết nối trạm hiện tại trước khi kết nối trạm mới.";
 
 @Injectable()
 export class BiometricWorkstationsService {

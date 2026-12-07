@@ -6,7 +6,12 @@ import {
 } from "@nestjs/common";
 import { Prisma, ReservationStatus } from "@prisma/client";
 import { loadAppConfig } from "../../../common/config/env.config";
-import { VIETNAM_TIME_ZONE, addDaysYmd, startOfPlainDate, todayYmd } from "../../../common/time/vietnam-temporal";
+import {
+  VIETNAM_TIME_ZONE,
+  addDaysYmd,
+  startOfPlainDate,
+  todayYmd,
+} from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
 import {
   AdminDirectBookingOverviewQueryDto,
@@ -91,11 +96,7 @@ export class DirectBookingManagementService {
     }
 
     const existing = await ensureDirectBookingConfig(this.prisma, hotelId);
-    await ensureHotelConfirmationTemplate(
-      this.prisma,
-      hotelId,
-      existing.displayName ?? undefined,
-    );
+    await ensureHotelConfirmationTemplate(this.prisma, hotelId, existing.displayName ?? undefined);
 
     if (dto.slug && dto.slug !== existing.slug) {
       const slugTaken = await this.prisma.hotelDirectBookingConfig.findUnique({
@@ -182,10 +183,7 @@ export class DirectBookingManagementService {
         stripeEnabled: this.appConfig.directBooking.stripeEnabled,
       };
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new ConflictException("DIRECT_BOOKING_SLUG_CONFLICT");
       }
       throw error;
@@ -259,8 +257,7 @@ export class DirectBookingManagementService {
         ...(dto.images !== undefined ? { images: dto.images } : {}),
         ...(dto.basePrice !== undefined
           ? {
-              basePrice:
-                dto.basePrice !== null ? new Prisma.Decimal(dto.basePrice) : null,
+              basePrice: dto.basePrice !== null ? new Prisma.Decimal(dto.basePrice) : null,
             }
           : {}),
         ...(dto.maxOccupancy !== undefined ? { maxOccupancy: dto.maxOccupancy } : {}),
@@ -295,9 +292,7 @@ export class DirectBookingManagementService {
   async listHotelDirectBookings(hotelId: string, query: ListDirectBookingOrdersQueryDto) {
     const q = query.q?.trim();
     const statusFilter =
-      query.status && query.status !== "ALL"
-        ? (query.status as ReservationStatus)
-        : undefined;
+      query.status && query.status !== "ALL" ? (query.status as ReservationStatus) : undefined;
 
     const baseWhere: Prisma.ReservationWhereInput = {
       hotelId,
@@ -416,7 +411,10 @@ export class DirectBookingManagementService {
 
   async getAdminOverview(query: AdminDirectBookingOverviewQueryDto) {
     const q = query.q?.trim();
-    const thirtyDaysAgo = startOfPlainDate(addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), -30), VIETNAM_TIME_ZONE);
+    const thirtyDaysAgo = startOfPlainDate(
+      addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), -30),
+      VIETNAM_TIME_ZONE,
+    );
 
     const hotelWhere: Prisma.HotelWhereInput = {
       ...(q

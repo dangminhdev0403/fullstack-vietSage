@@ -2501,14 +2501,14 @@ export function TapeChartView({
           (b.groupCode && b.groupCode.toLowerCase() === cleanQ),
       ) ||
       propRooms.some((r) => {
-        const proj = r.projectedReservation;
-        const upc = r.upcomingReservation;
-        const stayRes = (r.activeStay as any)?.reservation;
+        const proj = r.projectedReservation as { reservationCode?: string; groupCode?: string } | null | undefined;
+        const upc = r.upcomingReservation as { reservationCode?: string; groupCode?: string } | null | undefined;
+        const stayRes = (r.activeStay as { reservation?: { reservationCode?: string; groupCode?: string } } | null | undefined)?.reservation;
         return (
           (proj?.reservationCode && proj.reservationCode.toLowerCase() === cleanQ) ||
-          ((proj as any)?.groupCode && String((proj as any).groupCode).toLowerCase() === cleanQ) ||
+          (proj?.groupCode && String(proj.groupCode).toLowerCase() === cleanQ) ||
           (upc?.reservationCode && upc.reservationCode.toLowerCase() === cleanQ) ||
-          ((upc as any)?.groupCode && String((upc as any).groupCode).toLowerCase() === cleanQ) ||
+          (upc?.groupCode && String(upc.groupCode).toLowerCase() === cleanQ) ||
           (stayRes?.reservationCode && String(stayRes.reservationCode).toLowerCase() === cleanQ) ||
           (stayRes?.groupCode && String(stayRes.groupCode).toLowerCase() === cleanQ)
         );
@@ -2535,19 +2535,21 @@ export function TapeChartView({
     if (blockMatch?.startDate && /^\d{4}-\d{2}-\d{2}$/.test(blockMatch.startDate)) {
       lastAutoAdjustedCodeRef.current = cleanQ;
       const targetDate = blockMatch.startDate;
-      if (targetDate !== startDate) {
-        setStartDate(targetDate);
-      }
-      onBusinessDateChange?.(targetDate);
+      queueMicrotask(() => {
+        if (targetDate !== startDate) {
+          setStartDate(targetDate);
+        }
+        onBusinessDateChange?.(targetDate);
+      });
       return;
     }
 
     // 2. Check in propRooms (from room search)
     for (const r of propRooms) {
-      const proj = r.projectedReservation;
+      const proj = r.projectedReservation as { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } | null | undefined;
       if (proj) {
         const resCode = (proj.reservationCode || "").toLowerCase();
-        const grpCode = ((proj as any)?.groupCode ? String((proj as any).groupCode) : "").toLowerCase();
+        const grpCode = (proj.groupCode ? String(proj.groupCode) : "").toLowerCase();
         if (
           resCode === cleanQ ||
           grpCode === cleanQ ||
@@ -2556,16 +2558,18 @@ export function TapeChartView({
           const rawDate = proj.plannedCheckInAt ? String(proj.plannedCheckInAt).slice(0, 10) : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedCodeRef.current = cleanQ;
-            if (rawDate !== startDate) setStartDate(rawDate);
-            onBusinessDateChange?.(rawDate);
+            queueMicrotask(() => {
+              if (rawDate !== startDate) setStartDate(rawDate);
+              onBusinessDateChange?.(rawDate);
+            });
             return;
           }
         }
       }
-      const upc = r.upcomingReservation;
+      const upc = r.upcomingReservation as { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } | null | undefined;
       if (upc) {
         const resCode = (upc.reservationCode || "").toLowerCase();
-        const grpCode = ((upc as any)?.groupCode ? String((upc as any).groupCode) : "").toLowerCase();
+        const grpCode = (upc.groupCode ? String(upc.groupCode) : "").toLowerCase();
         if (
           resCode === cleanQ ||
           grpCode === cleanQ ||
@@ -2574,13 +2578,15 @@ export function TapeChartView({
           const rawDate = upc.plannedCheckInAt ? String(upc.plannedCheckInAt).slice(0, 10) : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedCodeRef.current = cleanQ;
-            if (rawDate !== startDate) setStartDate(rawDate);
-            onBusinessDateChange?.(rawDate);
+            queueMicrotask(() => {
+              if (rawDate !== startDate) setStartDate(rawDate);
+              onBusinessDateChange?.(rawDate);
+            });
             return;
           }
         }
       }
-      const stayRes = (r.activeStay as any)?.reservation;
+      const stayRes = (r.activeStay as { reservation?: { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } } | null | undefined)?.reservation;
       if (stayRes) {
         const resCode = (stayRes.reservationCode ? String(stayRes.reservationCode) : "").toLowerCase();
         const grpCode = (stayRes.groupCode ? String(stayRes.groupCode) : "").toLowerCase();
@@ -2592,8 +2598,10 @@ export function TapeChartView({
           const rawDate = stayRes.plannedCheckInAt ? String(stayRes.plannedCheckInAt).slice(0, 10) : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedCodeRef.current = cleanQ;
-            if (rawDate !== startDate) setStartDate(rawDate);
-            onBusinessDateChange?.(rawDate);
+            queueMicrotask(() => {
+              if (rawDate !== startDate) setStartDate(rawDate);
+              onBusinessDateChange?.(rawDate);
+            });
             return;
           }
         }
@@ -2614,7 +2622,7 @@ export function TapeChartView({
       const rawDate = String(arrMatch.plannedCheckInAt).slice(0, 10);
       if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
         lastAutoAdjustedCodeRef.current = cleanQ;
-        if (rawDate !== startDate) setStartDate(rawDate);
+        if (rawDate !== startDate) queueMicrotask(() => setStartDate(rawDate));
         onBusinessDateChange?.(rawDate);
         return;
       }

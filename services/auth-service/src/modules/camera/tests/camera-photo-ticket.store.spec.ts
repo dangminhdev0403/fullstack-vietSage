@@ -51,7 +51,12 @@ describe("CameraPhotoTicketStore", () => {
       now,
     );
 
-    const redeemed = store.redeemTicket(ticket.ticket, "hotel-1", "workstation-1", new Date(now.getTime() + 5_000));
+    const redeemed = store.redeemTicket(
+      ticket.ticket,
+      "hotel-1",
+      "workstation-1",
+      new Date(now.getTime() + 5_000),
+    );
     expect(redeemed).toEqual({
       hotelId: "hotel-1",
       eventId: "event-uuid-123",
@@ -59,7 +64,12 @@ describe("CameraPhotoTicketStore", () => {
 
     // Re-redemption fails closed with ConflictException
     expect(() =>
-      store.redeemTicket(ticket.ticket, "hotel-1", "workstation-1", new Date(now.getTime() + 6_000)),
+      store.redeemTicket(
+        ticket.ticket,
+        "hotel-1",
+        "workstation-1",
+        new Date(now.getTime() + 6_000),
+      ),
     ).toThrow(ConflictException);
   });
 
@@ -76,7 +86,12 @@ describe("CameraPhotoTicketStore", () => {
     );
 
     expect(() =>
-      store.redeemTicket(ticket.ticket, "hotel-1", "workstation-2", new Date(now.getTime() + 1_000)),
+      store.redeemTicket(
+        ticket.ticket,
+        "hotel-1",
+        "workstation-2",
+        new Date(now.getTime() + 1_000),
+      ),
     ).toThrow(ForbiddenException);
   });
 
@@ -93,7 +108,12 @@ describe("CameraPhotoTicketStore", () => {
     );
 
     expect(() =>
-      store.redeemTicket(ticket.ticket, "hotel-2", "workstation-1", new Date(now.getTime() + 1_000)),
+      store.redeemTicket(
+        ticket.ticket,
+        "hotel-2",
+        "workstation-1",
+        new Date(now.getTime() + 1_000),
+      ),
     ).toThrow(ForbiddenException);
   });
 
@@ -117,9 +137,9 @@ describe("CameraPhotoTicketStore", () => {
   });
 
   it("throws NotFoundException for non-existent ticket", () => {
-    expect(() =>
-      store.redeemTicket("non-existent-ticket", "hotel-1", "workstation-1"),
-    ).toThrow(NotFoundException);
+    expect(() => store.redeemTicket("non-existent-ticket", "hotel-1", "workstation-1")).toThrow(
+      NotFoundException,
+    );
   });
 
   it("prunes expired and consumed entries past grace period", () => {

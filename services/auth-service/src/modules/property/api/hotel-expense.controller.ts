@@ -1,5 +1,13 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
-import { ApiBody, ApiCreatedResponse, ApiOkResponse, ApiParam, ApiQuery, ApiServiceUnavailableResponse, ApiTags } from "@nestjs/swagger";
+import {
+  ApiBody,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiParam,
+  ApiQuery,
+  ApiServiceUnavailableResponse,
+  ApiTags,
+} from "@nestjs/swagger";
 import type { Request } from "express";
 import { successEnvelopeSchema } from "../../../common/openapi/contract-schemas";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
@@ -29,12 +37,25 @@ const expenseProperties = {
   title: { type: "string", minLength: 1, maxLength: 240 },
   vendorName: { type: "string", nullable: true, maxLength: 160 },
   roomId: { type: "string", nullable: true, maxLength: 80 },
-  amount: { ...moneySchema, description: "Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn." },
-  paidAmount: { ...moneySchema, minimum: 0, nullable: true, description: "Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount." },
+  amount: {
+    ...moneySchema,
+    description: "Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn.",
+  },
+  paidAmount: {
+    ...moneySchema,
+    minimum: 0,
+    nullable: true,
+    description:
+      "Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount.",
+  },
   paymentStatus: { type: "string", enum: [...EXPENSE_PAYMENT_STATUSES], default: "PAID" },
   paymentMethod: { type: "string", enum: [...EXPENSE_PAYMENT_METHODS], nullable: true },
   paymentAccount: { type: "string", nullable: true, maxLength: 120 },
-  paidAt: { type: "string", nullable: true, description: "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null." },
+  paidAt: {
+    type: "string",
+    nullable: true,
+    description: "Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null.",
+  },
   documentNumber: { type: "string", nullable: true, maxLength: 80 },
   notes: { type: "string", nullable: true, maxLength: 1000 },
 };
@@ -57,7 +78,18 @@ const mutationResponseSchema = successEnvelopeSchema(
 const listResponseSchema = successEnvelopeSchema(
   {
     type: "object",
-    required: ["hotelId", "hotelName", "currency", "timeZone", "from", "to", "summary", "byCategory", "items", "rooms"],
+    required: [
+      "hotelId",
+      "hotelName",
+      "currency",
+      "timeZone",
+      "from",
+      "to",
+      "summary",
+      "byCategory",
+      "items",
+      "rooms",
+    ],
     properties: {
       hotelId: { type: "string" },
       hotelName: { type: "string" },
@@ -70,7 +102,15 @@ const listResponseSchema = successEnvelopeSchema(
       total: { type: "integer", minimum: 0 },
       summary: {
         type: "object",
-        required: ["totalExpense", "paidExpense", "unpaidExpense", "saasFeeInPeriod", "totalWithSaas", "entryCount", "unpaidCount"],
+        required: [
+          "totalExpense",
+          "paidExpense",
+          "unpaidExpense",
+          "saasFeeInPeriod",
+          "totalWithSaas",
+          "entryCount",
+          "unpaidCount",
+        ],
         properties: {
           totalExpense: { type: "number" },
           paidExpense: { type: "number" },
@@ -81,42 +121,69 @@ const listResponseSchema = successEnvelopeSchema(
           unpaidCount: { type: "integer", minimum: 0 },
         },
       },
-      byCategory: { type: "array", items: {
-        type: "object",
-        required: ["category", "categoryLabel", "amount", "paidAmount", "unpaidAmount", "count", "sharePercent"],
-        properties: {
-          category: expenseProperties.category,
-          categoryLabel: { type: "string" },
-          amount: { type: "number" },
-          paidAmount: { type: "number" },
-          unpaidAmount: { type: "number" },
-          count: { type: "integer", minimum: 0 },
-          sharePercent: { type: "number", minimum: 0, maximum: 100 },
+      byCategory: {
+        type: "array",
+        items: {
+          type: "object",
+          required: [
+            "category",
+            "categoryLabel",
+            "amount",
+            "paidAmount",
+            "unpaidAmount",
+            "count",
+            "sharePercent",
+          ],
+          properties: {
+            category: expenseProperties.category,
+            categoryLabel: { type: "string" },
+            amount: { type: "number" },
+            paidAmount: { type: "number" },
+            unpaidAmount: { type: "number" },
+            count: { type: "integer", minimum: 0 },
+            sharePercent: { type: "number", minimum: 0, maximum: 100 },
+          },
         },
-      } },
-      items: { type: "array", items: {
-        type: "object",
-        required: ["id", ...Object.keys(expenseProperties), "categoryLabel", "roomNumber", "unpaidAmount", "version", "voidedAt", "voidReason", "createdAt"],
-        properties: {
-          ...expenseProperties,
-          id: { type: "string" },
-          categoryLabel: { type: "string" },
-          roomNumber: { type: "string", nullable: true },
-          amount: { type: "number" },
-          paidAmount: { type: "number" },
-          unpaidAmount: { type: "number" },
-          paymentStatus: { type: "string", enum: [...EXPENSE_PAYMENT_STATUSES] },
-          version: versionSchema,
-          voidedAt: { type: "string", format: "date-time", nullable: true },
-          voidReason: { type: "string", nullable: true },
-          createdAt: { type: "string", format: "date-time" },
+      },
+      items: {
+        type: "array",
+        items: {
+          type: "object",
+          required: [
+            "id",
+            ...Object.keys(expenseProperties),
+            "categoryLabel",
+            "roomNumber",
+            "unpaidAmount",
+            "version",
+            "voidedAt",
+            "voidReason",
+            "createdAt",
+          ],
+          properties: {
+            ...expenseProperties,
+            id: { type: "string" },
+            categoryLabel: { type: "string" },
+            roomNumber: { type: "string", nullable: true },
+            amount: { type: "number" },
+            paidAmount: { type: "number" },
+            unpaidAmount: { type: "number" },
+            paymentStatus: { type: "string", enum: [...EXPENSE_PAYMENT_STATUSES] },
+            version: versionSchema,
+            voidedAt: { type: "string", format: "date-time", nullable: true },
+            voidReason: { type: "string", nullable: true },
+            createdAt: { type: "string", format: "date-time" },
+          },
         },
-      } },
-      rooms: { type: "array", items: {
-        type: "object",
-        required: ["id", "roomNumber"],
-        properties: { id: { type: "string" }, roomNumber: { type: "string" } },
-      } },
+      },
+      rooms: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["id", "roomNumber"],
+          properties: { id: { type: "string" }, roomNumber: { type: "string" } },
+        },
+      },
     },
   },
   200,
@@ -138,7 +205,11 @@ export class HotelExpenseController {
   @ApiQuery({ name: "paymentStatus", enum: EXPENSE_PAYMENT_STATUSES, required: false })
   @ApiQuery({ name: "includeVoided", schema: { type: "boolean", default: false }, required: false })
   @ApiQuery({ name: "page", schema: { type: "integer", minimum: 1 }, required: false })
-  @ApiQuery({ name: "limit", schema: { type: "integer", minimum: 1, maximum: 100 }, required: false })
+  @ApiQuery({
+    name: "limit",
+    schema: { type: "integer", minimum: 1, maximum: 100 },
+    required: false,
+  })
   @ApiOkResponse({ schema: listResponseSchema })
   @ApiServiceUnavailableResponse({ description: "Sổ chi phí tạm thời không khả dụng" })
   listExpenses(
@@ -158,11 +229,17 @@ export class HotelExpenseController {
   @RequirePermission("hotel.billing.manage")
   @SuccessMessage("Đã ghi nhận khoản chi phí")
   @ApiParam({ name: "hotelId", type: String })
-  @ApiBody({ schema: {
-    type: "object", additionalProperties: false,
-    required: [...requiredExpenseFields, "idempotencyKey"],
-    properties: { ...expenseProperties, idempotencyKey: { type: "string", minLength: 1, maxLength: 120 } },
-  } })
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...requiredExpenseFields, "idempotencyKey"],
+      properties: {
+        ...expenseProperties,
+        idempotencyKey: { type: "string", minLength: 1, maxLength: 120 },
+      },
+    },
+  })
   @ApiCreatedResponse({ schema: mutationResponseSchema })
   createExpense(
     @Req() request: ExpenseRequest,
@@ -182,11 +259,14 @@ export class HotelExpenseController {
   @SuccessMessage("Đã cập nhật khoản chi phí")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "expenseId", type: String })
-  @ApiBody({ schema: {
-    type: "object", additionalProperties: false,
-    required: [...requiredExpenseFields, "version"],
-    properties: { ...expenseProperties, version: versionSchema },
-  } })
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: [...requiredExpenseFields, "version"],
+      properties: { ...expenseProperties, version: versionSchema },
+    },
+  })
   @ApiOkResponse({ schema: mutationResponseSchema })
   updateExpense(
     @Req() request: ExpenseRequest,
@@ -208,21 +288,32 @@ export class HotelExpenseController {
   @SuccessMessage("Đã cập nhật thanh toán khoản chi")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "expenseId", type: String })
-  @ApiBody({ schema: {
-    type: "object", additionalProperties: false, required: ["version"],
-    description: "Phải nhập payAmount hoặc chọn markFull=true để tất toán toàn bộ.",
-    anyOf: [{ required: ["payAmount"] }, { properties: { markFull: { enum: [true] } }, required: ["markFull"] }],
-    properties: {
-      version: versionSchema,
-      markFull: { type: "boolean", default: false },
-      payAmount: expenseProperties.amount,
-      paymentMethod: { type: "string", enum: [...EXPENSE_PAYMENT_METHODS], default: "BANK_TRANSFER" },
-      paymentAccount: expenseProperties.paymentAccount,
-      paidAt: expenseProperties.paidAt,
-      notes: expenseProperties.notes,
-      idempotencyKey: { type: "string", minLength: 1, maxLength: 120 },
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["version"],
+      description: "Phải nhập payAmount hoặc chọn markFull=true để tất toán toàn bộ.",
+      anyOf: [
+        { required: ["payAmount"] },
+        { properties: { markFull: { enum: [true] } }, required: ["markFull"] },
+      ],
+      properties: {
+        version: versionSchema,
+        markFull: { type: "boolean", default: false },
+        payAmount: expenseProperties.amount,
+        paymentMethod: {
+          type: "string",
+          enum: [...EXPENSE_PAYMENT_METHODS],
+          default: "BANK_TRANSFER",
+        },
+        paymentAccount: expenseProperties.paymentAccount,
+        paidAt: expenseProperties.paidAt,
+        notes: expenseProperties.notes,
+        idempotencyKey: { type: "string", minLength: 1, maxLength: 120 },
+      },
     },
-  } })
+  })
   @ApiOkResponse({ schema: mutationResponseSchema })
   payExpense(
     @Req() request: ExpenseRequest,
@@ -244,10 +335,17 @@ export class HotelExpenseController {
   @SuccessMessage("Đã hủy khoản chi phí")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "expenseId", type: String })
-  @ApiBody({ schema: {
-    type: "object", additionalProperties: false, required: ["version", "reason"],
-    properties: { version: versionSchema, reason: { type: "string", minLength: 2, maxLength: 500 } },
-  } })
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["version", "reason"],
+      properties: {
+        version: versionSchema,
+        reason: { type: "string", minLength: 2, maxLength: 500 },
+      },
+    },
+  })
   @ApiOkResponse({ schema: mutationResponseSchema })
   voidExpense(
     @Req() request: ExpenseRequest,

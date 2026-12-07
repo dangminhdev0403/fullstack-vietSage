@@ -12,9 +12,9 @@ function load(file, imports) {
   const code = ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  const module = { exports: {} };
-  new Function("require", "exports", "module", code)(name => name in imports ? imports[name] : require(name), module.exports, module);
-  return module.exports;
+  const mod = { exports: {} };
+  new Function("require", "exports", "module", code)(name => name in imports ? imports[name] : require(name), mod.exports, mod);
+  return mod.exports;
 }
 function setup(transport) {
   const repository = load("./repositories/kbtt-repository.ts", {

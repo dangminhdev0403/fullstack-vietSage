@@ -254,9 +254,7 @@ export class ReservationsRepository {
       }
 
       const blockedConflictRoomIds = Array.from(
-        new Set(
-          conflictingBlocks.map((b) => b.roomId).filter((id): id is string => Boolean(id)),
-        ),
+        new Set(conflictingBlocks.map((b) => b.roomId).filter((id): id is string => Boolean(id))),
       );
       if (blockedConflictRoomIds.length > 0) {
         const roomNumbersLabel = blockedConflictRoomIds
@@ -1107,22 +1105,27 @@ export class ReservationsRepository {
     const unrestricted = input.roomId === undefined && input.roomIds === undefined;
     const q = input.q?.trim().toLowerCase();
     const scopedRoom = input.roomId ? Prisma.sql`AND r."roomId" = ${input.roomId}` : Prisma.empty;
-    const scopedRooms = input.roomIds === undefined ? Prisma.empty : input.roomIds.length
-      ? Prisma.sql`AND r."roomId" IN (${Prisma.join(input.roomIds)})`
-      : Prisma.sql`AND FALSE`;
+    const scopedRooms =
+      input.roomIds === undefined
+        ? Prisma.empty
+        : input.roomIds.length
+          ? Prisma.sql`AND r."roomId" IN (${Prisma.join(input.roomIds)})`
+          : Prisma.sql`AND FALSE`;
     const from = input.from ? Prisma.sql`AND r."plannedCheckInAt" >= ${input.from}` : Prisma.empty;
     const to = input.to ? Prisma.sql`AND r."plannedCheckInAt" < ${input.to}` : Prisma.empty;
     const searchRoom = q
       ? Prisma.sql`LEFT JOIN "Room" room ON room.id = r."roomId" AND room."hotelId" = r."hotelId"`
       : Prisma.empty;
-    const search = q ? Prisma.sql`AND (
+    const search = q
+      ? Prisma.sql`AND (
       strpos(lower(r."groupCode"), ${q}) > 0 OR
       strpos(lower(r."guestDisplayName"), ${q}) > 0 OR
       strpos(lower(r."reservationCode"), ${q}) > 0 OR
       strpos(lower(coalesce(r."guestPhone", '')), ${q}) > 0 OR
       strpos(lower(coalesce(room."roomNumber", '')), ${q}) > 0 OR
       strpos(lower(coalesce(g."leadGuestName", '')), ${q}) > 0
-    )` : Prisma.empty;
+    )`
+      : Prisma.empty;
     const checkedInFilter = Prisma.sql`r.status = 'CHECKED_IN' AND (s.id IS NULL OR s."checkedOutAt" IS NULL)`;
     const groupStatusHaving =
       input.groupStatus === "completed"
@@ -1145,17 +1148,19 @@ export class ReservationsRepository {
       ? Prisma.sql`WHERE "groupCode" IN (SELECT "groupCode" FROM eligible_groups)`
       : Prisma.empty;
 
-    return this.prisma.$queryRaw<Array<{
-      total: number;
-      groupCode: string | null;
-      leadGuestName: string;
-      totalRooms: number;
-      arrivingRooms: number;
-      checkedInRooms: number;
-      unassignedRoomCount: number;
-      earliestCheckInAt: Date;
-      latestCheckOutAt: Date;
-    }>>`
+    return this.prisma.$queryRaw<
+      Array<{
+        total: number;
+        groupCode: string | null;
+        leadGuestName: string;
+        totalRooms: number;
+        arrivingRooms: number;
+        checkedInRooms: number;
+        unassignedRoomCount: number;
+        earliestCheckInAt: Date;
+        latestCheckOutAt: Date;
+      }>
+    >`
       WITH visible_reservations AS (
         SELECT r.id, r."groupCode", r."reservationCode", r."guestDisplayName", r."guestPhone",
                r."plannedCheckInAt", r."plannedCheckOutAt", r."roomId", r.status, r."hotelId"
@@ -1556,7 +1561,10 @@ export class ReservationsRepository {
       const formatHotelDate = (date: Date) => toYmd(date, hotelTimezone);
 
       const now = input.now ?? new Date();
-      if (reservation.plannedCheckOutAt && reservation.plannedCheckOutAt.getTime() <= now.getTime()) {
+      if (
+        reservation.plannedCheckOutAt &&
+        reservation.plannedCheckOutAt.getTime() <= now.getTime()
+      ) {
         throw new ConflictException(
           "Lịch lưu trú đã hết hạn. Vui lòng điều chỉnh lịch và kiểm tra xung đột trước khi nhận phòng.",
         );
@@ -1627,7 +1635,9 @@ export class ReservationsRepository {
             select: { id: true },
           });
           if (nextResOverlap) {
-            throw new ConflictException("Phòng đã có đặt phòng kế tiếp trùng với thời gian gia hạn");
+            throw new ConflictException(
+              "Phòng đã có đặt phòng kế tiếp trùng với thời gian gia hạn",
+            );
           }
         }
       }
@@ -1843,7 +1853,8 @@ export class ReservationsRepository {
       const stayRate =
         overriddenCheckInRate !== null
           ? overriddenCheckInRate
-          : reservation.nightlyRateSnapshot !== null && reservation.nightlyRateSnapshot !== undefined
+          : reservation.nightlyRateSnapshot !== null &&
+              reservation.nightlyRateSnapshot !== undefined
             ? reservation.nightlyRateSnapshot
             : room.price !== null && room.price !== undefined
               ? room.price
@@ -1903,7 +1914,9 @@ export class ReservationsRepository {
       if (
         roomCapacity != null &&
         (totalOccupants > roomCapacity ||
-          (!hasExplicitGuestParty && reservation.guestCount != null && reservation.guestCount > roomCapacity))
+          (!hasExplicitGuestParty &&
+            reservation.guestCount != null &&
+            reservation.guestCount > roomCapacity))
       ) {
         throw new ConflictException("ROOM_CAPACITY_OVERFLOW");
       }

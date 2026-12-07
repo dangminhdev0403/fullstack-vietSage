@@ -96,7 +96,10 @@ describe("HotelRoomsService conversation close event", () => {
     const { service, repository, now } = createCheckoutContext();
     const newerUpdatedAt = new Date(now.getTime() + 1000);
     repository.findRoomInHotel.mockResolvedValue({
-      id: "room-101", roomNumber: "101", status: RoomStatus.MAINTENANCE, updatedAt: newerUpdatedAt,
+      id: "room-101",
+      roomNumber: "101",
+      status: RoomStatus.MAINTENANCE,
+      updatedAt: newerUpdatedAt,
     });
     const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated");
 
@@ -105,8 +108,12 @@ describe("HotelRoomsService conversation close event", () => {
     });
 
     expect(emit).toHaveBeenCalledWith({
-      hotelId: "hotel-1", roomId: "room-101", roomNumber: "101",
-      status: RoomStatus.MAINTENANCE, previousStatus: RoomStatus.OCCUPIED, updatedAt: newerUpdatedAt,
+      hotelId: "hotel-1",
+      roomId: "room-101",
+      roomNumber: "101",
+      status: RoomStatus.MAINTENANCE,
+      previousStatus: RoomStatus.OCCUPIED,
+      updatedAt: newerUpdatedAt,
     });
   });
 
@@ -116,9 +123,11 @@ describe("HotelRoomsService conversation close event", () => {
     repository.checkOutStay.mockRejectedValue(mutationError);
     const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated");
 
-    await expect(service.checkOutStay("user-1", "role-1", "hotel-1", "stay-1", {
-      nextRoomStatus: RoomStatus.PROCESSING,
-    })).rejects.toBe(mutationError);
+    await expect(
+      service.checkOutStay("user-1", "role-1", "hotel-1", "stay-1", {
+        nextRoomStatus: RoomStatus.PROCESSING,
+      }),
+    ).rejects.toBe(mutationError);
 
     expect(repository.findRoomInHotel).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();

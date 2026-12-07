@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { signIn, signOut } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
@@ -56,7 +57,9 @@ export function ScannerRestoreForm({ hasBrowserSession }: { hasBrowserSession: b
         window.location.replace("/api/auth/post-login");
         return;
       }
-      setState({ kind: "failed", message: DEFAULT_ERROR_MESSAGE });
+      queueMicrotask(() => {
+        setState({ kind: "failed", message: DEFAULT_ERROR_MESSAGE });
+      });
       return;
     }
 
@@ -247,12 +250,13 @@ export function ScannerRestoreForm({ hasBrowserSession }: { hasBrowserSession: b
                   Đăng nhập tài khoản khác
                 </a>
               )}
-              <a
+              <Link
                 className="inline-flex min-h-11 items-center rounded-lg border border-[var(--outline-variant)] px-4 text-sm font-medium whitespace-nowrap"
                 href="/api/auth/post-login"
+                prefetch={false}
               >
                 Giữ phiên hiện tại
-              </a>
+              </Link>
             </div>
           </>
         )}

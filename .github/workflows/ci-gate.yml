@@ -154,7 +154,7 @@ jobs:
           cache-dependency-path: frontends/front-end-vietsage/pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --ignore-workspace --frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
         run: pnpm run lint

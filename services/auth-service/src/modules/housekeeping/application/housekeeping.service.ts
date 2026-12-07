@@ -30,12 +30,24 @@ export class HousekeepingService {
   }
 
   private toRoomDto(room: NonNullable<Awaited<ReturnType<HousekeepingRepository["findRoom"]>>>) {
-    return { id: room.id, hotelId: room.hotelId, roomNumber: room.roomNumber, floor: room.floor,
-      status: room.status, updatedAt: room.updatedAt.toISOString(), roomTypeName: room.roomType?.name ?? null };
+    return {
+      id: room.id,
+      hotelId: room.hotelId,
+      roomNumber: room.roomNumber,
+      floor: room.floor,
+      status: room.status,
+      updatedAt: room.updatedAt.toISOString(),
+      roomTypeName: room.roomType?.name ?? null,
+    };
   }
 
   async getRoom(actorUserId: string, activeRoleId: string, hotelId: string, roomId: string) {
-    await this.hotelAccessService.assertHousekeepingRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
+    await this.hotelAccessService.assertHousekeepingRoomAccess(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+      roomId,
+    );
     const room = await this.housekeepingRepository.findRoom(hotelId, roomId);
     if (!room) throw new NotFoundException("Không tìm thấy phòng");
     return this.toRoomDto(room);
@@ -44,15 +56,30 @@ export class HousekeepingService {
   async getRoomByQr(actorUserId: string, activeRoleId: string, publicCode: string) {
     const room = await this.housekeepingRepository.findRoomByQr(publicCode);
     if (!room) throw new NotFoundException("Mã QR phòng không còn hiệu lực");
-    await this.hotelAccessService.assertHousekeepingRoomAccess(actorUserId, activeRoleId, room.hotelId, room.id);
+    await this.hotelAccessService.assertHousekeepingRoomAccess(
+      actorUserId,
+      activeRoleId,
+      room.hotelId,
+      room.id,
+    );
     return this.toRoomDto(room);
   }
 
-  private async assertTaskAccess(actorUserId: string, activeRoleId: string, hotelId: string, taskId: string) {
+  private async assertTaskAccess(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    taskId: string,
+  ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
     const task = await this.housekeepingRepository.findById(hotelId, taskId);
     if (!task) throw new NotFoundException("Không tìm thấy công việc buồng phòng");
-    await this.hotelAccessService.assertHousekeepingRoomAccess(actorUserId, activeRoleId, hotelId, task.roomId);
+    await this.hotelAccessService.assertHousekeepingRoomAccess(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+      task.roomId,
+    );
     return task;
   }
 
@@ -163,7 +190,12 @@ export class HousekeepingService {
     hotelId: string,
     dto: CreateHousekeepingTaskBodyInput,
   ): Promise<HousekeepingTaskDto> {
-    await this.hotelAccessService.assertHousekeepingRoomAccess(actorUserId, activeRoleId, hotelId, dto.roomId);
+    await this.hotelAccessService.assertHousekeepingRoomAccess(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+      dto.roomId,
+    );
     const task = await this.housekeepingRepository.createTask({
       hotelId,
       roomId: dto.roomId,
@@ -285,7 +317,11 @@ export class HousekeepingService {
     notificationId: string,
   ): Promise<HousekeepingNotificationDto> {
     const scope = await this.getScope(actorUserId, activeRoleId, hotelId);
-    const updated = await this.housekeepingRepository.markNotificationRead(hotelId, notificationId, scope.allowedRoomIds);
+    const updated = await this.housekeepingRepository.markNotificationRead(
+      hotelId,
+      notificationId,
+      scope.allowedRoomIds,
+    );
     return this.toNotificationDto(updated);
   }
 }

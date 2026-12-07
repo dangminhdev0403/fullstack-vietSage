@@ -42,7 +42,7 @@ function isMissingExpenseStorageError(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     return error.code === "P2021" || error.code === "P2022";
   }
-  const msg = error instanceof Error ? error.message : String(error ?? "");
+  const msg = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return /HotelExpense|hotelExpense/i.test(msg) && /does not exist|findMany/i.test(msg);
 }
 
@@ -120,7 +120,10 @@ export class HotelExpenseService {
     private readonly access: HotelAccessService,
   ) {}
 
-  private resolvePeriodWindow(query: ListHotelExpensesQuery, rawTimeZone: string | null | undefined) {
+  private resolvePeriodWindow(
+    query: ListHotelExpensesQuery,
+    rawTimeZone: string | null | undefined,
+  ) {
     const timeZone = resolveTimeZone(rawTimeZone);
     const today = Temporal.Now.plainDateISO(timeZone);
     const defaultFrom = today.with({ day: 1 }).toString();
@@ -136,13 +139,18 @@ export class HotelExpenseService {
     }
     const daySpan = fromPlain.until(toPlain, { largestUnit: "day" }).days + 1;
     if (daySpan > MAX_RANGE_DAYS) {
-      throw new BadRequestException(`Khoảng thời gian tra cứu chi phí tối đa ${MAX_RANGE_DAYS} ngày`);
+      throw new BadRequestException(
+        `Khoảng thời gian tra cứu chi phí tối đa ${MAX_RANGE_DAYS} ngày`,
+      );
     }
 
     return { from, to, timeZone };
   }
 
-  private async resolveRoomSnapshot(scope: HotelRoomScope, roomId?: string | null): Promise<string | null> {
+  private async resolveRoomSnapshot(
+    scope: HotelRoomScope,
+    roomId?: string | null,
+  ): Promise<string | null> {
     if (!roomId) {
       if (scope.allowedRoomId !== null || scope.allowedRoomIds) {
         this.access.assertRoomAccess(scope, null);
@@ -169,11 +177,7 @@ export class HotelExpenseService {
     throw error;
   }
 
-  private async lockActiveExpense(
-    tx: Prisma.TransactionClient,
-    scope: HotelRoomScope,
-    id: string,
-  ) {
+  private async lockActiveExpense(tx: Prisma.TransactionClient, scope: HotelRoomScope, id: string) {
     await tx.$queryRaw`SELECT id FROM "HotelExpense" WHERE id = ${id} AND "hotelId" = ${scope.hotel.id} FOR UPDATE`;
     const row = await tx.hotelExpense.findFirst({
       where: { id, hotelId: scope.hotel.id },
@@ -234,7 +238,8 @@ export class HotelExpenseService {
     };
 
     const limit = query.limit ?? 25;
-    const list = (db: Pick<Prisma.TransactionClient, "hotelExpense">) => db.hotelExpense.findMany({
+    const list = (db: Pick<Prisma.TransactionClient, "hotelExpense">) =>
+      db.hotelExpense.findMany({
         where,
         include: {
           room: { select: { roomNumber: true } },
@@ -243,16 +248,30 @@ export class HotelExpenseService {
         ...(query.page ? { skip: (query.page - 1) * limit, take: limit } : {}),
       });
     const [expenseData, saasRows, rooms] = await Promise.all([
-      query.page ? this.prisma.$transaction(async (db) => {
-        const scopedRooms = scope.allowedRoomIds ?? (scope.allowedRoomId ? [scope.allowedRoomId] : null);
-        const roomFilter = scopedRooms === null
-          ? Prisma.empty
-          : scopedRooms.length
-            ? Prisma.sql`AND "roomId" IN (${Prisma.join(scopedRooms)})`
-            : Prisma.sql`AND FALSE`;
-        const [rows, totals] = await Promise.all([
-          list(db),
-          db.$queryRaw<Array<{ category: string; total: bigint; active: bigint; unpaid: bigint; amount: Prisma.Decimal; paid: Prisma.Decimal; outstanding: Prisma.Decimal }>>(Prisma.sql`
+      query.page
+        ? this.prisma.$transaction(
+            async (db) => {
+              const scopedRooms =
+                scope.allowedRoomIds ?? (scope.allowedRoomId ? [scope.allowedRoomId] : null);
+              const roomFilter =
+                scopedRooms === null
+                  ? Prisma.empty
+                  : scopedRooms.length
+                    ? Prisma.sql`AND "roomId" IN (${Prisma.join(scopedRooms)})`
+                    : Prisma.sql`AND FALSE`;
+              const [rows, totals] = await Promise.all([
+                list(db),
+                db.$queryRaw<
+                  Array<{
+                    category: string;
+                    total: bigint;
+                    active: bigint;
+                    unpaid: bigint;
+                    amount: Prisma.Decimal;
+                    paid: Prisma.Decimal;
+                    outstanding: Prisma.Decimal;
+                  }>
+                >(Prisma.sql`
             WITH filtered AS (
               SELECT category, "voidedAt", amount, LEAST(amount, GREATEST(0, "paidAmount")) AS paid
               FROM "HotelExpense"
@@ -269,9 +288,11 @@ export class HotelExpenseService {
               COALESCE(SUM(GREATEST(0, amount - paid)) FILTER (WHERE "voidedAt" IS NULL), 0) AS outstanding
             FROM filtered GROUP BY category
           `),
-        ]);
-        return { rows, totals };
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+              ]);
+              return { rows, totals };
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+          )
         : list(this.prisma).then((rows) => ({ rows, totals: null })),
       this.prisma.platformBillableDay.findMany({
         where: {
@@ -317,7 +338,9 @@ export class HotelExpenseService {
       const paid = num(row.paid);
       const outstanding = num(row.outstanding);
       const count = Number(row.active);
-      const cat = EXPENSE_CATEGORIES.includes(row.category as ExpenseCategory) ? row.category as ExpenseCategory : "OTHER";
+      const cat = EXPENSE_CATEGORIES.includes(row.category as ExpenseCategory)
+        ? (row.category as ExpenseCategory)
+        : "OTHER";
       const bucket = categoryMap.get(cat)!;
       bucket.amount += amount;
       bucket.paidAmount += paid;
@@ -418,12 +441,7 @@ export class HotelExpenseService {
     };
   }
 
-  async create(
-    userId: string,
-    roleId: string,
-    hotelId: string,
-    input: CreateHotelExpenseInput,
-  ) {
+  async create(userId: string, roleId: string, hotelId: string, input: CreateHotelExpenseInput) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const roomNumberSnapshot = await this.resolveRoomSnapshot(scope, input.roomId);
     const payment = resolvePaymentAllocation(input, scope.hotel.timezone);
@@ -482,13 +500,20 @@ export class HotelExpenseService {
             });
           }
 
-          await this.writeAudit(tx, userId, scope.hotel.tenantId, created.id, "HOTEL_EXPENSE_CREATED", {
-            hotelId,
-            category: input.category,
-            amount: input.amount,
-            paymentStatus: payment.paymentStatus,
-            expenseDate: input.expenseDate,
-          });
+          await this.writeAudit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            created.id,
+            "HOTEL_EXPENSE_CREATED",
+            {
+              hotelId,
+              category: input.category,
+              amount: input.amount,
+              paymentStatus: payment.paymentStatus,
+              expenseDate: input.expenseDate,
+            },
+          );
 
           return { id: created.id, version: created.version };
         },
@@ -591,7 +616,8 @@ export class HotelExpenseService {
                       hotelId,
                       amount: reversal,
                       paymentMethod: payment.paymentMethod ?? entry.paymentMethod ?? "OTHER",
-                      paymentAccount: payment.paymentAccount ?? (entry as any).paymentAccount ?? null,
+                      paymentAccount:
+                        payment.paymentAccount ?? (entry as any).paymentAccount ?? null,
                       paidAt: payment.paidAt ?? new Date(),
                       notes: input.notes || "Điều chỉnh giảm số tiền đã thanh toán",
                     },
@@ -601,23 +627,30 @@ export class HotelExpenseService {
             }
           }
 
-          await this.writeAudit(tx, userId, scope.hotel.tenantId, expenseId, "HOTEL_EXPENSE_UPDATED", {
-            hotelId,
-            before: {
-              amount: num(entry.amount),
-              paidAmount: num(entry.paidAmount),
-              paymentStatus: entry.paymentStatus,
-              category: entry.category,
-              expenseDate: ymdFromDate(entry.expenseDate),
+          await this.writeAudit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            expenseId,
+            "HOTEL_EXPENSE_UPDATED",
+            {
+              hotelId,
+              before: {
+                amount: num(entry.amount),
+                paidAmount: num(entry.paidAmount),
+                paymentStatus: entry.paymentStatus,
+                category: entry.category,
+                expenseDate: ymdFromDate(entry.expenseDate),
+              },
+              after: {
+                amount: input.amount,
+                paidAmount: payment.paidAmount,
+                paymentStatus: payment.paymentStatus,
+                category: input.category,
+                expenseDate: input.expenseDate,
+              },
             },
-            after: {
-              amount: input.amount,
-              paidAmount: payment.paidAmount,
-              paymentStatus: payment.paymentStatus,
-              category: input.category,
-              expenseDate: input.expenseDate,
-            },
-          });
+          );
 
           return { id: updated.id, version: updated.version };
         },
@@ -691,7 +724,8 @@ export class HotelExpenseService {
           }
 
           const nextPaid = Math.min(totalAmount, alreadyPaid + applied);
-          const nextStatus: ExpensePaymentStatus = nextPaid >= totalAmount - 0.01 ? "PAID" : "PARTIAL";
+          const nextStatus: ExpensePaymentStatus =
+            nextPaid >= totalAmount - 0.01 ? "PAID" : "PARTIAL";
           const mergedNotes = input.notes
             ? [entry.notes, input.notes].filter(Boolean).join("\n")
             : entry.notes;
@@ -824,11 +858,18 @@ export class HotelExpenseService {
             },
           });
 
-          await this.writeAudit(tx, userId, scope.hotel.tenantId, expenseId, "HOTEL_EXPENSE_VOIDED", {
-            hotelId,
-            reason: input.reason,
-            amount: num(entry.amount),
-          });
+          await this.writeAudit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            expenseId,
+            "HOTEL_EXPENSE_VOIDED",
+            {
+              hotelId,
+              reason: input.reason,
+              amount: num(entry.amount),
+            },
+          );
 
           return { id: updated.id, version: updated.version };
         },

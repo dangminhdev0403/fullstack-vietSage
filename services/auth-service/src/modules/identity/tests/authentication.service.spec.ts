@@ -130,15 +130,36 @@ describe("AuthService", () => {
       fullName: "Housekeeping",
       status: UserStatus.ACTIVE,
       userRoles: [
-        { role: { id: "role-custom", code: "CUSTOM_HOUSEKEEPING", name: "East Wing", baseRole: { code: "HOTEL_HOUSEKEEPING" }, rolePermissions: [] } },
-        { role: { id: "role-other", code: "CUSTOM_MANAGER", name: "Manager", baseRole: { code: "HOTEL_MANAGER" }, rolePermissions: [] } },
+        {
+          role: {
+            id: "role-custom",
+            code: "CUSTOM_HOUSEKEEPING",
+            name: "East Wing",
+            baseRole: { code: "HOTEL_HOUSEKEEPING" },
+            rolePermissions: [],
+          },
+        },
+        {
+          role: {
+            id: "role-other",
+            code: "CUSTOM_MANAGER",
+            name: "Manager",
+            baseRole: { code: "HOTEL_MANAGER" },
+            rolePermissions: [],
+          },
+        },
       ],
       tenantUsers: [],
       hotelAssignments: [],
     });
 
     const profile = await service.getMe("u-housekeeping", "role-custom");
-    expect(profile.activeRole).toEqual({ id: "role-custom", code: "CUSTOM_HOUSEKEEPING", name: "East Wing", baseRoleCode: "HOTEL_HOUSEKEEPING" });
+    expect(profile.activeRole).toEqual({
+      id: "role-custom",
+      code: "CUSTOM_HOUSEKEEPING",
+      name: "East Wing",
+      baseRoleCode: "HOTEL_HOUSEKEEPING",
+    });
   });
 
   it("fails closed when the session role is absent from active user roles", async () => {
@@ -360,15 +381,24 @@ describe("AuthService", () => {
     repository.rotateAuthSession.mockResolvedValue(true);
     const refreshToken = `vsr_${"a".repeat(64)}`;
 
-    await expect(service.refresh(refreshToken, "browser-key")).rejects.toMatchObject({ status: 403 });
+    await expect(service.refresh(refreshToken, "browser-key")).rejects.toMatchObject({
+      status: 403,
+    });
     expect(repository.rotateAuthSession).not.toHaveBeenCalled();
-    await expect(service.refreshScannerSession(refreshToken, "scanner-key"))
-      .resolves.toMatchObject({ email: scannerSession.user.email });
-    await expect(service.validateJwtPayload(accessPayload())).rejects.toMatchObject({ status: 403 });
-    await expect(service.validateJwtPayload(accessPayload(), true)).resolves.toMatchObject({ sessionId: "s1" });
+    await expect(service.refreshScannerSession(refreshToken, "scanner-key")).resolves.toMatchObject(
+      { email: scannerSession.user.email },
+    );
+    await expect(service.validateJwtPayload(accessPayload())).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(service.validateJwtPayload(accessPayload(), true)).resolves.toMatchObject({
+      sessionId: "s1",
+    });
 
     repository.findAuthSessionById.mockResolvedValue(activeSession());
-    await expect(service.validateJwtPayload(accessPayload(), true)).rejects.toMatchObject({ status: 403 });
+    await expect(service.validateJwtPayload(accessPayload(), true)).rejects.toMatchObject({
+      status: 403,
+    });
   });
 
   it("migrates a valid legacy refresh JWT once", async () => {

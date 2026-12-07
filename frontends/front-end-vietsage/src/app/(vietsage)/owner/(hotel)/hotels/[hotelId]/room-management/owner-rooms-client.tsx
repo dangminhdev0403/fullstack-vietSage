@@ -527,7 +527,9 @@ export function OwnerRoomsClient({
   const roomTotal = roomsPage?.total ?? 0;
   const roomPageCount = Math.max(1, Math.ceil(roomTotal / listLimit));
   useEffect(() => {
-    if (roomsPage && !isPlaceholderData && page > roomPageCount) setPage(roomPageCount);
+    if (roomsPage && !isPlaceholderData && page > roomPageCount) {
+      queueMicrotask(() => setPage(roomPageCount));
+    }
   }, [roomsPage, isPlaceholderData, page, roomPageCount]);
   const roomsByFloor = useMemo(() => groupRoomsByFloor(sortedRooms), [sortedRooms]);
   const expandAllFloors = (allFloorTitles?: string[]) => {

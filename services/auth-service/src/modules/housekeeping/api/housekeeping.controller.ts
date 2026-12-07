@@ -1,13 +1,4 @@
-import {
-  Body,
-  Controller,
-  Get,
-  Param,
-  Patch,
-  Post,
-  Query,
-  Req,
-} from "@nestjs/common";
+import { Body, Controller, Get, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import {
   ApiBody,
   ApiCreatedResponse,
@@ -55,8 +46,11 @@ export class HousekeepingController {
   @ApiOkResponse({ description: "Phạm vi buồng phòng hiệu lực" })
   @Get(":hotelId/housekeeping/scope")
   async getScope(@Req() request: RequestWithUser, @Param("hotelId") hotelIdRaw: string) {
-    return this.housekeepingService.getScope(request.user.userId, request.user.roleId,
-      parseWithZod(hotelIdParamSchema, hotelIdRaw));
+    return this.housekeepingService.getScope(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelIdRaw),
+    );
   }
 
   @SuccessMessage("Lấy phòng từ QR thành công")
@@ -65,8 +59,11 @@ export class HousekeepingController {
   @ApiOkResponse({ description: "Trạng thái phòng" })
   @Get("housekeeping/rooms/by-qr/:qrCode")
   async getRoomByQr(@Req() request: RequestWithUser, @Param("qrCode") qrCodeRaw: string) {
-    return this.housekeepingService.getRoomByQr(request.user.userId, request.user.roleId,
-      parseWithZod(taskIdParamSchema, qrCodeRaw));
+    return this.housekeepingService.getRoomByQr(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(taskIdParamSchema, qrCodeRaw),
+    );
   }
 
   @SuccessMessage("Lấy trạng thái phòng thành công")
@@ -74,10 +71,17 @@ export class HousekeepingController {
   @ApiDescript("Xem trạng thái phòng buồng phòng")
   @ApiOkResponse({ description: "Trạng thái phòng" })
   @Get(":hotelId/housekeeping/rooms/:roomId")
-  async getRoom(@Req() request: RequestWithUser, @Param("hotelId") hotelIdRaw: string,
-    @Param("roomId") roomIdRaw: string) {
-    return this.housekeepingService.getRoom(request.user.userId, request.user.roleId,
-      parseWithZod(hotelIdParamSchema, hotelIdRaw), parseWithZod(taskIdParamSchema, roomIdRaw));
+  async getRoom(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdRaw: string,
+    @Param("roomId") roomIdRaw: string,
+  ) {
+    return this.housekeepingService.getRoom(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelIdRaw),
+      parseWithZod(taskIdParamSchema, roomIdRaw),
+    );
   }
 
   @SuccessMessage("Lấy danh sách công việc buồng phòng thành công")
@@ -113,10 +117,7 @@ export class HousekeepingController {
   @ApiParam({ name: "hotelId", type: String })
   @ApiOkResponse({ description: "Tổng quan công việc buồng phòng" })
   @Get(":hotelId/housekeeping/tasks/summary")
-  async getTasksSummary(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-  ) {
+  async getTasksSummary(@Req() request: RequestWithUser, @Param("hotelId") hotelIdParam: string) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     return this.housekeepingService.getTasksSummary(
       request.user.userId,
@@ -148,7 +149,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Tạo công việc buồng phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Tạo công việc dọn phòng thủ công")
   @ApiParam({ name: "hotelId", type: String })
   @ApiBody({ schema: { type: "object", required: ["roomId"] } })
@@ -170,7 +175,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Nhận công việc dọn phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Nhận công việc dọn phòng (chuyển sang CLAIMED)")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "taskId", type: String })
@@ -196,7 +205,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Bắt đầu dọn phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Bắt đầu dọn phòng (chuyển sang IN_PROGRESS)")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "taskId", type: String })
@@ -222,7 +235,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Tạm dừng công việc dọn phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Tạm dừng công việc dọn phòng (chuyển sang BLOCKED kèm lý do)")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "taskId", type: String })
@@ -258,7 +275,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Hoàn thành công việc dọn phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Hoàn thành dọn phòng và cập nhật phòng sang SẴN SÀNG (AVAILABLE)")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "taskId", type: String })
@@ -292,7 +313,11 @@ export class HousekeepingController {
   }
 
   @SuccessMessage("Mở lại công việc dọn phòng thành công")
-  @RequirePermission(["hotel.rooms.ready.confirm", "hotel.rooms.status.manage", "hotel.rooms.manage"])
+  @RequirePermission([
+    "hotel.rooms.ready.confirm",
+    "hotel.rooms.status.manage",
+    "hotel.rooms.manage",
+  ])
   @ApiDescript("Mở lại công việc từ BLOCKED hoặc COMPLETED")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "taskId", type: String })

@@ -1,8 +1,14 @@
 import { Injectable, Logger } from "@nestjs/common";
-import type { StayCheckedInEvent, StayCheckInEventPublisher, StayDepartureChangedEvent } from "./stay-check-in-events";
+import type {
+  StayCheckedInEvent,
+  StayCheckInEventPublisher,
+  StayDepartureChangedEvent,
+} from "./stay-check-in-events";
 
 export type StayCheckInListener = (event: StayCheckedInEvent) => Promise<void> | void;
-export type StayDepartureChangedListener = (event: StayDepartureChangedEvent) => Promise<void> | void;
+export type StayDepartureChangedListener = (
+  event: StayDepartureChangedEvent,
+) => Promise<void> | void;
 
 @Injectable()
 export class StayCheckInEventBus implements StayCheckInEventPublisher {

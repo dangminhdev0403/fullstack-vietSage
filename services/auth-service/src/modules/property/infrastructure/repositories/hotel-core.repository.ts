@@ -26,9 +26,17 @@ export class HotelCoreRepository {
     });
   }
 
-  async findHousekeepingScopeRooms(hotelId: string, scope: { mode: string; floors: string[]; roomIds: string[] }) {
+  async findHousekeepingScopeRooms(
+    hotelId: string,
+    scope: { mode: string; floors: string[]; roomIds: string[] },
+  ) {
     return this.prisma.room.findMany({
-      where: { hotelId, ...(scope.mode === "FLOORS" ? { floor: { in: scope.floors } } : { id: { in: scope.roomIds } }) },
+      where: {
+        hotelId,
+        ...(scope.mode === "FLOORS"
+          ? { floor: { in: scope.floors } }
+          : { id: { in: scope.roomIds } }),
+      },
       select: { id: true },
     });
   }
@@ -368,9 +376,8 @@ export class HotelCoreRepository {
               roomId: room.id,
               roomNumber: room.roomNumber,
               status: room.status,
-              previousStatus: room.status === RoomStatus.AVAILABLE
-                ? previousStatuses.get(room.id)
-                : undefined,
+              previousStatus:
+                room.status === RoomStatus.AVAILABLE ? previousStatuses.get(room.id) : undefined,
               updatedAt: room.updatedAt,
             });
           } catch (error) {

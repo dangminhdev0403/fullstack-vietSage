@@ -113,7 +113,11 @@ export class KbttProviderClient {
         const onAbort = () => {
           clearTimeout(timer);
           signal?.removeEventListener("abort", onAbort);
-          reject(signal?.reason);
+          reject(
+            signal?.reason instanceof Error
+              ? signal.reason
+              : new Error(typeof signal?.reason === "string" ? signal.reason : "Aborted"),
+          );
         };
         const timer = setTimeout(() => {
           signal?.removeEventListener("abort", onAbort);
@@ -370,12 +374,21 @@ export class KbttProviderClient {
         };
       }
 
-      if (response.status === 429 || codeStr === "429" || codeStr === "HTTP_429" || codeStr === "TOO_MANY_REQUESTS") {
+      if (
+        response.status === 429 ||
+        codeStr === "429" ||
+        codeStr === "HTTP_429" ||
+        codeStr === "TOO_MANY_REQUESTS"
+      ) {
         const retryAfterMs = parseBoundedRetryAfterMs(response.headers?.get?.("retry-after"));
         return {
           outcome: "BUSINESS_REJECTION",
-          code: codeStr === "429" || codeStr === "HTTP_429" || codeStr === "TOO_MANY_REQUESTS" ? codeStr : "429",
-          message: messageStr || "Hệ thống BCA đang giới hạn tần suất gửi hồ sơ. Vui lòng thử lại sau.",
+          code:
+            codeStr === "429" || codeStr === "HTTP_429" || codeStr === "TOO_MANY_REQUESTS"
+              ? codeStr
+              : "429",
+          message:
+            messageStr || "Hệ thống BCA đang giới hạn tần suất gửi hồ sơ. Vui lòng thử lại sau.",
           data: responseData,
           ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
         };
@@ -427,11 +440,19 @@ export class KbttProviderClient {
     signal.throwIfAborted();
     let onAbort!: () => void;
     const aborted = new Promise<never>((_, reject) => {
-      onAbort = () => reject(signal.reason);
+      onAbort = () =>
+        reject(
+          signal.reason instanceof Error
+            ? signal.reason
+            : new Error(typeof signal.reason === "string" ? signal.reason : "Aborted"),
+        );
       signal.addEventListener("abort", onAbort, { once: true });
     });
-    try { return await Promise.race([operation(), aborted]); }
-    finally { signal.removeEventListener("abort", onAbort); }
+    try {
+      return await Promise.race([operation(), aborted]);
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
   }
 
   private async request(
@@ -452,18 +473,22 @@ export class KbttProviderClient {
     const signal = callerSignal ? AbortSignal.any([deadline, callerSignal]) : deadline;
     let response: Response;
     try {
-      response = await this.untilAborted(() => fetch(url, {
-        method,
-        headers: {
-          Authorization: "Basic " + basicAuth,
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-          "User-Agent": "Mozilla/5.0",
-        },
-        body,
-        redirect: "error",
+      response = await this.untilAborted(
+        () =>
+          fetch(url, {
+            method,
+            headers: {
+              Authorization: "Basic " + basicAuth,
+              "Content-Type": "application/x-www-form-urlencoded",
+              Accept: "application/json",
+              "User-Agent": "Mozilla/5.0",
+            },
+            body,
+            redirect: "error",
+            signal,
+          }),
         signal,
-      }), signal);
+      );
     } catch {
       callerSignal?.throwIfAborted();
       throw kbttProviderError("KBTT_PROVIDER_UNAVAILABLE");

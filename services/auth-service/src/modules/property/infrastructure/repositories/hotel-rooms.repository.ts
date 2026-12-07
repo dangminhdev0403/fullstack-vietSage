@@ -61,15 +61,15 @@ function emitHousekeepingTaskRealtime(emit: () => void): void {
 }
 
 type ActiveOccupantQuery = {
-      cursor?: string;
-      take?: number;
-      offset?: number;
-      stayIds?: string[];
-      roomIds?: string[];
-      arrivalStart?: Date;
-      arrivalEnd?: Date;
-      kbttFilter?: "UNSYNCHRONIZED" | "UNKNOWN_ONLY";
-    };
+  cursor?: string;
+  take?: number;
+  offset?: number;
+  stayIds?: string[];
+  roomIds?: string[];
+  arrivalStart?: Date;
+  arrivalEnd?: Date;
+  kbttFilter?: "UNSYNCHRONIZED" | "UNKNOWN_ONLY";
+};
 
 @Injectable()
 export class HotelRoomsRepository {
@@ -433,7 +433,7 @@ export class HotelRoomsRepository {
     physicalStatus: RoomStatus;
     hasActiveStay: boolean;
     hasReservation: boolean;
-    activeBlockKind?: RoomBlockKind | string | null;
+    activeBlockKind?: RoomBlockKind | (string & {}) | null;
     isViewingTodayOrPast: boolean;
   }): RoomStatus {
     if (input.hasActiveStay) {
@@ -488,9 +488,9 @@ export class HotelRoomsRepository {
       case "OVERDUE":
         return Boolean(
           input.hasActiveStay &&
-            !input.activeStayCheckedOutAt &&
-            input.activeStayPlannedCheckOutAt &&
-            new Date(input.activeStayPlannedCheckOutAt).getTime() < input.now.getTime(),
+          !input.activeStayCheckedOutAt &&
+          input.activeStayPlannedCheckOutAt &&
+          new Date(input.activeStayPlannedCheckOutAt).getTime() < input.now.getTime(),
         );
       default:
         return true;
@@ -583,9 +583,8 @@ export class HotelRoomsRepository {
       }> = [];
       let allReservationRoomIdsForCounts = new Set<string>();
       let allReservedStayRoomIdsForCounts = new Set<string>();
-      const allBlockKindByRoomIdForCounts = new Map<string, RoomBlockKind | string>();
-      const hasRoomBlockFindMany =
-        typeof (this.prisma as any).roomBlock?.findMany === "function";
+      const allBlockKindByRoomIdForCounts = new Map<string, RoomBlockKind | (string & {})>();
+      const hasRoomBlockFindMany = typeof (this.prisma as any).roomBlock?.findMany === "function";
 
       if (filterStatus) {
         const [
@@ -598,82 +597,79 @@ export class HotelRoomsRepository {
           resStayRows,
           blockRows,
         ] = await Promise.all([
-            this.prisma.room.findMany({
-              where: scopedBaseWhere,
-              select: { id: true, status: true, floor: true, type: true },
-              orderBy: [{ roomNumber: "asc" }],
-            }),
-            this.prisma.room.findMany({
-              where,
-              select: { id: true, status: true },
-              orderBy: [{ roomNumber: "asc" }],
-            }),
-            Promise.resolve([]),
-            Promise.resolve([]),
-            this.prisma.guestStay.findMany({
-              where: {
-                hotelId,
-                status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
-                plannedCheckInAt: { lt: dateEnd },
-                OR: [
-                  { plannedCheckOutAt: { gt: dateStart } },
-                  ...(isViewingToday ? [{ checkedOutAt: null }] : []),
-                ],
-              },
-              select: {
-                id: true,
-                roomId: true,
-                checkedInAt: true,
-                plannedCheckInAt: true,
-                plannedCheckOutAt: true,
-                checkedOutAt: true,
-              },
-              orderBy: [{ plannedCheckInAt: "asc" }, { createdAt: "desc" }, { id: "asc" }],
-            }),
-            this.prisma.reservation.findMany({
-              where: {
-                hotelId,
-                roomId: { not: null },
-                status: { in: ACTIVE_RESERVATION_STATUSES },
-                plannedCheckInAt: { lt: dateEnd },
-                plannedCheckOutAt: { gt: dateStart },
-                OR: [
-                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
-                  { plannedCheckInAt: { gte: dateStart } },
-                ],
-              },
-              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
-            }),
-            this.prisma.guestStay.findMany({
-              where: {
-                hotelId,
-                status: GuestStayStatus.RESERVED,
-                plannedCheckInAt: { lt: dateEnd },
-                plannedCheckOutAt: { gt: dateStart },
-                OR: [
-                  { plannedCheckOutAt: { gt: dayCheckInBoundary } },
-                  { plannedCheckInAt: { gte: dateStart } },
-                ],
-              },
-              select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
-            }),
-            hasRoomBlockFindMany
-              ? this.prisma.roomBlock.findMany({
-                  where: {
-                    hotelId,
-                    releasedAt: null,
-                    startAt: { lt: dateEnd },
-                    endAt: { gt: dateStart },
-                    OR: [
-                      { endAt: { gt: dayCheckInBoundary } },
-                      { startAt: { gte: dateStart } },
-                    ],
-                  },
-                  select: { roomId: true, kind: true, startAt: true, endAt: true },
-                  orderBy: [{ startAt: "asc" }],
-                })
-              : Promise.resolve([]),
-          ]);
+          this.prisma.room.findMany({
+            where: scopedBaseWhere,
+            select: { id: true, status: true, floor: true, type: true },
+            orderBy: [{ roomNumber: "asc" }],
+          }),
+          this.prisma.room.findMany({
+            where,
+            select: { id: true, status: true },
+            orderBy: [{ roomNumber: "asc" }],
+          }),
+          Promise.resolve([]),
+          Promise.resolve([]),
+          this.prisma.guestStay.findMany({
+            where: {
+              hotelId,
+              status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+              plannedCheckInAt: { lt: dateEnd },
+              OR: [
+                { plannedCheckOutAt: { gt: dateStart } },
+                ...(isViewingToday ? [{ checkedOutAt: null }] : []),
+              ],
+            },
+            select: {
+              id: true,
+              roomId: true,
+              checkedInAt: true,
+              plannedCheckInAt: true,
+              plannedCheckOutAt: true,
+              checkedOutAt: true,
+            },
+            orderBy: [{ plannedCheckInAt: "asc" }, { createdAt: "desc" }, { id: "asc" }],
+          }),
+          this.prisma.reservation.findMany({
+            where: {
+              hotelId,
+              roomId: { not: null },
+              status: { in: ACTIVE_RESERVATION_STATUSES },
+              plannedCheckInAt: { lt: dateEnd },
+              plannedCheckOutAt: { gt: dateStart },
+              OR: [
+                { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                { plannedCheckInAt: { gte: dateStart } },
+              ],
+            },
+            select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
+          }),
+          this.prisma.guestStay.findMany({
+            where: {
+              hotelId,
+              status: GuestStayStatus.RESERVED,
+              plannedCheckInAt: { lt: dateEnd },
+              plannedCheckOutAt: { gt: dateStart },
+              OR: [
+                { plannedCheckOutAt: { gt: dayCheckInBoundary } },
+                { plannedCheckInAt: { gte: dateStart } },
+              ],
+            },
+            select: { roomId: true, plannedCheckInAt: true, plannedCheckOutAt: true },
+          }),
+          hasRoomBlockFindMany
+            ? this.prisma.roomBlock.findMany({
+                where: {
+                  hotelId,
+                  releasedAt: null,
+                  startAt: { lt: dateEnd },
+                  endAt: { gt: dateStart },
+                  OR: [{ endAt: { gt: dayCheckInBoundary } }, { startAt: { gte: dateStart } }],
+                },
+                select: { roomId: true, kind: true, startAt: true, endAt: true },
+                orderBy: [{ startAt: "asc" }],
+              })
+            : Promise.resolve([]),
+        ]);
 
         void allFloorsRes;
         void allTypesRes;
@@ -830,10 +826,7 @@ export class HotelRoomsRepository {
                     releasedAt: null,
                     startAt: { lt: dateEnd },
                     endAt: { gt: dateStart },
-                    OR: [
-                      { endAt: { gt: dayCheckInBoundary } },
-                      { startAt: { gte: dateStart } },
-                    ],
+                    OR: [{ endAt: { gt: dayCheckInBoundary } }, { startAt: { gte: dateStart } }],
                   },
                   select: { roomId: true, kind: true, startAt: true, endAt: true },
                   orderBy: [{ startAt: "asc" }],
@@ -1025,10 +1018,7 @@ export class HotelRoomsRepository {
                       releasedAt: null,
                       startAt: { lt: dateEnd },
                       endAt: { gt: dateStart },
-                      OR: [
-                        { endAt: { gt: dayCheckInBoundary } },
-                        { startAt: { gte: dateStart } },
-                      ],
+                      OR: [{ endAt: { gt: dayCheckInBoundary } }, { startAt: { gte: dateStart } }],
                     },
                     select: {
                       id: true,
@@ -1239,9 +1229,10 @@ export class HotelRoomsRepository {
 
     const sortBy = projectionOptions?.sortBy ?? "roomNumber";
     const sortDirection = projectionOptions?.sortDirection ?? "asc";
-    const orderBy = sortBy === "roomNumber"
-      ? [{ roomNumber: sortDirection }]
-      : [{ [sortBy]: sortDirection }, { roomNumber: "asc" as const }];
+    const orderBy =
+      sortBy === "roomNumber"
+        ? [{ roomNumber: sortDirection }]
+        : [{ [sortBy]: sortDirection }, { roomNumber: "asc" as const }];
     const [total, rows, allFloors, allTypes, availableCount, statusRows] = await Promise.all([
       this.prisma.room.count({ where }),
       this.prisma.room.findMany({
@@ -1737,20 +1728,28 @@ export class HotelRoomsRepository {
         });
 
         if (activeTasks.some((task) => task.status === HousekeepingTaskStatus.BLOCKED)) {
-          throw new ConflictException("Công việc đang tạm dừng. Vui lòng mở lại trước khi hoàn tất.");
+          throw new ConflictException(
+            "Công việc đang tạm dừng. Vui lòng mở lại trước khi hoàn tất.",
+          );
         }
 
         if (activeTasks.length > 0) {
           for (const task of activeTasks) {
             const taskUpdate = await tx.housekeepingTask.updateMany({
               where: { id: task.id, hotelId, roomId, status: task.status, version: task.version },
-              data: { status: HousekeepingTaskStatus.COMPLETED, completedAt: now, version: { increment: 1 } },
+              data: {
+                status: HousekeepingTaskStatus.COMPLETED,
+                completedAt: now,
+                version: { increment: 1 },
+              },
             });
             if (taskUpdate.count !== 1) {
               throw new ConflictException("Công việc dọn phòng đã thay đổi, vui lòng tải lại");
             }
           }
-          completedHousekeepingTasks.push(...activeTasks.map((task) => ({ ...task, updatedAt: now })));
+          completedHousekeepingTasks.push(
+            ...activeTasks.map((task) => ({ ...task, updatedAt: now })),
+          );
 
           if (typeof tx.housekeepingTaskHistory?.createMany === "function") {
             await tx.housekeepingTaskHistory.createMany({
@@ -1927,11 +1926,7 @@ export class HotelRoomsRepository {
     return (await this.withActiveGuestDeviceCounts(this.prisma, [room]))[0] ?? null;
   }
 
-  async findActiveFutureReservationsForRoom(
-    hotelId: string,
-    roomId: string,
-    now = new Date(),
-  ) {
+  async findActiveFutureReservationsForRoom(hotelId: string, roomId: string, now = new Date()) {
     if (typeof this.prisma.reservation?.findFirst !== "function") {
       return null;
     }
@@ -1953,11 +1948,7 @@ export class HotelRoomsRepository {
     });
   }
 
-  async listActiveRoomBlocks(
-    hotelId: string,
-    roomId: string,
-    range?: { from?: Date; to?: Date },
-  ) {
+  async listActiveRoomBlocks(hotelId: string, roomId: string, range?: { from?: Date; to?: Date }) {
     if (typeof (this.prisma as any).roomBlock?.findMany !== "function") {
       return [];
     }
@@ -2075,12 +2066,7 @@ export class HotelRoomsRepository {
     );
   }
 
-  async releaseRoomBlock(
-    hotelId: string,
-    roomId: string,
-    blockId: string,
-    actorUserId: string,
-  ) {
+  async releaseRoomBlock(hotelId: string, roomId: string, blockId: string, actorUserId: string) {
     const existing = await this.prisma.roomBlock.findFirst({
       where: {
         id: blockId,
@@ -2190,7 +2176,9 @@ export class HotelRoomsRepository {
             select: { id: true },
           });
           if (overlappingStay) {
-            throw new ConflictException("Phòng đã có khách lưu trú hoặc đặt giữ chỗ trùng thời gian");
+            throw new ConflictException(
+              "Phòng đã có khách lưu trú hoặc đặt giữ chỗ trùng thời gian",
+            );
           }
         }
 
@@ -2253,7 +2241,8 @@ export class HotelRoomsRepository {
             plannedCheckInAt: input.plannedCheckInAt,
             plannedCheckOutAt: input.plannedCheckOutAt,
             billingMode: input.billingMode ?? "NIGHTLY",
-            hourlyDurationHours: input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
+            hourlyDurationHours:
+              input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
             baseNightlyRateSnapshot: room.price,
             nightlyRateSnapshot: appliedNightlyRate,
             createdByUserId: input.createdByUserId,
@@ -2680,7 +2669,8 @@ export class HotelRoomsRepository {
         let reservationId: string | undefined;
 
         if (groupCode && tx.reservationGroup?.upsert && tx.reservation?.create) {
-          const groupLeadGuestName = input.groupLeadGuestName?.trim() || input.guestDisplayName.trim();
+          const groupLeadGuestName =
+            input.groupLeadGuestName?.trim() || input.guestDisplayName.trim();
           const group = await tx.reservationGroup.upsert({
             where: {
               hotelId_groupCode: { hotelId: input.hotelId, groupCode },
@@ -2742,7 +2732,8 @@ export class HotelRoomsRepository {
             plannedCheckInAt: input.plannedCheckInAt,
             plannedCheckOutAt: input.plannedCheckOutAt,
             billingMode: input.billingMode ?? "NIGHTLY",
-            hourlyDurationHours: input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
+            hourlyDurationHours:
+              input.billingMode === "HOURLY" ? (input.hourlyDurationHours ?? null) : null,
             baseNightlyRateSnapshot: room.price,
             nightlyRateSnapshot: appliedNightlyRate,
             createdByUserId: input.createdByUserId,
@@ -2900,18 +2891,23 @@ export class HotelRoomsRepository {
         throw new ConflictException("Không thể đổi giá lượt lưu trú đã kết thúc");
       }
 
-      if (input.plannedCheckOutAt &&
-          input.plannedCheckOutAt.getTime() !== existingStay.plannedCheckOutAt.getTime() &&
-          (existingStay.checkedOutAt || existingStay.status === GuestStayStatus.CHECKED_OUT ||
-            existingStay.status === GuestStayStatus.CANCELLED)) {
+      if (
+        input.plannedCheckOutAt &&
+        input.plannedCheckOutAt.getTime() !== existingStay.plannedCheckOutAt.getTime() &&
+        (existingStay.checkedOutAt ||
+          existingStay.status === GuestStayStatus.CHECKED_OUT ||
+          existingStay.status === GuestStayStatus.CANCELLED)
+      ) {
         throw new ConflictException("Không thể gia hạn lượt lưu trú đã kết thúc");
       }
       if (input.plannedCheckOutAt && input.plannedCheckOutAt < existingStay.plannedCheckOutAt) {
         throw new BadRequestException("Thời gian gia hạn phải sau hạn trả phòng hiện tại");
       }
-      if (input.plannedCheckOutAt &&
-          input.plannedCheckOutAt > existingStay.plannedCheckOutAt &&
-          input.plannedCheckOutAt.getTime() <= Date.now()) {
+      if (
+        input.plannedCheckOutAt &&
+        input.plannedCheckOutAt > existingStay.plannedCheckOutAt &&
+        input.plannedCheckOutAt.getTime() <= Date.now()
+      ) {
         throw new BadRequestException("Thời gian gia hạn phải ở tương lai");
       }
 
@@ -2934,9 +2930,7 @@ export class HotelRoomsRepository {
             where: {
               hotelId,
               roomId: existingStay.roomId,
-              ...(existingStay.reservationId
-                ? { id: { not: existingStay.reservationId } }
-                : {}),
+              ...(existingStay.reservationId ? { id: { not: existingStay.reservationId } } : {}),
               status: { in: ACTIVE_RESERVATION_STATUSES },
               plannedCheckInAt: { lt: input.plannedCheckOutAt },
               plannedCheckOutAt: { gt: stayStartBound },
@@ -3650,13 +3644,22 @@ export class HotelRoomsRepository {
     return existingQr;
   }
 
-  countActiveStayOccupantsByHotel(hotelId: string, options?: Pick<ActiveOccupantQuery, "roomIds" | "stayIds" | "arrivalStart" | "arrivalEnd">) {
-    return this.prisma.guestStayOccupant.count({ where: this.activeStayOccupantWhere(hotelId, options) });
+  countActiveStayOccupantsByHotel(
+    hotelId: string,
+    options?: Pick<ActiveOccupantQuery, "roomIds" | "stayIds" | "arrivalStart" | "arrivalEnd">,
+  ) {
+    return this.prisma.guestStayOccupant.count({
+      where: this.activeStayOccupantWhere(hotelId, options),
+    });
   }
 
-  private activeStayOccupantWhere(hotelId: string, options?: ActiveOccupantQuery): Prisma.GuestStayOccupantWhereInput {
+  private activeStayOccupantWhere(
+    hotelId: string,
+    options?: ActiveOccupantQuery,
+  ): Prisma.GuestStayOccupantWhereInput {
     const cursor = options?.cursor?.trim() ? options.cursor.trim() : undefined;
-    const hasArrivalBounds = options?.arrivalStart !== undefined || options?.arrivalEnd !== undefined;
+    const hasArrivalBounds =
+      options?.arrivalStart !== undefined || options?.arrivalEnd !== undefined;
     const arrivalBounds = hasArrivalBounds
       ? {
           ...(options?.arrivalStart ? { gte: options.arrivalStart } : {}),
@@ -3665,62 +3668,63 @@ export class HotelRoomsRepository {
       : undefined;
 
     return {
-        hotelId,
-        ...(cursor ? { id: { gt: cursor } } : {}),
-        ...(options?.stayIds ? { stayId: { in: options.stayIds } } : {}),
-        ...(options?.kbttFilter === "UNSYNCHRONIZED"
+      hotelId,
+      ...(cursor ? { id: { gt: cursor } } : {}),
+      ...(options?.stayIds ? { stayId: { in: options.stayIds } } : {}),
+      ...(options?.kbttFilter === "UNSYNCHRONIZED"
+        ? {
+            kbttGuestDeclarations: {
+              none: {
+                status: { in: ["SUBMITTED", "UNKNOWN", "CANCELLED"] },
+              },
+            },
+          }
+        : options?.kbttFilter === "UNKNOWN_ONLY"
           ? {
               kbttGuestDeclarations: {
-                none: {
-                  status: { in: ["SUBMITTED", "UNKNOWN", "CANCELLED"] },
+                some: {
+                  status: "UNKNOWN",
                 },
               },
             }
-          : options?.kbttFilter === "UNKNOWN_ONLY"
-            ? {
-                kbttGuestDeclarations: {
-                  some: {
-                    status: "UNKNOWN",
+          : {}),
+      stay: {
+        hotelId,
+        checkedOutAt: null,
+        ...(options?.roomIds ? { roomId: { in: options.roomIds } } : {}),
+        status: {
+          in: [
+            GuestStayStatus.ACTIVE,
+            GuestStayStatus.CHECKED_IN,
+            GuestStayStatus.CHECKOUT_PENDING,
+          ],
+        },
+        ...(arrivalBounds
+          ? {
+              OR: [
+                {
+                  checkedInAt: {
+                    not: null,
+                    ...arrivalBounds,
                   },
                 },
-              }
-            : {}),
-        stay: {
-          hotelId,
-          checkedOutAt: null,
-          ...(options?.roomIds ? { roomId: { in: options.roomIds } } : {}),
-          status: {
-            in: [
-              GuestStayStatus.ACTIVE,
-              GuestStayStatus.CHECKED_IN,
-              GuestStayStatus.CHECKOUT_PENDING,
-            ],
-          },
-          ...(arrivalBounds
-            ? {
-                OR: [
-                  {
-                    checkedInAt: {
-                      not: null,
-                      ...arrivalBounds,
-                    },
-                  },
-                  {
-                    checkedInAt: null,
-                    plannedCheckInAt: arrivalBounds,
-                  },
-                ],
-              }
-            : {}),
-        },
+                {
+                  checkedInAt: null,
+                  plannedCheckInAt: arrivalBounds,
+                },
+              ],
+            }
+          : {}),
+      },
     };
   }
 
   async findActiveStayOccupantsByHotel(hotelId: string, options?: ActiveOccupantQuery) {
     // Cursor-based scans keep ID order; offset pages use the operational room order.
-    const take = options?.take !== undefined && Number.isFinite(options.take)
-      ? Math.min(Math.max(Math.trunc(options.take), 1), 501)
-      : undefined;
+    const take =
+      options?.take !== undefined && Number.isFinite(options.take)
+        ? Math.min(Math.max(Math.trunc(options.take), 1), 501)
+        : undefined;
     const skip = options?.offset;
     return this.prisma.guestStayOccupant.findMany({
       where: this.activeStayOccupantWhere(hotelId, options),
@@ -3942,7 +3946,10 @@ export class HotelRoomsRepository {
       checkedOutAt: null,
       status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
     };
-    const dueToday: Prisma.GuestStayWhereInput = { ...openStay, plannedCheckOutAt: { gte: start, lt: end } };
+    const dueToday: Prisma.GuestStayWhereInput = {
+      ...openStay,
+      plannedCheckOutAt: { gte: start, lt: end },
+    };
     const overdue: Prisma.GuestStayWhereInput = { ...openStay, plannedCheckOutAt: { lt: start } };
     const checkedOut: Prisma.GuestStayWhereInput = { checkedOutAt: { gte: start, lt: end } };
     const conditionsByStatus = { due_today: dueToday, overdue, checked_out: checkedOut };

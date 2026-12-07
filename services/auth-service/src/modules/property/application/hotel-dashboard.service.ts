@@ -609,11 +609,16 @@ export class HotelDashboardService {
     roomStatusRows.forEach((row) => {
       const mapped = mapRoomStatus(row.status);
       roomsByStatus[mapped] = (roomsByStatus[mapped] || 0) + row._count._all;
-      if (mapped === "available") roomsByStatus.AVAILABLE = (roomsByStatus.AVAILABLE || 0) + row._count._all;
-      if (mapped === "occupied") roomsByStatus.OCCUPIED = (roomsByStatus.OCCUPIED || 0) + row._count._all;
-      if (mapped === "processing") roomsByStatus.CLEANING = (roomsByStatus.CLEANING || 0) + row._count._all;
-      if (mapped === "maintenance") roomsByStatus.MAINTENANCE = (roomsByStatus.MAINTENANCE || 0) + row._count._all;
-      if (mapped === "reserved") roomsByStatus.RESERVED = (roomsByStatus.RESERVED || 0) + row._count._all;
+      if (mapped === "available")
+        roomsByStatus.AVAILABLE = (roomsByStatus.AVAILABLE || 0) + row._count._all;
+      if (mapped === "occupied")
+        roomsByStatus.OCCUPIED = (roomsByStatus.OCCUPIED || 0) + row._count._all;
+      if (mapped === "processing")
+        roomsByStatus.CLEANING = (roomsByStatus.CLEANING || 0) + row._count._all;
+      if (mapped === "maintenance")
+        roomsByStatus.MAINTENANCE = (roomsByStatus.MAINTENANCE || 0) + row._count._all;
+      if (mapped === "reserved")
+        roomsByStatus.RESERVED = (roomsByStatus.RESERVED || 0) + row._count._all;
       statusMapping[row.status] = mapped;
     });
 

@@ -127,25 +127,30 @@ describe("CameraLiveSessionStore", () => {
     expect(dup.success).toBe(true);
     expect(dup.duplicate).toBe(true);
 
-    expect(() => store.submitAnswer(
-      session.sessionId,
-      WORKSTATION_ID,
-      HOTEL_ID,
-      { errorCode: "NEGOTIATION_FAILED" },
-      now,
-    )).toThrow(BadRequestException);
+    expect(() =>
+      store.submitAnswer(
+        session.sessionId,
+        WORKSTATION_ID,
+        HOTEL_ID,
+        { errorCode: "NEGOTIATION_FAILED" },
+        now,
+      ),
+    ).toThrow(BadRequestException);
     expect(store.getSession(session.sessionId, now)?.answerSdp).toBe(ANSWER_SDP);
   });
 
   it("prunes an expired offer even when nobody reads it", () => {
     const now = new Date("2026-11-30T10:00:00.000Z");
-    const session = store.createSession({
-      hotelId: HOTEL_ID,
-      workstationId: WORKSTATION_ID,
-      cameraId: CAMERA_ID,
-      cameraCode: CAMERA_CODE,
-      offerSdp: OFFER_SDP,
-    }, now);
+    const session = store.createSession(
+      {
+        hotelId: HOTEL_ID,
+        workstationId: WORKSTATION_ID,
+        cameraId: CAMERA_ID,
+        cameraCode: CAMERA_CODE,
+        offerSdp: OFFER_SDP,
+      },
+      now,
+    );
 
     const later = new Date(now.getTime() + 6 * 60_000);
     expect(store.cleanupExpired(later)).toBe(1);
@@ -178,13 +183,7 @@ describe("CameraLiveSessionStore", () => {
 
     // Non-existent session
     expect(() =>
-      store.submitAnswer(
-        "non-existent",
-        WORKSTATION_ID,
-        HOTEL_ID,
-        { answerSdp: ANSWER_SDP },
-        now,
-      ),
+      store.submitAnswer("non-existent", WORKSTATION_ID, HOTEL_ID, { answerSdp: ANSWER_SDP }, now),
     ).toThrow(NotFoundException);
 
     // Expired session

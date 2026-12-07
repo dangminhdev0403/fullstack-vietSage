@@ -226,16 +226,17 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
   const hasDueSoon = !hasOverdue && dueSoonCount > 0;
 
   const occupancyPercent = dashboard?.rooms.occupancyRate ?? 0;
+  const roomsByStatus = dashboard?.rooms.byStatus as Record<string, number> | undefined;
   const availableRooms =
-    (dashboard?.rooms.byStatus as any)?.available ??
+    roomsByStatus?.available ??
     dashboard?.rooms.byStatus?.AVAILABLE ??
     (dashboard ? Math.max(0, dashboard.rooms.total - dashboard.rooms.occupied) : 0);
   const cleaningRooms =
-    (dashboard?.rooms.byStatus as any)?.processing ??
+    roomsByStatus?.processing ??
     dashboard?.rooms.byStatus?.CLEANING ??
     0;
   const maintenanceRooms =
-    (dashboard?.rooms.byStatus as any)?.maintenance ??
+    roomsByStatus?.maintenance ??
     dashboard?.rooms.byStatus?.MAINTENANCE ??
     0;
 

@@ -16,8 +16,7 @@ function preprocessRoomStatus(val: unknown): unknown {
   if (upper === "DIRTY" || upper === "CHỜ DỌN" || upper === "CLEANING" || upper === "PROCESSING")
     return RoomStatus.PROCESSING;
   if (upper === "BẢO TRÌ" || upper === "MAINTENANCE") return RoomStatus.MAINTENANCE;
-  if (upper === "KHÓA" || upper === "ĐÃ KHÓA" || upper === "BLOCKED")
-    return RoomStatus.BLOCKED;
+  if (upper === "KHÓA" || upper === "ĐÃ KHÓA" || upper === "BLOCKED") return RoomStatus.BLOCKED;
   if (upper === "OUT_OF_SERVICE") return RoomStatus.OUT_OF_SERVICE;
   return upper;
 }
@@ -27,7 +26,7 @@ export function normalizeDateStringToIso(str?: string | null): string | undefine
   if (!value) return undefined;
   const candidates: string[] = [];
   const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:T.*)?$/.exec(value);
-  const dmy = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(value);
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(value);
   if (iso) candidates.push(`${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`);
   if (dmy) candidates.push(`${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`);
   if (/^\d{8}$/.test(value)) {
@@ -37,17 +36,33 @@ export function normalizeDateStringToIso(str?: string | null): string | undefine
   return candidates.find((candidate) => z.string().date().safeParse(candidate).success);
 }
 
-export const birthDateSchema = z.string().trim().max(20, "Ngày sinh tối đa 20 ký tự")
+export const birthDateSchema = z
+  .string()
+  .trim()
+  .max(20, "Ngày sinh tối đa 20 ký tự")
   .optional()
-  .transform((value) => value
-    ? (/^\d{4}$/.test(value) ? value : (normalizeDateStringToIso(value) ?? value))
-    : undefined)
-  .pipe(z.union([
-    z.string().date("Ngày sinh không hợp lệ"),
-    z.string().regex(/^\d{4}$/, "Năm sinh không hợp lệ").refine((value) => Number(value) >= 1900, "Năm sinh không hợp lệ"),
-  ])
-    .refine((value) => value <= (value.length === 4 ? todayYmd().slice(0, 4) : todayYmd()), "Ngày sinh không được ở tương lai")
-    .optional());
+  .transform((value) =>
+    value
+      ? /^\d{4}$/.test(value)
+        ? value
+        : (normalizeDateStringToIso(value) ?? value)
+      : undefined,
+  )
+  .pipe(
+    z
+      .union([
+        z.string().date("Ngày sinh không hợp lệ"),
+        z
+          .string()
+          .regex(/^\d{4}$/, "Năm sinh không hợp lệ")
+          .refine((value) => Number(value) >= 1900, "Năm sinh không hợp lệ"),
+      ])
+      .refine(
+        (value) => value <= (value.length === 4 ? todayYmd().slice(0, 4) : todayYmd()),
+        "Ngày sinh không được ở tương lai",
+      )
+      .optional(),
+  );
 
 export const roomStatusSchema = z.preprocess(
   preprocessRoomStatus,
@@ -226,13 +241,15 @@ export const listRoomsQuerySchema = z
   })
   .strict();
 
-export const hotelDeparturesQuerySchema = z.object({
-  date: z.iso.date(),
-  q: z.string().trim().max(120).optional(),
-  status: z.enum(["due_today", "overdue", "checked_out"]).optional(),
-  page: z.coerce.number().int().min(1).max(1_000_000).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-}).strict();
+export const hotelDeparturesQuerySchema = z
+  .object({
+    date: z.iso.date(),
+    q: z.string().trim().max(120).optional(),
+    status: z.enum(["due_today", "overdue", "checked_out"]).optional(),
+    page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
 
 export type HotelDeparturesQueryInput = z.infer<typeof hotelDeparturesQuerySchema>;
 

@@ -66,13 +66,13 @@ test("scoped BCA query loads every page and refuses changing totals, duplicates 
     if (page instanceof Error) throw page;
     return page;
   } };
-  const module = { exports: {} };
+  const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)((name) => {
     if (name.includes("query-resource")) return { createResource: () => (config) => config, defineQuery: (config) => config, defineMutation: (config) => config };
     if (name.includes("kbtt-repository")) return { kbttRepository: repository };
     throw new Error(`Unexpected import ${name}`);
-  }, module, module.exports);
-  const query = module.exports.kbttResource.queries.inHouseDeclarations.queryFn;
+  }, mod, mod.exports);
+  const query = mod.exports.kbttResource.queries.inHouseDeclarations.queryFn;
   const signal = new AbortController().signal;
   const run = () => query({ scope: { hotelId: "hotel-1" }, input: { stayIds: "stay-1,stay-2" }, signal });
   const first = Object.assign([{ occupantId: "a" }], { total: 2, totalPages: 2, delivery: { state: "PAUSED" } });
@@ -526,7 +526,10 @@ test("KBTT UI exposes one edit-to-submit action and no local status workflow", (
     ngayDiDuKienStr: "21:00:00 14/09/2026",
     thoiHanTamTruStr: "21:00:00 14/09/2026",
   });
-  assert.deepEqual(formatKbttDraftForProvider(displayDates), providerDates);
+  assert.deepEqual(formatKbttDraftForProvider(displayDates), {
+    ...providerDates,
+    hoTen: "JOHN DOE",
+  });
 
   assert.equal(
     sanitizeProviderDetail("Bản khai báo 1: Khách đang tạm trú tại CSLT."),
@@ -591,7 +594,7 @@ test("KBTT UI exposes one edit-to-submit action and no local status workflow", (
   assert.doesNotMatch(pageSource, /Upload BCA đã chọn/);
   assert.match(pageSource, /const isSelectable = canManage && isListReady && canSelectKbttDeclaration\(row\)/);
   assert.match(pageSource, /formatStayDateTimeForForm/);
-  assert.match(pageSource, /HH:mm:ss DD\/MM\/YYYY/);
+  assert.match(pageSource, /values\.day\}\/\$\{values\.month\}\/\$\{values\.year/);
   const tableSource = pageSource.slice(
     pageSource.indexOf("{/* Data Table */}"),
     pageSource.indexOf("{/* Pagination Footer */}"),
@@ -804,11 +807,11 @@ test("KBTT declarations table provides Sửa button to open DeclarationModal for
     "utf8",
   );
 
-  // RowActionMenu must render Sửa button when status is not SUBMITTED
+  // Clicking guest row name button opens DeclarationModal for detail editing
   assert.match(
     pageSource,
-    /title="[^"]*chỉnh chi tiết[^"]*"[\s\S]*?>Sửa<\/span>/i,
-    "RowActionMenu must provide a Sửa button to open detail modal",
+    /onClick=\{\(\) => setSelectedOccupant\(row\)\}[\s\S]*?row\.fullName/,
+    "Table row must provide a clickable button to open detail modal",
   );
 
   // DeclarationModal must provide a Lưu vào DB button to persist edits
@@ -1297,7 +1300,7 @@ test("BCA-06: connection recovery polling stays active during temporary disconne
     },
   };
 
-  const module = { exports: {} };
+  const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)(
     (name) => {
       if (name === "react") {
@@ -1326,15 +1329,15 @@ test("BCA-06: connection recovery polling stays active during temporary disconne
       }
       throw new Error(`Unexpected import ${name}`);
     },
-    module,
-    module.exports,
+    mod,
+    mod.exports,
   );
 
   const {
     shouldPollKbttConnectionRecovery,
     getKbttConnectionStatusInfo,
-    useKbttConnection,
-  } = module.exports;
+    useKbttConnection: runKbttConnection,
+  } = mod.exports;
 
   const nowMs = Date.parse("2026-11-18T05:00:00.000Z");
 
@@ -1414,7 +1417,7 @@ test("BCA-06: connection recovery polling stays active during temporary disconne
     currentConnectionData = connData;
     refCursor = 0;
     effects.length = 0;
-    useKbttConnection("hotel-1");
+    runKbttConnection("hotel-1");
     for (const effect of effects) effect();
   };
 

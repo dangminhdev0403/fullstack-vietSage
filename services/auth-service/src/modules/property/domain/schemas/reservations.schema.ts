@@ -1,13 +1,13 @@
 import { z } from "zod";
-import {
-  identityNumberSchema,
-  birthDateSchema,
-  stayOccupantInputSchema,
-} from "./rooms.schema";
+import { identityNumberSchema, birthDateSchema, stayOccupantInputSchema } from "./rooms.schema";
 
 export const nightlyRateSnapshotSchema = z
   .union([
-    z.number().finite().nonnegative("Giá không được là số âm").max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép"),
+    z
+      .number()
+      .finite()
+      .nonnegative("Giá không được là số âm")
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép"),
     z
       .string()
       .trim()

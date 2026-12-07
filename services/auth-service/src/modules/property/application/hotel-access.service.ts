@@ -6,7 +6,10 @@ import {
 } from "@nestjs/common";
 import { HotelCoreRepository } from "../infrastructure/repositories/hotel-core.repository";
 import type { HotelDetailRow } from "../infrastructure/repositories/hotel-repository.types";
-import { housekeepingScopeSchema, type EffectiveHousekeepingScope } from "../domain/schemas/hotel-staff-assignments.schema";
+import {
+  housekeepingScopeSchema,
+  type EffectiveHousekeepingScope,
+} from "../domain/schemas/hotel-staff-assignments.schema";
 
 export interface HotelActorContext {
   userId: string;
@@ -33,17 +36,33 @@ export interface HotelRoomScope {
 export class HotelAccessService {
   constructor(private readonly hotelCoreRepository: HotelCoreRepository) {}
 
-  async resolveHousekeepingScope(userId: string, activeRoleId: string, hotelId: string): Promise<EffectiveHousekeepingScope> {
+  async resolveHousekeepingScope(
+    userId: string,
+    activeRoleId: string,
+    hotelId: string,
+  ): Promise<EffectiveHousekeepingScope> {
     const { actor } = await this.assertHotelAccessWithActor(userId, activeRoleId, hotelId);
     return this.loadHousekeepingScope(userId, hotelId, actor);
   }
 
-  private async loadHousekeepingScope(userId: string, hotelId: string, actor: HotelActorContext): Promise<EffectiveHousekeepingScope> {
-    const all: EffectiveHousekeepingScope = { mode: "ALL", floors: [], roomIds: [], label: null, allowedRoomIds: null };
-    const isHousekeeping = actor.roleCodes.has("HOTEL_HOUSEKEEPING") || actor.baseRoleCodes.has("HOTEL_HOUSEKEEPING");
+  private async loadHousekeepingScope(
+    userId: string,
+    hotelId: string,
+    actor: HotelActorContext,
+  ): Promise<EffectiveHousekeepingScope> {
+    const all: EffectiveHousekeepingScope = {
+      mode: "ALL",
+      floors: [],
+      roomIds: [],
+      label: null,
+      allowedRoomIds: null,
+    };
+    const isHousekeeping =
+      actor.roleCodes.has("HOTEL_HOUSEKEEPING") || actor.baseRoleCodes.has("HOTEL_HOUSEKEEPING");
     if (!isHousekeeping) return all;
     const assignment = await this.hotelCoreRepository.findHousekeepingAssignment(userId, hotelId);
-    if (!assignment) throw new ForbiddenException("Bạn chưa được phân công buồng phòng tại khách sạn này");
+    if (!assignment)
+      throw new ForbiddenException("Bạn chưa được phân công buồng phòng tại khách sạn này");
     if (assignment.housekeepingScope === null) return all;
     const parsed = housekeepingScopeSchema.safeParse(assignment.housekeepingScope);
     if (!parsed.success) throw new ForbiddenException("Phân công buồng phòng chưa hợp lệ");
@@ -52,7 +71,12 @@ export class HotelAccessService {
     return { ...parsed.data, allowedRoomIds: rooms.map((room) => room.id) };
   }
 
-  async assertHousekeepingRoomAccess(userId: string, activeRoleId: string, hotelId: string, roomId: string): Promise<void> {
+  async assertHousekeepingRoomAccess(
+    userId: string,
+    activeRoleId: string,
+    hotelId: string,
+    roomId: string,
+  ): Promise<void> {
     const scope = await this.resolveHousekeepingScope(userId, activeRoleId, hotelId);
     if (scope.allowedRoomIds !== null && !scope.allowedRoomIds.includes(roomId)) {
       throw new NotFoundException("Phòng không thuộc phạm vi được phân công");
@@ -231,7 +255,12 @@ export class HotelAccessService {
       actor.roleCodes.has("HOTEL_HOUSEKEEPING") || actor.baseRoleCodes?.has("HOTEL_HOUSEKEEPING");
     if (isHousekeeping) {
       const responsibility = await this.loadHousekeepingScope(actorUserId, hotelId, actor);
-      return { hotel, allowedRoomId: null, allowedRoomIds: responsibility.allowedRoomIds, mode: "HOTEL_WIDE" };
+      return {
+        hotel,
+        allowedRoomId: null,
+        allowedRoomIds: responsibility.allowedRoomIds,
+        mode: "HOTEL_WIDE",
+      };
     }
     const mode = hotel.staffScopeMode ?? "HOTEL_WIDE";
     if (mode !== "ROOM_EXCLUSIVE") {
@@ -273,8 +302,11 @@ export class HotelAccessService {
     if (typeof actorUserIdOrScope === "object" && actorUserIdOrScope !== null) {
       const scope = actorUserIdOrScope;
       const targetRoomId = activeRoleIdOrRoomId;
-      if (scope.allowedRoomIds !== undefined && scope.allowedRoomIds !== null &&
-        (!targetRoomId || !scope.allowedRoomIds.includes(targetRoomId))) {
+      if (
+        scope.allowedRoomIds !== undefined &&
+        scope.allowedRoomIds !== null &&
+        (!targetRoomId || !scope.allowedRoomIds.includes(targetRoomId))
+      ) {
         throw new NotFoundException("Phòng không thuộc phạm vi được phân công");
       }
       if (scope.allowedRoomId !== null && (!targetRoomId || scope.allowedRoomId !== targetRoomId)) {
@@ -283,14 +315,24 @@ export class HotelAccessService {
       return;
     }
 
-    return this.assertActorRoomAccess(actorUserIdOrScope, activeRoleIdOrRoomId as string, hotelId as string, roomId as string);
+    return this.assertActorRoomAccess(
+      actorUserIdOrScope,
+      activeRoleIdOrRoomId as string,
+      hotelId as string,
+      roomId as string,
+    );
   }
 
-  private async assertActorRoomAccess(actorUserId: string, activeRoleId: string, hotelId: string, roomId: string): Promise<HotelDetailRow> {
+  private async assertActorRoomAccess(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    roomId: string,
+  ): Promise<HotelDetailRow> {
     const scope = await this.resolveRoomScope(actorUserId, activeRoleId, hotelId);
     this.assertRoomAccess(scope, roomId);
 
-    const room = await this.hotelCoreRepository.findRoomById(roomId as string);
+    const room = await this.hotelCoreRepository.findRoomById(roomId);
     if (!room || room.hotelId !== hotelId) {
       throw new NotFoundException("Không tìm thấy phòng");
     }

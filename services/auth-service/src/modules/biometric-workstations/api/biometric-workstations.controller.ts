@@ -81,7 +81,9 @@ export class BiometricWorkstationsController {
     },
   })
   @ApiBadRequestResponse({ description: "Dữ liệu đăng ký không hợp lệ" })
-  @ApiNotFoundResponse({ description: "Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng" })
+  @ApiNotFoundResponse({
+    description: "Mã kết nối không hợp lệ, đã hết hạn hoặc mã verifier không đúng",
+  })
   @ApiConflictResponse({ description: "Khách sạn đã có trạm máy quét" })
   @Post("biometric-workstations/enroll")
   enroll(@Body() body: unknown) {
@@ -99,7 +101,9 @@ export class BiometricWorkstationsController {
       properties: { id: { type: "string" }, hotelId: { type: "string" } },
     },
   })
-  @ApiUnauthorizedResponse({ description: "Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn" })
+  @ApiUnauthorizedResponse({
+    description: "Thông tin kết nối máy quét không hợp lệ hoặc đã hết hạn",
+  })
   @Post("biometric-workstations/authenticate")
   authenticate(@Headers("authorization") authorization?: string) {
     const token = bearer(authorization);
@@ -111,7 +115,9 @@ export class BiometricWorkstationsController {
   @ApiBearerAuth()
   @RequirePermission(["hotel.stays.manage", "hotel.stays.check-in"])
   @ApiOperation({ summary: "Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop" })
-  @ApiDescript("Cấp token trạm lễ tân trực tiếp cho phiên tài khoản đã đăng nhập (không cần mở lại trình duyệt)")
+  @ApiDescript(
+    "Cấp token trạm lễ tân trực tiếp cho phiên tài khoản đã đăng nhập (không cần mở lại trình duyệt)",
+  )
   @Post("auth/scanner/account/workstation/bind")
   async bindForAccount(@Req() request: RequestWithUser, @Body() body: unknown) {
     const input = parseWithZod(bindBiometricWorkstationSchema, body);
@@ -142,7 +148,9 @@ export class BiometricWorkstationsController {
       },
     },
   })
-  @ApiUnauthorizedResponse({ description: "Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi" })
+  @ApiUnauthorizedResponse({
+    description: "Thông tin kết nối máy quét không hợp lệ hoặc đã bị thu hồi",
+  })
   @Delete("biometric-workstations/current")
   revokeCurrent(@Headers("authorization") authorization?: string) {
     return this.service.revokeCurrentWorkstation(bearer(authorization));

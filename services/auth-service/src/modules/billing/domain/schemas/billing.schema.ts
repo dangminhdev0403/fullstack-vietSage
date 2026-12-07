@@ -29,7 +29,10 @@ export const listFoliosQuerySchema = z
     stayId: billingIdParamSchema.optional(),
     roomId: billingIdParamSchema.optional(),
     roomNumber: billingIdParamSchema.optional(),
-    includeSummary: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+    includeSummary: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .optional(),
     page: numberFromQuery.optional(),
     limit: numberFromQuery.optional(),
   })
@@ -183,15 +186,10 @@ export const refundAtCheckoutBodySchema = z
     message: "Không được trùng phương thức hoàn tiền trong cùng một lần chi kết hợp",
     path: ["splits"],
   })
-  .refine(
-    (data) =>
-      !data.splits ||
-      Math.abs(sumSplitAmounts(data.splits) - data.amount) < 0.01,
-    {
-      message: "Tổng số tiền chia theo phương thức phải khớp với số tiền trả lại khách",
-      path: ["splits"],
-    },
-  );
+  .refine((data) => !data.splits || Math.abs(sumSplitAmounts(data.splits) - data.amount) < 0.01, {
+    message: "Tổng số tiền chia theo phương thức phải khớp với số tiền trả lại khách",
+    path: ["splits"],
+  });
 
 export const paymentWebhookBodySchema = z
   .object({
@@ -304,15 +302,19 @@ export const collectReceivableBodySchema = z
         z.number().finite().positive().max(9_999_999_999.99).multipleOf(0.01),
       )
       .optional(),
-    collectedAt: z
-      .string()
-      .datetime({ offset: true })
-      .or(z.string().date())
-      .optional(),
+    collectedAt: z.string().datetime({ offset: true }).or(z.string().date()).optional(),
     paymentMethod: counterPaymentMethodEnum.default(PaymentMethod.MANUAL),
     destinationAccount: z.string().trim().max(120).optional(),
     idempotencyKey: z.string().trim().min(1).max(120).optional(),
-    splits: z.array(paymentSplitItemSchema.extend({ destinationAccount: z.string().trim().max(120).optional() })).min(1).max(4).optional(),
+    splits: z
+      .array(
+        paymentSplitItemSchema.extend({
+          destinationAccount: z.string().trim().max(120).optional(),
+        }),
+      )
+      .min(1)
+      .max(4)
+      .optional(),
     reference: z.string().trim().max(120).optional(),
     notes: z.string().trim().max(1000).optional(),
   })
@@ -323,7 +325,12 @@ export const collectReceivableBodySchema = z
   })
   .refine(
     (data) => {
-      if (data.amount !== undefined && data.collectedAmount !== undefined && data.collectedAmount !== data.amount) return false;
+      if (
+        data.amount !== undefined &&
+        data.collectedAmount !== undefined &&
+        data.collectedAmount !== data.amount
+      )
+        return false;
       const total = data.collectedAmount ?? data.amount;
       if (data.splits && data.splits.length > 0) {
         if (data.splits.length > 1 && data.destinationAccount) return false;
@@ -390,7 +397,10 @@ export const listReceivablesQuerySchema = z.object({
   groupCode: z.string().trim().min(1).max(80).optional(),
   page: numberFromQuery.optional(),
   limit: numberFromQuery.optional(),
-  includeCollections: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  includeCollections: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
 });
 
 export const listCashMovementsQuerySchema = z

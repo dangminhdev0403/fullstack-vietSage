@@ -150,7 +150,11 @@ export class HotelRequestsController {
   @ApiParam({ name: "hotelId", type: String })
   @ApiOkResponse({ description: "Đã lấy danh sách yêu cầu của khách" })
   @ApiQuery({ name: "priority", required: false, enum: guestRequestPriorityValues })
-  @ApiQuery({ name: "sortBy", required: false, enum: ["room", "guest", "service", "priority", "status", "created"] })
+  @ApiQuery({
+    name: "sortBy",
+    required: false,
+    enum: ["room", "guest", "service", "priority", "status", "created"],
+  })
   @ApiQuery({ name: "sortDirection", required: false, enum: ["asc", "desc"] })
   @Get(":hotelId/requests")
   async listRequests(

@@ -17,9 +17,7 @@ import {
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import type { AuthenticatedUser } from "../domain/authenticated-user";
 import { AuthService } from "./authentication.service";
-import {
-  ScannerAuthRepository,
-} from "../infrastructure/repositories/scanner-auth.repository";
+import { ScannerAuthRepository } from "../infrastructure/repositories/scanner-auth.repository";
 import type {
   ScannerAuthorizeActionInput,
   ScannerExchangeBodyInput,
@@ -144,7 +142,10 @@ export class ScannerAuthService {
     const configured = process.env.NEXTAUTH_URL || process.env.AUTH_URL || process.env.PORTLESS_URL;
     if (configured) {
       const url = new URL(configured);
-      if (url.protocol === "https:" || (process.env.NODE_ENV !== "production" && url.protocol === "http:")) {
+      if (
+        url.protocol === "https:" ||
+        (process.env.NODE_ENV !== "production" && url.protocol === "http:")
+      ) {
         return url.origin;
       }
     }
@@ -171,13 +172,21 @@ export class ScannerAuthService {
         .digest();
 
       const actualSignature = Buffer.from(signature, "base64url");
-      if (actualSignature.length !== expectedSignature.length ||
-          !timingSafeEqual(actualSignature, expectedSignature)) return false;
+      if (
+        actualSignature.length !== expectedSignature.length ||
+        !timingSafeEqual(actualSignature, expectedSignature)
+      )
+        return false;
 
       const [sessionId, userId, expiresAtStr, extraField] = payload.split(":");
       const expiresAt = Number(expiresAtStr);
-      return extraField === undefined && Number.isSafeInteger(expiresAt) && Date.now() < expiresAt &&
-        sessionId === expectedSessionId && userId === expectedUserId;
+      return (
+        extraField === undefined &&
+        Number.isSafeInteger(expiresAt) &&
+        Date.now() < expiresAt &&
+        sessionId === expectedSessionId &&
+        userId === expectedUserId
+      );
     } catch {
       return false;
     }
@@ -237,7 +246,9 @@ export class ScannerAuthService {
       expiresAt,
     });
 
-    const consentProof = input.trustedConsent ? this.createConsentProof(user.sessionId, user.userId) : "";
+    const consentProof = input.trustedConsent
+      ? this.createConsentProof(user.sessionId, user.userId)
+      : "";
     const redirectUrl = `http://127.0.0.1:${input.port}/vietsage-scanner/account?code=${encodeURIComponent(rawCode)}&state=${encodeURIComponent(input.state)}`;
 
     // Do not log code or raw challenge
@@ -256,7 +267,10 @@ export class ScannerAuthService {
    */
   async exchange(input: ScannerExchangeBodyInput): Promise<ScannerTokenResponse> {
     const ticketHash = this.hashToken(input.code);
-    const ticket = await this.scannerRepo.findScannerAuthTicketByHash(ticketHash, "DESKTOP_EXCHANGE");
+    const ticket = await this.scannerRepo.findScannerAuthTicketByHash(
+      ticketHash,
+      "DESKTOP_EXCHANGE",
+    );
 
     if (!ticket) {
       throw new UnauthorizedException({
@@ -369,8 +383,7 @@ export class ScannerAuthService {
     const isSuperAdmin =
       me.activeRole.code === "SUPER_ADMIN" || me.activeRole.baseRoleCode === "SUPER_ADMIN";
     const hasStationPerm =
-      isSuperAdmin ||
-      STATION_PERMISSIONS.some((permission) => me.permissions.includes(permission));
+      isSuperAdmin || STATION_PERMISSIONS.some((permission) => me.permissions.includes(permission));
     if (!hasStationPerm) {
       throw new ForbiddenException({
         code: "AUTH_SCANNER_FORBIDDEN",
@@ -721,7 +734,8 @@ export class ScannerAuthService {
       !desktopSession ||
       desktopSession.status !== AuthSessionStatus.ACTIVE ||
       (desktopSession.idleExpiresAt && desktopSession.idleExpiresAt.getTime() <= now.getTime()) ||
-      (desktopSession.absoluteExpiresAt && desktopSession.absoluteExpiresAt.getTime() <= now.getTime())
+      (desktopSession.absoluteExpiresAt &&
+        desktopSession.absoluteExpiresAt.getTime() <= now.getTime())
     ) {
       throw new UnauthorizedException({
         code: "DESKTOP_SESSION_REVOKED",
@@ -737,7 +751,9 @@ export class ScannerAuthService {
     }
 
     if (desktopSession.sourceScannerSessionId) {
-      const origWeb = await this.scannerRepo.findAuthSessionById(desktopSession.sourceScannerSessionId);
+      const origWeb = await this.scannerRepo.findAuthSessionById(
+        desktopSession.sourceScannerSessionId,
+      );
       if (
         origWeb &&
         origWeb.status === AuthSessionStatus.REVOKED &&
@@ -773,7 +789,8 @@ export class ScannerAuthService {
     const { record, desktopSession, user } = await this.validateWebRestoreTicket(ticket);
     const expectedConsentSessionId = desktopSession.sourceScannerSessionId ?? desktopSession.id;
     const hasValidConsentProof = Boolean(
-      consentProof && this.verifyConsentProof(consentProof, expectedConsentSessionId, record.userId),
+      consentProof &&
+      this.verifyConsentProof(consentProof, expectedConsentSessionId, record.userId),
     );
 
     return {

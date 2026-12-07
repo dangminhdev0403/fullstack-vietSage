@@ -119,7 +119,15 @@ export class MarketplaceCategorySheetService {
 
       for (let i = 1; i < values.length; i++) {
         const row = values[i] ?? [];
-        const isRowEmpty = row.every((cell) => cell == null || String(cell).trim() === "");
+        const isRowEmpty = row.every(
+          (cell) =>
+            cell == null ||
+            (typeof cell === "string"
+              ? cell.trim() === ""
+              : typeof cell === "number" || typeof cell === "boolean"
+                ? String(cell).trim() === ""
+                : false),
+        );
         if (isRowEmpty) continue;
 
         const rowValues: Record<string, unknown> = {};

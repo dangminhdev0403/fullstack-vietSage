@@ -139,7 +139,8 @@ export class ReservationsService {
 
   private assertGroupInScope(
     scope: HotelRoomScope,
-    groupReservations: Array<{ roomId?: string | null; assignedRoomId?: string | null }> | undefined,
+    groupReservations:
+      Array<{ roomId?: string | null; assignedRoomId?: string | null }> | undefined,
     forbiddenMessage: string,
   ) {
     if (!this.hasRestrictedRoomScope(scope)) return;
@@ -307,7 +308,11 @@ export class ReservationsService {
     hotelId: string,
     query: ListArrivalsQueryInput,
   ) {
-    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const scope = await this.hotelAccessService.resolveRoomScope(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const timezone = resolveTimeZone(scope.hotel.timezone);
@@ -315,7 +320,9 @@ export class ReservationsService {
       hotelId,
       roomId: scope.allowedRoomId ?? undefined,
       roomIds: scope.allowedRoomIds ?? undefined,
-      from: query.from ? getBusinessDateRange(toYmd(query.from, timezone), timezone).start : undefined,
+      from: query.from
+        ? getBusinessDateRange(toYmd(query.from, timezone), timezone).start
+        : undefined,
       to: query.to ? getBusinessDateRange(toYmd(query.to, timezone), timezone).start : undefined,
       q: query.q,
       ...(query.groupStatus ? { groupStatus: query.groupStatus } : {}),
@@ -323,10 +330,21 @@ export class ReservationsService {
       take: limit,
     });
     const items = rows.flatMap(({ total: _total, groupCode, ...row }) =>
-      groupCode === null ? [] : [{ groupCode, leadGuestName: row.leadGuestName, totalRooms: row.totalRooms,
-        checkedInRooms: row.checkedInRooms, arrivingRooms: row.arrivingRooms,
-        unassignedRoomCount: row.unassignedRoomCount, earliestCheckInAt: row.earliestCheckInAt,
-        latestCheckOutAt: row.latestCheckOutAt }]);
+      groupCode === null
+        ? []
+        : [
+            {
+              groupCode,
+              leadGuestName: row.leadGuestName,
+              totalRooms: row.totalRooms,
+              checkedInRooms: row.checkedInRooms,
+              arrivingRooms: row.arrivingRooms,
+              unassignedRoomCount: row.unassignedRoomCount,
+              earliestCheckInAt: row.earliestCheckInAt,
+              latestCheckOutAt: row.latestCheckOutAt,
+            },
+          ],
+    );
     return { page, limit, total: rows[0]?.total ?? 0, items };
   }
 
@@ -349,9 +367,7 @@ export class ReservationsService {
       !includeOverdue && query.from
         ? getBusinessDateRange(toYmd(query.from, tz), tz).start
         : undefined;
-    const to = query.to
-      ? getBusinessDateRange(toYmd(query.to, tz), tz).start
-      : undefined;
+    const to = query.to ? getBusinessDateRange(toYmd(query.to, tz), tz).start : undefined;
     const [total, rawItems] = await this.reservationsRepository.listArrivals({
       hotelId,
       from,
@@ -383,10 +399,17 @@ export class ReservationsService {
         }
       }
 
+      const formattedRate =
+        effectiveRate instanceof Prisma.Decimal
+          ? effectiveRate.toFixed(0)
+          : typeof effectiveRate === "number" || typeof effectiveRate === "string"
+            ? String(effectiveRate)
+            : null;
+
       return {
         ...r,
-        nightlyRateSnapshot: effectiveRate != null ? String(effectiveRate) : null,
-        rate: effectiveRate != null ? String(effectiveRate) : null,
+        nightlyRateSnapshot: formattedRate,
+        rate: formattedRate,
         roomSubtotal,
         serviceSubtotal,
         totalAmount,
@@ -409,7 +432,10 @@ export class ReservationsService {
     );
     let previousRoomId: string | null = null;
     if (typeof this.reservationsRepository.findReservationById === "function") {
-      const existing = await this.reservationsRepository.findReservationById(hotelId, reservationId);
+      const existing = await this.reservationsRepository.findReservationById(
+        hotelId,
+        reservationId,
+      );
       if (this.hasRestrictedRoomScope(scope) && existing) {
         this.assertReservationInScope(scope, existing);
       }
@@ -702,8 +728,7 @@ export class ReservationsService {
       from,
       to,
       roomScopeIds:
-        roomScope.allowedRoomIds ??
-        (roomScope.allowedRoomId ? [roomScope.allowedRoomId] : null),
+        roomScope.allowedRoomIds ?? (roomScope.allowedRoomId ? [roomScope.allowedRoomId] : null),
       timezone: tz,
     });
   }
@@ -787,7 +812,10 @@ export class ReservationsService {
       this.hasRestrictedRoomScope(scope) &&
       typeof this.reservationsRepository.findReservationById === "function"
     ) {
-      const existing = await this.reservationsRepository.findReservationById(hotelId, reservationId);
+      const existing = await this.reservationsRepository.findReservationById(
+        hotelId,
+        reservationId,
+      );
       this.assertReservationInScope(scope, existing);
     }
     const appliedNightlyRate = dto.nightlyRateSnapshot ?? dto.rate;
@@ -829,7 +857,10 @@ export class ReservationsService {
     );
     let previousRoomId: string | null = null;
     if (typeof this.reservationsRepository.findReservationById === "function") {
-      const existing = await this.reservationsRepository.findReservationById(hotelId, reservationId);
+      const existing = await this.reservationsRepository.findReservationById(
+        hotelId,
+        reservationId,
+      );
       if (this.hasRestrictedRoomScope(scope)) {
         this.assertReservationInScope(scope, existing);
       }

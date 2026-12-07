@@ -41,10 +41,15 @@ function checkoutHousekeepingTx() {
   return {
     housekeepingTask: {
       findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockImplementation(({ data }) => Promise.resolve({
-        id: "checkout-cleaning-task", ...data, room: { roomNumber: "101" },
-        createdAt: now, updatedAt: now,
-      })),
+      create: jest.fn().mockImplementation(({ data }) =>
+        Promise.resolve({
+          id: "checkout-cleaning-task",
+          ...data,
+          room: { roomNumber: "101" },
+          createdAt: now,
+          updatedAt: now,
+        }),
+      ),
     },
     housekeepingTaskHistory: { create: jest.fn().mockResolvedValue({}) },
     housekeepingNotification: { create: jest.fn().mockResolvedValue({}) },
@@ -177,7 +182,11 @@ describe("BillingService checkout safety", () => {
       }),
     });
     expect(tx.guestStay.updateMany).toHaveBeenCalledWith({
-      where: { id: "stay-1", hotelId: "hotel-1", status: { in: [GuestStayStatus.ACTIVE, GuestStayStatus.CHECKED_IN] } },
+      where: {
+        id: "stay-1",
+        hotelId: "hotel-1",
+        status: { in: [GuestStayStatus.ACTIVE, GuestStayStatus.CHECKED_IN] },
+      },
       data: { status: GuestStayStatus.CHECKOUT_PENDING },
     });
     expect(tx.room.update).not.toHaveBeenCalled();
@@ -260,7 +269,10 @@ describe("BillingService checkout safety", () => {
       },
       invoice: { update: jest.fn().mockResolvedValue({}) },
       folio: { update: jest.fn().mockResolvedValue({}) },
-      guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      guestStay: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
       domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
       guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
@@ -347,7 +359,10 @@ describe("BillingService checkout safety", () => {
         create: jest.fn().mockResolvedValue(payment),
       },
       folio: { update: jest.fn().mockResolvedValue({}) },
-      guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      guestStay: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
       domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
       guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -409,7 +424,10 @@ describe("BillingService checkout safety", () => {
         create: jest.fn().mockResolvedValue(payment),
       },
       folio: { update: jest.fn().mockResolvedValue({}) },
-      guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      guestStay: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
       domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
       guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -470,7 +488,10 @@ describe("BillingService checkout safety", () => {
       },
       invoice: { update: jest.fn().mockResolvedValue({}) },
       folio: { update: jest.fn().mockResolvedValue({}) },
-      guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      guestStay: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
       domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
       guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -545,7 +566,10 @@ describe("BillingService checkout safety", () => {
         create: jest.fn().mockResolvedValue({ id: "tx-1" }),
       },
       folio: { update: jest.fn().mockResolvedValue({}) },
-      guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      guestStay: {
+        update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
       domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
       guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -607,7 +631,11 @@ describe("BillingService checkout safety", () => {
       data: expect.objectContaining({ status: FolioStatus.CLOSED }),
     });
     expect(tx.guestStay.updateMany).toHaveBeenCalledWith({
-      where: { id: invoice.stayId, hotelId: "hotel-1", status: { not: GuestStayStatus.CHECKED_OUT } },
+      where: {
+        id: invoice.stayId,
+        hotelId: "hotel-1",
+        status: { not: GuestStayStatus.CHECKED_OUT },
+      },
       data: expect.objectContaining({ status: GuestStayStatus.CHECKED_OUT }),
     });
     expect(tx.room.updateMany).toHaveBeenCalledWith({
@@ -725,7 +753,11 @@ describe("BillingService checkout safety", () => {
       data: expect.objectContaining({ status: FolioStatus.CLOSED }),
     });
     expect(tx.guestStay.updateMany).toHaveBeenCalledWith({
-      where: { id: invoice.stayId, hotelId: "hotel-1", status: { not: GuestStayStatus.CHECKED_OUT } },
+      where: {
+        id: invoice.stayId,
+        hotelId: "hotel-1",
+        status: { not: GuestStayStatus.CHECKED_OUT },
+      },
       data: expect.objectContaining({ status: GuestStayStatus.CHECKED_OUT }),
     });
     expect(tx.room.updateMany).toHaveBeenCalledWith({
@@ -2661,7 +2693,7 @@ describe("BillingService checkout safety", () => {
   describe("Authoritative booking deposits, allocations, and invoice integration regressions", () => {
     it("issueInvoice applies completed booking deposit and settles full prepaid checkout atomically", async () => {
       const tx: any = {
-      ...checkoutHousekeepingTx(),
+        ...checkoutHousekeepingTx(),
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         folio: {
           findFirst: jest.fn().mockResolvedValue({
@@ -2825,7 +2857,11 @@ describe("BillingService checkout safety", () => {
       );
       expect(tx.guestStay.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "stay-dep-1", hotelId: "hotel-1", status: { not: GuestStayStatus.CHECKED_OUT } },
+          where: {
+            id: "stay-dep-1",
+            hotelId: "hotel-1",
+            status: { not: GuestStayStatus.CHECKED_OUT },
+          },
           data: expect.objectContaining({ status: GuestStayStatus.CHECKED_OUT }),
         }),
       );
@@ -2919,22 +2955,32 @@ describe("BillingService checkout safety", () => {
       };
       const service = createService(prisma, repository);
 
-      const invoice = await service.issueInvoice("user-1", "active-role", "hotel-1", "folio-pending-1");
+      const invoice = await service.issueInvoice(
+        "user-1",
+        "active-role",
+        "hotel-1",
+        "folio-pending-1",
+      );
 
       expect(invoice.status).toBe(InvoiceStatus.ISSUED);
       expect(invoice.paidAmount).toEqual(new Prisma.Decimal(0));
       expect(invoice.balanceAmount).toEqual(new Prisma.Decimal(1000000));
       expect(tx.payment.create).not.toHaveBeenCalled();
-      expect(tx.bookingPaymentAllocation.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ bookingPayment: {
-          hotelId: "hotel-1", status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
-        } }),
-      }));
+      expect(tx.bookingPaymentAllocation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            bookingPayment: {
+              hotelId: "hotel-1",
+              status: { in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED] },
+            },
+          }),
+        }),
+      );
     });
 
     it("issueInvoice splits excess allocation and preserves remainder on original target", async () => {
       const tx: any = {
-      ...checkoutHousekeepingTx(),
+        ...checkoutHousekeepingTx(),
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         folio: {
           findFirst: jest.fn().mockResolvedValue({
@@ -3024,13 +3070,18 @@ describe("BillingService checkout safety", () => {
         payment: {
           create: jest.fn().mockResolvedValue({ id: "pay-1" }),
         },
-        guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        guestStay: {
+          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
         hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
         domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
         guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         room: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         roomQRCode: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        reservation: { findUnique: jest.fn().mockResolvedValue({ id: "res-split-1", groupId: null }) },
+        reservation: {
+          findUnique: jest.fn().mockResolvedValue({ id: "res-split-1", groupId: null }),
+        },
       };
 
       const prisma = {
@@ -3052,7 +3103,12 @@ describe("BillingService checkout safety", () => {
       };
       const service = createService(prisma, repository);
 
-      const invoice = await service.issueInvoice("user-1", "active-role", "hotel-1", "folio-split-1");
+      const invoice = await service.issueInvoice(
+        "user-1",
+        "active-role",
+        "hotel-1",
+        "folio-split-1",
+      );
 
       expect(invoice.status).toBe(InvoiceStatus.PAID);
       expect(invoice.paidAmount).toEqual(new Prisma.Decimal(1000000));
@@ -3101,7 +3157,7 @@ describe("BillingService checkout safety", () => {
       };
 
       const tx: any = {
-      ...checkoutHousekeepingTx(),
+        ...checkoutHousekeepingTx(),
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         payment: {
           findFirst: jest.fn().mockResolvedValue(paymentRecord),
@@ -3116,9 +3172,12 @@ describe("BillingService checkout safety", () => {
           update: jest.fn().mockResolvedValue({}),
         },
         folio: { update: jest.fn().mockResolvedValue({}) },
-        guestStay: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
-      domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
+        guestStay: {
+          update: jest.fn().mockResolvedValue({}),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        hotel: { findUniqueOrThrow: jest.fn().mockResolvedValue({ tenantId: "tenant-1" }) },
+        domainEvent: { create: jest.fn().mockResolvedValue({ id: "checkout-event" }) },
         guestSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         room: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         roomQRCode: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
@@ -3132,17 +3191,14 @@ describe("BillingService checkout safety", () => {
       };
       const service = createService(prisma);
 
-      await service.processPaymentWebhook(
-        PaymentProvider.BANK_TRANSFER,
-        {
-          hotelId: "hotel-1",
-          providerEventId: "evt-wb-1",
-          eventType: "payment.succeeded",
-          paymentId: "pay-wb-1",
-          amount: 600000,
-          signatureVerified: true,
-        },
-      );
+      await service.processPaymentWebhook(PaymentProvider.BANK_TRANSFER, {
+        hotelId: "hotel-1",
+        providerEventId: "evt-wb-1",
+        eventType: "payment.succeeded",
+        paymentId: "pay-wb-1",
+        amount: 600000,
+        signatureVerified: true,
+      });
 
       // Verifies paidAmount is 1,000,000 (400k prior deposit + 600k webhook payment)
       expect(tx.invoice.update).toHaveBeenCalledWith(
@@ -3180,8 +3236,16 @@ describe("BillingService checkout safety", () => {
             plannedCheckInAt: "2026-11-01T14:00:00+07:00",
             plannedCheckOutAt: "2026-11-03T12:00:00+07:00",
             chargeLines: [
-              { lineType: "ROOM_NIGHT", serviceDate: "2026-11-01", totalSnapshot: new Prisma.Decimal(500000) },
-              { lineType: "ROOM_NIGHT", serviceDate: "2026-11-02", totalSnapshot: new Prisma.Decimal(700000) },
+              {
+                lineType: "ROOM_NIGHT",
+                serviceDate: "2026-11-01",
+                totalSnapshot: new Prisma.Decimal(500000),
+              },
+              {
+                lineType: "ROOM_NIGHT",
+                serviceDate: "2026-11-02",
+                totalSnapshot: new Prisma.Decimal(700000),
+              },
               { lineType: "EXTRA_SERVICE", totalSnapshot: new Prisma.Decimal(70000) },
             ],
           }),
@@ -3190,12 +3254,16 @@ describe("BillingService checkout safety", () => {
           create: jest.fn().mockResolvedValue({ id: "alloc-1" }),
         },
         invoice: { findFirst: jest.fn().mockResolvedValue(null) },
-        reservationGroup: { findFirst: jest.fn().mockResolvedValue({
-          id: "group-legacy", groupCode: "GROUP-LEGACY", reservations: [
-            { id: "res-dated-1", status: "CONFIRMED" },
-            { id: "other-room", status: "CONFIRMED" },
-          ],
-        }) },
+        reservationGroup: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "group-legacy",
+            groupCode: "GROUP-LEGACY",
+            reservations: [
+              { id: "res-dated-1", status: "CONFIRMED" },
+              { id: "other-room", status: "CONFIRMED" },
+            ],
+          }),
+        },
       };
 
       const prisma = {
@@ -3247,7 +3315,11 @@ describe("BillingService checkout safety", () => {
             plannedCheckOutAt: "2026-11-04T12:00:00+07:00",
             nightlyRateSnapshot: new Prisma.Decimal(500000),
             chargeLines: [
-              { lineType: "ROOM_NIGHT", serviceDate: "2026-11-01", totalSnapshot: new Prisma.Decimal(700000) },
+              {
+                lineType: "ROOM_NIGHT",
+                serviceDate: "2026-11-01",
+                totalSnapshot: new Prisma.Decimal(700000),
+              },
             ],
           }),
         },
@@ -3299,7 +3371,11 @@ describe("BillingService checkout safety", () => {
             nightlyRateSnapshot: null,
             baseNightlyRateSnapshot: null,
             chargeLines: [
-              { lineType: "ROOM_NIGHT", serviceDate: "2026-11-01", totalSnapshot: new Prisma.Decimal(700000) },
+              {
+                lineType: "ROOM_NIGHT",
+                serviceDate: "2026-11-01",
+                totalSnapshot: new Prisma.Decimal(700000),
+              },
             ],
           }),
         },
@@ -3327,135 +3403,257 @@ describe("BillingService checkout safety", () => {
     it("rejects a new booking deposit after its invoice has been issued", async () => {
       const tx = {
         bookingPayment: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn() },
-        reservation: { findFirst: jest.fn().mockResolvedValue({ id: "res-late", hotelId: "hotel-1" }) },
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue({ id: "res-late", hotelId: "hotel-1" }),
+        },
         invoice: { findFirst: jest.fn().mockResolvedValue({ id: "invoice-issued" }) },
       };
       const prisma = { $transaction: jest.fn(async (callback) => callback(tx)) };
       const service = createService(prisma);
-      await expect(service.recordBookingPayment("user-1", "role-1", "hotel-1", {
-        reservationId: "res-late", amount: 200, inputMode: BookingPaymentMode.AMOUNT,
-      })).rejects.toThrow("Hóa đơn đã được phát hành");
+      await expect(
+        service.recordBookingPayment("user-1", "role-1", "hotel-1", {
+          reservationId: "res-late",
+          amount: 200,
+          inputMode: BookingPaymentMode.AMOUNT,
+        }),
+      ).rejects.toThrow("Hóa đơn đã được phát hành");
       expect(tx.bookingPayment.create).not.toHaveBeenCalled();
-      expect(tx.invoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-        where: { hotelId: "hotel-1", voidedAt: null, stay: { reservationId: { in: ["res-late"] } } },
-      }));
+      expect(tx.invoice.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            hotelId: "hotel-1",
+            voidedAt: null,
+            stay: { reservationId: { in: ["res-late"] } },
+          },
+        }),
+      );
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     });
 
     it("calculates group percentage from active rooms and excludes cancelled/no-show bookings", async () => {
-      const quote = { plannedCheckInAt: "2026-11-01T07:00:00Z", plannedCheckOutAt: "2026-11-03T05:00:00Z", nightlyRateSnapshot: 500 };
+      const quote = {
+        plannedCheckInAt: "2026-11-01T07:00:00Z",
+        plannedCheckOutAt: "2026-11-03T05:00:00Z",
+        nightlyRateSnapshot: 500,
+      };
       const tx = {
-        bookingPayment: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(async ({ data }) => ({ id: "bp-group", ...data })) },
+        bookingPayment: {
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn(async ({ data }) => ({ id: "bp-group", ...data })),
+        },
         bookingPaymentAllocation: { create: jest.fn().mockResolvedValue({ id: "allocation" }) },
-        reservationGroup: { findFirst: jest.fn().mockResolvedValue({ id: "group-1", reservations: [
-          { ...quote, id: "active", status: "CONFIRMED" },
-          { ...quote, id: "cancelled", status: "CANCELLED" },
-          { ...quote, id: "no-show", status: "NO_SHOW" },
-        ] }) },
+        reservationGroup: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "group-1",
+            reservations: [
+              { ...quote, id: "active", status: "CONFIRMED" },
+              { ...quote, id: "cancelled", status: "CANCELLED" },
+              { ...quote, id: "no-show", status: "NO_SHOW" },
+            ],
+          }),
+        },
         invoice: { findFirst: jest.fn().mockResolvedValue(null) },
       };
       const service = createService({ $transaction: jest.fn(async (callback) => callback(tx)) });
       const payment = await service.recordBookingPayment("user-1", "role-1", "hotel-1", {
-        groupId: "group-1", inputMode: BookingPaymentMode.PERCENT, percentValue: 10,
+        groupId: "group-1",
+        inputMode: BookingPaymentMode.PERCENT,
+        percentValue: 10,
       });
       expect(payment.receivedAmount.toString()).toBe("100");
-      expect(tx.invoice.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ stay: { reservationId: { in: ["active"] } } }),
-      }));
+      expect(tx.invoice.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ stay: { reservationId: { in: ["active"] } } }),
+        }),
+      );
     });
 
     it("shares a legacy group deposit once across invoices without taking another room's credit", async () => {
       const receivedAt = new Date("2026-07-10T10:00:00Z");
       const bookingPayments = [
-        { id: "group-credit", groupId: "group-1", reservationId: null,
-          status: BookingPaymentStatus.COMPLETED, paymentMethod: PaymentMethod.CASH,
-          receivedAmount: new Prisma.Decimal(2000), receivedAt, createdAt: receivedAt },
-        { id: "other-room-credit", groupId: "group-1", reservationId: "res-other",
-          status: BookingPaymentStatus.COMPLETED, paymentMethod: PaymentMethod.CASH,
-          receivedAmount: new Prisma.Decimal(9000), receivedAt, createdAt: receivedAt },
+        {
+          id: "group-credit",
+          groupId: "group-1",
+          reservationId: null,
+          status: BookingPaymentStatus.COMPLETED,
+          paymentMethod: PaymentMethod.CASH,
+          receivedAmount: new Prisma.Decimal(2000),
+          receivedAt,
+          createdAt: receivedAt,
+        },
+        {
+          id: "other-room-credit",
+          groupId: "group-1",
+          reservationId: "res-other",
+          status: BookingPaymentStatus.COMPLETED,
+          paymentMethod: PaymentMethod.CASH,
+          receivedAmount: new Prisma.Decimal(9000),
+          receivedAt,
+          createdAt: receivedAt,
+        },
       ];
-      type Target = { reservationId?: string | null; groupId?: string | null; folioId?: string | null };
-      type Allocation = { id: string; hotelId: string; bookingPaymentId: string;
-        reservationId: string | null; groupId: string | null; folioId: string | null;
-        invoiceId: string | null; allocatedAmount: Prisma.Decimal };
+      type Target = {
+        reservationId?: string | null;
+        groupId?: string | null;
+        folioId?: string | null;
+      };
+      type Allocation = {
+        id: string;
+        hotelId: string;
+        bookingPaymentId: string;
+        reservationId: string | null;
+        groupId: string | null;
+        folioId: string | null;
+        invoiceId: string | null;
+        allocatedAmount: Prisma.Decimal;
+      };
       let allocations: Allocation[] = [];
       const matches = (row: Target, target: Target) =>
         (target.reservationId === undefined || row.reservationId === target.reservationId) &&
         (target.groupId === undefined || row.groupId === target.groupId) &&
         (target.folioId === undefined || row.folioId === target.folioId);
       const invoices = ["a", "b"].map((key) => ({
-        id: `invoice-${key}`, folioId: `folio-${key}`, stayId: `stay-${key}`, currency: "VND",
-        totalAmount: new Prisma.Decimal(1000), paidAmount: new Prisma.Decimal(0),
-        balanceAmount: new Prisma.Decimal(1000), status: InvoiceStatus.ISSUED,
+        id: `invoice-${key}`,
+        folioId: `folio-${key}`,
+        stayId: `stay-${key}`,
+        currency: "VND",
+        totalAmount: new Prisma.Decimal(1000),
+        paidAmount: new Prisma.Decimal(0),
+        balanceAmount: new Prisma.Decimal(1000),
+        status: InvoiceStatus.ISSUED,
       }));
       const tx = {
         reservation: { findUnique: jest.fn().mockResolvedValue({ groupId: "group-1" }) },
         bookingPaymentAllocation: {
-          findMany: jest.fn(async ({ where }) => allocations
-            .filter((entry) => entry.invoiceId === null && where.OR.some((target: Target) => matches(entry, target)))
-            .map((entry) => ({ ...entry, bookingPayment: bookingPayments.find((payment) => payment.id === entry.bookingPaymentId) }))),
+          findMany: jest.fn(async ({ where }) =>
+            allocations
+              .filter(
+                (entry) =>
+                  entry.invoiceId === null &&
+                  where.OR.some((target: Target) => matches(entry, target)),
+              )
+              .map((entry) => ({
+                ...entry,
+                bookingPayment: bookingPayments.find(
+                  (payment) => payment.id === entry.bookingPaymentId,
+                ),
+              })),
+          ),
           create: jest.fn(async ({ data }) => {
             const result = { id: `allocation-${allocations.length}`, ...data };
             allocations.push(result);
             return result;
           }),
           update: jest.fn(async ({ where, data }) => {
-            allocations = allocations.map((entry) => entry.id === where.id ? { ...entry, ...data } : entry);
+            allocations = allocations.map((entry) =>
+              entry.id === where.id ? { ...entry, ...data } : entry,
+            );
             return allocations.find((entry) => entry.id === where.id);
           }),
         },
-        bookingPayment: { findMany: jest.fn(async ({ where }) => bookingPayments
-          .filter((payment) => where.OR.some((target: Target) => matches(payment, target)))
-          .map((payment) => ({ ...payment, allocations: allocations.filter((entry) => entry.bookingPaymentId === payment.id) }))) },
+        bookingPayment: {
+          findMany: jest.fn(async ({ where }) =>
+            bookingPayments
+              .filter((payment) => where.OR.some((target: Target) => matches(payment, target)))
+              .map((payment) => ({
+                ...payment,
+                allocations: allocations.filter((entry) => entry.bookingPaymentId === payment.id),
+              })),
+          ),
+        },
         payment: { create: jest.fn(async ({ data }) => ({ id: "invoice-payment", ...data })) },
-        invoice: { update: jest.fn(async ({ where, data }) => ({
-          ...invoices.find((invoice) => invoice.id === where.id), ...data,
-        })) },
+        invoice: {
+          update: jest.fn(async ({ where, data }) => ({
+            ...invoices.find((invoice) => invoice.id === where.id),
+            ...data,
+          })),
+        },
       };
       const service = createService({});
       const close = jest.fn().mockResolvedValue(undefined);
       Reflect.set(service, "closeCheckoutEntities", close);
       const apply = Reflect.get(service, "applyBookingDepositsToInvoice").bind(service);
       for (const [index, invoice] of invoices.entries()) {
-        const result = await apply(tx, "hotel-1", invoice, {
-          id: invoice.folioId, stay: { reservationId: `res-${index}` },
-        }, "user-1");
+        const result = await apply(
+          tx,
+          "hotel-1",
+          invoice,
+          {
+            id: invoice.folioId,
+            stay: { reservationId: `res-${index}` },
+          },
+          "user-1",
+        );
         expect(result.paidAmount.toNumber()).toBe(1000);
         expect(result.balanceAmount.toNumber()).toBe(0);
       }
-      expect(allocations.reduce((sum, entry) => sum.add(entry.allocatedAmount), new Prisma.Decimal(0)).toNumber()).toBe(2000);
-      expect(allocations.some((entry) => entry.bookingPaymentId === "other-room-credit")).toBe(false);
+      expect(
+        allocations
+          .reduce((sum, entry) => sum.add(entry.allocatedAmount), new Prisma.Decimal(0))
+          .toNumber(),
+      ).toBe(2000);
+      expect(allocations.some((entry) => entry.bookingPaymentId === "other-room-credit")).toBe(
+        false,
+      );
       expect(bookingPayments[0].receivedAmount.toNumber()).toBe(2000);
       expect(close).toHaveBeenCalledTimes(2);
-      expect(tx.payment.create).toHaveBeenCalledWith(expect.objectContaining({
-        data: expect.objectContaining({ confirmedAt: receivedAt }),
-      }));
+      expect(tx.payment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ confirmedAt: receivedAt }),
+        }),
+      );
     });
   });
 });
 
-
 describe("Checkout expected balance guard", () => {
   function guardedFixture(existingBalance?: number) {
-    const folio = { id: "folio-1", hotelId: "hotel-1", stayId: "stay-1",
-      status: FolioStatus.OPEN, currency: "VND", hotel: { id: "hotel-1" }, room: {}, stay: {} };
-    const invoice = { id: "invoice-1", stayId: "stay-1", status: InvoiceStatus.ISSUED,
-      totalAmount: new Prisma.Decimal(200000), balanceAmount: new Prisma.Decimal(existingBalance ?? 200000) };
+    const folio = {
+      id: "folio-1",
+      hotelId: "hotel-1",
+      stayId: "stay-1",
+      status: FolioStatus.OPEN,
+      currency: "VND",
+      hotel: { id: "hotel-1" },
+      room: {},
+      stay: {},
+    };
+    const invoice = {
+      id: "invoice-1",
+      stayId: "stay-1",
+      status: InvoiceStatus.ISSUED,
+      totalAmount: new Prisma.Decimal(200000),
+      balanceAmount: new Prisma.Decimal(existingBalance ?? 200000),
+    };
     const tx = {
       $queryRawUnsafe: jest.fn().mockResolvedValue([]),
       folio: { findFirst: jest.fn().mockResolvedValue(folio), update: jest.fn() },
-      invoice: { findFirst: jest.fn().mockResolvedValue(existingBalance === undefined ? null : invoice),
-        create: jest.fn().mockResolvedValue(invoice) },
-      folioItem: { findMany: jest.fn().mockResolvedValue([{ itemType: FolioItemType.ROOM_CHARGE,
-        subtotalSnapshot: new Prisma.Decimal(200000), taxAmountSnapshot: new Prisma.Decimal(0),
-        discountAmountSnapshot: new Prisma.Decimal(0), totalSnapshot: new Prisma.Decimal(200000) }]) },
+      invoice: {
+        findFirst: jest.fn().mockResolvedValue(existingBalance === undefined ? null : invoice),
+        create: jest.fn().mockResolvedValue(invoice),
+      },
+      folioItem: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            itemType: FolioItemType.ROOM_CHARGE,
+            subtotalSnapshot: new Prisma.Decimal(200000),
+            taxAmountSnapshot: new Prisma.Decimal(0),
+            discountAmountSnapshot: new Prisma.Decimal(0),
+            totalSnapshot: new Prisma.Decimal(200000),
+          },
+        ]),
+      },
       guestStay: { updateMany: jest.fn() },
     };
-    const prisma = { invoice: { findFirst: jest.fn().mockResolvedValue(existingBalance === undefined ? null : invoice) },
+    const prisma = {
+      invoice: {
+        findFirst: jest.fn().mockResolvedValue(existingBalance === undefined ? null : invoice),
+      },
       folio: { updateMany: jest.fn() },
-      $transaction: jest.fn((cb: (transaction: typeof tx) => Promise<unknown>) => cb(tx)) };
+      $transaction: jest.fn((cb: (transaction: typeof tx) => Promise<unknown>) => cb(tx)),
+    };
     const service = createService(prisma);
     Reflect.set(service, "ensureFolioExists", jest.fn().mockResolvedValue(folio));
     jest.spyOn(service, "validateFolioForCheckout").mockResolvedValue(undefined as never);
@@ -3465,68 +3663,99 @@ describe("Checkout expected balance guard", () => {
     return { service, tx, prisma, invoice };
   }
 
-  it.each([0, 1, 200001])("rejects mismatched expected balance %s on reused invoice before state changes", async (expectedBalanceAmount) => {
-    const f = guardedFixture(200000);
-    await expect(f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount }))
-      .rejects.toThrow("CHECKOUT_BALANCE_CHANGED");
-    expect(f.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
-      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    });
-    expect(f.prisma.folio.updateMany).not.toHaveBeenCalled();
-    expect(f.tx.folio.update).not.toHaveBeenCalled();
-    expect(f.tx.guestStay.updateMany).not.toHaveBeenCalled();
-    expect(f.tx.invoice.create).not.toHaveBeenCalled();
-  });
+  it.each([0, 1, 200001])(
+    "rejects mismatched expected balance %s on reused invoice before state changes",
+    async (expectedBalanceAmount) => {
+      const f = guardedFixture(200000);
+      await expect(
+        f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount }),
+      ).rejects.toThrow("CHECKOUT_BALANCE_CHANGED");
+      expect(f.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+      expect(f.prisma.folio.updateMany).not.toHaveBeenCalled();
+      expect(f.tx.folio.update).not.toHaveBeenCalled();
+      expect(f.tx.guestStay.updateMany).not.toHaveBeenCalled();
+      expect(f.tx.invoice.create).not.toHaveBeenCalled();
+    },
+  );
 
   it("uses post-deposit balance and aborts transaction when it differs from submitted balance", async () => {
     const f = guardedFixture();
-    Reflect.set(f.service, "applyBookingDepositsToInvoice", jest.fn().mockResolvedValue({
-      ...f.invoice, balanceAmount: new Prisma.Decimal(150000),
-    }));
-    await expect(f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount: 200000 }))
-      .rejects.toThrow("CHECKOUT_BALANCE_CHANGED");
+    Reflect.set(
+      f.service,
+      "applyBookingDepositsToInvoice",
+      jest.fn().mockResolvedValue({
+        ...f.invoice,
+        balanceAmount: new Prisma.Decimal(150000),
+      }),
+    );
+    await expect(
+      f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+        expectedBalanceAmount: 200000,
+      }),
+    ).rejects.toThrow("CHECKOUT_BALANCE_CHANGED");
     expect(f.tx.folio.update).not.toHaveBeenCalled();
     expect(f.tx.guestStay.updateMany).not.toHaveBeenCalled();
   });
 
   it("accepts an exact balance, preserving existing checkout flow", async () => {
     const f = guardedFixture(200000);
-    await expect(f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount: 200000 }))
-      .resolves.toMatchObject({ id: "invoice-1" });
+    await expect(
+      f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", {
+        expectedBalanceAmount: 200000,
+      }),
+    ).resolves.toMatchObject({ id: "invoice-1" });
     expect(f.tx.folio.update).toHaveBeenCalledTimes(1);
   });
 
   it("accepts zero balance only when the acknowledged invoice also has zero balance", async () => {
     const f = guardedFixture(0);
-    await expect(f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount: 0 }))
-      .resolves.toMatchObject({ balanceAmount: new Prisma.Decimal(0) });
+    await expect(
+      f.service.issueInvoice("user-1", "role", "hotel-1", "folio-1", { expectedBalanceAmount: 0 }),
+    ).resolves.toMatchObject({ balanceAmount: new Prisma.Decimal(0) });
   });
 });
 
-
 describe("Invoice expected amount request validation", () => {
-  it.each([-1, NaN, Infinity, "200000", null])("rejects invalid expected amount %s before service dispatch", async (expectedBalanceAmount) => {
-    const service = { issueInvoice: jest.fn() };
-    const controller = new FolioController(service as never);
-    await expect(controller.issueInvoice({ user: { userId: "user-1", roleId: "role" } } as never,
-      "hotel-1", "folio-1", { expectedBalanceAmount })).rejects.toBeInstanceOf(BadRequestException);
-    expect(service.issueInvoice).not.toHaveBeenCalled();
-  });
+  it.each([-1, NaN, Infinity, "200000", null])(
+    "rejects invalid expected amount %s before service dispatch",
+    async (expectedBalanceAmount) => {
+      const service = { issueInvoice: jest.fn() };
+      const controller = new FolioController(service as never);
+      await expect(
+        controller.issueInvoice(
+          { user: { userId: "user-1", roleId: "role" } } as never,
+          "hotel-1",
+          "folio-1",
+          { expectedBalanceAmount },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(service.issueInvoice).not.toHaveBeenCalled();
+    },
+  );
 
   it("preserves zero expected amount through the controller boundary", async () => {
     const service = { issueInvoice: jest.fn().mockResolvedValue({ id: "invoice-1" }) };
     const controller = new FolioController(service as never);
-    await controller.issueInvoice({ user: { userId: "user-1", roleId: "role" } } as never,
-      "hotel-1", "folio-1", { expectedBalanceAmount: 0 });
+    await controller.issueInvoice(
+      { user: { userId: "user-1", roleId: "role" } } as never,
+      "hotel-1",
+      "folio-1",
+      { expectedBalanceAmount: 0 },
+    );
     expect(service.issueInvoice).toHaveBeenCalledWith("user-1", "role", "hotel-1", "folio-1", {
-      reconciliations: [], expectedBalanceAmount: 0,
+      reconciliations: [],
+      expectedBalanceAmount: 0,
     });
   });
 });
 
 describe("Checkout active folio lookup & deposit summary parity", () => {
   it("BillingRepository.findActiveFoliosByStay matches both OPEN and CHECKOUT_PENDING folios", async () => {
-    const findMany = jest.fn().mockResolvedValue([{ id: "folio-pending", status: FolioStatus.CHECKOUT_PENDING }]);
+    const findMany = jest
+      .fn()
+      .mockResolvedValue([{ id: "folio-pending", status: FolioStatus.CHECKOUT_PENDING }]);
     const repository = new BillingRepository({ folio: { findMany } } as never);
 
     const rows = await repository.findActiveFoliosByStay("hotel-1", "stay-1");
@@ -3585,7 +3814,12 @@ describe("Checkout active folio lookup & deposit summary parity", () => {
     };
     const service = createService(prisma, repository);
 
-    const summary = await service.getFolioSummary("user-1", "active-role", "hotel-1", "folio-open-dep");
+    const summary = await service.getFolioSummary(
+      "user-1",
+      "active-role",
+      "hotel-1",
+      "folio-open-dep",
+    );
 
     expect(summary.estimatedDepositAmount).toBe(2_000_000);
     expect(summary.total).toEqual(new Prisma.Decimal(5_000_000));

@@ -1,8 +1,5 @@
 import { KbttStaySyncService } from "../application/kbtt-stay-sync.service";
-import {
-  departurePayload,
-  providerIdentity,
-} from "../domain/kbtt-stay-sync";
+import { departurePayload, providerIdentity } from "../domain/kbtt-stay-sync";
 import { KbttProviderClient } from "../infrastructure/kbtt-provider.client";
 import { KbttRepository } from "../infrastructure/kbtt.repository";
 import { KbttStayRepository } from "../infrastructure/kbtt-stay.repository";
@@ -19,23 +16,44 @@ describe("BCA automatic work selection", () => {
   it("excludes paused hotels before selecting error recovery and lifecycle work", async () => {
     const operations = jest.fn().mockResolvedValue([]);
     const connections = jest.fn().mockResolvedValue([]);
-    const db = { kbttStayOperation: { findMany: operations },
-      kbttHotelConnection: { findMany: connections } };
+    const db = {
+      kbttStayOperation: { findMany: operations },
+      kbttHotelConnection: { findMany: connections },
+    };
     const repository = new KbttRepository(db as never);
     await repository.findHotelsWithPendingErrorDeclarations();
     await new KbttStayRepository(db as never).runnable();
-    expect(connections).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ autoSubmitEnabled: true }),
-    }));
-    expect(operations).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ hotel: { kbttConnection: { autoSubmitEnabled: true, status: "CONNECTED" } } }),
-    }));
+    expect(connections).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ autoSubmitEnabled: true }),
+      }),
+    );
+    expect(operations).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          hotel: { kbttConnection: { autoSubmitEnabled: true, status: "CONNECTED" } },
+        }),
+      }),
+    );
   });
 
   it("monitors initial delivery locally without counting retired queued records as pending work", async () => {
-    const snapshot = { pendingCount: 0, reviewCount: 1, lastSucceededAt: null,
-      recentIssues: [{ id: "legacy-1", kind: "INITIAL", status: "FAILED", providerCode: "LOCAL_QUEUED",
-        roomNumber: "201", fullName: "Nguyen Van An", updatedAt: "2026-11-16T00:00:00Z" }] };
+    const snapshot = {
+      pendingCount: 0,
+      reviewCount: 1,
+      lastSucceededAt: null,
+      recentIssues: [
+        {
+          id: "legacy-1",
+          kind: "INITIAL",
+          status: "FAILED",
+          providerCode: "LOCAL_QUEUED",
+          roomNumber: "201",
+          fullName: "Nguyen Van An",
+          updatedAt: "2026-11-16T00:00:00Z",
+        },
+      ],
+    };
     const queryRaw = jest.fn().mockResolvedValue([snapshot]);
     const repository = new KbttRepository({ $queryRaw: queryRaw } as never);
 
@@ -47,17 +65,32 @@ describe("BCA automatic work selection", () => {
     expect(pendingProjection).toBeDefined();
     expect(pendingProjection).toContain("FROM current_operations WHERE status = 'PENDING'");
     expect(pendingProjection).not.toContain("latest_declarations");
-    expect(sql).toMatch(/CASE WHEN status = 'READY' AND "providerCode" = 'LOCAL_QUEUED' THEN 'FAILED' ELSE status::text END AS status/);
-    expect(sql).toMatch(/FROM latest_declarations WHERE status IN \('FAILED', 'UNKNOWN'\)\s+OR \(status = 'READY' AND "providerCode" = 'LOCAL_QUEUED'\)/);
-    expect(parameters).toEqual(["hotel-1", "room-201", "room-201", "hotel-1", "room-201", "room-201"]);
+    expect(sql).toMatch(
+      /CASE WHEN status = 'READY' AND "providerCode" = 'LOCAL_QUEUED' THEN 'FAILED' ELSE status::text END AS status/,
+    );
+    expect(sql).toMatch(
+      /FROM latest_declarations WHERE status IN \('FAILED', 'UNKNOWN'\)\s+OR \(status = 'READY' AND "providerCode" = 'LOCAL_QUEUED'\)/,
+    );
+    expect(parameters).toEqual([
+      "hotel-1",
+      "room-201",
+      "room-201",
+      "hotel-1",
+      "room-201",
+      "room-201",
+    ]);
     expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it("finalizes an owned unresolved operation and clears its claim even for an ambiguous outcome", async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const tx = { kbttStayOperation: { updateMany } };
-    const repository = new KbttStayRepository({ $transaction: async (work: (value: typeof tx) => unknown) => work(tx) } as never);
-    await expect(repository.finish("operation-1", "owned-token", { status: "UNKNOWN" })).resolves.toBe(true);
+    const repository = new KbttStayRepository({
+      $transaction: async (work: (value: typeof tx) => unknown) => work(tx),
+    } as never);
+    await expect(
+      repository.finish("operation-1", "owned-token", { status: "UNKNOWN" }),
+    ).resolves.toBe(true);
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "operation-1", status: "UNKNOWN", claimToken: "owned-token" },
       data: { status: "UNKNOWN", claimToken: null },
@@ -65,9 +98,18 @@ describe("BCA automatic work selection", () => {
   });
 
   it("rejects completion by a stale owner", async () => {
-    const tx = { kbttStayOperation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), createMany: jest.fn() } };
-    const repository = new KbttStayRepository({ $transaction: async (work: (value: typeof tx) => unknown) => work(tx) } as never);
-    await expect(repository.finish("operation-1", "stale-token", { status: "SUCCEEDED" })).resolves.toBe(false);
+    const tx = {
+      kbttStayOperation: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        createMany: jest.fn(),
+      },
+    };
+    const repository = new KbttStayRepository({
+      $transaction: async (work: (value: typeof tx) => unknown) => work(tx),
+    } as never);
+    await expect(
+      repository.finish("operation-1", "stale-token", { status: "SUCCEEDED" }),
+    ).resolves.toBe(false);
     expect(tx.kbttStayOperation.createMany).not.toHaveBeenCalled();
   });
 
@@ -76,12 +118,19 @@ describe("BCA automatic work selection", () => {
     const repository = new KbttStayRepository({ kbttStayOperation: { updateMany } } as never);
     await repository.recoverInterrupted();
     expect(updateMany).toHaveBeenCalledWith({
-      where: { status: "UNKNOWN", claimToken: { not: null }, attemptedAt: { lt: expect.any(Date) } },
-      data: { status: "UNKNOWN", claimToken: null, providerCode: "INTERRUPTED_DELIVERY",
-        providerMessage: expect.any(String) },
+      where: {
+        status: "UNKNOWN",
+        claimToken: { not: null },
+        attemptedAt: { lt: expect.any(Date) },
+      },
+      data: {
+        status: "UNKNOWN",
+        claimToken: null,
+        providerCode: "INTERRUPTED_DELIVERY",
+        providerMessage: expect.any(String),
+      },
     });
   });
-
 });
 
 describe("BCA stay synchronization helpers", () => {
@@ -94,40 +143,63 @@ describe("BCA stay synchronization helpers", () => {
     ];
     expect(keys.every(Boolean)).toBe(true);
     expect(new Set(keys).size).toBe(4);
-    expect(providerIdentity("FOREIGN", {
-      soHoChieu: " a1234567 ", quocTich: "rus",
-    })?.key).toBe(keys[2]);
+    expect(
+      providerIdentity("FOREIGN", {
+        soHoChieu: " a1234567 ",
+        quocTich: "rus",
+      })?.key,
+    ).toBe(keys[2]);
   });
 
   it("builds domestic TS using acknowledged identity and no date fields", () => {
-    expect(departurePayload("VIETNAMESE", originalGuest, "TS", new Date("2026-11-10T07:00:00Z")))
-      .toEqual({ loai: "TS", soGiayTo: "001122334455", loaiGiayTo: 1 });
+    expect(
+      departurePayload("VIETNAMESE", originalGuest, "TS", new Date("2026-11-10T07:00:00Z")),
+    ).toEqual({ loai: "TS", soGiayTo: "001122334455", loaiGiayTo: 1 });
   });
 
   it("builds foreign TS using soHc and no hotel or residence date", () => {
-    expect(departurePayload("FOREIGN", {
-      soHoChieu: "A1234567",
+    expect(
+      departurePayload(
+        "FOREIGN",
+        {
+          soHoChieu: "A1234567",
+          quocTich: "RUS",
+          thoiHanTamTruStr: "2026-12-01 14:00:00",
+        },
+        "TS",
+        new Date("2026-11-10T07:00:00Z"),
+      ),
+    ).toEqual({
+      loai: "TS",
+      soHc: "A1234567",
       quocTich: "RUS",
-      thoiHanTamTruStr: "2026-12-01 14:00:00",
-    }, "TS", new Date("2026-11-10T07:00:00Z"))).toEqual({
-      loai: "TS", soHc: "A1234567", quocTich: "RUS",
     });
   });
 
   it("builds domestic GH with the confirmed departure in Vietnam time", () => {
-    expect(departurePayload("VIETNAMESE", originalGuest, "GH", new Date("2026-11-10T07:00:00Z")))
-      .toEqual({
-        loai: "GH", soGiayTo: "001122334455", loaiGiayTo: 1,
-        thoiGianStr: "2026-11-10 14:00:00",
-      });
+    expect(
+      departurePayload("VIETNAMESE", originalGuest, "GH", new Date("2026-11-10T07:00:00Z")),
+    ).toEqual({
+      loai: "GH",
+      soGiayTo: "001122334455",
+      loaiGiayTo: 1,
+      thoiGianStr: "2026-11-10 14:00:00",
+    });
   });
 
   it("maps foreign residence validity independently from the hotel departure", () => {
-    expect(departurePayload("FOREIGN", {
-      soHoChieu: "A1234567",
-      quocTich: "RUS",
-      thoiHanTamTruStr: "2026-12-01 14:00:00",
-    }, "GH", new Date("2026-11-10T07:00:00Z"))).toEqual({
+    expect(
+      departurePayload(
+        "FOREIGN",
+        {
+          soHoChieu: "A1234567",
+          quocTich: "RUS",
+          thoiHanTamTruStr: "2026-12-01 14:00:00",
+        },
+        "GH",
+        new Date("2026-11-10T07:00:00Z"),
+      ),
+    ).toEqual({
       loai: "GH",
       soHc: "A1234567",
       quocTich: "RUS",
@@ -135,8 +207,6 @@ describe("BCA stay synchronization helpers", () => {
       thoiHanTamTruVnStr: "2026-12-01 14:00:00",
     });
   });
-
-
 });
 
 function fixture() {
@@ -160,11 +230,13 @@ function fixture() {
     plannedCheckOutAt: new Date("2026-11-10T07:00:00Z"),
     checkedOutAt: new Date("2026-11-05T01:00:00Z") as Date | null,
     room: { roomNumber: "101" },
-    occupants: [{
-      id: "occupant-1",
-      identityNumber: "998877665544",
-      kbttGuestDeclarations: [declaration],
-    }],
+    occupants: [
+      {
+        id: "occupant-1",
+        identityNumber: "998877665544",
+        kbttGuestDeclarations: [declaration],
+      },
+    ],
   };
   const operation = {
     id: "operation-1",
@@ -198,10 +270,12 @@ function fixture() {
     acquire: jest.fn().mockResolvedValue("lease-token"),
     renew: jest.fn().mockResolvedValue(true),
     release: jest.fn().mockResolvedValue(undefined),
-    declarationsForIdentity: jest.fn().mockResolvedValue([{
-      ...declaration,
-      stay: { checkedInAt: stay.checkedInAt },
-    }]),
+    declarationsForIdentity: jest.fn().mockResolvedValue([
+      {
+        ...declaration,
+        stay: { checkedInAt: stay.checkedInAt },
+      },
+    ]),
     uncertainOperations: jest.fn().mockResolvedValue([]),
     acknowledgedOperations: jest.fn().mockResolvedValue([]),
     closedOperation: jest.fn().mockResolvedValue(null),
@@ -211,22 +285,36 @@ function fixture() {
   };
   const declarations = { find: jest.fn().mockResolvedValue(connection) };
   const provider = {
-    changeDeparture: jest.fn().mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "Thành công" }),
-    submitDeclaration: jest.fn().mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "Thành công" }),
+    changeDeparture: jest
+      .fn()
+      .mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "Thành công" }),
+    submitDeclaration: jest
+      .fn()
+      .mockResolvedValue({ outcome: "SUCCESS", code: "200", message: "Thành công" }),
   };
-  const resolveSession = jest.fn().mockResolvedValue({ AccessToken: "test-access-token", CsltId: "cslt-1" });
+  const resolveSession = jest
+    .fn()
+    .mockResolvedValue({ AccessToken: "test-access-token", CsltId: "cslt-1" });
   const service = new KbttStaySyncService(
     repository as unknown as KbttStayRepository,
     declarations as unknown as KbttRepository,
     provider as unknown as KbttProviderClient,
   );
-  return { service, repository, declarations, provider, resolveSession, stay, declaration, operation, connection };
+  return {
+    service,
+    repository,
+    declarations,
+    provider,
+    resolveSession,
+    stay,
+    declaration,
+    operation,
+    connection,
+  };
 }
 
 describe("BCA stay lifecycle delivery", () => {
-  const flagNames = [
-    "KBTT_STAY_LIFECYCLE_ENABLED",
-  ] as const;
+  const flagNames = ["KBTT_STAY_LIFECYCLE_ENABLED"] as const;
   let originalFlags: Array<string | undefined>;
 
   beforeEach(() => {
@@ -244,55 +332,63 @@ describe("BCA stay lifecycle delivery", () => {
     jest.useRealTimers();
   });
 
-  it.each(["CHECKOUT", "EXTEND", "RECOVER"])("retains %s work without authentication or transmission while the hotel switch is disabled", async (kind) => {
-    const f = fixture();
-    f.connection.autoSubmitEnabled = false;
-    f.operation.kind = kind;
-    f.repository.runnable.mockResolvedValue([f.operation]);
-    await f.service.run(f.resolveSession);
-    expect(f.resolveSession).not.toHaveBeenCalled();
-    expect(f.repository.claim).not.toHaveBeenCalled();
-    expect(f.repository.finish).not.toHaveBeenCalled();
-    expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-  });
+  it.each(["CHECKOUT", "EXTEND", "RECOVER"])(
+    "retains %s work without authentication or transmission while the hotel switch is disabled",
+    async (kind) => {
+      const f = fixture();
+      f.connection.autoSubmitEnabled = false;
+      f.operation.kind = kind;
+      f.repository.runnable.mockResolvedValue([f.operation]);
+      await f.service.run(f.resolveSession);
+      expect(f.resolveSession).not.toHaveBeenCalled();
+      expect(f.repository.claim).not.toHaveBeenCalled();
+      expect(f.repository.finish).not.toHaveBeenCalled();
+      expect(f.provider.changeDeparture).not.toHaveBeenCalled();
+      expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+    },
+  );
 
-  it.each([
-    ["KBTT_STAY_LIFECYCLE_ENABLED", "false"],
-  ])("performs no repository or provider work when %s=%s", async (flag, value) => {
-    process.env[flag] = value;
-    const f = fixture();
-    await f.service.run(f.resolveSession);
-    for (const method of Object.values(f.repository)) expect(method).not.toHaveBeenCalled();
-    expect(f.declarations.find).not.toHaveBeenCalled();
-    expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-    expect(f.resolveSession).not.toHaveBeenCalled();
-  });
+  it.each([["KBTT_STAY_LIFECYCLE_ENABLED", "false"]])(
+    "performs no repository or provider work when %s=%s",
+    async (flag, value) => {
+      process.env[flag] = value;
+      const f = fixture();
+      await f.service.run(f.resolveSession);
+      for (const method of Object.values(f.repository)) expect(method).not.toHaveBeenCalled();
+      expect(f.declarations.find).not.toHaveBeenCalled();
+      expect(f.provider.changeDeparture).not.toHaveBeenCalled();
+      expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+      expect(f.resolveSession).not.toHaveBeenCalled();
+    },
+  );
 
   it("materializes a blocked operation when the initial declaration is still sending", async () => {
     const f = fixture();
     f.declaration.status = "UNKNOWN";
     f.declaration.submittedPayloadJson = null;
     f.declaration.draftPayloadJson = { ...originalGuest };
-    f.repository.pendingEvents.mockResolvedValue([{
-      id: "event-1",
-      eventType: "GUEST_STAY_DEPARTURE_CHANGED",
-      aggregateId: f.stay.id,
-      hotelId: f.stay.hotelId,
-      tenantId: "tenant-1",
-      payload: { version: 1, stayId: f.stay.id, wasOverdue: true },
-    }]);
+    f.repository.pendingEvents.mockResolvedValue([
+      {
+        id: "event-1",
+        eventType: "GUEST_STAY_DEPARTURE_CHANGED",
+        aggregateId: f.stay.id,
+        hotelId: f.stay.hotelId,
+        tenantId: "tenant-1",
+        payload: { version: 1, stayId: f.stay.id, wasOverdue: true },
+      },
+    ]);
     await f.service.run(f.resolveSession);
     expect(f.repository.materialize).toHaveBeenCalledWith(
       "event-1",
-      [expect.objectContaining({
-        occupantId: "occupant-1",
-        declarationId: "declaration-1",
-        kind: "EXTEND",
-        status: "BLOCKED",
-        providerCode: "INITIAL_DECLARATION_PENDING",
-      })],
+      [
+        expect.objectContaining({
+          occupantId: "occupant-1",
+          declarationId: "declaration-1",
+          kind: "EXTEND",
+          status: "BLOCKED",
+          providerCode: "INITIAL_DECLARATION_PENDING",
+        }),
+      ],
       expect.objectContaining({ prepared: 1, skipped: [] }),
     );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
@@ -305,13 +401,17 @@ describe("BCA stay lifecycle delivery", () => {
       const f = fixture();
       f.repository.runnable.mockResolvedValue([f.operation]);
       if (source === "operation") {
-        f.repository.uncertainOperations.mockResolvedValue([{ id: "previous-operation", status: "UNKNOWN" }]);
+        f.repository.uncertainOperations.mockResolvedValue([
+          { id: "previous-operation", status: "UNKNOWN" },
+        ]);
       } else {
-        f.repository.declarationsForIdentity.mockResolvedValue([{
-          ...f.declaration,
-          status: "UNKNOWN",
-          stay: { checkedInAt: f.stay.checkedInAt },
-        }]);
+        f.repository.declarationsForIdentity.mockResolvedValue([
+          {
+            ...f.declaration,
+            status: "UNKNOWN",
+            stay: { checkedInAt: f.stay.checkedInAt },
+          },
+        ]);
       }
       await f.service.run(f.resolveSession);
       expect(f.repository.update).toHaveBeenCalledWith(
@@ -411,13 +511,28 @@ describe("BCA stay lifecycle delivery", () => {
     expect(f.repository.release).toHaveBeenCalledWith("cslt-1", "lease-token");
   });
   it("persists an ambiguous checkout before ending the failed session and never replays it", async () => {
-    const f = fixture(); const ended = jest.fn().mockResolvedValue(undefined);
+    const f = fixture();
+    const ended = jest.fn().mockResolvedValue(undefined);
     f.repository.runnable.mockResolvedValue([f.operation]);
-    f.provider.changeDeparture.mockResolvedValue({ outcome: "AMBIGUOUS", code: "NETWORK_ERROR", message: "timeout" });
+    f.provider.changeDeparture.mockResolvedValue({
+      outcome: "AMBIGUOUS",
+      code: "NETWORK_ERROR",
+      message: "timeout",
+    });
     await f.service.run(f.resolveSession, ended);
-    expect(f.repository.finish).toHaveBeenCalledWith(f.operation.id, "lease-token", expect.objectContaining({ status: "UNKNOWN" }), undefined);
-    expect(ended).toHaveBeenCalledWith(f.stay.hotelId, expect.objectContaining({ AccessToken: "test-access-token" }));
-    expect(f.repository.finish.mock.invocationCallOrder[0]).toBeLessThan(ended.mock.invocationCallOrder[0]);
+    expect(f.repository.finish).toHaveBeenCalledWith(
+      f.operation.id,
+      "lease-token",
+      expect.objectContaining({ status: "UNKNOWN" }),
+      undefined,
+    );
+    expect(ended).toHaveBeenCalledWith(
+      f.stay.hotelId,
+      expect.objectContaining({ AccessToken: "test-access-token" }),
+    );
+    expect(f.repository.finish.mock.invocationCallOrder[0]).toBeLessThan(
+      ended.mock.invocationCallOrder[0],
+    );
     expect(f.provider.changeDeparture).toHaveBeenCalledTimes(1);
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
@@ -428,7 +543,9 @@ describe("BCA stay lifecycle delivery", () => {
     f.operation.kind = "EXTEND";
     f.operation.desiredDepartureAt = f.stay.plannedCheckOutAt;
     f.repository.runnable.mockResolvedValue([f.operation]);
-    f.repository.acknowledgedOperations.mockResolvedValue([{ kind: "EXTEND", desiredDepartureAt: new Date("2026-11-06T07:00:00Z") }]);
+    f.repository.acknowledgedOperations.mockResolvedValue([
+      { kind: "EXTEND", desiredDepartureAt: new Date("2026-11-06T07:00:00Z") },
+    ]);
     return f;
   }
 
@@ -436,10 +553,18 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     await f.service.run(f.resolveSession);
     expect(f.provider.changeDeparture).toHaveBeenCalledTimes(1);
-    expect(f.provider.changeDeparture).toHaveBeenCalledWith("VIETNAMESE", [{
-      loai: "GH", soGiayTo: "001122334455", loaiGiayTo: 1,
-      thoiGianStr: "2026-11-10 14:00:00",
-    }], "test-access-token");
+    expect(f.provider.changeDeparture).toHaveBeenCalledWith(
+      "VIETNAMESE",
+      [
+        {
+          loai: "GH",
+          soGiayTo: "001122334455",
+          loaiGiayTo: 1,
+          thoiGianStr: "2026-11-10 14:00:00",
+        },
+      ],
+      "test-access-token",
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -452,10 +577,15 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     f.stay.plannedCheckOutAt = new Date(desired);
     f.operation.desiredDepartureAt = f.stay.plannedCheckOutAt;
-    f.repository.acknowledgedOperations.mockResolvedValue([{ kind: "EXTEND", desiredDepartureAt: new Date(previous) }]);
+    f.repository.acknowledgedOperations.mockResolvedValue([
+      { kind: "EXTEND", desiredDepartureAt: new Date(previous) },
+    ]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ status, providerCode: code }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ status, providerCode: code }),
+    );
     expect(f.repository.claim).not.toHaveBeenCalled();
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
@@ -473,12 +603,21 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     if (state === "changed") f.stay.plannedCheckOutAt = new Date("2026-11-11T07:00:00Z");
     if (state === "ended") f.stay.checkedOutAt = new Date();
-    if (state === "closed") f.repository.acknowledgedOperations.mockResolvedValue([{ kind: "CHECKOUT" }]);
+    if (state === "closed")
+      f.repository.acknowledgedOperations.mockResolvedValue([{ kind: "CHECKOUT" }]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ status: "SUPERSEDED", providerCode: {
-        changed: "DEPARTURE_CHANGED_AGAIN", ended: "STAY_ENDED", closed: "ALREADY_CLOSED",
-      }[state] }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({
+        status: "SUPERSEDED",
+        providerCode: {
+          changed: "DEPARTURE_CHANGED_AGAIN",
+          ended: "STAY_ENDED",
+          closed: "ALREADY_CLOSED",
+        }[state],
+      }),
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
@@ -487,8 +626,11 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     f.operation.kind = "CHECKOUT";
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "CHECKOUT_NOT_CONFIRMED" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "CHECKOUT_NOT_CONFIRMED" }),
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
   });
 
@@ -505,8 +647,11 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     f.resolveSession.mockRejectedValue(new Error("Session unavailable"));
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "AUTHENTICATION_REQUIRED" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "AUTHENTICATION_REQUIRED" }),
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
@@ -514,27 +659,51 @@ describe("BCA stay lifecycle delivery", () => {
   it.each(["throw", "ambiguous"])("retains UNKNOWN after %s without recovery", async (failure) => {
     const f = extendingFixture();
     f.operation.wasOverdue = true;
-    if (failure === "throw") f.provider.changeDeparture.mockRejectedValue(new Error("Network interrupted"));
-    else f.provider.changeDeparture.mockResolvedValue({ outcome: "AMBIGUOUS", code: "TIMEOUT", message: "Timeout" });
+    if (failure === "throw")
+      f.provider.changeDeparture.mockRejectedValue(new Error("Network interrupted"));
+    else
+      f.provider.changeDeparture.mockResolvedValue({
+        outcome: "AMBIGUOUS",
+        code: "TIMEOUT",
+        message: "Timeout",
+      });
     await f.service.run(f.resolveSession);
-    expect(f.repository.finish).toHaveBeenCalledWith(f.operation.id, "lease-token",
-      expect.objectContaining({ status: "UNKNOWN", resolvedAt: null }), undefined);
+    expect(f.repository.finish).toHaveBeenCalledWith(
+      f.operation.id,
+      "lease-token",
+      expect.objectContaining({ status: "UNKNOWN", resolvedAt: null }),
+      undefined,
+    );
     expect(f.provider.changeDeparture).toHaveBeenCalledTimes(1);
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
-  it.each(["duplicate", "missing", "generic"])("never treats GH rejection %s as permission for another declaration", async (reason) => {
-    const f = extendingFixture();
-    f.operation.wasOverdue = true;
-    const message = reason === "missing"
-      ? "Số Giấy tờ 001122334455 đang không tồn tại trong hệ thống"
-      : reason === "duplicate" ? "Giấy tờ 001122334455 đã có khai báo tạm trú" : "Không tìm thấy hồ sơ";
-    f.provider.changeDeparture.mockResolvedValue({ outcome: "BUSINESS_REJECTION", code: "400", message });
-    await f.service.run(f.resolveSession);
-    expect(f.repository.finish).toHaveBeenCalledWith(f.operation.id, "lease-token",
-      expect.objectContaining({ status: "REJECTED" }), undefined);
-    expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
-  });
+  it.each(["duplicate", "missing", "generic"])(
+    "never treats GH rejection %s as permission for another declaration",
+    async (reason) => {
+      const f = extendingFixture();
+      f.operation.wasOverdue = true;
+      const message =
+        reason === "missing"
+          ? "Số Giấy tờ 001122334455 đang không tồn tại trong hệ thống"
+          : reason === "duplicate"
+            ? "Giấy tờ 001122334455 đã có khai báo tạm trú"
+            : "Không tìm thấy hồ sơ";
+      f.provider.changeDeparture.mockResolvedValue({
+        outcome: "BUSINESS_REJECTION",
+        code: "400",
+        message,
+      });
+      await f.service.run(f.resolveSession);
+      expect(f.repository.finish).toHaveBeenCalledWith(
+        f.operation.id,
+        "lease-token",
+        expect.objectContaining({ status: "REJECTED" }),
+        undefined,
+      );
+      expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects incomplete recovery data before sending a new check-in", async () => {
     const f = extendingFixture();
@@ -542,8 +711,11 @@ describe("BCA stay lifecycle delivery", () => {
     f.operation.wasOverdue = true;
     f.repository.acknowledgedOperations.mockResolvedValue([]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "LOCAL_VALIDATION" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "LOCAL_VALIDATION" }),
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -551,8 +723,11 @@ describe("BCA stay lifecycle delivery", () => {
     const f = extendingFixture();
     f.operation.kind = "RECOVER";
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }),
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -562,51 +737,86 @@ describe("BCA stay lifecycle delivery", () => {
     f.operation.wasOverdue = true;
     f.repository.acknowledgedOperations.mockResolvedValue([]);
     Object.assign(f.declaration.submittedPayloadJson![0], {
-      gioiTinh: "M", ngayThangNamSinhStr: "1990-01-01", lyDoCuTru: 1,
+      gioiTinh: "F",
+      ngayThangNamSinhStr: "1922-01-01",
+      lyDoCuTru: 1,
     });
     await f.service.run(f.resolveSession);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("VIETNAMESE", [expect.objectContaining({
-      soGiayTo: originalGuest.soGiayTo, loaiGiayTo: 1, soPhong: "101",
-      ngayDenCsltStr: "2026-11-04 14:00:00", ngayDiDuKienStr: "2026-11-10 14:00:00",
-    })], "test-access-token");
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      "VIETNAMESE",
+      [
+        expect.objectContaining({
+          soGiayTo: originalGuest.soGiayTo,
+          loaiGiayTo: 1,
+          soPhong: "101",
+          ngayDenCsltStr: "2026-11-04 14:00:00",
+          ngayDiDuKienStr: "2026-11-10 14:00:00",
+        }),
+      ],
+      "test-access-token",
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-    expect(f.repository.finish).toHaveBeenCalledWith(f.operation.id, "lease-token",
-      expect.objectContaining({ status: "SUCCEEDED", providerCode: "200" }), undefined);
+    expect(f.repository.finish).toHaveBeenCalledWith(
+      f.operation.id,
+      "lease-token",
+      expect.objectContaining({ status: "SUCCEEDED", providerCode: "200" }),
+      undefined,
+    );
     expect(f.stay.checkedInAt.toISOString()).toBe("2026-11-01T07:00:00.000Z");
-    expect(f.declaration.submittedPayloadJson![0].ngayDenCsltStr).toBe(originalGuest.ngayDenCsltStr);
+    expect(f.declaration.submittedPayloadJson![0].ngayDenCsltStr).toBe(
+      originalGuest.ngayDenCsltStr,
+    );
   });
 
   it("does not recover before the acknowledged departure has elapsed", async () => {
     const f = extendingFixture();
     f.operation.kind = "RECOVER";
     f.operation.wasOverdue = true;
-    f.repository.acknowledgedOperations.mockResolvedValue([{
-      kind: "EXTEND", desiredDepartureAt: new Date("2026-11-06T07:00:00Z"),
-    }]);
+    f.repository.acknowledgedOperations.mockResolvedValue([
+      {
+        kind: "EXTEND",
+        desiredDepartureAt: new Date("2026-11-06T07:00:00Z"),
+      },
+    ]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }),
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
   it("does not change an old stay once a newer stay has been declared for the identity", async () => {
     const f = extendingFixture();
-    f.repository.declarationsForIdentity.mockResolvedValue([{
-      ...f.declaration, stayId: "newer-stay", submittedAt: new Date("2026-11-05T00:00:00Z"),
-      stay: { checkedInAt: new Date("2026-11-05T00:00:00Z") },
-    }]);
+    f.repository.declarationsForIdentity.mockResolvedValue([
+      {
+        ...f.declaration,
+        stayId: "newer-stay",
+        submittedAt: new Date("2026-11-05T00:00:00Z"),
+        stay: { checkedInAt: new Date("2026-11-05T00:00:00Z") },
+      },
+    ]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "NEWER_STAY_DECLARED" }));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ providerCode: "NEWER_STAY_DECLARED" }),
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
   });
 
   function foreignFixture() {
     const f = extendingFixture();
     const guest = {
-      hoTen: "Ivan Petrov", quocTich: "RUS", soHoChieu: "A1234567", gioiTinh: "M",
-      loaiNgayThangNamSinh: "D", ngayThangNamSinhStr: "1990-01-01", soPhong: "101",
+      hoTen: "Ivan Petrov",
+      quocTich: "RUS",
+      soHoChieu: "A1234567",
+      gioiTinh: "M",
+      loaiNgayThangNamSinh: "D",
+      ngayThangNamSinhStr: "1990-01-01",
+      soPhong: "101",
       ngayDenCsltStr: originalGuest.ngayDenCsltStr,
       ngayDiDuKienStr: originalGuest.ngayDiDuKienStr,
       thoiHanTamTruStr: "2026-12-01 14:00:00",
@@ -615,29 +825,47 @@ describe("BCA stay lifecycle delivery", () => {
     f.declaration.submittedPayloadJson = [guest];
     f.operation.declarationKind = "FOREIGN";
     f.operation.identityKey = providerIdentity("FOREIGN", guest)!.key;
-    f.repository.declarationsForIdentity.mockResolvedValue([{
-      ...f.declaration, stay: { checkedInAt: f.stay.checkedInAt },
-    }]);
+    f.repository.declarationsForIdentity.mockResolvedValue([
+      {
+        ...f.declaration,
+        stay: { checkedInAt: f.stay.checkedInAt },
+      },
+    ]);
     return { ...f, guest };
   }
 
-  it.each([null, "2026-11-09 14:00:00"])("blocks foreign GH with inadequate residence validity %s", async (validUntil) => {
-    const f = foreignFixture();
-    f.declaration.submittedPayloadJson![0].thoiHanTamTruStr = validUntil;
-    await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({ providerCode: "RESIDENCE_VALIDITY_REQUIRED" }));
-    expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-  });
+  it.each([null, "2026-11-09 14:00:00"])(
+    "blocks foreign GH with inadequate residence validity %s",
+    async (validUntil) => {
+      const f = foreignFixture();
+      f.declaration.submittedPayloadJson![0].thoiHanTamTruStr = validUntil;
+      await f.service.run(f.resolveSession);
+      expect(f.repository.update).toHaveBeenCalledWith(
+        f.operation.id,
+        ["PENDING", "BLOCKED"],
+        expect.objectContaining({ providerCode: "RESIDENCE_VALIDITY_REQUIRED" }),
+      );
+      expect(f.provider.changeDeparture).not.toHaveBeenCalled();
+    },
+  );
 
   it("accepts foreign GH exactly at residence validity without replacing that validity", async () => {
     const f = foreignFixture();
     f.declaration.submittedPayloadJson![0].thoiHanTamTruStr = "2026-11-10 14:00:00";
     await f.service.run(f.resolveSession);
-    expect(f.provider.changeDeparture).toHaveBeenCalledWith("FOREIGN", [{
-      loai: "GH", soHc: "A1234567", quocTich: "RUS", thoiGianStr: "2026-11-10 14:00:00",
-      thoiHanTamTruVnStr: "2026-11-10 14:00:00",
-    }], "test-access-token");
+    expect(f.provider.changeDeparture).toHaveBeenCalledWith(
+      "FOREIGN",
+      [
+        {
+          loai: "GH",
+          soHc: "A1234567",
+          quocTich: "RUS",
+          thoiGianStr: "2026-11-10 14:00:00",
+          thoiHanTamTruVnStr: "2026-11-10 14:00:00",
+        },
+      ],
+      "test-access-token",
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -648,56 +876,97 @@ describe("BCA stay lifecycle delivery", () => {
     f.repository.acknowledgedOperations.mockResolvedValue([]);
     await f.service.run(f.resolveSession);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledWith("FOREIGN", [expect.objectContaining({
-      soHoChieu: "A1234567", quocTich: "RUS", thoiHanTamTruStr: "2026-12-01 14:00:00",
-      ngayDiDuKienStr: "2026-11-10 14:00:00", soPhong: "101",
-    })], "test-access-token");
+    expect(f.provider.submitDeclaration).toHaveBeenCalledWith(
+      "FOREIGN",
+      [
+        expect.objectContaining({
+          soHoChieu: "A1234567",
+          quocTich: "RUS",
+          thoiHanTamTruStr: "2026-12-01 14:00:00",
+          ngayDiDuKienStr: "2026-11-10 14:00:00",
+          soPhong: "101",
+        }),
+      ],
+      "test-access-token",
+    );
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
   });
 
-  it.each(["VIETNAMESE", "FOREIGN"] as const)("directly declares an overdue %s extension without a GH probe", async (kind) => {
-    const f = kind === "FOREIGN" ? foreignFixture() : extendingFixture();
-    Object.assign(f.declaration.submittedPayloadJson![0], {
-      gioiTinh: "M", ngayThangNamSinhStr: "1990-01-01", lyDoCuTru: 1,
-    });
-    f.repository.acknowledgedOperations.mockResolvedValue([]);
-    await f.service.run(f.resolveSession);
-    expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"], {kind:"RECOVER", wasOverdue:true});
-    expect(f.repository.claim).toHaveBeenCalledWith(expect.objectContaining({kind:"RECOVER",wasOverdue:true}),
-      "lease-token", expect.any(Array), expect.any(String));
-  });
+  it.each(["VIETNAMESE", "FOREIGN"] as const)(
+    "directly declares an overdue %s extension without a GH probe",
+    async (kind) => {
+      const f = kind === "FOREIGN" ? foreignFixture() : extendingFixture();
+      Object.assign(f.declaration.submittedPayloadJson![0], {
+        gioiTinh: "F",
+        ngayThangNamSinhStr: "1922-01-01",
+        lyDoCuTru: 1,
+      });
+      f.repository.acknowledgedOperations.mockResolvedValue([]);
+      await f.service.run(f.resolveSession);
+      expect(f.provider.changeDeparture).not.toHaveBeenCalled();
+      expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
+      expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"], {
+        kind: "RECOVER",
+        wasOverdue: true,
+      });
+      expect(f.repository.claim).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "RECOVER", wasOverdue: true }),
+        "lease-token",
+        expect.any(Array),
+        expect.any(String),
+      );
+    },
+  );
 
   it("supersedes an overdue extension already acknowledged by a prior recovery", async () => {
     const f = extendingFixture();
-    f.repository.acknowledgedOperations.mockResolvedValue([{kind:"RECOVER",desiredDepartureAt:f.stay.plannedCheckOutAt}]);
+    f.repository.acknowledgedOperations.mockResolvedValue([
+      { kind: "RECOVER", desiredDepartureAt: f.stay.plannedCheckOutAt },
+    ]);
     await f.service.run(f.resolveSession);
-    expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-      expect.objectContaining({status:"SUPERSEDED",providerCode:"ALREADY_SYNCHRONIZED"}));
+    expect(f.repository.update).toHaveBeenCalledWith(
+      f.operation.id,
+      ["PENDING", "BLOCKED"],
+      expect.objectContaining({ status: "SUPERSEDED", providerCode: "ALREADY_SYNCHRONIZED" }),
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
   });
 
   it("allows a later overdue cycle after a successful prior recovery", async () => {
     const f = foreignFixture();
-    f.repository.acknowledgedOperations.mockResolvedValue([{kind:"RECOVER",desiredDepartureAt:new Date("2026-11-04T00:59:00Z")}]);
+    f.repository.acknowledgedOperations.mockResolvedValue([
+      { kind: "RECOVER", desiredDepartureAt: new Date("2026-11-04T00:59:00Z") },
+    ]);
     await f.service.run(f.resolveSession);
     expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
     expect(f.provider.changeDeparture).not.toHaveBeenCalled();
   });
 
-  it.each(["rejected", "ambiguous", "throw"])("preserves recovery outcome %s without fallback calls", async (result) => {
-    const f = foreignFixture();
-    f.repository.acknowledgedOperations.mockResolvedValue([]);
-    if(result === "throw") f.provider.submitDeclaration.mockRejectedValue(new Error("Network interrupted"));
-    else f.provider.submitDeclaration.mockResolvedValue({outcome:result === "rejected" ? "BUSINESS_REJECTION" : "AMBIGUOUS",code:"400",message:"Duplicate or unknown"});
-    await f.service.run(f.resolveSession);
-    expect(f.repository.finish).toHaveBeenCalledWith(f.operation.id,"lease-token",
-      expect.objectContaining({status:result === "rejected" ? "REJECTED" : "UNKNOWN"}),undefined);
-    expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
-    expect(f.provider.changeDeparture).not.toHaveBeenCalled();
-  });
+  it.each(["rejected", "ambiguous", "throw"])(
+    "preserves recovery outcome %s without fallback calls",
+    async (result) => {
+      const f = foreignFixture();
+      f.repository.acknowledgedOperations.mockResolvedValue([]);
+      if (result === "throw")
+        f.provider.submitDeclaration.mockRejectedValue(new Error("Network interrupted"));
+      else
+        f.provider.submitDeclaration.mockResolvedValue({
+          outcome: result === "rejected" ? "BUSINESS_REJECTION" : "AMBIGUOUS",
+          code: "400",
+          message: "Duplicate or unknown",
+        });
+      await f.service.run(f.resolveSession);
+      expect(f.repository.finish).toHaveBeenCalledWith(
+        f.operation.id,
+        "lease-token",
+        expect.objectContaining({ status: result === "rejected" ? "REJECTED" : "UNKNOWN" }),
+        undefined,
+      );
+      expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
+      expect(f.provider.changeDeparture).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not send recovery if its action transition loses the compare-and-swap", async () => {
     const f = foreignFixture();
@@ -709,20 +978,27 @@ describe("BCA stay lifecycle delivery", () => {
   });
 
   describe.each(["VIETNAMESE", "FOREIGN"] as const)("%s calendar-day policy", (kind) => {
-    const create = () => kind === "FOREIGN" ? foreignFixture() : extendingFixture();
+    const create = () => (kind === "FOREIGN" ? foreignFixture() : extendingFixture());
 
     it.each(["2026-11-05T00:59:00Z", "2026-11-05T16:59:59Z"])(
-      "suppresses an hour-only edit to %s even with local overdue evidence", async (departure) => {
+      "suppresses an hour-only edit to %s even with local overdue evidence",
+      async (departure) => {
         const f = create();
         f.stay.plannedCheckOutAt = new Date(departure);
         f.operation.desiredDepartureAt = f.stay.plannedCheckOutAt;
         f.operation.wasOverdue = true;
-        f.repository.acknowledgedOperations.mockResolvedValue([{
-          kind: "RECOVER", desiredDepartureAt: new Date("2026-11-05T01:00:00Z"),
-        }]);
+        f.repository.acknowledgedOperations.mockResolvedValue([
+          {
+            kind: "RECOVER",
+            desiredDepartureAt: new Date("2026-11-05T01:00:00Z"),
+          },
+        ]);
         await f.service.run(f.resolveSession);
-        expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-          expect.objectContaining({ status: "SUPERSEDED", providerCode: "ALREADY_SYNCHRONIZED" }));
+        expect(f.repository.update).toHaveBeenCalledWith(
+          f.operation.id,
+          ["PENDING", "BLOCKED"],
+          expect.objectContaining({ status: "SUPERSEDED", providerCode: "ALREADY_SYNCHRONIZED" }),
+        );
         expect(f.repository.claim).not.toHaveBeenCalled();
         expect(f.resolveSession).not.toHaveBeenCalled();
         expect(f.provider.changeDeparture).not.toHaveBeenCalled();
@@ -732,9 +1008,12 @@ describe("BCA stay lifecycle delivery", () => {
 
     it("uses GH after today's checkout hour passes without creating another check-in", async () => {
       const f = create();
-      f.repository.acknowledgedOperations.mockResolvedValue([{
-        kind: "EXTEND", desiredDepartureAt: new Date("2026-11-05T00:59:00Z"),
-      }]);
+      f.repository.acknowledgedOperations.mockResolvedValue([
+        {
+          kind: "EXTEND",
+          desiredDepartureAt: new Date("2026-11-05T00:59:00Z"),
+        },
+      ]);
       await f.service.run(f.resolveSession);
       expect(f.provider.changeDeparture).toHaveBeenCalledTimes(1);
       expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
@@ -744,12 +1023,18 @@ describe("BCA stay lifecycle delivery", () => {
       const f = create();
       f.operation.kind = "RECOVER";
       f.operation.wasOverdue = true;
-      f.repository.acknowledgedOperations.mockResolvedValue([{
-        kind: "EXTEND", desiredDepartureAt: new Date("2026-11-05T00:59:00Z"),
-      }]);
+      f.repository.acknowledgedOperations.mockResolvedValue([
+        {
+          kind: "EXTEND",
+          desiredDepartureAt: new Date("2026-11-05T00:59:00Z"),
+        },
+      ]);
       await f.service.run(f.resolveSession);
-      expect(f.repository.update).toHaveBeenCalledWith(f.operation.id, ["PENDING", "BLOCKED"],
-        expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }));
+      expect(f.repository.update).toHaveBeenCalledWith(
+        f.operation.id,
+        ["PENDING", "BLOCKED"],
+        expect.objectContaining({ providerCode: "OVERDUE_RECOVERY_NOT_APPLICABLE" }),
+      );
       expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
       expect(f.provider.changeDeparture).not.toHaveBeenCalled();
     });
@@ -757,11 +1042,16 @@ describe("BCA stay lifecycle delivery", () => {
     it("recovers only after Vietnam midnight even when both instants have the same UTC date", async () => {
       const f = create();
       jest.setSystemTime(new Date("2026-11-04T17:00:00Z"));
-      f.repository.acknowledgedOperations.mockResolvedValue([{
-        kind: "EXTEND", desiredDepartureAt: new Date("2026-11-04T16:59:59Z"),
-      }]);
+      f.repository.acknowledgedOperations.mockResolvedValue([
+        {
+          kind: "EXTEND",
+          desiredDepartureAt: new Date("2026-11-04T16:59:59Z"),
+        },
+      ]);
       Object.assign(f.declaration.submittedPayloadJson![0], {
-        gioiTinh: "M", ngayThangNamSinhStr: "1990-01-01", lyDoCuTru: 1,
+        gioiTinh: "F",
+        ngayThangNamSinhStr: "1922-01-01",
+        lyDoCuTru: 1,
       });
       await f.service.run(f.resolveSession);
       expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(1);
@@ -786,8 +1076,14 @@ describe("BCA stay lifecycle delivery", () => {
       f.declaration.status = "UNKNOWN";
       f.stay.plannedCheckOutAt = new Date(departure);
       f.repository.initialDeclaration.mockResolvedValue({ ...f.declaration, stay: f.stay });
-      const result = await f.service.sendInitial(f.stay.hotelId, kind,
-        f.declaration.submittedPayloadJson!, "test-access-token", f.declaration.id, "cslt-1");
+      const result = await f.service.sendInitial(
+        f.stay.hotelId,
+        kind,
+        f.declaration.submittedPayloadJson!,
+        "test-access-token",
+        f.declaration.id,
+        "cslt-1",
+      );
       expect(result.outcome).toBe(outcome);
       expect(f.provider.submitDeclaration).toHaveBeenCalledTimes(outcome === "SUCCESS" ? 1 : 0);
       if (outcome !== "SUCCESS") expect(result.code).toBe("LOCAL_STATE_CHANGED");
@@ -798,9 +1094,16 @@ describe("BCA stay lifecycle delivery", () => {
     const f = foreignFixture();
     f.declaration.submittedPayloadJson![0].thoiHanTamTruStr = "2026-11-10 00:00:00";
     await f.service.run(f.resolveSession);
-    expect(f.provider.changeDeparture).toHaveBeenCalledWith("FOREIGN", [expect.objectContaining({
-      thoiGianStr: "2026-11-10 14:00:00", thoiHanTamTruVnStr: "2026-11-10 00:00:00",
-    })], "test-access-token");
+    expect(f.provider.changeDeparture).toHaveBeenCalledWith(
+      "FOREIGN",
+      [
+        expect.objectContaining({
+          thoiGianStr: "2026-11-10 14:00:00",
+          thoiHanTamTruVnStr: "2026-11-10 00:00:00",
+        }),
+      ],
+      "test-access-token",
+    );
     expect(f.provider.submitDeclaration).not.toHaveBeenCalled();
   });
 
@@ -1032,9 +1335,7 @@ describe("BCA stay lifecycle delivery", () => {
     );
     expect(onFailure5).not.toHaveBeenCalled();
   });
-
 });
-
 
 describe("BCA transactional claim calendar-day guard", () => {
   beforeEach(() => jest.useFakeTimers().setSystemTime(new Date("2026-11-05T01:00:00Z")));
@@ -1043,24 +1344,48 @@ describe("BCA transactional claim calendar-day guard", () => {
   it.each([
     ["hour-only change", "2026-11-10T16:00:00Z", "2026-11-10T07:00:00Z", true],
     ["same Vietnam day across UTC dates", "2026-11-09T17:00:00Z", "2026-11-10T01:00:00Z", true],
-    ["different Vietnam days within one UTC date", "2026-11-10T17:00:00Z", "2026-11-10T16:59:59Z", false],
+    [
+      "different Vietnam days within one UTC date",
+      "2026-11-10T17:00:00Z",
+      "2026-11-10T16:59:59Z",
+      false,
+    ],
     ["today after checkout hour", "2026-11-05T00:59:00Z", "2026-11-05T00:59:00Z", true],
     ["past calendar day", "2026-11-04T16:59:59Z", "2026-11-04T16:59:59Z", false],
   ])("claims correctly for %s", async (_label, current, desired, expected) => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
-      guestStay: { findFirst: jest.fn().mockResolvedValue({
-        status: "ACTIVE", checkedOutAt: null, plannedCheckOutAt: new Date(current),
-      }) },
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue({
+          status: "ACTIVE",
+          checkedOutAt: null,
+          plannedCheckOutAt: new Date(current),
+        }),
+      },
       kbttDeliveryLease: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       kbttStayOperation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
-    const prisma = { $transaction: jest.fn(async (action: (client: typeof tx) => Promise<boolean>) => action(tx)) };
-    const repository = new KbttStayRepository(prisma as unknown as ConstructorParameters<typeof KbttStayRepository>[0]);
-    expect(await repository.claim({
-      id: "operation-1", hotelId: "hotel-1", stayId: "stay-1", csltId: "cslt-1",
-      kind: "EXTEND", desiredDepartureAt: new Date(desired),
-    }, "lease-token", [], "fingerprint")).toBe(expected);
+    const prisma = {
+      $transaction: jest.fn(async (action: (client: typeof tx) => Promise<boolean>) => action(tx)),
+    };
+    const repository = new KbttStayRepository(
+      prisma as unknown as ConstructorParameters<typeof KbttStayRepository>[0],
+    );
+    expect(
+      await repository.claim(
+        {
+          id: "operation-1",
+          hotelId: "hotel-1",
+          stayId: "stay-1",
+          csltId: "cslt-1",
+          kind: "EXTEND",
+          desiredDepartureAt: new Date(desired),
+        },
+        "lease-token",
+        [],
+        "fingerprint",
+      ),
+    ).toBe(expected);
     expect(tx.kbttStayOperation.updateMany).toHaveBeenCalledTimes(expected ? 1 : 0);
     expect(tx.kbttDeliveryLease.updateMany).toHaveBeenCalledTimes(expected ? 1 : 0);
   });

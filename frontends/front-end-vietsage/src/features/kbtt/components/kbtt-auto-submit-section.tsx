@@ -147,10 +147,18 @@ export function KbttAutoSubmitSection({
   const scheduledRunIdRef = useRef<string | null>(null);
   const lastAlertedRunIdRef = useRef<string | null>(null);
   const refetchRef = useRef(autoSubmit.refetch);
-  refetchRef.current = autoSubmit.refetch;
+  useEffect(() => {
+    refetchRef.current = autoSubmit.refetch;
+  }, [autoSubmit.refetch]);
 
-  const pendingSchedule = data?.pendingSchedule ?? optimisticPending ?? null;
   const activeRun = data?.activeRun ?? null;
+  const isOptimisticStillPending = Boolean(
+    optimisticPending &&
+      !data?.pendingSchedule &&
+      !activeRun &&
+      !data?.recentRuns?.some((r) => r.id === optimisticPending.id && r.status !== "RUNNING"),
+  );
+  const pendingSchedule = data?.pendingSchedule ?? (isOptimisticStillPending ? optimisticPending : null);
   const hasRunningRecentRun = Boolean(
     Array.isArray(data?.recentRuns) && data.recentRuns.some((r) => r.status === "RUNNING"),
   );
@@ -222,19 +230,6 @@ export function KbttAutoSubmitSection({
       await showErrorAlert("Không thể hủy phiên KBTT", errorText(error));
     }
   }
-
-  // Clear optimistic pending once server state catches up
-  useEffect(() => {
-    if (!optimisticPending) return;
-    if (data?.pendingSchedule || data?.activeRun) {
-      setOptimisticPending(null);
-      return;
-    }
-    const matched = data?.recentRuns?.find((r) => r.id === optimisticPending.id);
-    if (matched && matched.status !== "RUNNING") {
-      setOptimisticPending(null);
-    }
-  }, [optimisticPending, data?.pendingSchedule, data?.activeRun, data?.recentRuns]);
 
   // Poll cleanly while waiting for run result (stable dependency on waitingForRunResult only)
   useEffect(() => {

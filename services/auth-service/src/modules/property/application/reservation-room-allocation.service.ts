@@ -734,10 +734,7 @@ export class ReservationRoomAllocationService {
         status: { in: ACTIVE_STAY_STATUSES },
         ...(excludedReservationId
           ? {
-              OR: [
-                { reservationId: null },
-                { reservationId: { not: excludedReservationId } },
-              ],
+              OR: [{ reservationId: null }, { reservationId: { not: excludedReservationId } }],
             }
           : {}),
         plannedCheckInAt: { lt: checkOutAt },

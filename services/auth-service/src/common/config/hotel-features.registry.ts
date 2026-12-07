@@ -26,7 +26,8 @@ export const HOTEL_FEATURE_DEFINITIONS = [
   {
     key: FRONTDESK_CAMERA_INTEGRATION,
     label: "Camera giám sát",
-    description: "Kết nối trạm camera lễ tân/hành lang, tự động ghi nhận lượt vào/ra và đối soát trạng thái phòng.",
+    description:
+      "Kết nối trạm camera lễ tân/hành lang, tự động ghi nhận lượt vào/ra và đối soát trạng thái phòng.",
   },
   {
     key: HOTEL_CHANNEL_MANAGER,

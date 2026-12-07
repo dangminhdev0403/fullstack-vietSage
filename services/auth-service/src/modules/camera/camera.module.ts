@@ -12,6 +12,6 @@ import { CameraRepository } from "./infrastructure/camera.repository";
   imports: [PrismaModule, PropertyModule, NotificationsModule],
   controllers: [CameraController],
   providers: [CameraService, CameraRepository, CameraLiveSessionStore, CameraPhotoTicketStore],
-  exports: [CameraService, CameraRepository, CameraLiveSessionStore, CameraPhotoTicketStore],
+  exports: [CameraService, CameraLiveSessionStore, CameraPhotoTicketStore],
 })
 export class CameraModule {}

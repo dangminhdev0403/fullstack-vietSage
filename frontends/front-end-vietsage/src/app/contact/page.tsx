@@ -28,13 +28,15 @@ export default function Page() {
     const params = new URLSearchParams(window.location.search);
     const actionParam = params.get("action");
     const topicParam = params.get("topic");
-    if (actionParam === "demo") {
-      setIsDemoMode(true);
-      setTopic("demo");
-    }
-    if (topicParam === "kbtt-compliance") {
-      setTopic("kbtt-compliance");
-    }
+    queueMicrotask(() => {
+      if (actionParam === "demo") {
+        setIsDemoMode(true);
+        setTopic("demo");
+      }
+      if (topicParam === "kbtt-compliance") {
+        setTopic("kbtt-compliance");
+      }
+    });
   }, []);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {

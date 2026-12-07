@@ -111,7 +111,13 @@ describe("Housekeeping Workflow & Concurrency Spec", () => {
       assertHotelAccess: jest.fn().mockResolvedValue({ id: hotelId, tenantId: "tenant-1" }),
       assertRoomAccess: jest.fn().mockResolvedValue({ id: hotelId, tenantId: "tenant-1" }),
       assertHousekeepingRoomAccess: jest.fn().mockResolvedValue(undefined),
-      resolveHousekeepingScope: jest.fn().mockResolvedValue({ mode: "ALL", floors: [], roomIds: [], label: null, allowedRoomIds: null }),
+      resolveHousekeepingScope: jest.fn().mockResolvedValue({
+        mode: "ALL",
+        floors: [],
+        roomIds: [],
+        label: null,
+        allowedRoomIds: null,
+      }),
     };
 
     repository = new HousekeepingRepository(mockPrisma);
