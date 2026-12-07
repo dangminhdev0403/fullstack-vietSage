@@ -94,7 +94,7 @@ describe("BCA draft compaction migration: read-only PostgreSQL payload parity", 
     expect(compacted.get("legacy-overrides")).toMatchObject({
       hoTen: "Tên khai báo khác",
       gioiTinh: "F",
-      soGiayTo: "001090999999",
+      soGiayTo: "001191999999",
       ngayThangNamSinhStr: "1991-03-04",
       soDienThoai: null,
     });
