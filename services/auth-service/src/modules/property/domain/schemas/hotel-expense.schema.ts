@@ -47,19 +47,10 @@ const positiveMoney = z.preprocess(
     .multipleOf(0.01, "Số tiền chỉ được có tối đa 2 chữ số thập phân"),
 );
 
-const nonNegativeMoney = z.preprocess(
-  (val) => {
-    if (val === "" || val === null || val === undefined) return undefined;
-    return typeof val === "string" ? Number(val) : val;
-  },
-  z
-    .number()
-    .finite("Số tiền đã trả phải là số hợp lệ")
-    .nonnegative("Số tiền đã trả không được âm")
-    .max(9_999_999_999.99, "Số tiền vượt giới hạn cho phép")
-    .multipleOf(0.01, "Số tiền chỉ được có tối đa 2 chữ số thập phân")
-    .optional(),
-);
+const nonNegativeMoney = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  return typeof val === "string" ? Number(val) : val;
+}, z.number().finite("Số tiền đã trả phải là số hợp lệ").nonnegative("Số tiền đã trả không được âm").max(9_999_999_999.99, "Số tiền vượt giới hạn cho phép").multipleOf(0.01, "Số tiền chỉ được có tối đa 2 chữ số thập phân").optional());
 
 const booleanFromQuery = z.preprocess((val) => {
   if (val === "true" || val === true) return true;
@@ -125,9 +116,16 @@ function validateExpensePaymentConsistency(
 }
 
 const baseExpensePayloadShape = {
-  expenseDate: z.string().trim().date("Ngày phát sinh chi phí phải hợp lệ và có định dạng YYYY-MM-DD"),
+  expenseDate: z
+    .string()
+    .trim()
+    .date("Ngày phát sinh chi phí phải hợp lệ và có định dạng YYYY-MM-DD"),
   category: z.enum(EXPENSE_CATEGORIES),
-  title: z.string().trim().min(1, "Vui lòng nhập nội dung khoản chi").max(240, "Nội dung tối đa 240 ký tự"),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Vui lòng nhập nội dung khoản chi")
+    .max(240, "Nội dung tối đa 240 ký tự"),
   vendorName: optionalTrimmed(160),
   roomId: optionalTrimmed(80),
   amount: positiveMoney,

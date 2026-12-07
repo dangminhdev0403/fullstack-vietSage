@@ -323,6 +323,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     ],
   );
 
+  const selectedDataItemId = data?.selectedItemId;
   const handleQuickDeleteItem = useCallback(
     async (item: { id: string; name: string }) => {
       const confirmed = await showConfirmDialog({
@@ -334,7 +335,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
       if (!confirmed) return;
       try {
         await deleteItem(item.id);
-        if (selectedItemId === item.id || data?.selectedItemId === item.id) {
+        if (selectedItemId === item.id || selectedDataItemId === item.id) {
           setSelectedItemId(undefined);
         }
         await showSuccessAlert(
@@ -348,7 +349,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
         );
       }
     },
-    [data?.selectedItemId, deleteItem, selectedItemId],
+    [selectedDataItemId, deleteItem, selectedItemId],
   );
 
   const lowStockCount =

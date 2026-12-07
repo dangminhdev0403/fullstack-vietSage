@@ -96,7 +96,8 @@ export async function lockHotelRoomForUpdate(
       hotelId,
     );
   } else if (typeof (tx as any).$queryRaw === "function") {
-    await (tx as any).$queryRaw`SELECT id FROM "Room" WHERE id = ${roomId} AND "hotelId" = ${hotelId} FOR UPDATE`;
+    await (tx as any)
+      .$queryRaw`SELECT id FROM "Room" WHERE id = ${roomId} AND "hotelId" = ${hotelId} FOR UPDATE`;
   }
 }
 
@@ -128,7 +129,8 @@ export async function lockReservationForUpdate(
       hotelId,
     );
   } else if (typeof (tx as any).$queryRaw === "function") {
-    await (tx as any).$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "hotelId" = ${hotelId} FOR UPDATE`;
+    await (tx as any)
+      .$queryRaw`SELECT id FROM "Reservation" WHERE id = ${reservationId} AND "hotelId" = ${hotelId} FOR UPDATE`;
   }
 }
 
@@ -301,10 +303,11 @@ export async function checkStayHasUnpaidOrPendingFolio(
   let unpostedRoomCharge = 0;
   let stay = stayContext;
   if (
-    (!stay || (stay.nightlyRateSnapshot === undefined && (stay as any).room?.price === undefined)) &&
+    (!stay ||
+      (stay.nightlyRateSnapshot === undefined && (stay as any).room?.price === undefined)) &&
     typeof tx.guestStay?.findUnique === "function"
   ) {
-    stay = (await tx.guestStay.findUnique({
+    stay = await tx.guestStay.findUnique({
       where: { id: stayId },
       select: {
         id: true,
@@ -317,15 +320,12 @@ export async function checkStayHasUnpaidOrPendingFolio(
         checkedInAt: true,
         room: { select: { price: true } },
       },
-    })) as any;
+    });
   }
 
   if (stay && !hasPostedRoomCharge) {
     const rate = Number(
-      stay.nightlyRateSnapshot ??
-        stay.baseNightlyRateSnapshot ??
-        (stay as any).room?.price ??
-        0,
+      stay.nightlyRateSnapshot ?? stay.baseNightlyRateSnapshot ?? (stay as any).room?.price ?? 0,
     );
     if (rate > 0) {
       if (stay.billingMode === "HOURLY") {
@@ -393,7 +393,9 @@ export async function closeActiveGuestSessionsForStay(
     where: {
       hotelId,
       stayId,
-      status: { in: [GuestSessionStatus.CREATED, GuestSessionStatus.ACTIVE, GuestSessionStatus.IDLE] },
+      status: {
+        in: [GuestSessionStatus.CREATED, GuestSessionStatus.ACTIVE, GuestSessionStatus.IDLE],
+      },
     },
     data: {
       status: GuestSessionStatus.CLOSED,
@@ -428,10 +430,7 @@ export async function hasOverdueActiveStayOnRoom(
       status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
       ...(input.excludedReservationId
         ? {
-            OR: [
-              { reservationId: null },
-              { reservationId: { not: input.excludedReservationId } },
-            ],
+            OR: [{ reservationId: null }, { reservationId: { not: input.excludedReservationId } }],
           }
         : {}),
       checkedOutAt: null,
@@ -470,10 +469,7 @@ export async function assertRoomClearForCheckIn(
         ...(input.excludeStayId ? { id: { not: input.excludeStayId } } : {}),
         ...(input.excludeReservationId
           ? {
-              OR: [
-                { reservationId: null },
-                { reservationId: { not: input.excludeReservationId } },
-              ],
+              OR: [{ reservationId: null }, { reservationId: { not: input.excludeReservationId } }],
             }
           : {}),
       },
@@ -485,7 +481,9 @@ export async function assertRoomClearForCheckIn(
       (!(collidingStay as any).status ||
         ACTIVE_IN_HOUSE_STAY_STATUSES.includes((collidingStay as any).status))
     ) {
-      throw new ConflictException(input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO");
+      throw new ConflictException(
+        input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO",
+      );
     }
   } else if (typeof tx.guestStay?.count === "function") {
     const activeStayCount = await tx.guestStay.count({
@@ -497,7 +495,9 @@ export async function assertRoomClearForCheckIn(
       },
     });
     if (activeStayCount > 0) {
-      throw new ConflictException(input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO");
+      throw new ConflictException(
+        input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO",
+      );
     }
   }
 
@@ -511,7 +511,9 @@ export async function assertRoomClearForCheckIn(
       },
     });
     if (openFolioCount > 0) {
-      throw new ConflictException(input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO");
+      throw new ConflictException(
+        input.conflictErrorMessage ?? "ROOM_ALREADY_HAS_ACTIVE_STAY_OR_FOLIO",
+      );
     }
   }
 
@@ -541,7 +543,8 @@ export async function assertRoomClearForCheckIn(
     });
     if (overlappingBlock) {
       throw new ConflictException(
-        input.blockErrorMessage ?? "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
+        input.blockErrorMessage ??
+          "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
       );
     }
   }

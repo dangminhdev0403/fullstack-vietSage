@@ -1,5 +1,8 @@
 import { KbttReconciliationService } from "../application/kbtt-reconciliation.service";
-import { kbttReconciliationQuerySchema, kbttReconciliationOpenApiSchema } from "../domain/schemas/kbtt-reconciliation.schema";
+import {
+  kbttReconciliationQuerySchema,
+  kbttReconciliationOpenApiSchema,
+} from "../domain/schemas/kbtt-reconciliation.schema";
 import {
   BadRequestException,
   Body,
@@ -95,22 +98,31 @@ const connectionSchema = successEnvelopeSchema(
     ],
     properties: {
       providerProfile: {
-        type: "object", additionalProperties: false,
+        type: "object",
+        additionalProperties: false,
         required: ["state", "accommodation", "fetchedAt", "error"],
         properties: {
           state: { type: "string", enum: ["NOT_LOADED", "READY", "FAILED"] },
           accommodation: {
-            type: "object", nullable: true, additionalProperties: false,
+            type: "object",
+            nullable: true,
+            additionalProperties: false,
             required: ["name", "address", "representative", "phone", "email", "managingUnit"],
             properties: {
-              name: { type: "string", nullable: true }, address: { type: "string", nullable: true },
-              representative: { type: "string", nullable: true }, phone: { type: "string", nullable: true },
-              email: { type: "string", nullable: true }, managingUnit: { type: "string", nullable: true },
+              name: { type: "string", nullable: true },
+              address: { type: "string", nullable: true },
+              representative: { type: "string", nullable: true },
+              phone: { type: "string", nullable: true },
+              email: { type: "string", nullable: true },
+              managingUnit: { type: "string", nullable: true },
             },
           },
           fetchedAt: { type: "string", format: "date-time", nullable: true },
           error: {
-            type: "object", nullable: true, additionalProperties: false, required: ["code", "message"],
+            type: "object",
+            nullable: true,
+            additionalProperties: false,
+            required: ["code", "message"],
             properties: { code: { type: "string" }, message: { type: "string" } },
           },
         },
@@ -222,7 +234,10 @@ export class KbttController {
   @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
   @Header("Cache-Control", "no-store")
   @RequirePermission("hotel.kbtt.manage")
-  @ApiOperation({ summary: "Clear local tokens and saved credentials immediately; revoke BCA token in background with at most two retries 10 seconds apart" })
+  @ApiOperation({
+    summary:
+      "Clear local tokens and saved credentials immediately; revoke BCA token in background with at most two retries 10 seconds apart",
+  })
   @ApiOkResponse({ schema: connectionSchema })
   disconnect(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
     return this.service.disconnect(
@@ -236,24 +251,75 @@ export class KbttController {
   @HttpCode(200)
   @Header("Cache-Control", "no-store")
   @RequirePermission(["hotel.kbtt.declarations.view", "hotel.kbtt.declarations.manage"])
-  @ApiOperation({ summary: "Prepare BCA read session: reuse valid token or refresh near expiry; never logs in using saved passwords or submits guests" })
-  @ApiOkResponse({ schema: successEnvelopeSchema({ type: "object", additionalProperties: false, required: ["ready"], properties: { ready: { type: "boolean", enum: [true] } } }, 200, "Thành công") })
-  ensureReconciliationSession(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
-    return this.service.ensureReconciliationSession(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId));
+  @ApiOperation({
+    summary:
+      "Prepare BCA read session: reuse valid token or refresh near expiry; never logs in using saved passwords or submits guests",
+  })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        additionalProperties: false,
+        required: ["ready"],
+        properties: { ready: { type: "boolean", enum: [true] } },
+      },
+      200,
+      "Thành công",
+    ),
+  })
+  ensureReconciliationSession(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+  ) {
+    return this.service.ensureReconciliationSession(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+    );
   }
 
   @Get("reconciliation")
   @Header("Cache-Control", "no-store")
   @RequirePermission(["hotel.kbtt.declarations.view", "hotel.kbtt.declarations.manage"])
-  @ApiOperation({ summary: "Reconcile in-house guests against BOTH BCA sources; provider failures suspend the session, retry reads twice 10 seconds apart, then clear and revoke it; never logs in or imports guests" })
-  @ApiQuery({ name: "localOnly", required: false, enum: ["true", "false"], description: "Immediate local guest preview; never contacts BCA" })
-  @ApiQuery({ name: "force", required: false, enum: ["true", "false"], description: "Refresh BOTH provider groups; concurrent calls share the same read" })
-  @ApiQuery({ name: "summary", required: false, enum: ["true", "false"], description: "Omit declaration drafts from the returned list" })
-  @ApiOkResponse({ schema: successEnvelopeSchema(kbttReconciliationOpenApiSchema, 200, "Thành công") })
-  async getReconciliation(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string, @Query() query?: unknown) {
+  @ApiOperation({
+    summary:
+      "Reconcile in-house guests against BOTH BCA sources; provider failures suspend the session, retry reads twice 10 seconds apart, then clear and revoke it; never logs in or imports guests",
+  })
+  @ApiQuery({
+    name: "localOnly",
+    required: false,
+    enum: ["true", "false"],
+    description: "Immediate local guest preview; never contacts BCA",
+  })
+  @ApiQuery({
+    name: "force",
+    required: false,
+    enum: ["true", "false"],
+    description: "Refresh BOTH provider groups; concurrent calls share the same read",
+  })
+  @ApiQuery({
+    name: "summary",
+    required: false,
+    enum: ["true", "false"],
+    description: "Omit declaration drafts from the returned list",
+  })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(kbttReconciliationOpenApiSchema, 200, "Thành công"),
+  })
+  async getReconciliation(
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query?: unknown,
+  ) {
     const options = parseWithZod(kbttReconciliationQuerySchema, query ?? {});
     if (!this.reconciliation) throw new ServiceUnavailableException("Đối soát BCA chưa sẵn sàng.");
-    const result = await this.reconciliation.get(request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), options.force, options.localOnly);
+    const result = await this.reconciliation.get(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      options.force,
+      options.localOnly,
+    );
     if (!options.summary) return result;
     return { ...result, items: result.items.map((row) => ({ ...row, draftPayload: null })) };
   }
@@ -283,8 +349,18 @@ export class KbttController {
   @ApiQuery({ name: "page", required: false, type: Number, minimum: 1 })
   @ApiQuery({ name: "limit", required: false, type: Number, minimum: 1, maximum: 100 })
   @ApiQuery({ name: "q", required: false, type: String, maxLength: 200 })
-  @ApiQuery({ name: "stayIds", required: false, type: String, description: "Comma-separated current-page stay IDs; at most 20 IDs, each at most 128 characters" })
-  @ApiQuery({ name: "status", required: false, enum: ["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"] })
+  @ApiQuery({
+    name: "stayIds",
+    required: false,
+    type: String,
+    description:
+      "Comma-separated current-page stay IDs; at most 20 IDs, each at most 128 characters",
+  })
+  @ApiQuery({
+    name: "status",
+    required: false,
+    enum: ["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"],
+  })
   @ApiQuery({ name: "nationality", required: false, enum: ["VNM", "FOREIGN"] })
   @ApiQuery({ name: "checkInDate", required: false, type: String, format: "date" })
   listDeclarations(
@@ -305,8 +381,7 @@ export class KbttController {
   @Header("Cache-Control", "no-store")
   @RequirePermission("hotel.kbtt.declarations.view")
   @ApiOperation({
-    summary:
-      "Preview valid and invalid KBTT declarations for manual BCA Excel export",
+    summary: "Preview valid and invalid KBTT declarations for manual BCA Excel export",
   })
   previewExportExcel(
     @Req() request: RequestWithRequiredUser,
@@ -314,9 +389,7 @@ export class KbttController {
     @Query() query?: unknown,
   ) {
     if (!this.excelExport) {
-      throw new ServiceUnavailableException(
-        "Chức năng xuất Excel BCA chưa sẵn sàng.",
-      );
+      throw new ServiceUnavailableException("Chức năng xuất Excel BCA chưa sẵn sàng.");
     }
     const validatedQuery = parseWithZod(kbttExcelExportQuerySchema, query ?? {});
     return this.excelExport.previewExport(
@@ -341,14 +414,9 @@ export class KbttController {
     @Res() res: Response,
   ) {
     if (!this.excelExport) {
-      throw new ServiceUnavailableException(
-        "Chức năng xuất Excel BCA chưa sẵn sàng.",
-      );
+      throw new ServiceUnavailableException("Chức năng xuất Excel BCA chưa sẵn sàng.");
     }
-    const validatedQuery = parseWithZod(
-      kbttExcelDownloadQuerySchema,
-      query ?? {},
-    );
+    const validatedQuery = parseWithZod(kbttExcelDownloadQuerySchema, query ?? {});
     const { buffer, filename } = await this.excelExport.generateWorkbookBuffer(
       request.user.userId,
       request.user.roleId,
@@ -359,10 +427,7 @@ export class KbttController {
       "Content-Type",
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${filename}"`,
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     res.setHeader("Cache-Control", "no-store");
     res.send(buffer);
   }
@@ -417,12 +482,11 @@ export class KbttController {
     @Param("occupantId") occupantId: string,
     @Body() body?: unknown,
   ) {
-    const bypassDailyLimit =
-      Boolean(
-        body &&
-          typeof body === "object" &&
-          (body as Record<string, unknown>).bypassDailyLimit === true,
-      );
+    const bypassDailyLimit = Boolean(
+      body &&
+      typeof body === "object" &&
+      (body as Record<string, unknown>).bypassDailyLimit === true,
+    );
     return this.service.submit(
       request.user.userId,
       request.user.roleId,
@@ -437,7 +501,9 @@ export class KbttController {
   @Header("Cache-Control", "no-store")
   @ApiParam({ name: "occupantId", type: String })
   @RequirePermission("hotel.kbtt.declarations.manage")
-  @ApiOperation({ summary: "Clear or resolve a failed declaration (mark submitted, dismiss, or delete)" })
+  @ApiOperation({
+    summary: "Clear or resolve a failed declaration (mark submitted, dismiss, or delete)",
+  })
   clearDeclaration(
     @Req() request: RequestWithRequiredUser,
     @Param("hotelId") hotelId: string,
@@ -582,43 +648,78 @@ export class KbttController {
 
   @Get("auto-submit/enabled")
   @Header("Cache-Control", "no-store")
-  @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.declarations.view", "hotel.kbtt.manage", "hotel.kbtt.declarations.manage"])
+  @RequirePermission([
+    "hotel.kbtt.view",
+    "hotel.kbtt.declarations.view",
+    "hotel.kbtt.manage",
+    "hotel.kbtt.declarations.manage",
+  ])
   @ApiOperation({ summary: "Read the hotel automatic BCA delivery switch without contacting BCA" })
-  @ApiOkResponse({ schema: successEnvelopeSchema({
-    type: "object", additionalProperties: false, required: ["autoSubmitEnabled"],
-    properties: { autoSubmitEnabled: { type: "boolean" } },
-  }, 200, "Thành công") })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        additionalProperties: false,
+        required: ["autoSubmitEnabled"],
+        properties: { autoSubmitEnabled: { type: "boolean" } },
+      },
+      200,
+      "Thành công",
+    ),
+  })
   getAutoSubmitEnabled(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
     return this.service.getAutoSubmitEnabled(
-      request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId),
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
     );
   }
 
   @Put("auto-submit/enabled")
   @Header("Cache-Control", "no-store")
   @RequirePermission(["hotel.kbtt.manage", "hotel.kbtt.declarations.manage"])
-  @ApiOperation({ summary: "Enable or pause hotel automatic BCA delivery without changing its schedule" })
-  @ApiBody({ schema: {
-    type: "object", additionalProperties: false, required: ["autoSubmitEnabled"],
-    properties: { autoSubmitEnabled: { type: "boolean" } },
-  } })
-  @ApiOkResponse({ schema: successEnvelopeSchema({
-    type: "object", additionalProperties: false, required: ["autoSubmitEnabled"],
-    properties: { autoSubmitEnabled: { type: "boolean" } },
-  }, 200, "Thành công") })
+  @ApiOperation({
+    summary: "Enable or pause hotel automatic BCA delivery without changing its schedule",
+  })
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["autoSubmitEnabled"],
+      properties: { autoSubmitEnabled: { type: "boolean" } },
+    },
+  })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        additionalProperties: false,
+        required: ["autoSubmitEnabled"],
+        properties: { autoSubmitEnabled: { type: "boolean" } },
+      },
+      200,
+      "Thành công",
+    ),
+  })
   updateAutoSubmitEnabled(
-    @Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string, @Body() body: unknown,
+    @Req() request: RequestWithRequiredUser,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
   ) {
     const config = parseWithZod(kbttAutoSubmitEnabledSchema, body);
     return this.service.updateAutoSubmitEnabled(
-      request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), config.autoSubmitEnabled,
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      config.autoSubmitEnabled,
     );
   }
 
   @Get("auto-submit")
   @RequirePermission("hotel.kbtt.manage")
   @ApiOperation({
-    summary: "Get KBTT auto-submit fixed 12:00/21:00 (Asia/Ho_Chi_Minh) schedule configuration and recent runs",
+    summary:
+      "Get KBTT auto-submit fixed 12:00/21:00 (Asia/Ho_Chi_Minh) schedule configuration and recent runs",
   })
   getAutoSubmitConfig(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
     return this.service.getAutoSubmitConfig(
@@ -631,22 +732,25 @@ export class KbttController {
   @Put("auto-submit")
   @RequirePermission("hotel.kbtt.manage")
   @ApiOperation({
-    summary: "Update KBTT auto-submit enabled switch; custom autoSubmitTime is retired (fixed 12:00 and 21:00 Asia/Ho_Chi_Minh)",
+    summary:
+      "Update KBTT auto-submit enabled switch; custom autoSubmitTime is retired (fixed 12:00 and 21:00 Asia/Ho_Chi_Minh)",
   })
-  @ApiBody({ schema: {
-    type: "object",
-    additionalProperties: false,
-    required: ["autoSubmitEnabled"],
-    properties: {
-      autoSubmitEnabled: { type: "boolean" },
-      autoSubmitTime: {
-        type: "string",
-        nullable: true,
-        enum: [null],
-        description: "Retired custom daily time; only null or omitted is accepted.",
+  @ApiBody({
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["autoSubmitEnabled"],
+      properties: {
+        autoSubmitEnabled: { type: "boolean" },
+        autoSubmitTime: {
+          type: "string",
+          nullable: true,
+          enum: [null],
+          description: "Retired custom daily time; only null or omitted is accepted.",
+        },
       },
     },
-  } })
+  })
   updateAutoSubmitConfig(
     @Req() request: RequestWithRequiredUser,
     @Param("hotelId") hotelId: string,
@@ -766,7 +870,9 @@ export class KbttController {
   @Header("Cache-Control", "no-store")
   @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.manage"])
   @ApiOperation({ summary: "Get tenant-scoped BCA submission configuration and daily usage" })
-  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công") })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công"),
+  })
   getSubmissionConfig(@Req() request: RequestWithRequiredUser, @Param("hotelId") hotelId: string) {
     if (!this.bcaConfig) {
       throw new ServiceUnavailableException("Cấu hình gửi BCA chưa sẵn sàng.");
@@ -783,7 +889,9 @@ export class KbttController {
   @Header("Cache-Control", "no-store")
   @RequirePermission("hotel.kbtt.manage")
   @ApiOperation({ summary: "Update tenant-scoped BCA submission configuration" })
-  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công") })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(bcaSubmissionConfigOpenApiSchema, 200, "Thành công"),
+  })
   patchSubmissionConfig(
     @Req() request: RequestWithRequiredUser,
     @Param("hotelId") hotelId: string,
@@ -812,7 +920,15 @@ export class KbttController {
   @ApiQuery({
     name: "status",
     required: false,
-    enum: ["PENDING", "PROCESSING", "SUCCESS", "FAILED", "RETRY_WAIT", "MANUAL_REVIEW", "SKIPPED_EXEMPT"],
+    enum: [
+      "PENDING",
+      "PROCESSING",
+      "SUCCESS",
+      "FAILED",
+      "RETRY_WAIT",
+      "MANUAL_REVIEW",
+      "SKIPPED_EXEMPT",
+    ],
   })
   @ApiQuery({ name: "warningCode", required: false, type: String })
   @ApiQuery({ name: "expiredOnly", required: false, enum: ["true", "false"] })
@@ -840,7 +956,9 @@ export class KbttController {
   @Header("Cache-Control", "no-store")
   @RequirePermission(["hotel.kbtt.view", "hotel.kbtt.declarations.view", "hotel.kbtt.manage"])
   @ApiOperation({ summary: "Get daily usage, backlog counts, warnings, and worker statistics" })
-  @ApiOkResponse({ schema: successEnvelopeSchema(bcaSubmissionStatisticsOpenApiSchema, 200, "Thành công") })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(bcaSubmissionStatisticsOpenApiSchema, 200, "Thành công"),
+  })
   getSubmissionStatistics(
     @Req() request: RequestWithRequiredUser,
     @Param("hotelId") hotelId: string,

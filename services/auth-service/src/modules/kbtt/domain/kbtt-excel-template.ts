@@ -471,21 +471,13 @@ const NATIONALITY_BY_CODE = new Map(
   BCA_NATIONALITIES_DEFAULT.map((item) => [item.code.toUpperCase(), item]),
 );
 
-const DOCUMENT_TYPE_BY_CODE = new Map(
-  BCA_DOCUMENT_TYPES.map((item) => [item.code, item]),
-);
+const DOCUMENT_TYPE_BY_CODE = new Map(BCA_DOCUMENT_TYPES.map((item) => [item.code, item]));
 
-const RESIDENCE_TYPE_BY_CODE = new Map(
-  BCA_RESIDENCE_TYPES.map((item) => [item.code, item]),
-);
+const RESIDENCE_TYPE_BY_CODE = new Map(BCA_RESIDENCE_TYPES.map((item) => [item.code, item]));
 
-const STAY_REASON_BY_CODE = new Map(
-  BCA_STAY_REASONS.map((item) => [item.code, item]),
-);
+const STAY_REASON_BY_CODE = new Map(BCA_STAY_REASONS.map((item) => [item.code, item]));
 
-const PROVINCE_BY_CODE = new Map(
-  BCA_PROVINCES_DEFAULT.map((item) => [item.code, item]),
-);
+const PROVINCE_BY_CODE = new Map(BCA_PROVINCES_DEFAULT.map((item) => [item.code, item]));
 
 export function formatIsoYmdToBcaExcelDate(ymd: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd.trim());
@@ -507,9 +499,7 @@ export function formatBcaDocumentTypeDisplay(code: number): string | null {
   return DOCUMENT_TYPE_BY_CODE.get(String(code))?.display ?? null;
 }
 
-export function formatBcaResidenceTypeDisplay(
-  code: number | null | undefined,
-): string {
+export function formatBcaResidenceTypeDisplay(code: number | null | undefined): string {
   if (code == null) return "";
   return RESIDENCE_TYPE_BY_CODE.get(String(code))?.display ?? "";
 }

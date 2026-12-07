@@ -1,5 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { AuthSessionStatus, HotelFeatureStatus, Prisma, UserRoleStatus, UserStatus } from "@prisma/client";
+import {
+  AuthSessionStatus,
+  HotelFeatureStatus,
+  Prisma,
+  UserRoleStatus,
+  UserStatus,
+} from "@prisma/client";
 import {
   CANONICAL_HOTEL_FEATURE_KEYS,
   FRONTDESK_CAMERA_INTEGRATION,
@@ -52,10 +58,12 @@ export class BiometricWorkstationsRepository {
   }
 
   async hasBoundWorkstation(hotelId: string, at: Date) {
-    return Boolean(await this.prisma.biometricWorkstation.findFirst({
-      where: activeWorkstationWhere(hotelId, at),
-      select: { id: true },
-    }));
+    return Boolean(
+      await this.prisma.biometricWorkstation.findFirst({
+        where: activeWorkstationWhere(hotelId, at),
+        select: { id: true },
+      }),
+    );
   }
 
   async consumeEnrollment(input: {

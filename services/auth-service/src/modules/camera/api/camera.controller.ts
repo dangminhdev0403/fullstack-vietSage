@@ -97,10 +97,7 @@ export class CameraController {
   @ApiCreatedResponse({ description: "Ghi nhận đợt sự kiện thành công" })
   @ApiUnauthorizedResponse({ description: "Thông tin kết nối trạm camera không hợp lệ" })
   @Post("camera-events/batch")
-  ingestBatch(
-    @Headers("authorization") authorization: string | undefined,
-    @Body() body: unknown,
-  ) {
+  ingestBatch(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
     const token = extractBearerToken(authorization);
     const input = parseWithZod(ingestCameraEventsBatchSchema, body);
     return this.cameraService.ingestBatch(token, input);
@@ -161,7 +158,10 @@ export class CameraController {
   @ApiUnauthorizedResponse({ description: "Thông tin kết nối trạm camera không hợp lệ" })
   @HttpCode(200)
   @Post("camera-inventory/sync")
-  syncInventory(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
+  syncInventory(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() body: unknown,
+  ) {
     const token = extractBearerToken(authorization);
     const input = parseWithZod(syncCameraInventorySchema, body);
     return this.cameraService.syncInventory(token, input);
@@ -173,7 +173,11 @@ export class CameraController {
   @ApiQuery({ name: "page", required: false, type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "q", required: false, type: String })
-  @ApiQuery({ name: "eventOccupancy", required: false, enum: ["CHECKED_IN", "NOT_CHECKED_IN", "AREA"] })
+  @ApiQuery({
+    name: "eventOccupancy",
+    required: false,
+    enum: ["CHECKED_IN", "NOT_CHECKED_IN", "AREA"],
+  })
   @ApiDescript("Xem số lượt vào/ra, đếm phòng trống và phòng có khách, trạng thái camera")
   @Get("hotels/:hotelId/camera/events")
   async getSummary(
@@ -211,7 +215,11 @@ export class CameraController {
           zone: { type: "string", nullable: true },
           roomId: { type: "string", nullable: true },
           assignment: { type: "string", enum: [...cameraAssignmentKinds] },
-          connectionStatus: { type: "string", nullable: true, enum: [...cameraStreamStatuses, "OFFLINE"] },
+          connectionStatus: {
+            type: "string",
+            nullable: true,
+            enum: [...cameraStreamStatuses, "OFFLINE"],
+          },
           lastSeenAt: { type: "string", format: "date-time", nullable: true },
           createdAt: { type: "string", format: "date-time" },
           updatedAt: { type: "string", format: "date-time" },
@@ -229,10 +237,7 @@ export class CameraController {
     },
   })
   @Get("hotels/:hotelId/cameras")
-  async listCameras(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-  ) {
+  async listCameras(@Req() request: RequestWithUser, @Param("hotelId") hotelIdParam: string) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
 
     await this.hotelAccessService.assertHotelAccess(
@@ -271,7 +276,9 @@ export class CameraController {
       },
     },
   })
-  @ApiOkResponse({ schema: { type: "object", required: ["updated"], properties: { updated: { type: "integer" } } } })
+  @ApiOkResponse({
+    schema: { type: "object", required: ["updated"], properties: { updated: { type: "integer" } } },
+  })
   @Patch("hotels/:hotelId/cameras")
   async assignRooms(
     @Req() request: RequestWithUser,
@@ -279,7 +286,11 @@ export class CameraController {
     @Body() body: unknown,
   ) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
-    await this.hotelAccessService.assertHotelAccess(request.user.userId, request.user.roleId, hotelId);
+    await this.hotelAccessService.assertHotelAccess(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+    );
     return this.cameraService.assignRooms(hotelId, parseWithZod(assignCameraRoomsSchema, body));
   }
 
@@ -443,7 +454,9 @@ export class CameraController {
   @ApiBearerAuth()
   @RequirePermission(["hotel.stays.view", "hotel.stays.manage"])
   @ApiOperation({ summary: "Tạo vé xác thực một lần để xem ảnh sự kiện camera trên trạm lễ tân" })
-  @ApiCreatedResponse({ schema: { type: "object", required: ["ticket"], properties: { ticket: { type: "string" } } } })
+  @ApiCreatedResponse({
+    schema: { type: "object", required: ["ticket"], properties: { ticket: { type: "string" } } },
+  })
   @Post("hotels/:hotelId/camera/events/:eventId/photo-ticket")
   async createPhotoTicket(
     @Req() request: RequestWithUser,
@@ -511,10 +524,7 @@ export class CameraController {
   @RequirePermission(["hotel.stays.view", "hotel.stays.manage"])
   @ApiOperation({ summary: "Lấy cấu hình Telegram nhận ảnh sự kiện camera" })
   @Get("hotels/:hotelId/camera/telegram-route")
-  async getTelegramRoute(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-  ) {
+  async getTelegramRoute(@Req() request: RequestWithUser, @Param("hotelId") hotelIdParam: string) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     await this.hotelAccessService.assertHotelAccess(
       request.user.userId,
@@ -548,10 +558,7 @@ export class CameraController {
   @ApiOperation({ summary: "Gửi tin nhắn kiểm tra tới nhóm Telegram camera" })
   @HttpCode(200)
   @Post("hotels/:hotelId/camera/telegram-route/test")
-  async testTelegramRoute(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-  ) {
+  async testTelegramRoute(@Req() request: RequestWithUser, @Param("hotelId") hotelIdParam: string) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     await this.hotelAccessService.assertHotelAccess(
       request.user.userId,

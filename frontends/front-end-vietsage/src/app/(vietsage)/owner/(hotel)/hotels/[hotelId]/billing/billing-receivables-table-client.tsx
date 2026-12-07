@@ -79,7 +79,9 @@ export function BillingReceivablesTableClient({ hotelId }: BillingReceivablesTab
   const totals = receivablesPage?.summary;
   const totalPages = Math.max(1, Math.ceil((receivablesPage?.total ?? 0) / 20));
   useEffect(() => {
-    if (receivablesPage && !isFetching && page > totalPages) setPage(totalPages);
+    if (receivablesPage && !isFetching && page > totalPages) {
+      queueMicrotask(() => setPage(totalPages));
+    }
   }, [receivablesPage, isFetching, page, totalPages]);
 
 

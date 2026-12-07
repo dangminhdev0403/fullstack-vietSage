@@ -43,7 +43,8 @@ export async function ensureDirectBookingConfig(txOrPrisma: PrismaExecutor, hote
     throw new NotFoundException("HOTEL_NOT_FOUND");
   }
 
-  const baseSlug = slugifyVietnamese(hotel.name) || slugifyVietnamese(hotel.code) || hotel.id.toLowerCase();
+  const baseSlug =
+    slugifyVietnamese(hotel.name) || slugifyVietnamese(hotel.code) || hotel.id.toLowerCase();
   const codeSuffix = slugifyVietnamese(hotel.code) || hotel.id.slice(-6).toLowerCase();
 
   let candidateSlug = baseSlug;
@@ -110,7 +111,8 @@ export async function ensureHotelConfirmationTemplate(
       hotelId,
       title: "PHIẾU XÁC NHẬN ĐẶT PHÒNG",
       subtitle: resolvedName,
-      checkInPolicy: "Nhận phòng từ 14:00. Vui lòng xuất trình CMND/CCCD hoặc hộ chiếu khi nhận phòng.",
+      checkInPolicy:
+        "Nhận phòng từ 14:00. Vui lòng xuất trình CMND/CCCD hoặc hộ chiếu khi nhận phòng.",
       checkOutPolicy: "Trả phòng trước 12:00.",
       paymentTerms: "Thanh toán 100% tại quầy lễ tân khi nhận phòng (VND).",
       showLogo: true,

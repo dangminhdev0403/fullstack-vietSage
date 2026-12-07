@@ -438,6 +438,7 @@ describe("KBTT Daily Movements (T08A)", () => {
           checkedInAt: new Date("2026-10-25T07:00:00Z"),
           checkedOutAt: null,
           room: { id: "room-101", roomNumber: "101" },
+          _count: { occupants: 2 },
           occupants: [{ id: "occ-1" }, { id: "occ-2" }],
         },
         {
@@ -453,6 +454,7 @@ describe("KBTT Daily Movements (T08A)", () => {
           checkedInAt: new Date("2026-10-26T07:00:00Z"),
           checkedOutAt: null,
           room: { id: "room-102", roomNumber: "102" },
+          _count: { occupants: 1 },
           occupants: [{ id: "occ-3" }],
         },
         {
@@ -468,6 +470,7 @@ describe("KBTT Daily Movements (T08A)", () => {
           checkedInAt: new Date("2026-10-24T07:00:00Z"),
           checkedOutAt: new Date(start.getTime() + 11000000),
           room: { id: "room-103", roomNumber: "103" },
+          _count: { occupants: 1 },
           occupants: [{ id: "occ-4" }],
         },
       ]);
@@ -485,11 +488,12 @@ describe("KBTT Daily Movements (T08A)", () => {
             {
               OR: [
                 {
+                  checkedOutAt: null,
                   plannedCheckOutAt: { gte: start, lt: end },
                   status: {
                     in: [
-                      GuestStayStatus.ACTIVE,
                       GuestStayStatus.CHECKED_IN,
+                      GuestStayStatus.ACTIVE,
                       GuestStayStatus.CHECKOUT_PENDING,
                     ],
                   },

@@ -33,7 +33,10 @@ function createBillingService(
     repository as never,
     {
       assertHotelAccess: jest.fn().mockResolvedValue(undefined),
-      resolveRoomScope: jest.fn().mockResolvedValue({ hotel: { id: "hotel", tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" }, allowedRoomId: null }),
+      resolveRoomScope: jest.fn().mockResolvedValue({
+        hotel: { id: "hotel", tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+        allowedRoomId: null,
+      }),
       assertRoomAccess: jest.fn(),
     } as never,
     prisma as never,
@@ -77,7 +80,11 @@ describe("Finance Workstream B Test Suite", () => {
             sourcePartner: { id: "p-1", name: "Agoda", code: "AGODA" },
           },
         },
-        folio: { id: "folio-1", folioNumber: "FOLIO-201-01", totalAmount: new Prisma.Decimal(2500000) },
+        folio: {
+          id: "folio-1",
+          folioNumber: "FOLIO-201-01",
+          totalAmount: new Prisma.Decimal(2500000),
+        },
         invoice: {
           id: "inv-1",
           invoiceNumber: "INV-202611-001",
@@ -133,12 +140,14 @@ describe("Finance Workstream B Test Suite", () => {
       const collections: any[] = [];
 
       const txMock = {
-        $queryRaw: jest.fn().mockResolvedValue([{
-          id: "rec-ota-1",
-          status: currentStatus,
-          outstandingAmount: currentOut,
-          paidAmount: currentPaid,
-        }]),
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            id: "rec-ota-1",
+            status: currentStatus,
+            outstandingAmount: currentOut,
+            paidAmount: currentPaid,
+          },
+        ]),
         hotelReceivable: {
           findFirst: jest.fn().mockImplementation(() =>
             Promise.resolve({
@@ -167,7 +176,8 @@ describe("Finance Workstream B Test Suite", () => {
           findMany: jest.fn().mockImplementation(({ where }) => {
             const matched = collections.filter((c) => {
               if (where?.receivableId && c.receivableId !== where.receivableId) return false;
-              if (where?.submissionKey !== undefined) return c.submissionKey === where.submissionKey;
+              if (where?.submissionKey !== undefined)
+                return c.submissionKey === where.submissionKey;
               if (where?.reference !== undefined) return c.reference === where.reference;
               return false;
             });
@@ -188,13 +198,19 @@ describe("Finance Workstream B Test Suite", () => {
       const service = createBillingService(prismaMock);
 
       // Đợt 1: Thu 400,000 VND có cả idempotencyKey và mã tham chiếu ngân hàng (R2)
-      const collect1 = await service.collectReceivable(actorUserId, activeRoleId, hotelId, "rec-ota-1", {
-        collectedAmount: 400000,
-        paymentMethod: PaymentMethod.BANK_TRANSFER,
-        destinationAccount: "Techcombank - 1902837465",
-        reference: "BANK-TX-400K",
-        idempotencyKey: "idem-receipt-1",
-      });
+      const collect1 = await service.collectReceivable(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        "rec-ota-1",
+        {
+          collectedAmount: 400000,
+          paymentMethod: PaymentMethod.BANK_TRANSFER,
+          destinationAccount: "Techcombank - 1902837465",
+          reference: "BANK-TX-400K",
+          idempotencyKey: "idem-receipt-1",
+        },
+      );
 
       expect(collect1.receivable.paidAmount.toNumber()).toBe(400000);
       expect(collect1.receivable.outstandingAmount.toNumber()).toBe(1600000);
@@ -203,26 +219,46 @@ describe("Finance Workstream B Test Suite", () => {
       expect(collections[0].destinationAccount).toBe("Techcombank - 1902837465");
 
       // Retry đợt 1 với cùng idempotencyKey + cùng mã ngân hàng: KHÔNG sinh biên nhận thứ hai!
-      const retry1 = await service.collectReceivable(actorUserId, activeRoleId, hotelId, "rec-ota-1", {
-        collectedAmount: 400000,
-        paymentMethod: PaymentMethod.BANK_TRANSFER,
-        destinationAccount: "Techcombank - 1902837465",
-        reference: "BANK-TX-400K",
-        idempotencyKey: "idem-receipt-1",
-      });
+      const retry1 = await service.collectReceivable(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        "rec-ota-1",
+        {
+          collectedAmount: 400000,
+          paymentMethod: PaymentMethod.BANK_TRANSFER,
+          destinationAccount: "Techcombank - 1902837465",
+          reference: "BANK-TX-400K",
+          idempotencyKey: "idem-receipt-1",
+        },
+      );
       expect(collections).toHaveLength(1); // Vẫn 1 collection, paid = 400k, outstanding = 1,600k!
       expect(retry1.collection.id).toBe("col-1");
 
       // Đợt 2: Thu nốt 1,600,000 VND chia 2 phương thức vào ngày khác -> tất toán
-      const collect2 = await service.collectReceivable(actorUserId, activeRoleId, hotelId, "rec-ota-1", {
-        collectedAmount: 1600000,
-        splits: [
-          { method: PaymentMethod.BANK_TRANSFER, amount: 1000000, destinationAccount: "Vietcombank - 1012345678" },
-          { method: PaymentMethod.CASH, amount: 600000, destinationAccount: "Két tiền mặt lễ tân" },
-        ],
-        idempotencyKey: "idem-receipt-2",
-        collectedAt: "2026-11-24T10:00:00.000Z",
-      });
+      const collect2 = await service.collectReceivable(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        "rec-ota-1",
+        {
+          collectedAmount: 1600000,
+          splits: [
+            {
+              method: PaymentMethod.BANK_TRANSFER,
+              amount: 1000000,
+              destinationAccount: "Vietcombank - 1012345678",
+            },
+            {
+              method: PaymentMethod.CASH,
+              amount: 600000,
+              destinationAccount: "Két tiền mặt lễ tân",
+            },
+          ],
+          idempotencyKey: "idem-receipt-2",
+          collectedAt: "2026-11-24T10:00:00.000Z",
+        },
+      );
 
       expect(collect2.receivable.paidAmount.toNumber()).toBe(2000000);
       expect(collect2.receivable.outstandingAmount.toNumber()).toBe(0);
@@ -232,15 +268,29 @@ describe("Finance Workstream B Test Suite", () => {
       expect(collections[1].collectedAt.toISOString()).toBe("2026-11-24T10:00:00.000Z");
 
       // Replay đợt 2 SAU KHI đã SETTLED -> vẫn trả về đủ 2 dòng đã ghi, không bị từ chối theo trạng thái!
-      const retrySettled = await service.collectReceivable(actorUserId, activeRoleId, hotelId, "rec-ota-1", {
-        collectedAmount: 1600000,
-        splits: [
-          { method: PaymentMethod.BANK_TRANSFER, amount: 1000000, destinationAccount: "Vietcombank - 1012345678" },
-          { method: PaymentMethod.CASH, amount: 600000, destinationAccount: "Két tiền mặt lễ tân" },
-        ],
-        idempotencyKey: "idem-receipt-2",
-        collectedAt: "2026-11-24T10:00:00.000Z",
-      });
+      const retrySettled = await service.collectReceivable(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        "rec-ota-1",
+        {
+          collectedAmount: 1600000,
+          splits: [
+            {
+              method: PaymentMethod.BANK_TRANSFER,
+              amount: 1000000,
+              destinationAccount: "Vietcombank - 1012345678",
+            },
+            {
+              method: PaymentMethod.CASH,
+              amount: 600000,
+              destinationAccount: "Két tiền mặt lễ tân",
+            },
+          ],
+          idempotencyKey: "idem-receipt-2",
+          collectedAt: "2026-11-24T10:00:00.000Z",
+        },
+      );
       expect(retrySettled.collections).toHaveLength(2);
       expect(collections).toHaveLength(3);
 
@@ -273,7 +323,11 @@ describe("Finance Workstream B Test Suite", () => {
           confirmedAt: new Date("2026-11-25T10:00:00+07:00"),
           metadataJson: { source: "front_desk", destinationAccount: "Két tiền mặt lễ tân" },
           invoice: { invoiceNumber: "INV-001" },
-          stay: { guestDisplayName: "Khách A", reservationCode: "BK-01", room: { roomNumber: "101" } },
+          stay: {
+            guestDisplayName: "Khách A",
+            reservationCode: "BK-01",
+            room: { roomNumber: "101" },
+          },
           transactions: [],
         },
         {
@@ -292,7 +346,11 @@ describe("Finance Workstream B Test Suite", () => {
           confirmedAt: new Date("2026-11-25T11:00:00+07:00"),
           metadataJson: { source: "front_desk" }, // Không có destinationAccount
           invoice: { invoiceNumber: "INV-002" },
-          stay: { guestDisplayName: "Khách B", reservationCode: "BK-02", room: { roomNumber: "102" } },
+          stay: {
+            guestDisplayName: "Khách B",
+            reservationCode: "BK-02",
+            room: { roomNumber: "102" },
+          },
           transactions: [],
         },
       ];
@@ -360,7 +418,11 @@ describe("Finance Workstream B Test Suite", () => {
         receivableCollection: { findMany: jest.fn().mockResolvedValue(mockCollections) },
         hotelRevenueCollection: { findMany: jest.fn().mockResolvedValue(mockManualCollections) },
         hotelExpensePayment: { findMany: jest.fn().mockResolvedValue(mockExpenseLegs) },
-        $queryRaw: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            { amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) },
+          ]),
       };
       const prismaMock = {
         $transaction: jest.fn().mockImplementation((cb) => cb(txMock)),
@@ -379,8 +441,12 @@ describe("Finance Workstream B Test Suite", () => {
 
       // 4. Phân bổ theo tài khoản: VCB, TCB, Két tiền mặt, và chưa xác định
       const accounts = result.summary.byAccount;
-      expect(accounts.find((a) => a.accountName === "Vietcombank - 1012345678")?.cashIn).toBe(1200000);
-      expect(accounts.find((a) => a.accountName === "Techcombank - 1902837465")?.cashOut).toBe(400000);
+      expect(accounts.find((a) => a.accountName === "Vietcombank - 1012345678")?.cashIn).toBe(
+        1200000,
+      );
+      expect(accounts.find((a) => a.accountName === "Techcombank - 1902837465")?.cashOut).toBe(
+        400000,
+      );
       expect(accounts.find((a) => a.accountName === "Két tiền mặt lễ tân")?.cashIn).toBe(500000);
 
       const legacy = accounts.find((a) => a.isLegacy);
@@ -394,11 +460,17 @@ describe("Finance Workstream B Test Suite", () => {
     it("R3: báo lỗi đối soát rõ ràng (503) khi nguồn dữ liệu cọc lỗi thay vì trả về 0 dòng thành công", async () => {
       const txMock = {
         payment: { findMany: jest.fn().mockResolvedValue([]) },
-        bookingPayment: { findMany: jest.fn().mockRejectedValue(new Error("DB connection error on BookingPayment")) },
+        bookingPayment: {
+          findMany: jest.fn().mockRejectedValue(new Error("DB connection error on BookingPayment")),
+        },
         receivableCollection: { findMany: jest.fn().mockResolvedValue([]) },
         hotelRevenueCollection: { findMany: jest.fn().mockResolvedValue([]) },
         hotelExpensePayment: { findMany: jest.fn().mockResolvedValue([]) },
-        $queryRaw: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            { amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) },
+          ]),
       };
       const prismaMock = {
         $transaction: jest.fn().mockImplementation((cb) => cb(txMock)),
@@ -431,7 +503,11 @@ describe("Finance Workstream B Test Suite", () => {
           confirmedAt: new Date("2026-11-25T16:00:00+07:00"),
           metadataJson: { source: "front_desk", destinationAccount: "Két tiền mặt lễ tân" },
           invoice: { invoiceNumber: "INV-CASH" },
-          stay: { guestDisplayName: "Khách Tiền Mặt", reservationCode: "BK-C", room: { roomNumber: "401" } },
+          stay: {
+            guestDisplayName: "Khách Tiền Mặt",
+            reservationCode: "BK-C",
+            room: { roomNumber: "401" },
+          },
           transactions: [],
         },
         {
@@ -454,7 +530,11 @@ describe("Finance Workstream B Test Suite", () => {
             bookingPaymentAllocationId: "bpa-alloc-1",
           }, // Phân bổ cọc tổng hợp tại checkout -> BẮT BUỘC BỊ LOẠI TRỪ khỏi cash book!
           invoice: { invoiceNumber: "INV-SYNTH" },
-          stay: { guestDisplayName: "Khách Cọc Trừ Dần", reservationCode: "BK-S", room: { roomNumber: "402" } },
+          stay: {
+            guestDisplayName: "Khách Cọc Trừ Dần",
+            reservationCode: "BK-S",
+            room: { roomNumber: "402" },
+          },
           transactions: [],
         },
       ];
@@ -467,7 +547,11 @@ describe("Finance Workstream B Test Suite", () => {
           receivedAt: new Date("2026-11-25T08:00:00+07:00"),
           paymentMethod: "BANK_TRANSFER",
           transactionReference: "DEP-REAL-01",
-          reservation: { reservationCode: "BK-DEP-88", guestDisplayName: "Khách Cọc Thực Tế", room: { roomNumber: "402" } },
+          reservation: {
+            reservationCode: "BK-DEP-88",
+            guestDisplayName: "Khách Cọc Thực Tế",
+            room: { roomNumber: "402" },
+          },
           group: null,
         },
       ];
@@ -495,7 +579,11 @@ describe("Finance Workstream B Test Suite", () => {
         receivableCollection: { findMany: jest.fn().mockResolvedValue([]) },
         hotelRevenueCollection: { findMany: jest.fn().mockResolvedValue([]) },
         hotelExpensePayment: { findMany: jest.fn().mockResolvedValue(mockExpensePaymentLegs) },
-        $queryRaw: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            { amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) },
+          ]),
       };
       const prismaMock = {
         $transaction: jest.fn().mockImplementation((cb) => cb(txMock)),
@@ -550,7 +638,11 @@ describe("Finance Workstream B Test Suite", () => {
                 folioId: "folio-1",
                 invoice: { invoiceNumber: "INV-1" },
                 folio: { currency: "VND" },
-                stay: { guestDisplayName: "Khách Agoda", reservationCode: "AG-1", room: { roomNumber: "101" } },
+                stay: {
+                  guestDisplayName: "Khách Agoda",
+                  reservationCode: "AG-1",
+                  room: { roomNumber: "101" },
+                },
               },
             },
             {
@@ -569,7 +661,11 @@ describe("Finance Workstream B Test Suite", () => {
                 folioId: "folio-1",
                 invoice: { invoiceNumber: "INV-1" },
                 folio: { currency: "VND" },
-                stay: { guestDisplayName: "Khách Agoda", reservationCode: "AG-1", room: { roomNumber: "101" } },
+                stay: {
+                  guestDisplayName: "Khách Agoda",
+                  reservationCode: "AG-1",
+                  room: { roomNumber: "101" },
+                },
               },
             },
           ]),
@@ -582,7 +678,12 @@ describe("Finance Workstream B Test Suite", () => {
               amount: new Prisma.Decimal(150000),
               method: "CASH",
               reference: "MB-D1",
-              entry: { description: "Minibar", documentNumber: "MB-D1", roomNumberSnapshot: "102", room: { roomNumber: "102" } },
+              entry: {
+                description: "Minibar",
+                documentNumber: "MB-D1",
+                roomNumberSnapshot: "102",
+                room: { roomNumber: "102" },
+              },
             },
           ]),
         },
@@ -594,7 +695,13 @@ describe("Finance Workstream B Test Suite", () => {
               paidAt: new Date("2026-11-22T14:00:00+07:00"),
               paymentMethod: "BANK_TRANSFER",
               paymentAccount: "Tài khoản B",
-              expense: { title: "Tiền điện đợt 1", vendorName: "EVN", documentNumber: "EVN-1", roomNumberSnapshot: null, room: null },
+              expense: {
+                title: "Tiền điện đợt 1",
+                vendorName: "EVN",
+                documentNumber: "EVN-1",
+                roomNumberSnapshot: null,
+                room: null,
+              },
             },
             {
               id: "elec-d3",
@@ -602,11 +709,21 @@ describe("Finance Workstream B Test Suite", () => {
               paidAt: new Date("2026-11-23T14:00:00+07:00"),
               paymentMethod: "BANK_TRANSFER",
               paymentAccount: "Tài khoản B",
-              expense: { title: "Tiền điện đợt 2", vendorName: "EVN", documentNumber: "EVN-2", roomNumberSnapshot: null, room: null },
+              expense: {
+                title: "Tiền điện đợt 2",
+                vendorName: "EVN",
+                documentNumber: "EVN-2",
+                roomNumberSnapshot: null,
+                room: null,
+              },
             },
           ]),
         },
-        $queryRaw: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) }]),
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValue([
+            { amount: new Prisma.Decimal(0), count: BigInt(0), invalid: BigInt(0) },
+          ]),
       };
       const prismaMock = {
         $transaction: jest.fn().mockImplementation((cb) => cb(txMock)),
@@ -620,8 +737,12 @@ describe("Finance Workstream B Test Suite", () => {
       expect(d1d3.summary.totalCashIn).toBe(2150000);
       expect(d1d3.summary.totalCashOut).toBe(600000);
       expect(d1d3.summary.netCashFlow).toBe(1550000);
-      expect(d1d3.summary.byAccount.find((a) => a.accountName === "Tài khoản A")?.cashIn).toBe(2000000);
-      expect(d1d3.summary.byAccount.find((a) => a.accountName === "Tài khoản B")?.cashOut).toBe(600000);
+      expect(d1d3.summary.byAccount.find((a) => a.accountName === "Tài khoản A")?.cashIn).toBe(
+        2000000,
+      );
+      expect(d1d3.summary.byAccount.find((a) => a.accountName === "Tài khoản B")?.cashOut).toBe(
+        600000,
+      );
       expect(d1d3.summary.byMethod.CASH?.cashIn).toBe(150000);
 
       // R4: empty allowedRoomIds returns 0 without querying DB
@@ -638,10 +759,15 @@ describe("Finance Workstream B Test Suite", () => {
         { generateEntityCode: jest.fn() } as never,
         { log: jest.fn(), warn: jest.fn() } as never,
       );
-      const scopedEmpty = await emptyScopeService.getCashMovements(actorUserId, activeRoleId, hotelId, {
-        from: "2026-11-21",
-        to: "2026-11-23",
-      });
+      const scopedEmpty = await emptyScopeService.getCashMovements(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        {
+          from: "2026-11-21",
+          to: "2026-11-23",
+        },
+      );
       expect(scopedEmpty.items).toHaveLength(0);
       expect(scopedEmpty.summary.totalCashIn).toBe(0);
     });
@@ -673,7 +799,9 @@ describe("Finance Workstream B Test Suite", () => {
         invoice: { findFirst: jest.fn().mockResolvedValue(null) },
         bookingPayment: { findMany: jest.fn().mockResolvedValue([]) },
         payment: { findMany: jest.fn().mockResolvedValue([]) },
-        folioItem: { findMany: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(500000) }]) },
+        folioItem: {
+          findMany: jest.fn().mockResolvedValue([{ amount: new Prisma.Decimal(500000) }]),
+        },
         bookingSourcePartner: { findFirst: jest.fn().mockResolvedValue(null) }, // Partner KHÔNG tồn tại trong hotel!
       };
 
@@ -707,12 +835,14 @@ describe("Finance Workstream B Test Suite", () => {
       };
 
       const txMock = {
-        $queryRaw: jest.fn().mockResolvedValue([{
-          id: "rec-other-room",
-          status: ReceivableStatus.OPEN,
-          outstandingAmount: new Prisma.Decimal(500000),
-          paidAmount: new Prisma.Decimal(0),
-        }]),
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            id: "rec-other-room",
+            status: ReceivableStatus.OPEN,
+            outstandingAmount: new Prisma.Decimal(500000),
+            paidAmount: new Prisma.Decimal(0),
+          },
+        ]),
         hotelReceivable: {
           findFirst: jest.fn().mockResolvedValue({
             id: "rec-other-room",
@@ -755,7 +885,10 @@ describe("Finance Workstream B Test Suite", () => {
       const controller = new PaymentController(billingServiceMock as never);
       const req = { user: { userId: actorUserId, roleId: activeRoleId } } as never;
 
-      const res = await controller.getCashMovements(req, hotelId, { from: "2026-11-01", to: "2026-11-30" });
+      const res = await controller.getCashMovements(req, hotelId, {
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
       expect(billingServiceMock.getCashMovements).toHaveBeenCalledWith(
         actorUserId,
         activeRoleId,

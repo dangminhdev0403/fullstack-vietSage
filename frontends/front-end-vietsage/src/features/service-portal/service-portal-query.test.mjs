@@ -59,7 +59,7 @@ async function observeQueries(options) {
   const servicePortalResource = resource(repo);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const unsubscribe = [];
-  const { useServicePortal } = load("./use-service-portal.ts", ["useServicePortal"], {
+  const { useServicePortal: runServicePortal } = load("./use-service-portal.ts", ["useServicePortal"], {
     servicePortalResource,
     useQuery: (queryOptions) => {
       const observer = new QueryObserver(client, queryOptions);
@@ -69,7 +69,7 @@ async function observeQueries(options) {
     useMutation: () => ({}),
   });
   try {
-    useServicePortal(options);
+    runServicePortal(options);
     for (let i = 0; client.isFetching() && i < 10; i++) await new Promise(setImmediate);
     assert.equal(client.isFetching(), 0);
     return calls;

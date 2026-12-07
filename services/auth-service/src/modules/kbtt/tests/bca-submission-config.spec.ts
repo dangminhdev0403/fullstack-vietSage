@@ -725,7 +725,9 @@ describe("Check-in to BCA payload parity & Auto-OFF behavior", () => {
   });
 
   it("triggerCheckInBcaPush persists READY draft locally without calling BCA when autoSubmitEnabled is false", async () => {
-    const createDeclaration = jest.fn().mockResolvedValue({ id: "decl-ready", status: "READY", version: 1 });
+    const createDeclaration = jest
+      .fn()
+      .mockResolvedValue({ id: "decl-ready", status: "READY", version: 1 });
     const providerLogin = jest.fn();
     const providerSubmit = jest.fn();
     const now = new Date();
@@ -770,7 +772,11 @@ describe("Check-in to BCA payload parity & Auto-OFF behavior", () => {
     const service = new KbttService(
       {} as any,
       repo as any,
-      { login: providerLogin, submitVietnamese: providerSubmit, submitForeign: providerSubmit } as any,
+      {
+        login: providerLogin,
+        submitVietnamese: providerSubmit,
+        submitForeign: providerSubmit,
+      } as any,
       {} as any,
       {} as any,
     );

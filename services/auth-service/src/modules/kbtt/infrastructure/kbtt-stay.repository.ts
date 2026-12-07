@@ -37,7 +37,8 @@ export class KbttStayRepository {
 
   initialDeclaration(id: string, hotelId: string) {
     return this.prisma.kbttGuestDeclaration.findFirst({
-      where: { id, hotelId }, include: { stay: true },
+      where: { id, hotelId },
+      include: { stay: true },
     });
   }
 
@@ -58,14 +59,22 @@ export class KbttStayRepository {
 
   runnable(take = 100) {
     return this.prisma.kbttStayOperation.findMany({
-      where: { status: { in: ["PENDING", "BLOCKED"] }, attemptedAt: null,
-        hotel: { kbttConnection: { autoSubmitEnabled: true, status: "CONNECTED" } } },
+      where: {
+        status: { in: ["PENDING", "BLOCKED"] },
+        attemptedAt: null,
+        hotel: { kbttConnection: { autoSubmitEnabled: true, status: "CONNECTED" } },
+      },
       orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
       take,
     });
   }
 
-  acknowledgedOperations(hotelId: string, occupantId: string, declarationId: string, identityKey: string) {
+  acknowledgedOperations(
+    hotelId: string,
+    occupantId: string,
+    declarationId: string,
+    identityKey: string,
+  ) {
     return this.prisma.kbttStayOperation.findMany({
       where: { hotelId, occupantId, declarationId, identityKey, status: "SUCCEEDED" },
       orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
@@ -112,17 +121,43 @@ export class KbttStayRepository {
     return result.count === 1;
   }
 
-  async claim(operation: { id: string; hotelId: string; stayId: string; csltId: string; kind: string; desiredDepartureAt: Date | null }, token: string, payload: Prisma.InputJsonValue, fingerprint: string) {
+  async claim(
+    operation: {
+      id: string;
+      hotelId: string;
+      stayId: string;
+      csltId: string;
+      kind: string;
+      desiredDepartureAt: Date | null;
+    },
+    token: string,
+    payload: Prisma.InputJsonValue,
+    fingerprint: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "GuestStay" WHERE "id" = ${operation.stayId} AND "hotelId" = ${operation.hotelId} FOR UPDATE`;
-      const stay = await tx.guestStay.findFirst({ where: { id: operation.stayId, hotelId: operation.hotelId } });
+      const stay = await tx.guestStay.findFirst({
+        where: { id: operation.stayId, hotelId: operation.hotelId },
+      });
       if (!stay) return false;
-      const active = ["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(stay.status) && !stay.checkedOutAt;
-      if (operation.kind === "CHECKOUT" ? !stay.checkedOutAt || active :
-          !active || !operation.desiredDepartureAt ||
-          toYmd(stay.plannedCheckOutAt, VIETNAM_TIME_ZONE) !== toYmd(operation.desiredDepartureAt, VIETNAM_TIME_ZONE)) return false;
+      const active =
+        ["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(stay.status) && !stay.checkedOutAt;
+      if (
+        operation.kind === "CHECKOUT"
+          ? !stay.checkedOutAt || active
+          : !active ||
+            !operation.desiredDepartureAt ||
+            toYmd(stay.plannedCheckOutAt, VIETNAM_TIME_ZONE) !==
+              toYmd(operation.desiredDepartureAt, VIETNAM_TIME_ZONE)
+      )
+        return false;
       const now = new Date();
-      if (operation.kind !== "CHECKOUT" && (!operation.desiredDepartureAt || toYmd(operation.desiredDepartureAt, VIETNAM_TIME_ZONE) < toYmd(now, VIETNAM_TIME_ZONE))) return false;
+      if (
+        operation.kind !== "CHECKOUT" &&
+        (!operation.desiredDepartureAt ||
+          toYmd(operation.desiredDepartureAt, VIETNAM_TIME_ZONE) < toYmd(now, VIETNAM_TIME_ZONE))
+      )
+        return false;
       const lease = await tx.kbttDeliveryLease.updateMany({
         where: { csltId: operation.csltId, ownerToken: token, expiresAt: { gt: now } },
         data: { expiresAt: new Date(now.getTime() + 5 * 60_000) },
@@ -130,20 +165,34 @@ export class KbttStayRepository {
       if (lease.count !== 1) return false;
       const result = await tx.kbttStayOperation.updateMany({
         where: { id: operation.id, status: { in: ["PENDING", "BLOCKED"] }, attemptedAt: null },
-        data: { status: "UNKNOWN", claimToken: token, attemptedAt: now,
-          payloadJson: payload, payloadFingerprint: fingerprint, providerCode: null, providerMessage: null },
+        data: {
+          status: "UNKNOWN",
+          claimToken: token,
+          attemptedAt: now,
+          payloadJson: payload,
+          payloadFingerprint: fingerprint,
+          providerCode: null,
+          providerMessage: null,
+        },
       });
       return result.count === 1;
     });
   }
 
-  async finish(id: string, token: string, result: Prisma.KbttStayOperationUpdateManyMutationInput, recovery?: Prisma.KbttStayOperationCreateManyInput) {
+  async finish(
+    id: string,
+    token: string,
+    result: Prisma.KbttStayOperationUpdateManyMutationInput,
+    recovery?: Prisma.KbttStayOperationCreateManyInput,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.kbttStayOperation.updateMany({
-        where: { id, status: "UNKNOWN", claimToken: token }, data: { ...result, claimToken: null },
+        where: { id, status: "UNKNOWN", claimToken: token },
+        data: { ...result, claimToken: null },
       });
       if (updated.count !== 1) return false;
-      if (recovery) await tx.kbttStayOperation.createMany({ data: [recovery], skipDuplicates: true });
+      if (recovery)
+        await tx.kbttStayOperation.createMany({ data: [recovery], skipDuplicates: true });
       return true;
     });
   }
@@ -228,5 +277,4 @@ export class KbttStayRepository {
       select: { id: true },
     });
   }
-
 }

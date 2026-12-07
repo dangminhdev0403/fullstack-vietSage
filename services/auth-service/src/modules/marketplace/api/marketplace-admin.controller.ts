@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
@@ -127,7 +138,9 @@ export class MarketplaceAdminController {
   @Get("service-tenants")
   serviceTenants(@Query() query: unknown) {
     const parsed = parseWithZod(serviceTenantListQuerySchema, query ?? {});
-    return parsed.page ? this.service.listServiceTenantsPage({ ...parsed, page: parsed.page }) : this.service.listServiceTenants();
+    return parsed.page
+      ? this.service.listServiceTenantsPage({ ...parsed, page: parsed.page })
+      : this.service.listServiceTenants();
   }
 
   @RequirePermission("platform.marketplace.view")

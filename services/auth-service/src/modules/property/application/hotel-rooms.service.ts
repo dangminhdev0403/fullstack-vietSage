@@ -120,8 +120,9 @@ export class HotelRoomsService {
     } | null;
   }) {
     try {
-      const room = input.room ??
-        await this.hotelRoomsRepository.findRoomInHotel(input.hotelId, input.roomId);
+      const room =
+        input.room ??
+        (await this.hotelRoomsRepository.findRoomInHotel(input.hotelId, input.roomId));
       if (!room || (input.onlyIfStatusChanged && room.status === input.previousStatus)) return;
 
       RequestRealtimeEmitter.emitRoomStatusUpdated({
@@ -364,7 +365,10 @@ export class HotelRoomsService {
       where.roomTypeId = query.roomTypeId;
     }
     if (query.qrStatus) {
-      const roomIds = await this.hotelRoomsRepository.findRoomIdsByLatestQrStatus(hotelId, query.qrStatus);
+      const roomIds = await this.hotelRoomsRepository.findRoomIdsByLatestQrStatus(
+        hotelId,
+        query.qrStatus,
+      );
       conditions.push({ id: { in: roomIds } });
     }
 
@@ -597,11 +601,9 @@ export class HotelRoomsService {
       ].some((permission) => permissions.has(permission));
     const canViewReservationContext =
       hasElevatedView ||
-      [
-        "hotel.reservations.view",
-        "hotel.reservations.manage",
-        "hotel.stays.check-in",
-      ].some((permission) => permissions.has(permission));
+      ["hotel.reservations.view", "hotel.reservations.manage", "hotel.stays.check-in"].some(
+        (permission) => permissions.has(permission),
+      );
 
     const timezone = resolveTimeZone((scope.hotel as any)?.timezone);
     const businessDate = todayYmd(timezone);
@@ -761,9 +763,9 @@ export class HotelRoomsService {
         const hasArrivalToday = Boolean(stay.roomId && arrivalRoomIds.has(stay.roomId));
         const isNonSellableRoom = Boolean(
           stay.room &&
-            (stay.room.status === RoomStatus.MAINTENANCE ||
-              stay.room.status === RoomStatus.BLOCKED ||
-              stay.room.status === RoomStatus.OUT_OF_SERVICE),
+          (stay.room.status === RoomStatus.MAINTENANCE ||
+            stay.room.status === RoomStatus.BLOCKED ||
+            stay.room.status === RoomStatus.OUT_OF_SERVICE),
         );
         const blockerCode = isNonSellableRoom
           ? "NON_SELLABLE_WITH_ACTIVE_STAY"
@@ -771,12 +773,17 @@ export class HotelRoomsService {
             ? "ROOM_OCCUPIED"
             : null;
         if (isOverdue) summary.overdueCheckouts += 1;
-        else if (stay.plannedCheckOutAt.getTime() < todayEnd.getTime()) summary.dueTodayCheckouts += 1;
+        else if (stay.plannedCheckOutAt.getTime() < todayEnd.getTime())
+          summary.dueTodayCheckouts += 1;
 
         items.push({
           id: `stay:${stay.id}`,
           category: isOverdue ? "OVERDUE_CHECKOUT" : "DUE_TODAY_CHECKOUT",
-          severity: isOverdue ? "CRITICAL" : hasArrivalToday || isNonSellableRoom ? "HIGH" : "MEDIUM",
+          severity: isOverdue
+            ? "CRITICAL"
+            : hasArrivalToday || isNonSellableRoom
+              ? "HIGH"
+              : "MEDIUM",
           priorityRank: isOverdue ? 2 : hasArrivalToday ? 3 : 4,
           roomId: stay.roomId,
           roomNumber: stay.room?.roomNumber ?? null,
@@ -866,8 +873,10 @@ export class HotelRoomsService {
 
     items.sort((a, b) => {
       if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
-      const aTime = (a.plannedCheckInAt ?? a.plannedCheckOutAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-      const bTime = (b.plannedCheckInAt ?? b.plannedCheckOutAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const aTime =
+        (a.plannedCheckInAt ?? a.plannedCheckOutAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const bTime =
+        (b.plannedCheckInAt ?? b.plannedCheckOutAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
       if (aTime !== bTime) return aTime - bTime;
       return (a.roomNumber ?? "ZZZ").localeCompare(b.roomNumber ?? "ZZZ");
     });
@@ -1227,19 +1236,37 @@ export class HotelRoomsService {
     return this.toStayData(stay);
   }
 
-  async listDepartures(actorUserId: string, activeRoleId: string, hotelId: string, query: HotelDeparturesQueryInput) {
+  async listDepartures(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    query: HotelDeparturesQueryInput,
+  ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
-    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const scope = await this.hotelAccessService.resolveRoomScope(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
     const allowedRoomIds = scope.allowedRoomId
       ? [scope.allowedRoomId]
-      : scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE" ? [] : null);
+      : (scope.allowedRoomIds ?? (scope.mode === "ROOM_EXCLUSIVE" ? [] : null));
     const { start, end } = getDayBounds(query.date);
     const { total, items } = await this.hotelRoomsRepository.findDailyMovementsByHotel(hotelId, {
-      kind: "DEPARTURE", start, end, allowedRoomIds,
-      page: query.page, limit: query.limit, q: query.q, includeOverdue: true, departureStatus: query.status,
+      kind: "DEPARTURE",
+      start,
+      end,
+      allowedRoomIds,
+      page: query.page,
+      limit: query.limit,
+      q: query.q,
+      includeOverdue: true,
+      departureStatus: query.status,
     });
     return {
-      total, page: query.page, limit: query.limit,
+      total,
+      page: query.page,
+      limit: query.limit,
       items: items.map((item) => ({
         id: item.stayId,
         roomId: item.roomId,
@@ -1247,12 +1274,21 @@ export class HotelRoomsService {
         guestDisplayName: item.guestDisplayName,
         plannedCheckOutAt: item.plannedCheckOutAt,
         checkedOutAt: item.checkedOutAt,
-        status: item.checkedOutAt ? "CHECKED_OUT" : item.plannedCheckOutAt && item.plannedCheckOutAt < start ? "OVERDUE" : "DUE_TODAY",
+        status: item.checkedOutAt
+          ? "CHECKED_OUT"
+          : item.plannedCheckOutAt && item.plannedCheckOutAt < start
+            ? "OVERDUE"
+            : "DUE_TODAY",
       })),
     };
   }
 
-  async getDepartureRoom(actorUserId: string, activeRoleId: string, hotelId: string, stayId: string) {
+  async getDepartureRoom(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    stayId: string,
+  ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
     const stay = await this.hotelRoomsRepository.findStayInHotel(hotelId, stayId);
     if (!stay) throw new NotFoundException("Không tìm thấy lượt lưu trú");
@@ -1260,8 +1296,13 @@ export class HotelRoomsService {
     const room = await this.hotelRoomsRepository.findRoomInHotel(hotelId, stay.roomId);
     if (!room) throw new NotFoundException("Không tìm thấy phòng");
     return {
-      id: room.id, roomNumber: room.roomNumber, type: room.type, floor: room.floor,
-      status: room.status, price: room.price, activeStay: this.toStayData(stay),
+      id: room.id,
+      roomNumber: room.roomNumber,
+      type: room.type,
+      floor: room.floor,
+      status: room.status,
+      price: room.price,
+      activeStay: this.toStayData(stay),
     };
   }
 
@@ -1682,7 +1723,7 @@ export class HotelRoomsService {
       id: string;
       hotelId?: string;
       roomId?: string;
-      kind: RoomBlockKind | string;
+      kind: RoomBlockKind | (string & {});
       startAt: Date;
       endAt: Date;
       reason?: string | null;

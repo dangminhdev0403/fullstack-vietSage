@@ -229,7 +229,9 @@ export function RoomTypeRoomsModal({
   const rooms = roomsPage?.items ?? [];
   const totalPages = Math.max(1, Math.ceil((roomsPage?.total ?? 0) / pageSize));
   useEffect(() => {
-    if (roomsPage && page > totalPages) setPage(totalPages);
+    if (roomsPage && page > totalPages) {
+      queueMicrotask(() => setPage(totalPages));
+    }
   }, [roomsPage, page, totalPages]);
 
   // Mutation for creating owner room

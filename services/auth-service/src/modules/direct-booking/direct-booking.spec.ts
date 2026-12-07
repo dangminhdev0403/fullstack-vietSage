@@ -323,9 +323,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
 
   it("rejects ONLINE_FULL paymentMode when DIRECT_BOOKING_STRIPE_ENABLED=false", async () => {
     const mgmt = new DirectBookingManagementService({} as any);
-    await expect(
-      mgmt.updateHotelConfig("hotel-1", { paymentMode: "ONLINE_FULL" }),
-    ).rejects.toThrow(BadRequestException);
+    await expect(mgmt.updateHotelConfig("hotel-1", { paymentMode: "ONLINE_FULL" })).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it("throws ConflictException on duplicate slug in updateHotelConfig", async () => {
@@ -341,9 +341,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       },
     };
     const mgmt = new DirectBookingManagementService(prisma);
-    await expect(
-      mgmt.updateHotelConfig("hotel-1", { slug: "taken-slug" }),
-    ).rejects.toThrow(ConflictException);
+    await expect(mgmt.updateHotelConfig("hotel-1", { slug: "taken-slug" })).rejects.toThrow(
+      ConflictException,
+    );
   });
 
   it("prevents enumeration leak on lookup with wrong contact", async () => {

@@ -1,15 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Patch,
-  Post,
-  Query,
-  Req,
-  Res,
-} from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
 import {
   ApiBody,
   ApiCreatedResponse,
@@ -72,10 +61,16 @@ export class HotelRoomsController {
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiOkResponse({ description: "Trang khách trả phòng theo phạm vi được phép" })
   @Get(":hotelId/stay-departures")
-  listDepartures(@Req() request: RequestWithUser, @Param("hotelId") hotelId: string, @Query() query: unknown) {
+  listDepartures(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelId: string,
+    @Query() query: unknown,
+  ) {
     return this.hotelRoomsService.listDepartures(
-      request.user.userId, request.user.roleId,
-      parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(hotelDeparturesQuerySchema, query),
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(hotelDeparturesQuerySchema, query),
     );
   }
 
@@ -85,9 +80,16 @@ export class HotelRoomsController {
   @ApiParam({ name: "stayId", type: String })
   @ApiOkResponse({ description: "Phòng và lượt lưu trú trong phạm vi được phép" })
   @Get(":hotelId/stay-departures/:stayId/room")
-  getDepartureRoom(@Req() request: RequestWithUser, @Param("hotelId") hotelId: string, @Param("stayId") stayId: string) {
+  getDepartureRoom(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelId: string,
+    @Param("stayId") stayId: string,
+  ) {
     return this.hotelRoomsService.getDepartureRoom(
-      request.user.userId, request.user.roleId, parseWithZod(hotelIdParamSchema, hotelId), parseWithZod(stayIdParamSchema, stayId),
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(stayIdParamSchema, stayId),
     );
   }
 

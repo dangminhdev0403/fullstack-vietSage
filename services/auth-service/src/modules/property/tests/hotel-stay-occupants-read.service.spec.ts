@@ -1,5 +1,8 @@
 import { CitizenshipKind, GuestStayStatus } from "@prisma/client";
-import { ActiveStayOccupantRow, HotelStayOccupantsReadService } from "../application/hotel-stay-occupants-read.service";
+import {
+  ActiveStayOccupantRow,
+  HotelStayOccupantsReadService,
+} from "../application/hotel-stay-occupants-read.service";
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
 import { updateStayBodySchema } from "../domain/schemas/rooms.schema";
 
@@ -52,7 +55,7 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
             hotelId: mockHotelId,
             roomId: "room-101",
             reservationCode: "RES-101",
-        groupCode: null,
+            groupCode: null,
             status: GuestStayStatus.ACTIVE,
             plannedCheckInAt: checkInTime,
             plannedCheckOutAt: checkOutTime,
@@ -83,7 +86,7 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
             hotelId: mockHotelId,
             roomId: "room-101",
             reservationCode: "RES-101",
-        groupCode: null,
+            groupCode: null,
             status: GuestStayStatus.ACTIVE,
             plannedCheckInAt: checkInTime,
             plannedCheckOutAt: checkOutTime,
@@ -438,8 +441,10 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
         domainEvent: { create: jest.fn() },
         guestStay: {
           findFirst: jest.fn().mockResolvedValue(existingStay),
-          update: jest.fn().mockResolvedValue({ id: "stay-update-1",
-            plannedCheckOutAt: new Date("2099-09-18T10:00:00.000Z") }),
+          update: jest.fn().mockResolvedValue({
+            id: "stay-update-1",
+            plannedCheckOutAt: new Date("2099-09-18T10:00:00.000Z"),
+          }),
         },
         guestStayOccupant: {
           updateMany: jest.fn(),
@@ -548,36 +553,38 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
   });
 
   describe("BCA-01: Authoritative Occupant Paging at Max Page Size (500) & Multi-Hotel Isolation", () => {
-    const buildPrismaMockWithDataset = (allOccupants: Array<{
-      id: string;
-      stayId: string;
-      hotelId: string;
-      fullName: string;
-      phone: string | null;
-      identityNumber: string | null;
-      dateOfBirth: string | null;
-      gender: string | null;
-      nationality: string | null;
-      residencePlace: string | null;
-      isPrimary: boolean;
-      citizenshipKind: CitizenshipKind | null;
-      createdAt: Date;
-      updatedAt: Date;
-      kbttGuestDeclarations?: Array<{ status: string }>;
-      stay: {
+    const buildPrismaMockWithDataset = (
+      allOccupants: Array<{
         id: string;
+        stayId: string;
         hotelId: string;
-        roomId: string;
-        reservationCode: string;
-        reservation?: { groupCode: string | null };
-        status: GuestStayStatus;
-        checkedOutAt: Date | null;
-        plannedCheckInAt: Date;
-        plannedCheckOutAt: Date;
-        checkedInAt: Date | null;
-        room: { id: string; roomNumber: string };
-      };
-    }>) => {
+        fullName: string;
+        phone: string | null;
+        identityNumber: string | null;
+        dateOfBirth: string | null;
+        gender: string | null;
+        nationality: string | null;
+        residencePlace: string | null;
+        isPrimary: boolean;
+        citizenshipKind: CitizenshipKind | null;
+        createdAt: Date;
+        updatedAt: Date;
+        kbttGuestDeclarations?: Array<{ status: string }>;
+        stay: {
+          id: string;
+          hotelId: string;
+          roomId: string;
+          reservationCode: string;
+          reservation?: { groupCode: string | null };
+          status: GuestStayStatus;
+          checkedOutAt: Date | null;
+          plannedCheckInAt: Date;
+          plannedCheckOutAt: Date;
+          checkedInAt: Date | null;
+          room: { id: string; roomNumber: string };
+        };
+      }>,
+    ) => {
       const findMany = jest.fn().mockImplementation(async (args: any) => {
         const activeStatuses: GuestStayStatus[] = args.where?.stay?.status?.in ?? [
           GuestStayStatus.ACTIVE,
@@ -588,9 +595,12 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
           if (args.where?.hotelId && row.hotelId !== args.where.hotelId) return false;
           if (args.where?.id?.gt && row.id <= args.where.id.gt) return false;
           if (args.where?.stayId?.in && !args.where.stayId.in.includes(row.stayId)) return false;
-          if (args.where?.stay?.hotelId && row.stay.hotelId !== args.where.stay.hotelId) return false;
-          if (args.where?.stay?.roomId?.in && !args.where.stay.roomId.in.includes(row.stay.roomId)) return false;
-          if (args.where?.stay?.checkedOutAt === null && row.stay.checkedOutAt !== null) return false;
+          if (args.where?.stay?.hotelId && row.stay.hotelId !== args.where.stay.hotelId)
+            return false;
+          if (args.where?.stay?.roomId?.in && !args.where.stay.roomId.in.includes(row.stay.roomId))
+            return false;
+          if (args.where?.stay?.checkedOutAt === null && row.stay.checkedOutAt !== null)
+            return false;
           if (!activeStatuses.includes(row.stay.status)) return false;
 
           if (args.where?.kbttGuestDeclarations?.none?.status?.in) {
@@ -610,16 +620,30 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
 
           if (Array.isArray(args.where?.stay?.OR)) {
             const matchesOr = args.where.stay.OR.some((branch: any) => {
-              if (branch.checkedInAt && typeof branch.checkedInAt === "object" && "not" in branch.checkedInAt) {
+              if (
+                branch.checkedInAt &&
+                typeof branch.checkedInAt === "object" &&
+                "not" in branch.checkedInAt
+              ) {
                 if (row.stay.checkedInAt === null) return false;
-                if (branch.checkedInAt.gte && row.stay.checkedInAt < branch.checkedInAt.gte) return false;
-                if (branch.checkedInAt.lt && row.stay.checkedInAt >= branch.checkedInAt.lt) return false;
+                if (branch.checkedInAt.gte && row.stay.checkedInAt < branch.checkedInAt.gte)
+                  return false;
+                if (branch.checkedInAt.lt && row.stay.checkedInAt >= branch.checkedInAt.lt)
+                  return false;
                 return true;
               }
               if (branch.checkedInAt === null && branch.plannedCheckInAt) {
                 if (row.stay.checkedInAt !== null) return false;
-                if (branch.plannedCheckInAt.gte && row.stay.plannedCheckInAt < branch.plannedCheckInAt.gte) return false;
-                if (branch.plannedCheckInAt.lt && row.stay.plannedCheckInAt >= branch.plannedCheckInAt.lt) return false;
+                if (
+                  branch.plannedCheckInAt.gte &&
+                  row.stay.plannedCheckInAt < branch.plannedCheckInAt.gte
+                )
+                  return false;
+                if (
+                  branch.plannedCheckInAt.lt &&
+                  row.stay.plannedCheckInAt >= branch.plannedCheckInAt.lt
+                )
+                  return false;
                 return true;
               }
               return false;
@@ -633,9 +657,7 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
         // Sort by id asc when paging (matching orderBy: [{ id: "asc" }])
         const sorted = [...filtered].sort((a, b) => a.id.localeCompare(b.id));
 
-        const afterCursor = args.cursor?.id
-          ? sorted.filter((r) => r.id >= args.cursor.id)
-          : sorted;
+        const afterCursor = args.cursor?.id ? sorted.filter((r) => r.id >= args.cursor.id) : sorted;
         const startIndex = args.skip ?? 0;
 
         const take = args.take ?? afterCursor.length;
@@ -817,7 +839,9 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
 
       // Clamping check: requesting take > 500 on service clamps page size to 500 while querying 501 sentinel
       findMany.mockClear();
-      const clampedPage = await readService.getActiveStayOccupantsPaged(mockHotelId, { take: 9999 });
+      const clampedPage = await readService.getActiveStayOccupantsPaged(mockHotelId, {
+        take: 9999,
+      });
       expect(clampedPage.items).toHaveLength(500);
       expect(clampedPage.nextCursor).toBe("occ-target-00500");
       expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 501 }));
@@ -1112,20 +1136,47 @@ describe("HotelStayOccupantsReadService & Repository (AGY-10/AGY-11 KBTT Foundat
   });
 });
 
- it("filters BCA occupants by hotel and requested stay IDs in the database", async () => {
+it("filters BCA occupants by hotel and requested stay IDs in the database", async () => {
   const findMany = jest.fn().mockResolvedValue([]);
   const repository = new HotelRoomsRepository({ guestStayOccupant: { findMany } } as never);
   const service = new HotelStayOccupantsReadService(repository);
-  await expect(service.getActiveStayOccupants("hotel-1", { stayIds: ["stay-1", "stay-2"] })).resolves.toEqual([]);
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ hotelId: "hotel-1", stayId: { in: ["stay-1", "stay-2"] }, stay: expect.objectContaining({ hotelId: "hotel-1" }) }) }));
+  await expect(
+    service.getActiveStayOccupants("hotel-1", { stayIds: ["stay-1", "stay-2"] }),
+  ).resolves.toEqual([]);
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        hotelId: "hotel-1",
+        stayId: { in: ["stay-1", "stay-2"] },
+        stay: expect.objectContaining({ hotelId: "hotel-1" }),
+      }),
+    }),
+  );
 });
 
- it("keeps assigned-room scope and unclosed stay predicates in SQL before reading guests", async () => {
+it("keeps assigned-room scope and unclosed stay predicates in SQL before reading guests", async () => {
   const findMany = jest.fn().mockResolvedValue([]);
-  const service = new HotelStayOccupantsReadService(new HotelRoomsRepository({ guestStayOccupant: { findMany } } as never));
+  const service = new HotelStayOccupantsReadService(
+    new HotelRoomsRepository({ guestStayOccupant: { findMany } } as never),
+  );
   await service.getActiveStayOccupants("hotel-1", { roomIds: ["room-1"] });
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ hotelId: "hotel-1", stay: expect.objectContaining({ hotelId: "hotel-1", roomId: { in: ["room-1"] }, checkedOutAt: null }) }) }));
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        hotelId: "hotel-1",
+        stay: expect.objectContaining({
+          hotelId: "hotel-1",
+          roomId: { in: ["room-1"] },
+          checkedOutAt: null,
+        }),
+      }),
+    }),
+  );
   findMany.mockClear();
   await service.getActiveStayOccupants("hotel-1", { roomIds: [] });
-  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ stay: expect.objectContaining({ roomId: { in: [] } }) }) }));
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ stay: expect.objectContaining({ roomId: { in: [] } }) }),
+    }),
+  );
 });

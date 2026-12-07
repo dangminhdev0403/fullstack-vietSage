@@ -420,7 +420,7 @@ export function RequestQueueClient({
 
   useEffect(() => {
     if (initialDetailRequestId) {
-      setActiveDetailRequestId(initialDetailRequestId);
+      queueMicrotask(() => setActiveDetailRequestId(initialDetailRequestId));
     }
   }, [initialDetailRequestId]);
 
@@ -428,16 +428,18 @@ export function RequestQueueClient({
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const reqId = params.get("requestId");
-    if (reqId && reqId !== activeDetailRequestId) {
-      setActiveDetailRequestId(reqId);
-    }
     const tabParam = params.get("tab");
-    if (tabParam) {
-      const normalized = normalizeInitialTab(tabParam);
-      if (normalized !== inboxTab) {
-        setInboxTab(normalized);
+    queueMicrotask(() => {
+      if (reqId && reqId !== activeDetailRequestId) {
+        setActiveDetailRequestId(reqId);
       }
-    }
+      if (tabParam) {
+        const normalized = normalizeInitialTab(tabParam);
+        if (normalized !== inboxTab) {
+          setInboxTab(normalized);
+        }
+      }
+    });
   }, [activeDetailRequestId, inboxTab]);
 
   useEffect(() => {
@@ -502,9 +504,11 @@ export function RequestQueueClient({
   useEffect(() => {
     if (!externalTargetId || (!externalTarget.isSuccess && !externalTarget.isError)) return;
     const order = externalTarget.data?.items[0];
-    setExternalTargetId(null);
-    if (order) openExternalOrderDetailModal(order);
-    else toast.error("Không mở được đơn dịch vụ.");
+    queueMicrotask(() => {
+      setExternalTargetId(null);
+      if (order) openExternalOrderDetailModal(order);
+      else toast.error("Không mở được đơn dịch vụ.");
+    });
   }, [externalTarget.data, externalTarget.isError, externalTarget.isSuccess, externalTargetId]);
 
   const {
@@ -602,7 +606,7 @@ export function RequestQueueClient({
   }), [requests, liveRequestChanges]);
 
   useEffect(() => {
-    setLiveRequestChanges({});
+    queueMicrotask(() => setLiveRequestChanges({}));
   }, [requests]);
 
   function openRequestRow(request: StaffRequestListItem) {

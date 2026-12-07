@@ -62,16 +62,16 @@ function loadPage({ session = null, role = "HOTEL_HOUSEKEEPING", baseRoleCode, f
     },
     "./guest-qr-entry-client": { default: GuestClient },
   };
-  const module = { exports: {} };
+  const mod = { exports: {} };
   vm.runInNewContext(compiled, {
-    module,
-    exports: module.exports,
+    module: mod,
+    exports: mod.exports,
     require: (name) => {
       assert.ok(name in modules, "Unexpected server dependency: " + name);
       return modules[name];
     },
   });
-  return { page: module.exports.default, calls, GuestClient };
+  return { page: mod.exports.default, calls, GuestClient };
 }
 
 const params = (qrCode = "room-qr") => ({ params: Promise.resolve({ qrCode }) });

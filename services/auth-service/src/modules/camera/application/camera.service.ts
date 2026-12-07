@@ -97,18 +97,13 @@ export class CameraService {
     const now = new Date();
     const workstation = await this.repository.authenticateWorkstation(token, now);
     if (!workstation) {
-      throw new UnauthorizedException(
-        "Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn",
-      );
+      throw new UnauthorizedException("Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn");
     }
 
     const hotelId = workstation.hotelId;
     await this.assertFeatureEnabled(hotelId);
 
-    const cameraCache = new Map<
-      string,
-      ReturnType<CameraRepository["findHotelCameraByCode"]>
-    >();
+    const cameraCache = new Map<string, ReturnType<CameraRepository["findHotelCameraByCode"]>>();
 
     const processedEvents = await Promise.all(
       input.events.map(async (item) => {
@@ -117,10 +112,7 @@ export class CameraService {
         let direction: CameraDirection = CameraDirection.UNKNOWN;
         if (item.direction === "IN") direction = CameraDirection.IN;
         else if (item.direction === "OUT") direction = CameraDirection.OUT;
-        else if (
-          item.direction === "APPEARANCE" ||
-          item.type?.toLowerCase() === "appearance"
-        ) {
+        else if (item.direction === "APPEARANCE" || item.type?.toLowerCase() === "appearance") {
           direction = CameraDirection.APPEARANCE;
         }
 
@@ -206,9 +198,7 @@ export class CameraService {
       from: query.from ? new Date(query.from) : undefined,
       to: query.to ? new Date(query.to) : undefined,
       roomId: query.roomId,
-      occupancyAtEvent: query.occupancyAtEvent
-        ? (query.occupancyAtEvent as CameraOccupancyStatus)
-        : undefined,
+      occupancyAtEvent: query.occupancyAtEvent ? query.occupancyAtEvent : undefined,
       limit: query.limit,
       page: query.page,
       q: query.q,
@@ -216,11 +206,7 @@ export class CameraService {
     });
   }
 
-  async createLiveSession(
-    hotelId: string,
-    cameraId: string,
-    input: CreateCameraLiveSessionInput,
-  ) {
+  async createLiveSession(hotelId: string, cameraId: string, input: CreateCameraLiveSessionInput) {
     await this.assertFeatureEnabled(hotelId);
     this.assertLiveViewingAvailable();
     const camera = await this.repository.findCameraForLive(hotelId, cameraId);
@@ -255,8 +241,11 @@ export class CameraService {
 
   private requireLiveSession(hotelId: string, cameraId: string, sessionId: string) {
     const session = this.liveSessionStore.getSession(sessionId);
-    if (!session || session.hotelId !== hotelId ||
-      (session.cameraId !== cameraId && session.cameraCode !== cameraId)) {
+    if (
+      !session ||
+      session.hotelId !== hotelId ||
+      (session.cameraId !== cameraId && session.cameraCode !== cameraId)
+    ) {
       throw new NotFoundException("Phiên xem trực tiếp không tồn tại");
     }
     return session;
@@ -281,8 +270,11 @@ export class CameraService {
     this.assertLiveViewingAvailable();
     const current = this.requireLiveSession(hotelId, cameraId, sessionId);
     const camera = await this.repository.findCameraForLive(hotelId, current.cameraId);
-    if (!camera?.isOnline || camera.streamStatus !== "RUNNING" ||
-      camera.workstationId !== current.workstationId) {
+    if (
+      !camera?.isOnline ||
+      camera.streamStatus !== "RUNNING" ||
+      camera.workstationId !== current.workstationId
+    ) {
       this.liveSessionStore.closeSession(sessionId, hotelId);
       throw new BadRequestException("Camera hoặc Trạm lễ tân đang ngoại tuyến");
     }
@@ -310,8 +302,9 @@ export class CameraService {
       throw new UnauthorizedException("Thông tin kết nối trạm camera không hợp lệ hoặc đã hết hạn");
     }
 
-    const enabledFeatures =
-      await this.hotelFeatureEntitlementsService.getEnabledFeaturesForHotel(workstation.hotelId);
+    const enabledFeatures = await this.hotelFeatureEntitlementsService.getEnabledFeaturesForHotel(
+      workstation.hotelId,
+    );
     if (!enabledFeatures.includes(FRONTDESK_CAMERA_INTEGRATION)) {
       return { liveCameraSessions: [] };
     }
@@ -325,11 +318,7 @@ export class CameraService {
     return { liveCameraSessions: liveSessions };
   }
 
-  async submitStationAnswer(
-    token: string,
-    sessionId: string,
-    input: SubmitCameraLiveAnswerInput,
-  ) {
+  async submitStationAnswer(token: string, sessionId: string, input: SubmitCameraLiveAnswerInput) {
     const now = new Date();
     const workstation = await this.repository.authenticateWorkstation(token, now);
     if (!workstation) {
@@ -538,7 +527,11 @@ export class CameraService {
 
     this.inFlightPhotoKeys.add(dedupKey);
     try {
-      const ctx = await this.repository.findPhotoDeliveryContext(hotelId, input.cameraId, input.eventId);
+      const ctx = await this.repository.findPhotoDeliveryContext(
+        hotelId,
+        input.cameraId,
+        input.eventId,
+      );
       const directionLabel =
         input.direction === "IN"
           ? "Đi vào"
@@ -556,7 +549,9 @@ export class CameraService {
               ? "Khu vực chung"
               : null;
       const locationLabel = ctx.roomNumber
-        ? (/^phòng\s+/i.test(ctx.roomNumber.trim()) ? ctx.roomNumber.trim() : `Phòng ${ctx.roomNumber.trim()}`)
+        ? /^phòng\s+/i.test(ctx.roomNumber.trim())
+          ? ctx.roomNumber.trim()
+          : `Phòng ${ctx.roomNumber.trim()}`
         : "Khu vực chung";
       const occurredAtText = new Date(input.occurredAt).toLocaleString("vi-VN", {
         timeZone: ctx.timeZone,

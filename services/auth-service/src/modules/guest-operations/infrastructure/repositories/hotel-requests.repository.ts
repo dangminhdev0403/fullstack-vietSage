@@ -23,12 +23,18 @@ function requestOrder(
   direction: Prisma.SortOrder,
 ): Prisma.GuestRequestOrderByWithRelationInput[] {
   switch (field) {
-    case "room": return [{ room: { roomNumber: direction } }];
-    case "guest": return [{ stay: { guestDisplayName: direction } }];
-    case "service": return [{ serviceItem: { name: direction } }, { title: direction }];
-    case "priority": return [{ priority: direction === "asc" ? "desc" : "asc" }];
-    case "status": return [{ status: direction }];
-    case "created": return [{ createdAt: direction }];
+    case "room":
+      return [{ room: { roomNumber: direction } }];
+    case "guest":
+      return [{ stay: { guestDisplayName: direction } }];
+    case "service":
+      return [{ serviceItem: { name: direction } }, { title: direction }];
+    case "priority":
+      return [{ priority: direction === "asc" ? "desc" : "asc" }];
+    case "status":
+      return [{ status: direction }];
+    case "created":
+      return [{ createdAt: direction }];
   }
 }
 

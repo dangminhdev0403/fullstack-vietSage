@@ -15,17 +15,17 @@ const repositoryCode = await compile("../src/features/housekeeping/repositories/
 const resourceCode = await compile("../src/features/housekeeping/resources/housekeeping-resource.ts");
 
 function runModule(code, dependencies) {
-  const module = { exports: {} };
+  const mod = { exports: {} };
   vm.runInNewContext(code, {
-    module,
-    exports: module.exports,
+    module: mod,
+    exports: mod.exports,
     URLSearchParams,
     require: (name) => {
       assert.ok(name in dependencies, "Unexpected dependency: " + name);
       return dependencies[name];
     },
   });
-  return module.exports;
+  return mod.exports;
 }
 
 function loadData(request) {

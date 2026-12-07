@@ -54,7 +54,7 @@ export type RoomListRow = Prisma.RoomGetPayload<{ include: typeof roomListInclud
     id: string;
     hotelId?: string;
     roomId?: string;
-    kind: RoomBlockKind | string;
+    kind: RoomBlockKind | (string & {});
     startAt: Date;
     endAt: Date;
     reason?: string | null;

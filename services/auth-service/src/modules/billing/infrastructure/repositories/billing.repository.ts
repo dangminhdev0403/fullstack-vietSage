@@ -196,33 +196,44 @@ export class BillingRepository {
       ...roomScope,
       status: { not: FolioStatus.VOID },
     };
-    const search = input.q ? { contains: input.q, mode: "insensitive" } as const : undefined;
+    const search = input.q ? ({ contains: input.q, mode: "insensitive" } as const) : undefined;
     const group = input.groupId
       ? { groupId: input.groupId }
       : input.groupCode
-        ? { OR: [{ groupId: null, groupCode: input.groupCode }, { group: { groupCode: input.groupCode } }] }
+        ? {
+            OR: [
+              { groupId: null, groupCode: input.groupCode },
+              { group: { groupCode: input.groupCode } },
+            ],
+          }
         : undefined;
     const where: Prisma.FolioWhereInput = {
       hotelId: input.hotelId,
       ...roomScope,
-      status: input.exactStatus ?? (input.status === FolioStatus.CLOSED
-        ? { in: [FolioStatus.CLOSED, FolioStatus.CHECKOUT_PENDING] }
-        : input.status),
+      status:
+        input.exactStatus ??
+        (input.status === FolioStatus.CLOSED
+          ? { in: [FolioStatus.CLOSED, FolioStatus.CHECKOUT_PENDING] }
+          : input.status),
       ...(input.folioId ? { id: input.folioId } : {}),
       ...(input.stayId ? { stayId: input.stayId } : {}),
       ...(input.roomId ? { AND: [{ roomId: input.roomId }] } : {}),
-      ...(input.roomNumber ? { room: { roomNumber: { equals: input.roomNumber, mode: "insensitive" } } } : {}),
+      ...(input.roomNumber
+        ? { room: { roomNumber: { equals: input.roomNumber, mode: "insensitive" } } }
+        : {}),
       ...(group ? { stay: { reservation: group } } : {}),
       ...(search
-        ? { OR: [
-            { folioNumber: search },
-            { room: { roomNumber: search } },
-            { stay: { guestDisplayName: search } },
-            { stay: { reservationCode: search } },
-            { stay: { reservation: { groupCode: search } } },
-            { stay: { reservation: { group: { groupCode: search } } } },
-            { stay: { reservation: { group: { leadGuestName: search } } } },
-          ] }
+        ? {
+            OR: [
+              { folioNumber: search },
+              { room: { roomNumber: search } },
+              { stay: { guestDisplayName: search } },
+              { stay: { reservationCode: search } },
+              { stay: { reservation: { groupCode: search } } },
+              { stay: { reservation: { group: { groupCode: search } } } },
+              { stay: { reservation: { group: { leadGuestName: search } } } },
+            ],
+          }
         : {}),
     };
 
@@ -235,20 +246,22 @@ export class BillingRepository {
         skip: input.skip,
         take: input.take,
       }),
-      input.includeSummary === false ? Promise.resolve([]) : this.prisma.folio.findMany({
-        where: scopeWhere,
-        select: {
-          status: true,
-          openedAt: true,
-          createdAt: true,
-          subtotalAmount: true,
-          totalAmount: true,
-          invoices: folioListSelect.invoices,
-          items: folioListSelect.items,
-          room: folioListSelect.room,
-          stay: folioListSelect.stay,
-        },
-      }),
+      input.includeSummary === false
+        ? Promise.resolve([])
+        : this.prisma.folio.findMany({
+            where: scopeWhere,
+            select: {
+              status: true,
+              openedAt: true,
+              createdAt: true,
+              subtotalAmount: true,
+              totalAmount: true,
+              invoices: folioListSelect.invoices,
+              items: folioListSelect.items,
+              room: folioListSelect.room,
+              stay: folioListSelect.stay,
+            },
+          }),
     ]);
 
     return { total, rows, summaryRows };

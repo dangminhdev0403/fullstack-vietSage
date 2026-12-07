@@ -234,7 +234,7 @@ describe("BillingService - Commercial Ledger, Deposit Modes, Idempotency & Recei
       expect(firstCall.receivedAt).toEqual(secondCall.receivedAt);
       expect(firstCall.idempotencyKey).toMatch(/^split:.+:0$/);
       expect(secondCall.idempotencyKey).toMatch(/^split:.+:1$/);
-      expect((result as any).payments).toHaveLength(2);
+      expect(result.payments).toHaveLength(2);
     });
 
     it("rejects orphan booking payment when neither reservationId nor groupId is provided", async () => {

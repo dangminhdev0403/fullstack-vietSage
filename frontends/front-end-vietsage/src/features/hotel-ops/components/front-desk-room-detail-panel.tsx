@@ -484,15 +484,14 @@ export function FrontDeskRoomDetailPanel({
     staleTime: 30_000,
   });
 
+  const plannedCheckInAt = reservation?.plannedCheckInAt;
+  const plannedCheckOutAt = reservation?.plannedCheckOutAt;
   const editReservationRange = useMemo(() => {
-    if (!reservation?.plannedCheckInAt || !reservation?.plannedCheckOutAt) {
+    if (!plannedCheckInAt || !plannedCheckOutAt) {
       return null;
     }
-    return parseHotelDateRange(
-      reservation.plannedCheckInAt,
-      reservation.plannedCheckOutAt,
-    );
-  }, [reservation?.plannedCheckInAt, reservation?.plannedCheckOutAt]);
+    return parseHotelDateRange(plannedCheckInAt, plannedCheckOutAt);
+  }, [plannedCheckInAt, plannedCheckOutAt]);
 
   const editPlanQueryRange = useMemo(() => {
     if (!editReservationRange) return null;
@@ -617,9 +616,11 @@ export function FrontDeskRoomDetailPanel({
   const [savedStayRateOverride, setSavedStayRateOverride] = useState<number | null>(null);
 
   useEffect(() => {
-    setIsEditingStayRate(false);
-    setStayRateInput("");
-    setSavedStayRateOverride(null);
+    queueMicrotask(() => {
+      setIsEditingStayRate(false);
+      setStayRateInput("");
+      setSavedStayRateOverride(null);
+    });
   }, [isOpen, room?.id, stay?.id]);
 
   const canEditStayRate = Boolean(

@@ -739,12 +739,14 @@ export class PlatformBillingService {
   }) {
     const limit = query.limit ?? 25;
     const offset = (query.page - 1) * limit;
-    const search = query.search
-      ? "%" + query.search.replace(/[\\%_]/g, "\\$&") + "%"
-      : null;
+    const search = query.search ? "%" + query.search.replace(/[\\%_]/g, "\\$&") + "%" : null;
     const conditions = [
-      query.status ? Prisma.sql`p.status = ${query.status}::"PlatformBillingPeriodStatus"` : Prisma.empty,
-      query.periodStart ? Prisma.sql`p."periodStart" >= ${new Date(query.periodStart)}` : Prisma.empty,
+      query.status
+        ? Prisma.sql`p.status = ${query.status}::"PlatformBillingPeriodStatus"`
+        : Prisma.empty,
+      query.periodStart
+        ? Prisma.sql`p."periodStart" >= ${new Date(query.periodStart)}`
+        : Prisma.empty,
       query.periodEnd ? Prisma.sql`p."periodEnd" <= ${new Date(query.periodEnd)}` : Prisma.empty,
       search ? Prisma.sql`(h.name ILIKE ${search} OR h.code ILIKE ${search})` : Prisma.empty,
     ].filter((condition) => condition !== Prisma.empty);
@@ -782,16 +784,17 @@ export class PlatformBillingService {
         (SELECT COUNT(*) FROM filtered) AS total
     `;
     const ids = selection?.ids ?? [];
-    const periods = ids.length === 0
-      ? []
-      : await this.prisma.platformBillingPeriod.findMany({
-          where: { id: { in: ids } },
-          include: {
-            contract: { include: { hotel: { select: { id: true, name: true, code: true } } } },
-            settlements: { select: { amount: true } },
-          },
-          orderBy: [{ periodStart: "desc" }, { id: "desc" }],
-        });
+    const periods =
+      ids.length === 0
+        ? []
+        : await this.prisma.platformBillingPeriod.findMany({
+            where: { id: { in: ids } },
+            include: {
+              contract: { include: { hotel: { select: { id: true, name: true, code: true } } } },
+              settlements: { select: { amount: true } },
+            },
+            orderBy: [{ periodStart: "desc" }, { id: "desc" }],
+          });
     const noticeMap = await this.getPeriodNoticesMap(periods.map(({ id }) => id));
     return {
       items: periods.map((period) => {
@@ -875,7 +878,12 @@ export class PlatformBillingService {
     const period = await this.prisma.platformBillingPeriod.findUnique({
       where: { id: periodId },
       include: {
-        contract: { include: { hotel: { select: { id: true, name: true, code: true } }, revisions: { orderBy: { effectiveFrom: "desc" }, take: 1 } } },
+        contract: {
+          include: {
+            hotel: { select: { id: true, name: true, code: true } },
+            revisions: { orderBy: { effectiveFrom: "desc" }, take: 1 },
+          },
+        },
         settlements: true,
         adjustments: true,
       },
@@ -925,16 +933,17 @@ export class PlatformBillingService {
 
     const kpi = kpiRows?.[0];
     const duePeriodIds = kpi?.duePeriodIds ?? [];
-    const rawDuePeriods = duePeriodIds.length === 0
-      ? []
-      : await this.prisma.platformBillingPeriod.findMany({
-          where: { id: { in: duePeriodIds } },
-          include: {
-            contract: { include: { hotel: { select: { name: true } } } },
-            settlements: true,
-          },
-          orderBy: [{ dueAt: "asc" }, { id: "asc" }],
-        });
+    const rawDuePeriods =
+      duePeriodIds.length === 0
+        ? []
+        : await this.prisma.platformBillingPeriod.findMany({
+            where: { id: { in: duePeriodIds } },
+            include: {
+              contract: { include: { hotel: { select: { name: true } } } },
+              settlements: true,
+            },
+            orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+          });
 
     const finalizedPeriods = Number(kpi?.finalizedPeriods ?? 0);
 

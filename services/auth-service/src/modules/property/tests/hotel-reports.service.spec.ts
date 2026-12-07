@@ -1,5 +1,11 @@
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
-import { FolioItemType, GuestStayStatus, PaymentMethod, Prisma, ReservationStatus } from "@prisma/client";
+import {
+  FolioItemType,
+  GuestStayStatus,
+  PaymentMethod,
+  Prisma,
+  ReservationStatus,
+} from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 import { HotelReportsService } from "../application/hotel-reports.service";
 
@@ -650,84 +656,126 @@ describe("HotelReportsService", () => {
     });
   });
 
-  it.each([false, true])("recognizes October deposit cash and November revenue only once (allocated: %s)", async (allocated) => {
-    mockPrisma.room.count.mockResolvedValue(10);
-    mockPrisma.guestStay.findMany.mockResolvedValue([]);
-    mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
-    const receivedAt = new Date("2026-10-20T01:15:00.000+07:00");
-    const chargedAt = new Date("2026-11-13T14:00:00.000+07:00");
-    mockPrisma.payment.findMany.mockResolvedValue(allocated ? [{
-      id: "pay-allocated-deposit",
-      paidAmount: 500000,
-      method: PaymentMethod.BANK_TRANSFER,
-      confirmedAt: receivedAt,
-      metadataJson: { source: "booking_deposit" },
-      createdByUserId: "user-1",
-      createdBy: null,
-    }] : []);
-    mockPrisma.folioItem.findMany.mockImplementation(({ where }) => Promise.resolve(
-      chargedAt <= where.postedAt.lte
-        ? [{
-            id: "fi-november-room",
-            itemType: FolioItemType.ROOM_CHARGE,
-            totalSnapshot: 500000,
-            postedAt: chargedAt,
-            postedByUserId: "user-1",
-          }]
-        : [],
-    ));
-    const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
-    extendedPrisma.bookingPayment = {
-      findMany: jest.fn().mockResolvedValue([{
-        id: "bp-october-deposit",
-        intent: "DEPOSIT",
-        receivedAmount: new Prisma.Decimal(500000),
-        requestedAmount: new Prisma.Decimal(500000),
-        status: allocated ? "ALLOCATED" : "COMPLETED",
-        paymentMethod: PaymentMethod.BANK_TRANSFER,
-        receivedAt,
-        createdAt: new Date("2026-10-19T10:00:00.000+07:00"),
-        allocations: allocated ? [{
-          id: "alloc-november",
-          folioId: "folio-november",
-          invoiceId: "invoice-november",
-          allocatedAmount: new Prisma.Decimal(500000),
-          allocatedAt: chargedAt,
-        }] : [],
-      }]),
-    };
+  it.each([false, true])(
+    "recognizes October deposit cash and November revenue only once (allocated: %s)",
+    async (allocated) => {
+      mockPrisma.room.count.mockResolvedValue(10);
+      mockPrisma.guestStay.findMany.mockResolvedValue([]);
+      mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
+      const receivedAt = new Date("2026-10-20T01:15:00.000+07:00");
+      const chargedAt = new Date("2026-11-13T14:00:00.000+07:00");
+      mockPrisma.payment.findMany.mockResolvedValue(
+        allocated
+          ? [
+              {
+                id: "pay-allocated-deposit",
+                paidAmount: 500000,
+                method: PaymentMethod.BANK_TRANSFER,
+                confirmedAt: receivedAt,
+                metadataJson: { source: "booking_deposit" },
+                createdByUserId: "user-1",
+                createdBy: null,
+              },
+            ]
+          : [],
+      );
+      mockPrisma.folioItem.findMany.mockImplementation(({ where }) =>
+        Promise.resolve(
+          chargedAt <= where.postedAt.lte
+            ? [
+                {
+                  id: "fi-november-room",
+                  itemType: FolioItemType.ROOM_CHARGE,
+                  totalSnapshot: 500000,
+                  postedAt: chargedAt,
+                  postedByUserId: "user-1",
+                },
+              ]
+            : [],
+        ),
+      );
+      const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
+      extendedPrisma.bookingPayment = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "bp-october-deposit",
+            intent: "DEPOSIT",
+            receivedAmount: new Prisma.Decimal(500000),
+            requestedAmount: new Prisma.Decimal(500000),
+            status: allocated ? "ALLOCATED" : "COMPLETED",
+            paymentMethod: PaymentMethod.BANK_TRANSFER,
+            receivedAt,
+            createdAt: new Date("2026-10-19T10:00:00.000+07:00"),
+            allocations: allocated
+              ? [
+                  {
+                    id: "alloc-november",
+                    folioId: "folio-november",
+                    invoiceId: "invoice-november",
+                    allocatedAmount: new Prisma.Decimal(500000),
+                    allocatedAt: chargedAt,
+                  },
+                ]
+              : [],
+          },
+        ]),
+      };
 
-    const october = await service.getReports("user-1", "role-1", "hotel-1", {
-      range: "30d", from: "2026-10-01", to: "2026-10-31",
-    });
-    const november = await service.getReports("user-1", "role-1", "hotel-1", {
-      range: "30d", from: "2026-11-01", to: "2026-11-13",
-    });
+      const october = await service.getReports("user-1", "role-1", "hotel-1", {
+        range: "30d",
+        from: "2026-10-01",
+        to: "2026-10-31",
+      });
+      const november = await service.getReports("user-1", "role-1", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-13",
+      });
 
-    expect(october.summary).toMatchObject({
-      totalRevenue: 0, roomRevenue: 0, otherRevenue: 0, collectedRevenue: 500000, netProfit: 0,
-    });
-    expect(october.bookingPaymentsSummary?.totalReceived).toBe(500000);
-    expect(october.revenueByDay.find((d) => d.date === "2026-10-20")).toMatchObject({
-      totalRevenue: 0, collectedRevenue: 500000, netProfit: 0,
-    });
-    expect(october.revenueByDay.find((d) => d.date === "2026-10-19")?.collectedRevenue).toBe(0);
-    expect(november.summary).toMatchObject({
-      totalRevenue: 500000, roomRevenue: 500000, collectedRevenue: 0, netProfit: 500000,
-    });
-    expect(november.bookingPaymentsSummary?.totalReceived).toBe(0);
-    expect(november.revenueByDay.find((d) => d.date === "2026-11-13")).toMatchObject({
-      totalRevenue: 500000, collectedRevenue: 0, netProfit: 500000,
-    });
-    expect(november.revenueByMonth.find((m) => m.month === "2026-10")).toMatchObject({
-      totalRevenue: 0, roomRevenue: 0, collectedRevenue: 500000, netProfit: 0,
-    });
-    expect(november.revenueByMonth.find((m) => m.month === "2026-11")).toMatchObject({
-      totalRevenue: 500000, roomRevenue: 500000, collectedRevenue: 0, netProfit: 500000,
-    });
-    expect(october.summary.totalRevenue + november.summary.totalRevenue).toBe(500000);
-    expect(november.revenueByMonth.reduce((sum, month) => sum + month.totalRevenue, 0)).toBe(500000);
-  });
+      expect(october.summary).toMatchObject({
+        totalRevenue: 0,
+        roomRevenue: 0,
+        otherRevenue: 0,
+        collectedRevenue: 500000,
+        netProfit: 0,
+      });
+      expect(october.bookingPaymentsSummary?.totalReceived).toBe(500000);
+      expect(october.revenueByDay.find((d) => d.date === "2026-10-20")).toMatchObject({
+        totalRevenue: 0,
+        collectedRevenue: 500000,
+        netProfit: 0,
+      });
+      expect(october.revenueByDay.find((d) => d.date === "2026-10-19")?.collectedRevenue).toBe(0);
+      expect(november.summary).toMatchObject({
+        totalRevenue: 500000,
+        roomRevenue: 500000,
+        collectedRevenue: 0,
+        netProfit: 500000,
+      });
+      expect(november.bookingPaymentsSummary?.totalReceived).toBe(0);
+      expect(november.revenueByDay.find((d) => d.date === "2026-11-13")).toMatchObject({
+        totalRevenue: 500000,
+        collectedRevenue: 0,
+        netProfit: 500000,
+      });
+      expect(november.revenueByMonth.find((m) => m.month === "2026-10")).toMatchObject({
+        totalRevenue: 0,
+        roomRevenue: 0,
+        collectedRevenue: 500000,
+        netProfit: 0,
+      });
+      expect(november.revenueByMonth.find((m) => m.month === "2026-11")).toMatchObject({
+        totalRevenue: 500000,
+        roomRevenue: 500000,
+        collectedRevenue: 0,
+        netProfit: 500000,
+      });
+      expect(october.summary.totalRevenue + november.summary.totalRevenue).toBe(500000);
+      expect(november.revenueByMonth.reduce((sum, month) => sum + month.totalRevenue, 0)).toBe(
+        500000,
+      );
+    },
+  );
 
   it.each(["2026-11-20", "2026-12-20", "2025-11-20"])(
     "includes November 13 receipts for a manual charge dated %s without moving its revenue date",
@@ -738,78 +786,127 @@ describe("HotelReportsService", () => {
       mockPrisma.guestStay.findMany.mockResolvedValue([]);
       mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
       const receivedAt = new Date("2026-11-13T00:15:00.000+07:00");
-      const findMany = jest.fn().mockResolvedValue([{
-        id: "manual-laundry",
-        date: new Date(`${chargeDate}T00:00:00.000Z`),
-        category: "LAUNDRY",
-        amount: new Prisma.Decimal(100),
-        collections: [{ amount: new Prisma.Decimal(40), receivedAt }],
-      }]);
+      const findMany = jest.fn().mockResolvedValue([
+        {
+          id: "manual-laundry",
+          date: new Date(`${chargeDate}T00:00:00.000Z`),
+          category: "LAUNDRY",
+          amount: new Prisma.Decimal(100),
+          collections: [{ amount: new Prisma.Decimal(40), receivedAt }],
+        },
+      ]);
       const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
       extendedPrisma.hotelRevenueEntry = { findMany };
 
       const result = await service.getReports("user-1", "role-1", "hotel-1", {
-        range: "30d", from: "2026-11-13", to: "2026-11-13",
+        range: "30d",
+        from: "2026-11-13",
+        to: "2026-11-13",
       });
 
-      expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({
-          hotelId: "hotel-1",
-          voidedAt: null,
-          OR: [
-            { date: { gte: new Date("2024-12-01T00:00:00.000Z"), lte: new Date("2026-11-13T00:00:00.000Z") } },
-            { collections: { some: { receivedAt: {
-              gte: new Date("2024-12-01T00:00:00.000+07:00"),
-              lte: new Date("2026-11-13T23:59:59.999+07:00"),
-            } } } },
-          ],
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            hotelId: "hotel-1",
+            voidedAt: null,
+            OR: [
+              {
+                date: {
+                  gte: new Date("2024-12-01T00:00:00.000Z"),
+                  lte: new Date("2026-11-13T00:00:00.000Z"),
+                },
+              },
+              {
+                collections: {
+                  some: {
+                    receivedAt: {
+                      gte: new Date("2024-12-01T00:00:00.000+07:00"),
+                      lte: new Date("2026-11-13T23:59:59.999+07:00"),
+                    },
+                  },
+                },
+              },
+            ],
+          }),
         }),
-      }));
+      );
       expect(result.summary).toMatchObject({
-        totalRevenue: 0, manualRevenue: 0, collectedRevenue: 40, netProfit: 0, netCashFlow: 40,
+        totalRevenue: 0,
+        manualRevenue: 0,
+        collectedRevenue: 40,
+        netProfit: 0,
+        netCashFlow: 40,
       });
       expect(result.revenueByDay[0]).toMatchObject({
-        date: "2026-11-13", totalRevenue: 0, manualRevenue: 0, collectedRevenue: 40, netProfit: 0,
+        date: "2026-11-13",
+        totalRevenue: 0,
+        manualRevenue: 0,
+        collectedRevenue: 40,
+        netProfit: 0,
       });
       expect(result.revenueByMonth.find((m) => m.month === "2026-11")).toMatchObject({
-        totalRevenue: 0, manualRevenue: 0, collectedRevenue: 40, netProfit: 0,
+        totalRevenue: 0,
+        manualRevenue: 0,
+        collectedRevenue: 40,
+        netProfit: 0,
       });
 
       if (chargeDate === "2026-11-20") {
         const charged = await service.getReports("user-1", "role-1", "hotel-1", {
-          range: "30d", from: chargeDate, to: chargeDate,
+          range: "30d",
+          from: chargeDate,
+          to: chargeDate,
         });
-        expect(charged.summary).toMatchObject({ totalRevenue: 100, manualRevenue: 100, collectedRevenue: 0 });
-        expect(charged.revenueByDay[0]).toMatchObject({ totalRevenue: 100, manualRevenue: 100, collectedRevenue: 0 });
+        expect(charged.summary).toMatchObject({
+          totalRevenue: 100,
+          manualRevenue: 100,
+          collectedRevenue: 0,
+        });
+        expect(charged.revenueByDay[0]).toMatchObject({
+          totalRevenue: 100,
+          manualRevenue: 100,
+          collectedRevenue: 0,
+        });
         expect(charged.revenueByMonth.find((m) => m.month === "2026-11")).toMatchObject({
-          totalRevenue: 100, manualRevenue: 100, collectedRevenue: 40,
+          totalRevenue: 100,
+          manualRevenue: 100,
+          collectedRevenue: 40,
         });
       }
     },
   );
 
-  describe.each(["hotelRevenueEntry", "hotelExpense", "platformBillableDay", "receivableCollection"])(
-    "%s query failures",
-    (model) => {
-      it.each(["rejected", "thrown"])("propagates a %s financial query error", async (failure) => {
-        mockPrisma.room.count.mockResolvedValue(10);
-        mockPrisma.payment.findMany.mockResolvedValue([]);
-        mockPrisma.folioItem.findMany.mockResolvedValue([]);
-        mockPrisma.guestStay.findMany.mockResolvedValue([]);
-        mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
-        const error = new Error(`${model} unavailable`);
-        const findMany = failure === "rejected"
+  describe.each([
+    "hotelRevenueEntry",
+    "hotelExpense",
+    "platformBillableDay",
+    "receivableCollection",
+  ])("%s query failures", (model) => {
+    it.each(["rejected", "thrown"])("propagates a %s financial query error", async (failure) => {
+      mockPrisma.room.count.mockResolvedValue(10);
+      mockPrisma.payment.findMany.mockResolvedValue([]);
+      mockPrisma.folioItem.findMany.mockResolvedValue([]);
+      mockPrisma.guestStay.findMany.mockResolvedValue([]);
+      mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
+      const error = new Error(`${model} unavailable`);
+      const findMany =
+        failure === "rejected"
           ? jest.fn().mockRejectedValue(error)
-          : jest.fn().mockImplementation(() => { throw error; });
-        const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
-        extendedPrisma[model] = { findMany };
+          : jest.fn().mockImplementation(() => {
+              throw error;
+            });
+      const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
+      extendedPrisma[model] = { findMany };
 
-        await expect(service.getReports("user-1", "role-1", "hotel-1", {
-          range: "30d", from: "2026-11-13", to: "2026-11-13",
-        })).rejects.toBe(error);
-      });
-    },
-  );
+      await expect(
+        service.getReports("user-1", "role-1", "hotel-1", {
+          range: "30d",
+          from: "2026-11-13",
+          to: "2026-11-13",
+        }),
+      ).rejects.toBe(error);
+    });
+  });
 
   it("tính đúng MoM, YoY (24 tháng lookback -> 12 tháng output), targetAchievement, quarterlySummary và canManageTargets", async () => {
     mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(3);
@@ -819,17 +916,53 @@ describe("HotelReportsService", () => {
 
     mockPrisma.folioItem.findMany.mockResolvedValue([
       // 2024-12 (YoY baseline cho 2025-12): 8,000,000
-      { id: "fi-2024-12", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 8000000, postedAt: new Date("2024-12-15T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2024-12",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 8000000,
+        postedAt: new Date("2024-12-15T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
       // 2025-11 (MoM baseline cho 2025-12 & YoY baseline cho 2026-11): 10,000,000
-      { id: "fi-2025-11", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 10000000, postedAt: new Date("2025-11-10T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2025-11",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 10000000,
+        postedAt: new Date("2025-11-10T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
       // 2025-12 (tháng đầu trong cửa sổ 12 tháng): 12,000,000 -> MoM +20%, YoY +50%
-      { id: "fi-2025-12", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 12000000, postedAt: new Date("2025-12-10T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2025-12",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 12000000,
+        postedAt: new Date("2025-12-10T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
       // 2026-09 (prior month 2026-08 = 0 -> momChangePercent null): 5,000,000
-      { id: "fi-2026-09", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 5000000, postedAt: new Date("2026-09-12T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2026-09",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 5000000,
+        postedAt: new Date("2026-09-12T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
       // 2026-10: 15,000,000 -> MoM vs 5M = +200%
-      { id: "fi-2026-10", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 15000000, postedAt: new Date("2026-10-15T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2026-10",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 15000000,
+        postedAt: new Date("2026-10-15T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
       // 2026-11: 12,500,000 -> MoM vs 15M = -16.7%, YoY vs 10M = +25%
-      { id: "fi-2026-11", itemType: FolioItemType.ROOM_CHARGE, totalSnapshot: 12500000, postedAt: new Date("2026-11-10T10:00:00.000+07:00"), postedByUserId: "u1" },
+      {
+        id: "fi-2026-11",
+        itemType: FolioItemType.ROOM_CHARGE,
+        totalSnapshot: 12500000,
+        postedAt: new Date("2026-11-10T10:00:00.000+07:00"),
+        postedByUserId: "u1",
+      },
     ]);
 
     const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
@@ -1165,9 +1298,11 @@ describe("HotelReportsService", () => {
     });
 
     it("tính toán doanh thu dự kiến và tỷ lệ lấp đầy trên sổ (on-books) từ các đơn đặt trước (advance reservations)", async () => {
-      jest.spyOn(Temporal.Now, "zonedDateTimeISO").mockImplementation((timeZone) =>
-        Temporal.Instant.from("2026-11-19T18:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
-      );
+      jest
+        .spyOn(Temporal.Now, "zonedDateTimeISO")
+        .mockImplementation((timeZone) =>
+          Temporal.Instant.from("2026-11-19T18:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
+        );
       mockPrisma.room.count
         .mockResolvedValueOnce(10) // totalRooms
         .mockResolvedValueOnce(2); // occupiedRoomsNow
@@ -1204,7 +1339,15 @@ describe("HotelReportsService", () => {
           createdByUserId: "staff-1",
           closedByUserId: null,
           createdBy: { id: "staff-1", fullName: "Lễ tân", email: "lt@hotel.vn" },
-          occupants: [{ id: "occ-1", fullName: "Nguyễn Văn Thực Tế", nationality: "Việt Nam", gender: "NAM", isPrimary: true }],
+          occupants: [
+            {
+              id: "occ-1",
+              fullName: "Nguyễn Văn Thực Tế",
+              nationality: "Việt Nam",
+              gender: "NAM",
+              isPrimary: true,
+            },
+          ],
           reservation: null,
         },
       ]);
@@ -1233,12 +1376,11 @@ describe("HotelReportsService", () => {
         ]),
       };
 
-      const result = await service.getReports(
-        "user-1",
-        "role-owner",
-        "hotel-1",
-        { range: "30d", from: "2026-11-01", to: "2026-11-30" },
-      );
+      const result = await service.getReports("user-1", "role-owner", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
 
       // Period has 30 days * 10 rooms = 300 available room nights
       expect(result.summary.totalAvailableRoomNights).toBe(300);
@@ -1279,9 +1421,7 @@ describe("HotelReportsService", () => {
     });
 
     it("loại bỏ hoàn toàn các đơn đặt phòng bị hủy (CANCELLED, NO_SHOW)", async () => {
-      mockPrisma.room.count
-        .mockResolvedValueOnce(10)
-        .mockResolvedValueOnce(0);
+      mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(0);
 
       mockPrisma.payment.findMany.mockResolvedValue([]);
       mockPrisma.folioItem.findMany.mockResolvedValue([]);
@@ -1320,12 +1460,11 @@ describe("HotelReportsService", () => {
         ]),
       };
 
-      const result = await service.getReports(
-        "user-1",
-        "role-owner",
-        "hotel-1",
-        { range: "30d", from: "2026-11-01", to: "2026-11-30" },
-      );
+      const result = await service.getReports("user-1", "role-owner", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
 
       expect(result.summary.projectedRoomNights).toBe(0);
       expect(result.summary.projectedRoomRevenue).toBe(0);
@@ -1333,13 +1472,13 @@ describe("HotelReportsService", () => {
       expect(result.summary.onBooksRoomRevenue).toBe(0);
       // Cancelled and no-show channels must not be in sources
       expect(result.revenueBySource.find((s) => s.sourceKey.includes("AGODA"))).toBeUndefined();
-      expect(result.revenueBySource.every((s) => s.bookingCount === 0 && s.totalRevenue === 0)).toBe(true);
+      expect(
+        result.revenueBySource.every((s) => s.bookingCount === 0 && s.totalRevenue === 0),
+      ).toBe(true);
     });
 
     it("khử trùng lặp (deduplicate) đơn đặt phòng đã chuyển thành lượt lưu trú (stay có reservationId hoặc matching code)", async () => {
-      mockPrisma.room.count
-        .mockResolvedValueOnce(10)
-        .mockResolvedValueOnce(1);
+      mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(1);
 
       mockPrisma.payment.findMany.mockResolvedValue([]);
       mockPrisma.folioItem.findMany.mockResolvedValue([
@@ -1373,7 +1512,15 @@ describe("HotelReportsService", () => {
           createdByUserId: "staff-1",
           closedByUserId: null,
           createdBy: { id: "staff-1", fullName: "Lễ tân", email: "lt@hotel.vn" },
-          occupants: [{ id: "occ-conv", fullName: "Trần Đã Nhận Phòng", nationality: "Việt Nam", gender: "NAM", isPrimary: true }],
+          occupants: [
+            {
+              id: "occ-conv",
+              fullName: "Trần Đã Nhận Phòng",
+              nationality: "Việt Nam",
+              gender: "NAM",
+              isPrimary: true,
+            },
+          ],
           reservation: {
             id: "res-converted-1",
             reservationCode: "RES-CONV-01",
@@ -1405,12 +1552,11 @@ describe("HotelReportsService", () => {
         ]),
       };
 
-      const result = await service.getReports(
-        "user-1",
-        "role-owner",
-        "hotel-1",
-        { range: "30d", from: "2026-11-01", to: "2026-11-30" },
-      );
+      const result = await service.getReports("user-1", "role-owner", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
 
       // Converted reservation must be deduplicated
       expect(result.summary.totalRoomNights).toBe(3);
@@ -1431,12 +1577,11 @@ describe("HotelReportsService", () => {
       mockPrisma.guestStay.findMany.mockResolvedValue([]);
       mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
 
-      const result = await service.getReports(
-        "user-1",
-        "role-owner",
-        "hotel-1",
-        { range: "30d", from: "2026-11-01", to: "2026-11-30" },
-      );
+      const result = await service.getReports("user-1", "role-owner", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
 
       expect(result.summary.totalRooms).toBe(0);
       expect(result.summary.totalAvailableRoomNights).toBe(0);
@@ -1451,12 +1596,12 @@ describe("HotelReportsService", () => {
     });
 
     it("báo cáo theo kênh phân phối phản ánh doanh thu thực tế và trên sổ mà không tự suy diễn hoa hồng", async () => {
-      jest.spyOn(Temporal.Now, "zonedDateTimeISO").mockImplementation((timeZone) =>
-        Temporal.Instant.from("2026-11-15T00:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
-      );
-      mockPrisma.room.count
-        .mockResolvedValueOnce(10)
-        .mockResolvedValueOnce(0);
+      jest
+        .spyOn(Temporal.Now, "zonedDateTimeISO")
+        .mockImplementation((timeZone) =>
+          Temporal.Instant.from("2026-11-15T00:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
+        );
+      mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(0);
 
       mockPrisma.payment.findMany.mockResolvedValue([]);
       mockPrisma.folioItem.findMany.mockResolvedValue([]);
@@ -1483,12 +1628,11 @@ describe("HotelReportsService", () => {
         ]),
       };
 
-      const result = await service.getReports(
-        "user-1",
-        "role-owner",
-        "hotel-1",
-        { range: "30d", from: "2026-11-01", to: "2026-11-30" },
-      );
+      const result = await service.getReports("user-1", "role-owner", "hotel-1", {
+        range: "30d",
+        from: "2026-11-01",
+        to: "2026-11-30",
+      });
 
       const expedia = result.revenueBySource.find((s) => s.sourceName.includes("Expedia"));
       expect(expedia).toBeDefined();
@@ -1500,6 +1644,11 @@ describe("HotelReportsService", () => {
     });
 
     it("R5: phân bổ giá theo serviceDate từng đêm (500k + 700k), không đưa dự kiến vào lãi/lỗ thực tế ngày hay tháng", async () => {
+      jest
+        .spyOn(Temporal.Now, "zonedDateTimeISO")
+        .mockImplementation((timeZone) =>
+          Temporal.Instant.from("2026-11-28T00:00:00Z").toZonedDateTimeISO(timeZone ?? "UTC"),
+        );
       mockPrisma.room.count.mockResolvedValueOnce(5).mockResolvedValueOnce(0);
       mockPrisma.payment.findMany.mockResolvedValue([]);
       mockPrisma.folioItem.findMany.mockResolvedValue([]);
@@ -1561,9 +1710,9 @@ describe("HotelReportsService", () => {
     it("R4 & R7: áp dụng allowedRoomIds (nhiều phòng / tập rỗng), trừ phòng khóa blockedRooms khỏi đêm phòng khả dụng và đối soát marketDimensions", async () => {
       // 1. Blocked rooms: 10 phòng trong 30 ngày = 300 đêm, khóa 4 phòng trong 1 ngày => 296 đêm khả dụng
       mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(0);
-      (mockPrisma.room as any).findMany = jest.fn().mockResolvedValue(
-        Array.from({ length: 10 }, () => ({ type: "DELUXE" })),
-      );
+      (mockPrisma.room as any).findMany = jest
+        .fn()
+        .mockResolvedValue(Array.from({ length: 10 }, () => ({ type: "DELUXE" })));
       (mockPrisma as any).channelDailyAvailability = {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -1581,7 +1730,14 @@ describe("HotelReportsService", () => {
           itemType: FolioItemType.ROOM_CHARGE,
           totalSnapshot: 2000000,
           postedAt: new Date("2026-11-10T10:00:00+07:00"),
-          folio: { room: { id: "r-101", roomNumber: "101", type: "DELUXE", roomType: { id: "rt-1", name: "Deluxe" } } },
+          folio: {
+            room: {
+              id: "r-101",
+              roomNumber: "101",
+              type: "DELUXE",
+              roomType: { id: "rt-1", name: "Deluxe" },
+            },
+          },
           stay: {
             guestNationality: "KR",
             occupants: [{ nationality: "KR" }],
@@ -1596,7 +1752,10 @@ describe("HotelReportsService", () => {
       ]);
       mockPrisma.guestStay.findMany.mockResolvedValue([]);
       mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([
-        { userId: "staff-1", user: { id: "staff-1", fullName: "Nguyễn A", email: "a@hotel.vn", userRoles: [] } },
+        {
+          userId: "staff-1",
+          user: { id: "staff-1", fullName: "Nguyễn A", email: "a@hotel.vn", userRoles: [] },
+        },
       ]);
       (mockPrisma as any).reservation = { findMany: jest.fn().mockResolvedValue([]) };
 

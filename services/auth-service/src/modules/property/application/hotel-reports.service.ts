@@ -12,8 +12,16 @@ import {
   UserRoleStatus,
 } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
-import { calculateReservationChargeTotal, type ReservationQuotedCharge } from "../../../common/pricing/reservation-charge-total";
-import { aggregateMarket, type MarketEvent, type MarketRoom, type MarketDimensions } from "./hotel-report-market";
+import {
+  calculateReservationChargeTotal,
+  type ReservationQuotedCharge,
+} from "../../../common/pricing/reservation-charge-total";
+import {
+  aggregateMarket,
+  type MarketEvent,
+  type MarketRoom,
+  type MarketDimensions,
+} from "./hotel-report-market";
 import { HotelAccessService, type HotelRoomScope } from "./hotel-access.service";
 import type {
   GetHotelReportsQuery,
@@ -24,10 +32,7 @@ import {
   type ExpenseCategory,
 } from "../domain/schemas/hotel-expense.schema";
 
-import {
-  resolveTimeZone,
-  VIETNAM_TIME_ZONE,
-} from "../../../common/time/vietnam-temporal";
+import { resolveTimeZone, VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
 
 const DEFAULT_TIME_ZONE = VIETNAM_TIME_ZONE;
 const normalizeTimeZone = resolveTimeZone;
@@ -419,7 +424,9 @@ type StayRecord = {
   closedByUserId: string | null;
   createdBy: { id: string; fullName: string | null; email: string } | null;
   room?: {
-    id?: string; roomNumber?: string; type?: string | null;
+    id?: string;
+    roomNumber?: string;
+    type?: string | null;
     price: Prisma.Decimal | number | null;
     roomType: { id?: string; name?: string; basePrice: Prisma.Decimal | number | null } | null;
   } | null;
@@ -469,12 +476,15 @@ type ReservationRecord = {
     status: string;
   } | null;
   room?: {
-    id?: string; roomNumber?: string; type?: string | null;
+    id?: string;
+    roomNumber?: string;
+    type?: string | null;
     price: Prisma.Decimal | number | null;
     roomType: { id?: string; name?: string; basePrice: Prisma.Decimal | number | null } | null;
   } | null;
   roomType?: {
-    id?: string; name?: string;
+    id?: string;
+    name?: string;
     basePrice: Prisma.Decimal | number | null;
   } | null;
   sourcePartner?: {
@@ -487,14 +497,20 @@ type ReservationRecord = {
 function scopedRoomIds(scope: HotelRoomScope): string[] | null {
   if (scope.allowedRoomId != null) {
     return scope.allowedRoomIds == null || scope.allowedRoomIds.includes(scope.allowedRoomId)
-      ? [scope.allowedRoomId] : [];
+      ? [scope.allowedRoomId]
+      : [];
   }
   return scope.allowedRoomIds ?? null;
 }
 
 type Availability = Map<string, number | null>;
 
-function availableNights(from: Temporal.PlainDate, to: Temporal.PlainDate, rooms: number, days: Availability) {
+function availableNights(
+  from: Temporal.PlainDate,
+  to: Temporal.PlainDate,
+  rooms: number,
+  days: Availability,
+) {
   let total = 0;
   for (let d = from; Temporal.PlainDate.compare(d, to) <= 0; d = d.add({ days: 1 })) {
     const key = d.toString();
@@ -506,19 +522,30 @@ function availableNights(from: Temporal.PlainDate, to: Temporal.PlainDate, rooms
 }
 
 function occupancy(sold: number, capacity: number | null) {
-  return capacity === null ? null : capacity === 0 ? 0 : roundPercent1(100 * sold / capacity);
+  return capacity === null ? null : capacity === 0 ? 0 : roundPercent1((100 * sold) / capacity);
 }
 
 const marketRoomSelect = {
-  id: true, roomNumber: true, type: true, roomType: { select: { id: true, name: true } },
+  id: true,
+  roomNumber: true,
+  type: true,
+  roomType: { select: { id: true, name: true } },
 } as const;
 
 const groupAttribution = {
-  select: { sourceCategory: true, bookingOwnerUserId: true, sourcePartner: { select: { id: true, name: true } } },
+  select: {
+    sourceCategory: true,
+    bookingOwnerUserId: true,
+    sourcePartner: { select: { id: true, name: true } },
+  },
 } as const;
 const marketReservationSelect = {
   group: groupAttribution,
-  reservationCode: true, groupCode: true, bookingChannel: true, sourceCategory: true, bookingOwnerUserId: true,
+  reservationCode: true,
+  groupCode: true,
+  bookingChannel: true,
+  sourceCategory: true,
+  bookingOwnerUserId: true,
   sourcePartner: { select: { id: true, name: true } },
 } as const;
 
@@ -530,8 +557,10 @@ const quoteLinesSelect = {
 type NightProjection = { date: string; amount: number };
 
 function projectedNights(res: ReservationRecord, timeZone: string): NightProjection[] {
-  return calculateReservationChargeTotal(res, timeZone).nightlyCharges
-    .map(({ date, amount }) => ({ date, amount: amount.toNumber() }));
+  return calculateReservationChargeTotal(res, timeZone).nightlyCharges.map(({ date, amount }) => ({
+    date,
+    amount: amount.toNumber(),
+  }));
 }
 
 @Injectable()
@@ -577,14 +606,17 @@ export class HotelReportsService {
     const allowedIds = scopedRoomIds(scope);
     const roomFilter = allowedIds === null ? {} : { roomId: { in: allowedIds } };
     const roomWhere: Prisma.RoomWhereInput = {
-      hotelId, ...(allowedIds === null ? {} : { id: { in: allowedIds } }),
+      hotelId,
+      ...(allowedIds === null ? {} : { id: { in: allowedIds } }),
     };
     const stayWhere: Prisma.GuestStayWhereInput = { hotelId, ...roomFilter };
     const paymentWhere: Prisma.PaymentWhereInput = {
-      hotelId, ...(allowedIds === null ? {} : { folio: roomFilter }),
+      hotelId,
+      ...(allowedIds === null ? {} : { folio: roomFilter }),
     };
     const reservationWhere: Prisma.ReservationWhereInput = {
-      hotelId, ...roomFilter,
+      hotelId,
+      ...roomFilter,
       status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY] },
       plannedCheckInAt: { lte: endDate },
       plannedCheckOutAt: { gte: queryWindowStartDate },
@@ -652,11 +684,13 @@ export class HotelReportsService {
           postedAt: true,
           postedByUserId: true,
           folio: { select: { room: { select: marketRoomSelect } } },
-          stay: { select: {
-            guestNationality: true,
-            occupants: { where: { isPrimary: true }, select: { nationality: true } },
-            reservation: { select: marketReservationSelect },
-          } },
+          stay: {
+            select: {
+              guestNationality: true,
+              occupants: { where: { isPrimary: true }, select: { nationality: true } },
+              reservation: { select: marketReservationSelect },
+            },
+          },
         },
       }),
       this.prisma.guestStay.findMany({
@@ -693,7 +727,8 @@ export class HotelReportsService {
           createdBy: { select: { id: true, fullName: true, email: true } },
           room: {
             select: {
-              ...marketRoomSelect, price: true,
+              ...marketRoomSelect,
+              price: true,
               roomType: { select: { id: true, name: true, basePrice: true } },
             },
           },
@@ -725,33 +760,35 @@ export class HotelReportsService {
           },
         },
       }),
-      allowedIds === null ? this.prisma.hotelStaffAssignment.findMany({
-        where: {
-          hotelId,
-          status: HotelStaffAssignmentStatus.ACTIVE,
-        },
-        select: {
-          userId: true,
-          user: {
+      allowedIds === null
+        ? this.prisma.hotelStaffAssignment.findMany({
+            where: {
+              hotelId,
+              status: HotelStaffAssignmentStatus.ACTIVE,
+            },
             select: {
-              id: true,
-              fullName: true,
-              email: true,
-              userRoles: {
-                where: { status: UserRoleStatus.ACTIVE },
+              userId: true,
+              user: {
                 select: {
-                  role: {
+                  id: true,
+                  fullName: true,
+                  email: true,
+                  userRoles: {
+                    where: { status: UserRoleStatus.ACTIVE },
                     select: {
-                      code: true,
-                      name: true,
+                      role: {
+                        select: {
+                          code: true,
+                          name: true,
+                        },
+                      },
                     },
                   },
                 },
               },
             },
-          },
-        },
-      }) : [],
+          })
+        : [],
       (this.prisma as any).hotelReceivable
         ? (this.prisma as any).hotelReceivable.findMany({
             where: {
@@ -800,9 +837,7 @@ export class HotelReportsService {
         ? (this.prisma as any).bookingPayment.findMany({
             where: {
               hotelId,
-              ...(allowedIds !== null
-                ? { reservation: roomFilter }
-                : {}),
+              ...(allowedIds !== null ? { reservation: roomFilter } : {}),
               OR: [
                 { receivedAt: { gte: queryWindowStartDate, lte: endDate } },
                 { createdAt: { gte: queryWindowStartDate, lte: endDate } },
@@ -927,8 +962,7 @@ export class HotelReportsService {
             select: { brandSettings: true },
           })
         : Promise.resolve(null),
-      allowedIds === null &&
-      typeof (this.hotelAccessService as any).loadActorContext === "function"
+      allowedIds === null && typeof (this.hotelAccessService as any).loadActorContext === "function"
         ? this.hotelAccessService.loadActorContext(actorUserId, activeRoleId)
         : Promise.resolve(null),
       optionalQuery<ReservationRecord>(
@@ -949,7 +983,7 @@ export class HotelReportsService {
                   baseNightlyRateSnapshot: true,
                   guestCount: true,
                   group: groupAttribution,
-              chargeLines: quoteLinesSelect,
+                  chargeLines: quoteLinesSelect,
                   roomTypeSnapshot: true,
                   roomId: true,
                   roomTypeId: true,
@@ -964,13 +998,16 @@ export class HotelReportsService {
                   },
                   room: {
                     select: {
-                      ...marketRoomSelect, price: true,
+                      ...marketRoomSelect,
+                      price: true,
                       roomType: { select: { id: true, name: true, basePrice: true } },
                     },
                   },
                   roomType: {
                     select: {
-                      id: true, name: true, basePrice: true,
+                      id: true,
+                      name: true,
+                      basePrice: true,
                     },
                   },
                   sourcePartner: {
@@ -1033,12 +1070,13 @@ export class HotelReportsService {
         capacityByDay.set(key, Math.max(0, base - physical + sellable));
       }
     }
-    const revenueTargets = allowedIds === null ? extractRevenueTargets(hotelBrandRecord?.brandSettings) : {};
+    const revenueTargets =
+      allowedIds === null ? extractRevenueTargets(hotelBrandRecord?.brandSettings) : {};
     const canManageTargets =
       allowedIds === null &&
       Boolean(
         actorContext?.isSuperAdmin ||
-          actorContext?.permissions?.has("hotel.billing.manage") === true,
+        actorContext?.permissions?.has("hotel.billing.manage") === true,
       );
 
     const allStays = (allStaysRaw as StayRecord[]).filter(
@@ -1110,7 +1148,6 @@ export class HotelReportsService {
       const nights = activeDatesInPeriod.length;
       if (nights > 0) {
         totalRoomNights += nights;
-
       }
     }
 
@@ -1129,7 +1166,7 @@ export class HotelReportsService {
       }
     }
 
-    const unconvertedReservations = ((allReservationsRaw as ReservationRecord[]) ?? []).filter((res) => {
+    const unconvertedReservations = (allReservationsRaw ?? []).filter((res) => {
       if (
         res.status === ReservationStatus.CANCELLED ||
         res.status === "CANCELLED" ||
@@ -1176,9 +1213,7 @@ export class HotelReportsService {
     const onBooksRoomRevenue = folioRoomRevenue + projectedRoomRevenue;
     const onBooksOccupancyRate = occupancy(onBooksRoomNights, availableRoomNights);
     const onBooksAdr =
-      onBooksRoomNights > 0
-        ? Math.round(onBooksRoomRevenue / onBooksRoomNights)
-        : 0;
+      onBooksRoomNights > 0 ? Math.round(onBooksRoomRevenue / onBooksRoomNights) : 0;
 
     // 3. Reconcile collected payments vs folio / stay charges without fabricated 85%/15% ratios
     const totalCollected = succeededPayments.reduce((sum, p) => sum + toNumber(p.paidAmount), 0);
@@ -1250,15 +1285,15 @@ export class HotelReportsService {
       })
       .reduce((sum, col) => sum + toNumber(col.collectedAmount), 0);
 
-    const collectedRevenue = totalCollected + depositCollected + receivableCollected + manualCollected;
+    const collectedRevenue =
+      totalCollected + depositCollected + receivableCollected + manualCollected;
 
     const effectiveServiceRevenue = folioServiceRevenue;
     const effectiveOtherRevenue = folioOtherRevenue;
     const effectiveRoomRevenue = folioRoomRevenue;
 
     // Cash receipts, including deposits, do not recognize additional earned revenue.
-    const pmsTotalRevenue =
-      effectiveRoomRevenue + effectiveServiceRevenue + effectiveOtherRevenue;
+    const pmsTotalRevenue = effectiveRoomRevenue + effectiveServiceRevenue + effectiveOtherRevenue;
 
     const effectiveTotalRevenue = pmsTotalRevenue + manualRevenue;
     const uncollectedRevenue = Math.max(0, effectiveTotalRevenue - collectedRevenue);
@@ -1302,8 +1337,12 @@ export class HotelReportsService {
     const currentOccupancyRate =
       totalRooms > 0 ? roundPercent1((occupiedRoomsNow / totalRooms) * 100) : 0;
     const adr = totalRoomNights > 0 ? Math.round(effectiveRoomRevenue / totalRoomNights) : 0;
-    const revpar = availableRoomNights === null ? null :
-      availableRoomNights > 0 ? Math.round(effectiveRoomRevenue / availableRoomNights) : 0;
+    const revpar =
+      availableRoomNights === null
+        ? null
+        : availableRoomNights > 0
+          ? Math.round(effectiveRoomRevenue / availableRoomNights)
+          : 0;
 
     // Total guests in period
     let totalGuests = 0;
@@ -1359,38 +1398,57 @@ export class HotelReportsService {
     // 7. Revenue by Booking Source
     const marketEvents: MarketEvent[] = [];
     for (const item of folioItems) {
-      const amount = item.itemType === FolioItemType.DISCOUNT
-        ? -Math.abs(toNumber(item.discountAmountSnapshot ?? item.totalSnapshot)) : toNumber(item.totalSnapshot);
+      const amount =
+        item.itemType === FolioItemType.DISCOUNT
+          ? -Math.abs(toNumber(item.discountAmountSnapshot ?? item.totalSnapshot))
+          : toNumber(item.totalSnapshot);
       marketEvents.push({
-        booking: item.stay?.reservation, room: item.folio?.room,
-        nationality: normalizeNationality(item.stay?.occupants?.[0]?.nationality ?? item.stay?.guestNationality),
-        actual: amount, actualRoom: item.itemType === FolioItemType.ROOM_CHARGE ? amount : 0,
+        booking: item.stay?.reservation,
+        room: item.folio?.room,
+        nationality: normalizeNationality(
+          item.stay?.occupants?.[0]?.nationality ?? item.stay?.guestNationality,
+        ),
+        actual: amount,
+        actualRoom: item.itemType === FolioItemType.ROOM_CHARGE ? amount : 0,
       });
     }
-    for (const entry of manualEntriesInPeriod) marketEvents.push({ room: entry.room, actual: toNumber(entry.amount) });
+    for (const entry of manualEntriesInPeriod)
+      marketEvents.push({ room: entry.room, actual: toNumber(entry.amount) });
     for (const stay of stays) {
       const dates = getStayActivePlainDates(
-        stay.checkedInAt ?? stay.plannedCheckInAt, stay.checkedOutAt ?? stay.plannedCheckOutAt, timeZone,
+        stay.checkedInAt ?? stay.plannedCheckInAt,
+        stay.checkedOutAt ?? stay.plannedCheckOutAt,
+        timeZone,
       );
       const occupants = stay.occupants ?? [];
       marketEvents.push({
-        booking: stay.reservation, room: stay.room,
-        nationality: normalizeNationality(occupants.find((o) => o.isPrimary)?.nationality ?? stay.guestNationality),
-        sold: dates.filter((d) => inPeriod(d.toString())).length, bookings: 1,
+        booking: stay.reservation,
+        room: stay.room,
+        nationality: normalizeNationality(
+          occupants.find((o) => o.isPrimary)?.nationality ?? stay.guestNationality,
+        ),
+        sold: dates.filter((d) => inPeriod(d.toString())).length,
+        bookings: 1,
         guests: Math.max(1, occupants.length, stay.reservation?.guestCount ?? 0),
       });
     }
     for (const res of activeUnconvertedReservations) {
       marketEvents.push({
-        booking: res, room: res.room, roomType: res.roomType?.name ?? res.roomTypeSnapshot,
+        booking: res,
+        room: res.room,
+        roomType: res.roomType?.name ?? res.roomTypeSnapshot,
         projected: res.projection.reduce((sum, night) => sum + night.amount, 0),
-        reserved: res.projection.length, bookings: 1, guests: Math.max(1, res.guestCount ?? 0),
+        reserved: res.projection.length,
+        bookings: 1,
+        guests: Math.max(1, res.guestCount ?? 0),
       });
     }
     const staffNameMap = new Map<string, string>(
       staffAssignments.map(
-        (a: { userId: string; user?: { fullName?: string | null; email?: string | null } | null }) =>
-          [a.userId, a.user?.fullName ?? a.user?.email ?? ""] as [string, string],
+        (a: {
+          userId: string;
+          user?: { fullName?: string | null; email?: string | null } | null;
+        }) => [a.userId, a.user?.fullName ?? a.user?.email ?? ""] as [string, string],
       ),
     );
     const { marketDimensions, revenueBySource, revenueByBookingOwner } = aggregateMarket(
@@ -1664,7 +1722,10 @@ export class HotelReportsService {
       paidAmount: Prisma.Decimal | number;
     }> = [],
     saasDays: Array<{ serviceDate: Date; amount: Prisma.Decimal | number }> = [],
-    receivableCollections: Array<{ collectedAmount: Prisma.Decimal | number; collectedAt: Date }> = [],
+    receivableCollections: Array<{
+      collectedAmount: Prisma.Decimal | number;
+      collectedAt: Date;
+    }> = [],
     unconvertedReservations: ReservationRecord[] = [],
     capacityByDay: Availability = new Map(),
   ) {
@@ -1735,17 +1796,25 @@ export class HotelReportsService {
     const stayOccupancyMap = new Map<string, number>();
     for (const stay of stays) {
       const activeDates = getStayActivePlainDates(
-        stay.checkedInAt ?? stay.plannedCheckInAt, stay.checkedOutAt ?? stay.plannedCheckOutAt, timeZone,
+        stay.checkedInAt ?? stay.plannedCheckInAt,
+        stay.checkedOutAt ?? stay.plannedCheckOutAt,
+        timeZone,
       );
       for (const d of activeDates) {
         const key = d.toString();
         stayOccupancyMap.set(key, (stayOccupancyMap.get(key) ?? 0) + 1);
       }
     }
-    const reservationProjectionMap = new Map<string, { projectedRooms: number; projectedRevenue: number }>();
+    const reservationProjectionMap = new Map<
+      string,
+      { projectedRooms: number; projectedRevenue: number }
+    >();
     for (const res of unconvertedReservations) {
       for (const night of res.projection ?? projectedNights(res, timeZone)) {
-        const current = reservationProjectionMap.get(night.date) ?? { projectedRooms: 0, projectedRevenue: 0 };
+        const current = reservationProjectionMap.get(night.date) ?? {
+          projectedRooms: 0,
+          projectedRevenue: 0,
+        };
         current.projectedRooms++;
         current.projectedRevenue += night.amount;
         reservationProjectionMap.set(night.date, current);
@@ -1841,7 +1910,10 @@ export class HotelReportsService {
       paidAmount: Prisma.Decimal | number;
     }> = [],
     saasDays: Array<{ serviceDate: Date; amount: Prisma.Decimal | number }> = [],
-    receivableCollections: Array<{ collectedAmount: Prisma.Decimal | number; collectedAt: Date }> = [],
+    receivableCollections: Array<{
+      collectedAmount: Prisma.Decimal | number;
+      collectedAt: Date;
+    }> = [],
     revenueTargets: Record<string, number> = {},
     capacityByDay: Availability = new Map(),
   ) {
@@ -1866,7 +1938,6 @@ export class HotelReportsService {
       const monthEndPlain = i === 0 ? endPlain : ym.toPlainDate({ day: ym.daysInMonth });
       const monthStartYmd = monthStartPlain.toString();
       const monthEndYmd = monthEndPlain.toString();
-
 
       let monthPaid = 0;
       for (const p of payments) {
@@ -1967,7 +2038,6 @@ export class HotelReportsService {
         if (activeInMonth.length > 0) {
           bookingCount++;
           roomsSold += activeInMonth.length;
-
         }
       }
 
@@ -2011,13 +2081,17 @@ export class HotelReportsService {
       const previousMonthRevenue = previousMonth ? previousMonth.totalRevenue : null;
       const momChangePercent =
         previousMonthRevenue !== null && previousMonthRevenue > 0
-          ? roundPercent1(((current.totalRevenue - previousMonthRevenue) / previousMonthRevenue) * 100)
+          ? roundPercent1(
+              ((current.totalRevenue - previousMonthRevenue) / previousMonthRevenue) * 100,
+            )
           : null;
 
       const previousYearRevenue = previousYear ? previousYear.totalRevenue : null;
       const yoyChangePercent =
         previousYearRevenue !== null && previousYearRevenue > 0
-          ? roundPercent1(((current.totalRevenue - previousYearRevenue) / previousYearRevenue) * 100)
+          ? roundPercent1(
+              ((current.totalRevenue - previousYearRevenue) / previousYearRevenue) * 100,
+            )
           : null;
 
       const rawTarget = revenueTargets[current.month];

@@ -75,7 +75,10 @@ function normalized(value: string | null): string | null {
 export function reconciliationArrivalDay(value: string | null): string | null {
   if (!value) return null;
   try {
-    return Temporal.Instant.from(value).toZonedDateTimeISO(VIETNAM_TIME_ZONE).toPlainDate().toString();
+    return Temporal.Instant.from(value)
+      .toZonedDateTimeISO(VIETNAM_TIME_ZONE)
+      .toPlainDate()
+      .toString();
   } catch {
     return null;
   }
@@ -90,10 +93,15 @@ function calendarDay(value: string | null): string | null {
   }
 }
 
-function qualifier(guest: Pick<LocalReconciliationGuest, "kind" | "documentType" | "nationality">): string | null {
+function qualifier(
+  guest: Pick<LocalReconciliationGuest, "kind" | "documentType" | "nationality">,
+): string | null {
   if (guest.kind === "VIETNAMESE") {
-    return typeof guest.documentType === "number" && Number.isSafeInteger(guest.documentType) && guest.documentType > 0
-      ? String(guest.documentType) : null;
+    return typeof guest.documentType === "number" &&
+      Number.isSafeInteger(guest.documentType) &&
+      guest.documentType > 0
+      ? String(guest.documentType)
+      : null;
   }
   return guest.kind === "FOREIGN" ? normalized(guest.nationality) : null;
 }
@@ -104,39 +112,67 @@ function providerDay(guest: ProviderReconciliationGuest): string | null {
   return day && (!guest.checkedInAt || day === instantDay) ? day : null;
 }
 
-function key(kind: ReconciliationKind | null, number: string | null, document: string | null, day: string | null): string | null {
+function key(
+  kind: ReconciliationKind | null,
+  number: string | null,
+  document: string | null,
+  day: string | null,
+): string | null {
   return kind && number && document && day ? JSON.stringify([kind, number, document, day]) : null;
 }
 
 function localKey(guest: LocalReconciliationGuest): string | null {
-  return key(guest.kind, normalized(guest.identityNumber), qualifier(guest), reconciliationArrivalDay(guest.submittedArrivalAt ?? guest.checkedInAt));
+  return key(
+    guest.kind,
+    normalized(guest.identityNumber),
+    qualifier(guest),
+    reconciliationArrivalDay(guest.submittedArrivalAt ?? guest.checkedInAt),
+  );
 }
 
 function remoteKey(guest: ProviderReconciliationGuest): string | null {
   return normalized(guest.id)
-    ? key(guest.kind, normalized(guest.identityNumber), qualifier(guest), providerDay(guest)) : null;
+    ? key(guest.kind, normalized(guest.identityNumber), qualifier(guest), providerDay(guest))
+    : null;
 }
 
-function identityKey(guest: Pick<LocalReconciliationGuest, "kind" | "identityNumber">): string | null {
+function identityKey(
+  guest: Pick<LocalReconciliationGuest, "kind" | "identityNumber">,
+): string | null {
   const number = normalized(guest.identityNumber);
   return guest.kind && number ? JSON.stringify([guest.kind, number]) : null;
 }
 
 function row(guest: LocalReconciliationGuest): ReconciliationRow {
   return {
-    id: `vietsage:${guest.id}`, source: "VIETSAGE", kind: guest.kind, occupantId: guest.id,
-    stayId: guest.stayId, roomId: guest.roomId, roomNumber: guest.roomNumber, groupCode: guest.groupCode,
-    fullName: guest.fullName, identityNumber: guest.identityNumber, documentType: guest.documentType,
-    nationality: guest.nationality, checkedInAt: guest.checkedInAt, plannedCheckOutAt: guest.plannedCheckOutAt,
-    checkedOutAt: null, status: null, reason: null, bcaRecordId: null,
-    declarationStatus: guest.declarationStatus, providerMessage: guest.providerMessage, canRetry: false, draftPayload: guest.draftPayload ?? null,
+    id: `vietsage:${guest.id}`,
+    source: "VIETSAGE",
+    kind: guest.kind,
+    occupantId: guest.id,
+    stayId: guest.stayId,
+    roomId: guest.roomId,
+    roomNumber: guest.roomNumber,
+    groupCode: guest.groupCode,
+    fullName: guest.fullName,
+    identityNumber: guest.identityNumber,
+    documentType: guest.documentType,
+    nationality: guest.nationality,
+    checkedInAt: guest.checkedInAt,
+    plannedCheckOutAt: guest.plannedCheckOutAt,
+    checkedOutAt: null,
+    status: null,
+    reason: null,
+    bcaRecordId: null,
+    declarationStatus: guest.declarationStatus,
+    providerMessage: guest.providerMessage,
+    canRetry: false,
+    draftPayload: guest.draftPayload ?? null,
   };
 }
 
 export interface ReconcileGuestsOptions {
   coveredHistoryDays?:
-    | ReadonlySet<string>
-    | Partial<Record<ReconciliationKind, ReadonlySet<string>>>;
+    ReadonlySet<string> | Partial<Record<ReconciliationKind, ReadonlySet<string>>>;
   retryableArrivalDays?: ReadonlySet<string>;
 }
 
@@ -148,7 +184,8 @@ export function reconcileGuests(
   csltId: string,
   options?: ReconcileGuestsOptions,
 ): ReconciliationRow[] {
-  const providerId = (guest: Pick<ProviderReconciliationGuest, "kind" | "id">) => JSON.stringify([guest.kind, guest.id]);
+  const providerId = (guest: Pick<ProviderReconciliationGuest, "kind" | "id">) =>
+    JSON.stringify([guest.kind, guest.id]);
   const byLinkedId = new Map<string, ProviderReconciliationGuest[]>();
   for (const guest of provider) {
     const id = providerId(guest);
@@ -157,10 +194,14 @@ export function reconcileGuests(
   const scoped = csltId.trim() ? provider.filter((guest) => guest.csltId === csltId) : [];
   const byId = new Map<string, ProviderReconciliationGuest>();
   const conflictingIds = new Set<string>();
-  const fingerprint = (value: ProviderReconciliationGuest) => JSON.stringify([
-    identityKey(value), qualifier(value), providerDay(value) ?? [value.arrivalDay, value.checkedInAt],
-    value.isActive, value.departed,
-  ]);
+  const fingerprint = (value: ProviderReconciliationGuest) =>
+    JSON.stringify([
+      identityKey(value),
+      qualifier(value),
+      providerDay(value) ?? [value.arrivalDay, value.checkedInAt],
+      value.isActive,
+      value.departed,
+    ]);
   for (const guest of scoped) {
     const id = providerId(guest);
     const previous = byId.get(id);
@@ -172,7 +213,8 @@ export function reconcileGuests(
   const remoteByIdentity = new Map<string, ProviderReconciliationGuest[]>();
   for (const guest of scoped) {
     const identity = identityKey(guest);
-    if (identity) remoteByIdentity.set(identity, [...(remoteByIdentity.get(identity) ?? []), guest]);
+    if (identity)
+      remoteByIdentity.set(identity, [...(remoteByIdentity.get(identity) ?? []), guest]);
   }
   for (const guest of remote) {
     const matchKey = remoteKey(guest);
@@ -191,9 +233,12 @@ export function reconcileGuests(
     const matchKey = localKey(guest);
     if (!matchKey) {
       item.status = "REVIEW";
-      item.reason = !guest.kind ? "Chưa xác định nhóm quốc tịch."
-        : !normalized(guest.identityNumber) ? "Thiếu số giấy tờ."
-          : !qualifier(guest) ? "Thiếu loại giấy tờ hoặc quốc tịch."
+      item.reason = !guest.kind
+        ? "Chưa xác định nhóm quốc tịch."
+        : !normalized(guest.identityNumber)
+          ? "Thiếu số giấy tờ."
+          : !qualifier(guest)
+            ? "Thiếu loại giấy tờ hoặc quốc tịch."
             : "Chưa xác định ngày nhận phòng.";
       return item;
     }
@@ -213,18 +258,31 @@ export function reconcileGuests(
       claimedUnsubmittedKeys.add(matchKey);
     }
     const linked = guest.linkedBcaId
-      ? byLinkedId.get(providerId({ kind: guest.kind!, id: guest.linkedBcaId })) ?? [] : [];
-    if (linked.some((candidate) => candidate.csltId !== csltId || remoteKey(candidate) !== matchKey)) {
+      ? (byLinkedId.get(providerId({ kind: guest.kind!, id: guest.linkedBcaId })) ?? [])
+      : [];
+    if (
+      linked.some((candidate) => candidate.csltId !== csltId || remoteKey(candidate) !== matchKey)
+    ) {
       item.status = "REVIEW";
       item.reason = "Hồ sơ BCA đã liên kết không khớp cơ sở, giấy tờ hoặc ngày đến.";
       return item;
     }
-    const uncertain = (remoteByIdentity.get(identityKey(guest)!) ?? []).some((candidate) =>
-      !remoteKey(candidate) || conflictingIds.has(providerId(candidate)) ||
-      (providerDay(candidate) === reconciliationArrivalDay(guest.submittedArrivalAt ?? guest.checkedInAt) && qualifier(candidate) !== qualifier(guest)));
-    if (uncertain || candidates.length > 1 || candidates.some((candidate) => conflictingIds.has(providerId(candidate)))) {
+    const uncertain = (remoteByIdentity.get(identityKey(guest)!) ?? []).some(
+      (candidate) =>
+        !remoteKey(candidate) ||
+        conflictingIds.has(providerId(candidate)) ||
+        (providerDay(candidate) ===
+          reconciliationArrivalDay(guest.submittedArrivalAt ?? guest.checkedInAt) &&
+          qualifier(candidate) !== qualifier(guest)),
+    );
+    if (
+      uncertain ||
+      candidates.length > 1 ||
+      candidates.some((candidate) => conflictingIds.has(providerId(candidate)))
+    ) {
       item.status = "REVIEW";
-      item.reason = uncertain ? "Thông tin giấy tờ hoặc ngày đến trên BCA chưa khớp hoặc chưa đầy đủ."
+      item.reason = uncertain
+        ? "Thông tin giấy tờ hoặc ngày đến trên BCA chưa khớp hoặc chưa đầy đủ."
         : "Có nhiều kết quả hoặc dữ liệu BCA không thống nhất.";
       return item;
     }
@@ -263,7 +321,9 @@ export function reconcileGuests(
         item.canRetry = false;
         return item;
       }
-      item.canRetry = guest.declarationStatus === null || ["DRAFT", "READY", "FAILED"].includes(guest.declarationStatus);
+      item.canRetry =
+        guest.declarationStatus === null ||
+        ["DRAFT", "READY", "FAILED"].includes(guest.declarationStatus);
     }
     return item;
   });
@@ -273,11 +333,28 @@ export function reconcileGuests(
     if (consumed.has(id) || conflictingIds.has(id)) continue;
     if (!remoteKey(guest)) continue;
     result.push({
-      id: `bca:${guest.kind}:${guest.id}`, source: "BCA_ONLY", kind: guest.kind, occupantId: null,
-      stayId: null, roomId: null, roomNumber: guest.roomNumber, groupCode: null, fullName: guest.fullName,
-      identityNumber: guest.identityNumber, documentType: guest.documentType, nationality: guest.nationality,
-      checkedInAt: guest.checkedInAt, plannedCheckOutAt: guest.plannedCheckOutAt, checkedOutAt: guest.checkedOutAt ?? null, status: "MATCHED",
-      reason: null, bcaRecordId: guest.id, declarationStatus: null, providerMessage: null, canRetry: false, draftPayload: guest.draftPayload ?? null,
+      id: `bca:${guest.kind}:${guest.id}`,
+      source: "BCA_ONLY",
+      kind: guest.kind,
+      occupantId: null,
+      stayId: null,
+      roomId: null,
+      roomNumber: guest.roomNumber,
+      groupCode: null,
+      fullName: guest.fullName,
+      identityNumber: guest.identityNumber,
+      documentType: guest.documentType,
+      nationality: guest.nationality,
+      checkedInAt: guest.checkedInAt,
+      plannedCheckOutAt: guest.plannedCheckOutAt,
+      checkedOutAt: guest.checkedOutAt ?? null,
+      status: "MATCHED",
+      reason: null,
+      bcaRecordId: guest.id,
+      declarationStatus: null,
+      providerMessage: null,
+      canRetry: false,
+      draftPayload: guest.draftPayload ?? null,
     });
   }
   return result;

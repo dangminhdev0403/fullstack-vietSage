@@ -54,7 +54,8 @@ const reservationResponseSchema = {
     reservationCode: { type: "string" },
     groupCode: { type: "string", nullable: true },
     stay: {
-      type: "object", nullable: true,
+      type: "object",
+      nullable: true,
       properties: {
         status: { type: "string" },
         checkedInAt: { type: "string", format: "date-time", nullable: true },
@@ -398,8 +399,16 @@ export class ReservationsController {
           type: "array",
           items: {
             type: "object",
-            required: ["groupCode", "leadGuestName", "totalRooms", "checkedInRooms", "arrivingRooms",
-              "unassignedRoomCount", "earliestCheckInAt", "latestCheckOutAt"],
+            required: [
+              "groupCode",
+              "leadGuestName",
+              "totalRooms",
+              "checkedInRooms",
+              "arrivingRooms",
+              "unassignedRoomCount",
+              "earliestCheckInAt",
+              "latestCheckOutAt",
+            ],
             properties: {
               groupCode: { type: "string" },
               leadGuestName: { type: "string" },
@@ -435,9 +444,19 @@ export class ReservationsController {
   @ApiParam({ name: "hotelId", type: String })
   @ApiQuery({ name: "from", required: false, type: String })
   @ApiQuery({ name: "to", required: false, type: String })
-  @ApiQuery({ name: "view", required: false, enum: ["bookings", "individual-bookings", "group-bookings"], description: "Danh sách đặt phòng mọi trạng thái. individual-bookings chỉ lấy khách lẻ (groupCode null), group-bookings chỉ lấy thành viên đoàn." })
+  @ApiQuery({
+    name: "view",
+    required: false,
+    enum: ["bookings", "individual-bookings", "group-bookings"],
+    description:
+      "Danh sách đặt phòng mọi trạng thái. individual-bookings chỉ lấy khách lẻ (groupCode null), group-bookings chỉ lấy thành viên đoàn.",
+  })
   @ApiQuery({ name: "includeOverdue", required: false, type: Boolean })
-  @ApiQuery({ name: "arrivalStatus", required: false, enum: ["assigned", "unassigned", "checked_in"] })
+  @ApiQuery({
+    name: "arrivalStatus",
+    required: false,
+    enum: ["assigned", "unassigned", "checked_in"],
+  })
   @ApiQuery({ name: "page", required: false, type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "q", required: false, type: String })

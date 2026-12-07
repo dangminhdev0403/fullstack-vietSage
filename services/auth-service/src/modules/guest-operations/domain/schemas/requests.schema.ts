@@ -7,7 +7,14 @@ export const requestIdParamSchema = z.string().trim().min(1, "requestId là bắ
 
 export const guestRequestPriorityValues = ["NORMAL", "URGENT"] as const;
 export const guestRequestPrioritySchema = z.enum(guestRequestPriorityValues);
-export const staffRequestSortFields = ["room", "guest", "service", "priority", "status", "created"] as const;
+export const staffRequestSortFields = [
+  "room",
+  "guest",
+  "service",
+  "priority",
+  "status",
+  "created",
+] as const;
 
 export const listStaffRequestsQuerySchema = z
   .object({

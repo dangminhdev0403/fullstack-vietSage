@@ -32,7 +32,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, "jwt") {
     const path = request.path;
     const scannerClient =
       (request.method === "GET" && /^\/auth\/scanner\/account\/context\/?$/.test(path)) ||
-      (request.method === "POST" && /^\/auth\/scanner\/account\/workstation\/bind\/?$/.test(path)) ||
+      (request.method === "POST" &&
+        /^\/auth\/scanner\/account\/workstation\/bind\/?$/.test(path)) ||
       (request.method === "DELETE" && /^\/auth\/scanner\/account\/?$/.test(path)) ||
       (request.method === "POST" && /^\/auth\/scanner\/account\/web-ticket\/?$/.test(path));
     return this.authService.validateJwtPayload(payload, scannerClient);

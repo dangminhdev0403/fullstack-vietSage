@@ -423,8 +423,9 @@ describe("TelegramNotificationService request acknowledgement", () => {
       expect(callMultipartSpy).toHaveBeenCalledWith("sendPhoto", expect.any(FormData));
       const form = callMultipartSpy.mock.calls[0][1] as FormData;
       expect(form.get("chat_id")).toBe("-100888777666");
-      expect(String(form.get("caption"))).toContain("Hotel &lt;Alpha&gt;");
-      expect(String(form.get("caption"))).toContain("Phòng 101");
+      const caption = form.get("caption");
+      expect(typeof caption === "string" ? caption : "").toContain("Hotel &lt;Alpha&gt;");
+      expect(typeof caption === "string" ? caption : "").toContain("Phòng 101");
     });
 
     it("returns delivered=false with ROUTE_NOT_CONFIGURED when no CAMERA_EVENT route is active", async () => {

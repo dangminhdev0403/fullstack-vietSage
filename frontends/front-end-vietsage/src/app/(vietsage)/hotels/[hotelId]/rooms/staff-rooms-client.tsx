@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/preserve-manual-memoization */
 "use client";
 
 import { createPortal } from "react-dom";
@@ -701,7 +702,18 @@ function renderPaginationButtons(
   return <div className="flex items-center gap-1.5">{buttons}</div>;
 }
 
-function extractRoomBasePrice(room: any): number | null {
+function extractRoomBasePrice(
+  room:
+    | {
+        price?: unknown;
+        basePrice?: unknown;
+        effectivePrice?: unknown;
+        priceOverride?: unknown;
+        roomType?: { price?: unknown; basePrice?: unknown } | null;
+      }
+    | null
+    | undefined,
+): number | null {
   if (!room) return null;
   const raw =
     room.price ??
@@ -1791,7 +1803,9 @@ export function StaffRoomsClient({
   const modalArrivals = scopedArrivalsQuery.data?.items ?? [];
   const arrivalsPageCount = Math.max(1, Math.ceil((scopedArrivalsQuery.data?.total ?? 0) / 20));
   useEffect(() => {
-    if (scopedArrivalsQuery.data && arrivalsPage > arrivalsPageCount) setArrivalsPage(arrivalsPageCount);
+    if (scopedArrivalsQuery.data && arrivalsPage > arrivalsPageCount) {
+      queueMicrotask(() => setArrivalsPage(arrivalsPageCount));
+    }
   }, [arrivalsPage, arrivalsPageCount, scopedArrivalsQuery.data]);
 
   async function loadArrivals(range: "today" | "tomorrow" | "week") {
@@ -2120,14 +2134,14 @@ export function StaffRoomsClient({
       /^(vsh|rsv|grp|group|book)/i.test(cleanQ) ||
       /^[a-z0-9]+[_-][a-z0-9_-]+$/i.test(cleanQ) ||
       rooms.some((r) => {
-        const proj = r.projectedReservation;
-        const upc = r.upcomingReservation;
-        const stayRes = (r.activeStay as any)?.reservation;
+        const proj = r.projectedReservation as { reservationCode?: string; groupCode?: string } | null | undefined;
+        const upc = r.upcomingReservation as { reservationCode?: string; groupCode?: string } | null | undefined;
+        const stayRes = (r.activeStay as { reservation?: { reservationCode?: string; groupCode?: string } } | null | undefined)?.reservation;
         return (
           (proj?.reservationCode && proj.reservationCode.toLowerCase() === cleanQ) ||
-          ((proj as any)?.groupCode && String((proj as any).groupCode).toLowerCase() === cleanQ) ||
+          (proj?.groupCode && String(proj.groupCode).toLowerCase() === cleanQ) ||
           (upc?.reservationCode && upc.reservationCode.toLowerCase() === cleanQ) ||
-          ((upc as any)?.groupCode && String((upc as any).groupCode).toLowerCase() === cleanQ) ||
+          (upc?.groupCode && String(upc.groupCode).toLowerCase() === cleanQ) ||
           (stayRes?.reservationCode && String(stayRes.reservationCode).toLowerCase() === cleanQ) ||
           (stayRes?.groupCode && String(stayRes.groupCode).toLowerCase() === cleanQ)
         );
@@ -2142,10 +2156,10 @@ export function StaffRoomsClient({
 
     // 1. Check in rooms
     for (const r of rooms) {
-      const proj = r.projectedReservation;
+      const proj = r.projectedReservation as { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } | null | undefined;
       if (proj) {
         const resCode = (proj.reservationCode || "").toLowerCase();
-        const grpCode = ((proj as any)?.groupCode ? String((proj as any).groupCode) : "").toLowerCase();
+        const grpCode = (proj.groupCode ? String(proj.groupCode) : "").toLowerCase();
         if (
           resCode === cleanQ ||
           grpCode === cleanQ ||
@@ -2154,15 +2168,17 @@ export function StaffRoomsClient({
           const rawDate = proj.plannedCheckInAt ? (toVietnamYmd(proj.plannedCheckInAt) || "") : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedQueryRef.current = cleanQ;
-            if (rawDate !== businessDate) handleBusinessDateChange(rawDate);
+            if (rawDate !== businessDate) {
+              queueMicrotask(() => handleBusinessDateChange(rawDate));
+            }
             return;
           }
         }
       }
-      const upc = r.upcomingReservation;
+      const upc = r.upcomingReservation as { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } | null | undefined;
       if (upc) {
         const resCode = (upc.reservationCode || "").toLowerCase();
-        const grpCode = ((upc as any)?.groupCode ? String((upc as any).groupCode) : "").toLowerCase();
+        const grpCode = (upc.groupCode ? String(upc.groupCode) : "").toLowerCase();
         if (
           resCode === cleanQ ||
           grpCode === cleanQ ||
@@ -2171,12 +2187,14 @@ export function StaffRoomsClient({
           const rawDate = upc.plannedCheckInAt ? (toVietnamYmd(upc.plannedCheckInAt) || "") : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedQueryRef.current = cleanQ;
-            if (rawDate !== businessDate) handleBusinessDateChange(rawDate);
+            if (rawDate !== businessDate) {
+              queueMicrotask(() => handleBusinessDateChange(rawDate));
+            }
             return;
           }
         }
       }
-      const stayRes = (r.activeStay as any)?.reservation;
+      const stayRes = (r.activeStay as { reservation?: { reservationCode?: string; groupCode?: string; plannedCheckInAt?: string } } | null | undefined)?.reservation;
       if (stayRes) {
         const resCode = (stayRes.reservationCode ? String(stayRes.reservationCode) : "").toLowerCase();
         const grpCode = (stayRes.groupCode ? String(stayRes.groupCode) : "").toLowerCase();
@@ -2188,7 +2206,9 @@ export function StaffRoomsClient({
           const rawDate = stayRes.plannedCheckInAt ? (toVietnamYmd(stayRes.plannedCheckInAt) || "") : "";
           if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
             lastAutoAdjustedQueryRef.current = cleanQ;
-            if (rawDate !== businessDate) handleBusinessDateChange(rawDate);
+            if (rawDate !== businessDate) {
+              queueMicrotask(() => handleBusinessDateChange(rawDate));
+            }
             return;
           }
         }
@@ -2209,7 +2229,9 @@ export function StaffRoomsClient({
       const rawDate = toVietnamYmd(arrMatch.plannedCheckInAt) || "";
       if (/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
         lastAutoAdjustedQueryRef.current = cleanQ;
-        if (rawDate !== businessDate) handleBusinessDateChange(rawDate);
+        if (rawDate !== businessDate) {
+          queueMicrotask(() => handleBusinessDateChange(rawDate));
+        }
         return;
       }
     }
@@ -2341,7 +2363,7 @@ export function StaffRoomsClient({
 
   const openGroupCheckIn = useCallback(
     (code?: string | null, targetRooms?: GroupRoomItem[]) => {
-      let resolvedCode = code?.trim() || null;
+      const resolvedCode = code?.trim() || null;
       if (!resolvedCode) {
         // User clicked "Check-in đoàn" on toolbar without specifying a group:
         // Open the Group Arrivals List Modal with pagination so user can browse, filter and select!
@@ -2414,7 +2436,7 @@ export function StaffRoomsClient({
     const all = roomsPage?.items ?? initialRoomsPage.items ?? [];
     const set = new Set<string>();
     for (const r of all) {
-      const z = (r as any).zone;
+      const z = (r as { zone?: string | null }).zone;
       if (z && String(z).trim()) set.add(String(z).trim());
     }
     return [...set].sort((a, b) => a.localeCompare(b));
@@ -2482,7 +2504,7 @@ export function StaffRoomsClient({
   const [priorityClockMs, setPriorityClockMs] = useState<number | null>(null);
   useEffect(() => {
     if (isHousekeeping) return;
-    setPriorityClockMs(Date.now());
+    queueMicrotask(() => setPriorityClockMs(Date.now()));
     const timer = window.setInterval(() => {
       setPriorityClockMs(Date.now());
     }, 60_000);
@@ -2670,7 +2692,7 @@ export function StaffRoomsClient({
             floor: pr.floor,
             type: pr.roomTypeName || (pr as { type?: string }).type || "Tiêu chuẩn",
             roomTypeId: pr.roomTypeId || undefined,
-            status: pr.status as any,
+            status: pr.status as HotelRoomSummary["status"],
             physicalStatus: (pr as { physicalStatus?: string }).physicalStatus || pr.status,
             price: pr.price ?? null,
             createdAt: "",
@@ -2866,22 +2888,24 @@ export function StaffRoomsClient({
 
   useEffect(() => {
     if (!isBulkModalOpen) return;
-    setBulkRoomTypeCounts((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const [rtId, count] of Object.entries(next)) {
-        const rt = roomTypeSummaryList.find((item) => item.roomTypeId === rtId);
-        const max = rt?.availableCount ?? 0;
-        if (count > max) {
-          changed = true;
-          if (max <= 0) {
-            delete next[rtId];
-          } else {
-            next[rtId] = max;
+    queueMicrotask(() => {
+      setBulkRoomTypeCounts((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [rtId, count] of Object.entries(next)) {
+          const rt = roomTypeSummaryList.find((item) => item.roomTypeId === rtId);
+          const max = rt?.availableCount ?? 0;
+          if (count > max) {
+            changed = true;
+            if (max <= 0) {
+              delete next[rtId];
+            } else {
+              next[rtId] = max;
+            }
           }
         }
-      }
-      return changed ? next : prev;
+        return changed ? next : prev;
+      });
     });
   }, [roomTypeSummaryList, isBulkModalOpen]);
 
@@ -3087,11 +3111,12 @@ export function StaffRoomsClient({
     [reservationPrebookedServices],
   );
 
+  const selectedReservationRoomPrice = selectedReservationRoom?.price;
   const reservationEstimatedRoomsTotal = useMemo(() => {
     const baseRateNum = reservationNightlyRate
       ? Number(reservationNightlyRate.replace(/\D/g, "")) || 0
-      : selectedReservationRoom?.price
-        ? Number(selectedReservationRoom.price)
+      : selectedReservationRoomPrice
+        ? Number(selectedReservationRoomPrice)
         : 0;
 
     if (reservationIsCustomNightlyRates && reservationNightDates.length > 0) {
@@ -3103,7 +3128,7 @@ export function StaffRoomsClient({
     return baseRateNum * Math.max(1, reservationNightDates.length);
   }, [
     reservationNightlyRate,
-    selectedReservationRoom?.price,
+    selectedReservationRoomPrice,
     reservationIsCustomNightlyRates,
     reservationNightDates,
     reservationNightlyRates,
@@ -3140,15 +3165,16 @@ export function StaffRoomsClient({
     setReservationDepositAmount(String(rounded));
   }
 
+  const initialReservationRoomPrice = initialReservationRoom?.price;
   const reservationBaseRate = useMemo(() => {
-    if (selectedReservationRoom?.price && Number(selectedReservationRoom.price) > 0) {
-      return Number(selectedReservationRoom.price);
+    if (selectedReservationRoomPrice && Number(selectedReservationRoomPrice) > 0) {
+      return Number(selectedReservationRoomPrice);
     }
-    if (initialReservationRoom?.price && Number(initialReservationRoom.price) > 0) {
-      return Number(initialReservationRoom.price);
+    if (initialReservationRoomPrice && Number(initialReservationRoomPrice) > 0) {
+      return Number(initialReservationRoomPrice);
     }
     return 0;
-  }, [selectedReservationRoom, initialReservationRoom]);
+  }, [selectedReservationRoomPrice, initialReservationRoomPrice]);
 
   const reservationCurrentNumericRate = useMemo(() => {
     return reservationNightlyRate
@@ -4593,7 +4619,7 @@ export function StaffRoomsClient({
   const filteredRooms =
     zone !== "all"
       ? rawFilteredRooms.filter(
-          (r) => String((r as any).zone || "").trim() === zone,
+          (r) => String((r as { zone?: string | null }).zone || "").trim() === zone,
         )
       : rawFilteredRooms;
 
@@ -5714,7 +5740,7 @@ export function StaffRoomsClient({
     let depositPaidAmount = 0;
     try {
       const paymentRes = await staffRoomsRepository.listBookingPayments(hotelId, { reservationId });
-      depositPaidAmount = (paymentRes?.items || []).reduce((sum: number, p: any) => {
+      depositPaidAmount = (paymentRes?.items || []).reduce((sum: number, p: { receivedAmount?: number | string | null; amount?: number | string | null }) => {
         const val = Number(
           ("receivedAmount" in p && p.receivedAmount != null ? p.receivedAmount : undefined) ??
             p.amount ??

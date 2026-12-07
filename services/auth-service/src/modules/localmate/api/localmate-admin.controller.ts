@@ -168,10 +168,16 @@ export class LocalMateAdminController {
   @ApiQuery({ name: "search", required: false, type: String })
   @ApiQuery({ name: "provinceCodes", required: false, type: String })
   @ApiQuery({ name: "duration", required: false, type: String })
-  @ApiQuery({ name: "scope", required: false, enum: ["LOCAL", "REGIONAL_DAYTRIP", "INTERPROVINCIAL"] })
+  @ApiQuery({
+    name: "scope",
+    required: false,
+    enum: ["LOCAL", "REGIONAL_DAYTRIP", "INTERPROVINCIAL"],
+  })
   @Get("knowledge/tour-directory")
   listAdminTours(@Query() query?: unknown) {
-    return this.service.listAdminTours(parseWithZod(listAdminLocalMateToursQuerySchema, query ?? {}));
+    return this.service.listAdminTours(
+      parseWithZod(listAdminLocalMateToursQuerySchema, query ?? {}),
+    );
   }
 
   @RequirePermission("platform.localmate.view")

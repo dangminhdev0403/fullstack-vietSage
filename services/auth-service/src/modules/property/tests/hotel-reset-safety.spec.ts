@@ -113,9 +113,11 @@ describe("hotel operational reset safety", () => {
       expect(where).toEqual({ hotelId: "hotel-1", id: { in: ["room-dirty"] } });
       return [{ id: "room-dirty", roomNumber: "101", status: RoomStatus.AVAILABLE, updatedAt }];
     });
-    const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated").mockImplementation(() => {
-      expect(h.committed).toHaveBeenCalledTimes(1);
-    });
+    const emit = jest
+      .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+      .mockImplementation(() => {
+        expect(h.committed).toHaveBeenCalledTimes(1);
+      });
 
     await expect(h.repository.resetHotelOperationalData("hotel-1")).resolves.toEqual({
       operationalResetCount: 2,
@@ -127,8 +129,12 @@ describe("hotel operational reset safety", () => {
     });
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit).toHaveBeenCalledWith({
-      hotelId: "hotel-1", roomId: "room-dirty", roomNumber: "101",
-      status: RoomStatus.AVAILABLE, previousStatus: RoomStatus.PROCESSING, updatedAt,
+      hotelId: "hotel-1",
+      roomId: "room-dirty",
+      roomNumber: "101",
+      status: RoomStatus.AVAILABLE,
+      previousStatus: RoomStatus.PROCESSING,
+      updatedAt,
     });
   });
 
@@ -138,7 +144,8 @@ describe("hotel operational reset safety", () => {
     h.readRooms.mockRejectedValue(new Error("read unavailable"));
     const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated");
     await expect(h.repository.resetHotelOperationalData("hotel-1")).resolves.toEqual({
-      operationalResetCount: 2, remainingResets: 999,
+      operationalResetCount: 2,
+      remainingResets: 999,
     });
     expect(h.committed).toHaveBeenCalledTimes(1);
     expect(emit).not.toHaveBeenCalled();
@@ -155,16 +162,24 @@ describe("hotel operational reset safety", () => {
       { id: "room-1", roomNumber: "101", status: RoomStatus.AVAILABLE, updatedAt },
       { id: "room-2", roomNumber: "102", status: RoomStatus.MAINTENANCE, updatedAt },
     ]);
-    const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
-      .mockImplementationOnce(() => { throw new Error("emit unavailable"); })
+    const emit = jest
+      .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+      .mockImplementationOnce(() => {
+        throw new Error("emit unavailable");
+      })
       .mockImplementation(() => undefined);
     await expect(h.repository.resetHotelOperationalData("hotel-1")).resolves.toEqual({
-      operationalResetCount: 2, remainingResets: 999,
+      operationalResetCount: 2,
+      remainingResets: 999,
     });
     expect(emit).toHaveBeenCalledTimes(2);
     expect(emit).toHaveBeenLastCalledWith({
-      hotelId: "hotel-1", roomId: "room-2", roomNumber: "102",
-      status: RoomStatus.MAINTENANCE, previousStatus: undefined, updatedAt,
+      hotelId: "hotel-1",
+      roomId: "room-2",
+      roomNumber: "102",
+      status: RoomStatus.MAINTENANCE,
+      previousStatus: undefined,
+      updatedAt,
     });
   });
 

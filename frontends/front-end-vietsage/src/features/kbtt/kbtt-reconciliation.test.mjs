@@ -101,13 +101,13 @@ test("reconciliation row status badge and declaration status handle OUT_OF_DATE_
 function loadModule(file, dependencies) {
   const source = readFileSync(new URL(file, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, { fileName: file, compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  const module = { exports: {} };
+  const mod = { exports: {} };
   new Function("require", "module", "exports", compiled)((name) => {
     const key = Object.keys(dependencies).find((part) => name.includes(part));
     if (!key) throw new Error(`Unexpected import ${name}`);
     return dependencies[key];
-  }, module, module.exports);
-  return module.exports;
+  }, mod, mod.exports);
+  return mod.exports;
 }
 
 test("in-house filters do not sustain pagination render updates after fallback data arrives", async () => {

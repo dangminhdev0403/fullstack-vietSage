@@ -37,8 +37,8 @@ function buildFixtures() {
   add("foreign-year", { kind: "FOREIGN", occupant: { dateOfBirth: "1985", identityNumber: "P1234567", gender: "FEMALE" },
     draft: { gioiTinh: "F", ngayThangNamSinhStr: "1985-01-01", loaiNgayThangNamSinh: "Y" } });
   add("foreign-day", { kind: "FOREIGN", occupant: { dateOfBirth: "2000-02-29", identityNumber: "AB123456" } });
-  add("legacy-overrides", { draft: { hoTen: "Tên khai báo khác", gioiTinh: "F", soGiayTo: "001090999999", ngayThangNamSinhStr: "1991-03-04", soDienThoai: null } });
-  add("co-guest", { isPrimary: false, occupant: { fullName: "Lê Minh Hà", gender: "NỮ", identityNumber: "001099876543" }, draft: { gioiTinh: "F" } });
+  add("legacy-overrides", { draft: { hoTen: "Tên khai báo khác", gioiTinh: "F", soGiayTo: "001191999999", ngayThangNamSinhStr: "1991-03-04", soDienThoai: null } });
+  add("co-guest", { isPrimary: false, occupant: { fullName: "Lê Minh Hà", gender: "NỮ", identityNumber: "001190876543" }, draft: { gioiTinh: "F" } });
   add("null-values", { draft: { hoTen: null, gioiTinh: null, ngayThangNamSinhStr: null, soGiayTo: null, ghiChu: null } });
   for (const dateOfBirth of ["2026-02-31", "2026-13-01", "2026-00-00", "0000-01-01", "0001-01-01", "2026-01-99", "not-a-date"]) {
     add("invalid-date-" + dateOfBirth, { occupant: { dateOfBirth }, draft: { ngayThangNamSinhStr: "1990-01-01" } });

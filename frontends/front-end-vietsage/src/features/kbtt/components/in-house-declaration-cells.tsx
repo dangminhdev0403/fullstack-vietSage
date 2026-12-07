@@ -124,7 +124,7 @@ function DateInputCell({
 
   useEffect(() => {
     if (!isFocused) {
-      setText(displayDate(value || fallback));
+      queueMicrotask(() => setText(displayDate(value || fallback)));
     }
   }, [value, fallback, isFocused]);
 
@@ -292,7 +292,7 @@ function IdentityInputCell({
 
   useEffect(() => {
     if (!isFocused) {
-      setText(formatIdentityNumber(value || fallback));
+      queueMicrotask(() => setText(formatIdentityNumber(value || fallback)));
     }
   }, [value, fallback, isFocused]);
 

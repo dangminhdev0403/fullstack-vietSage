@@ -7,12 +7,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { CameraLiveAnswerErrorCode } from "../domain/schemas/camera.schema";
 
-export type LiveSessionStatus =
-  | "OFFERED"
-  | "ANSWERED"
-  | "FAILED"
-  | "EXPIRED"
-  | "CLOSED";
+export type LiveSessionStatus = "OFFERED" | "ANSWERED" | "FAILED" | "EXPIRED" | "CLOSED";
 
 export type CameraLiveSession = {
   sessionId: string;
@@ -108,10 +103,7 @@ export class CameraLiveSessionStore {
     }> = [];
 
     for (const session of this.sessionsById.values()) {
-      if (
-        session.workstationId === workstationId &&
-        session.hotelId === hotelId
-      ) {
+      if (session.workstationId === workstationId && session.hotelId === hotelId) {
         if (session.expiresAt.getTime() <= now.getTime()) {
           if (session.status !== "CLOSED") {
             session.status = "EXPIRED";
@@ -137,10 +129,7 @@ export class CameraLiveSessionStore {
     const session = this.sessionsById.get(sessionId);
     if (!session) return null;
 
-    if (
-      session.expiresAt.getTime() <= now.getTime() &&
-      session.status !== "CLOSED"
-    ) {
+    if (session.expiresAt.getTime() <= now.getTime() && session.status !== "CLOSED") {
       session.status = "EXPIRED";
     }
 
@@ -163,9 +152,7 @@ export class CameraLiveSessionStore {
     }
 
     if (session.hotelId !== hotelId || session.workstationId !== workstationId) {
-      throw new ForbiddenException(
-        "Trạm không có quyền gửi kết quả cho phiên xem này",
-      );
+      throw new ForbiddenException("Trạm không có quyền gửi kết quả cho phiên xem này");
     }
 
     if (session.status === "CLOSED") {

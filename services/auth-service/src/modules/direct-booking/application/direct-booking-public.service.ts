@@ -86,7 +86,11 @@ export class DirectBookingPublicService {
     return Boolean(contactDigits.length >= 6 && phoneDigits === contactDigits);
   }
 
-  private triggerChannexAvailabilitySync(hotelId: string, startDate: string, endDate: string): void {
+  private triggerChannexAvailabilitySync(
+    hotelId: string,
+    startDate: string,
+    endDate: string,
+  ): void {
     if (!this.channexAriSyncService) {
       return;
     }
@@ -279,7 +283,10 @@ export class DirectBookingPublicService {
     const sortBy = query.sortBy ?? "newest";
     rawItems.sort((a, b) => {
       if (sortBy === "price_asc") {
-        return (a.minNightlyRate ?? Number.MAX_SAFE_INTEGER) - (b.minNightlyRate ?? Number.MAX_SAFE_INTEGER);
+        return (
+          (a.minNightlyRate ?? Number.MAX_SAFE_INTEGER) -
+          (b.minNightlyRate ?? Number.MAX_SAFE_INTEGER)
+        );
       }
       if (sortBy === "price_desc") {
         return (b.minNightlyRate ?? 0) - (a.minNightlyRate ?? 0);
@@ -292,7 +299,9 @@ export class DirectBookingPublicService {
 
     const total = rawItems.length;
     const skip = (query.page - 1) * query.limit;
-    const items = rawItems.slice(skip, skip + query.limit).map(({ createdAt: _c, ...rest }) => rest);
+    const items = rawItems
+      .slice(skip, skip + query.limit)
+      .map(({ createdAt: _c, ...rest }) => rest);
 
     return {
       items,
@@ -360,7 +369,11 @@ export class DirectBookingPublicService {
     let grid: Awaited<ReturnType<AriCoreService["getInventoryGrid"]>> | null = null;
     if (query.checkInDate && query.checkOutDate && query.checkOutDate > query.checkInDate) {
       const lastNight = addDaysYmd(query.checkOutDate, -1);
-      grid = await this.ariCoreService.getInventoryGrid(config.hotelId, query.checkInDate, lastNight);
+      grid = await this.ariCoreService.getInventoryGrid(
+        config.hotelId,
+        query.checkInDate,
+        lastNight,
+      );
     }
 
     const mappedRoomTypes = sellableRoomTypes.map((rt) => {
@@ -483,7 +496,9 @@ export class DirectBookingPublicService {
     }
 
     const dayMap = new Map(rtGrid.days.map((d) => [d.date, d]));
-    const stayDays = nights.map((d) => dayMap.get(d)).filter((d): d is NonNullable<typeof d> => Boolean(d));
+    const stayDays = nights
+      .map((d) => dayMap.get(d))
+      .filter((d): d is NonNullable<typeof d> => Boolean(d));
     if (stayDays.length !== nights.length) {
       throw new ConflictException("ROOM_NOT_AVAILABLE");
     }
@@ -704,7 +719,10 @@ export class DirectBookingPublicService {
             displayName: existingPreLock.hotel.name,
           },
           existingPreLock.hotel,
-          existingPreLock.roomType ?? { id: existingPreLock.roomTypeId ?? "", name: existingPreLock.roomTypeSnapshot ?? "" },
+          existingPreLock.roomType ?? {
+            id: existingPreLock.roomTypeId ?? "",
+            name: existingPreLock.roomTypeSnapshot ?? "",
+          },
           tpl,
           null,
         ),
@@ -999,18 +1017,13 @@ export class DirectBookingPublicService {
     const token = headerLookupToken?.trim() || dto.lookupToken?.trim();
     const rows = await this.findVerifiedReservations(code, dto.contact, token);
 
-    if (
-      rows.some(
-        (r) => r.status === ReservationStatus.CHECKED_IN || Boolean(r.stay),
-      )
-    ) {
+    if (rows.some((r) => r.status === ReservationStatus.CHECKED_IN || Boolean(r.stay))) {
       throw new ConflictException("RESERVATION_ALREADY_CHECKED_IN");
     }
 
     if (
       rows.every(
-        (r) =>
-          r.status === ReservationStatus.CANCELLED || r.status === ReservationStatus.NO_SHOW,
+        (r) => r.status === ReservationStatus.CANCELLED || r.status === ReservationStatus.NO_SHOW,
       )
     ) {
       throw new ConflictException("RESERVATION_ALREADY_CANCELLED");
@@ -1019,8 +1032,7 @@ export class DirectBookingPublicService {
     const cancellableIds = rows
       .filter(
         (r) =>
-          r.status === ReservationStatus.CONFIRMED ||
-          r.status === ReservationStatus.ARRIVAL_READY,
+          r.status === ReservationStatus.CONFIRMED || r.status === ReservationStatus.ARRIVAL_READY,
       )
       .map((r) => r.id);
 

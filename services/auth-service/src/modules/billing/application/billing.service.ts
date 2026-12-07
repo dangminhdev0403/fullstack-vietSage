@@ -53,7 +53,10 @@ import {
   VIETNAM_TIME_ZONE,
 } from "../../../common/time/vietnam-temporal";
 import { calculateReservationChargeTotal } from "../../../common/pricing/reservation-charge-total";
-import { RequestRealtimeEmitter, type HousekeepingTaskPayload } from "../../../request-realtime.emitter";
+import {
+  RequestRealtimeEmitter,
+  type HousekeepingTaskPayload,
+} from "../../../request-realtime.emitter";
 import { readCashMovements } from "./cash-movements";
 import {
   CashMovementsResponse,
@@ -223,12 +226,14 @@ export class BillingService {
       where: {
         hotelId: input.hotelId,
         roomId: input.roomId,
-        status: { in: [
-          HousekeepingTaskStatus.QUEUED,
-          HousekeepingTaskStatus.CLAIMED,
-          HousekeepingTaskStatus.IN_PROGRESS,
-          HousekeepingTaskStatus.BLOCKED,
-        ] },
+        status: {
+          in: [
+            HousekeepingTaskStatus.QUEUED,
+            HousekeepingTaskStatus.CLAIMED,
+            HousekeepingTaskStatus.IN_PROGRESS,
+            HousekeepingTaskStatus.BLOCKED,
+          ],
+        },
       },
       select: { id: true },
     });
@@ -338,7 +343,9 @@ export class BillingService {
       }
 
       const totalNum = total.toNumber();
-      const paidAmount = invoice ? Math.max(0, new Prisma.Decimal(invoice.paidAmount ?? 0).toNumber()) : 0;
+      const paidAmount = invoice
+        ? Math.max(0, new Prisma.Decimal(invoice.paidAmount ?? 0).toNumber())
+        : 0;
       const balanceAmount = invoice
         ? Math.max(
             0,
@@ -405,9 +412,7 @@ export class BillingService {
         const fin = resolveFolioFinancials(folio);
         const primaryReceivable = (folio as any).hotelReceivables?.[0] ?? null;
         const bookingCode =
-          folio.stay?.reservationCode ??
-          (folio.stay as any)?.reservation?.reservationCode ??
-          null;
+          folio.stay?.reservationCode ?? (folio.stay as any)?.reservation?.reservationCode ?? null;
         const stayDates = {
           checkIn: folio.stay?.checkedInAt ?? folio.stay?.plannedCheckInAt ?? null,
           checkOut: folio.stay?.checkedOutAt ?? folio.stay?.plannedCheckOutAt ?? null,
@@ -1010,7 +1015,9 @@ export class BillingService {
               OR: [
                 { folioId },
                 ...(stayReservationId ? [{ reservationId: stayReservationId, folioId: null }] : []),
-                ...(stayGroupId ? [{ groupId: stayGroupId, folioId: null, reservationId: null }] : []),
+                ...(stayGroupId
+                  ? [{ groupId: stayGroupId, folioId: null, reservationId: null }]
+                  : []),
               ],
             },
             select: { allocatedAmount: true },
@@ -1215,8 +1222,10 @@ export class BillingService {
 
         const existingInvoice = await tx.invoice.findFirst({ where: { hotelId, folioId } });
         if (existingInvoice) {
-          if (options?.expectedBalanceAmount !== undefined &&
-              !new Prisma.Decimal(existingInvoice.balanceAmount).equals(options.expectedBalanceAmount)) {
+          if (
+            options?.expectedBalanceAmount !== undefined &&
+            !new Prisma.Decimal(existingInvoice.balanceAmount).equals(options.expectedBalanceAmount)
+          ) {
             throw new ConflictException("CHECKOUT_BALANCE_CHANGED");
           }
           if (options?.adjustments && options.adjustments.length > 0) {
@@ -1364,8 +1373,10 @@ export class BillingService {
           createdHousekeepingTasks,
         );
 
-        if (options?.expectedBalanceAmount !== undefined &&
-            !new Prisma.Decimal(settledInvoice.balanceAmount).equals(options.expectedBalanceAmount)) {
+        if (
+          options?.expectedBalanceAmount !== undefined &&
+          !new Prisma.Decimal(settledInvoice.balanceAmount).equals(options.expectedBalanceAmount)
+        ) {
           throw new ConflictException("CHECKOUT_BALANCE_CHANGED");
         }
 
@@ -1463,9 +1474,7 @@ export class BillingService {
       async (tx) => {
         if (clientRequestId && tx.paymentTransaction?.findMany) {
           const eventIds = legs.map((_, idx) =>
-            legs.length === 1
-              ? `refund:${clientRequestId}`
-              : `refund:${clientRequestId}:${idx}`,
+            legs.length === 1 ? `refund:${clientRequestId}` : `refund:${clientRequestId}:${idx}`,
           );
           const existingTxs = await tx.paymentTransaction.findMany({
             where: { hotelId, providerEventId: { in: eventIds } },
@@ -1533,7 +1542,9 @@ export class BillingService {
               OR: [
                 { folioId: folio.id },
                 ...(stayReservationId ? [{ reservationId: stayReservationId, folioId: null }] : []),
-                ...(stayGroupId ? [{ groupId: stayGroupId, folioId: null, reservationId: null }] : []),
+                ...(stayGroupId
+                  ? [{ groupId: stayGroupId, folioId: null, reservationId: null }]
+                  : []),
               ],
             },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -1932,7 +1943,13 @@ export class BillingService {
       });
 
       if (isFull) {
-        await this.closeCheckoutEntities(tx, hotelId, updatedInvoice, createdHousekeepingTasks, actorUserId);
+        await this.closeCheckoutEntities(
+          tx,
+          hotelId,
+          updatedInvoice,
+          createdHousekeepingTasks,
+          actorUserId,
+        );
       }
 
       return updatedInvoice;
@@ -2091,17 +2108,14 @@ export class BillingService {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
 
     const clientRequestId = input.clientRequestId?.trim();
-    const normalizedSplits =
-      input.splits && input.splits.length > 0 ? input.splits : null;
+    const normalizedSplits = input.splits && input.splits.length > 0 ? input.splits : null;
     const isMultiSplit = Boolean(normalizedSplits && normalizedSplits.length > 1);
     const effectiveMethod: PaymentMethod =
       normalizedSplits && normalizedSplits.length === 1
         ? normalizedSplits[0].method
         : (input.method ?? PaymentMethod.MANUAL);
     const effectiveAmount: number | undefined =
-      normalizedSplits && normalizedSplits.length === 1
-        ? normalizedSplits[0].amount
-        : input.amount;
+      normalizedSplits && normalizedSplits.length === 1 ? normalizedSplits[0].amount : input.amount;
 
     const resolveProvider = (method: PaymentMethod) =>
       method === PaymentMethod.BANK_TRANSFER
@@ -2159,7 +2173,9 @@ export class BillingService {
                         include: { payment: true, invoice: true },
                       }),
                     ),
-                  ).then((rows) => rows.filter((row): row is NonNullable<typeof row> => Boolean(row)))
+                  ).then((rows) =>
+                    rows.filter((row): row is NonNullable<typeof row> => Boolean(row)),
+                  )
                 : [];
 
             if (existingTxs.length > 0) {
@@ -2315,7 +2331,13 @@ export class BillingService {
               },
             });
 
-            await this.closeCheckoutEntities(tx, hotelId, invoice, createdHousekeepingTasks, actorUserId);
+            await this.closeCheckoutEntities(
+              tx,
+              hotelId,
+              invoice,
+              createdHousekeepingTasks,
+              actorUserId,
+            );
 
             return {
               payment,
@@ -2545,7 +2567,13 @@ export class BillingService {
                 paidByUserId: actorUserId,
               },
             });
-            await this.closeCheckoutEntities(tx, hotelId, invoice, createdHousekeepingTasks, actorUserId);
+            await this.closeCheckoutEntities(
+              tx,
+              hotelId,
+              invoice,
+              createdHousekeepingTasks,
+              actorUserId,
+            );
             conversation = { hotelId, stayId: invoice.stayId, roomId: invoice.stay.roomId };
           } else {
             updatedInvoice = await tx.invoice.update({
@@ -2799,9 +2827,16 @@ export class BillingService {
         throw new ConflictException("ROOM_CHECKOUT_STATUS_CONFLICT");
       }
     } else {
-      await this.ensureCheckoutHousekeepingTask(tx, {
-        hotelId, roomId: invoice.stay.roomId, stayId: invoice.stayId, actorUserId,
-      }, createdHousekeepingTasks);
+      await this.ensureCheckoutHousekeepingTask(
+        tx,
+        {
+          hotelId,
+          roomId: invoice.stay.roomId,
+          stayId: invoice.stayId,
+          actorUserId,
+        },
+        createdHousekeepingTasks,
+      );
     }
   }
 
@@ -3008,12 +3043,16 @@ export class BillingService {
             }
           }
           if (roomTransition.count === 1) {
-            await this.ensureCheckoutHousekeepingTask(tx, {
-              hotelId: lockedPayment.hotelId,
-              roomId: lockedPayment.invoice.stay.roomId,
-              stayId: lockedPayment.stayId,
-              actorUserId: typeof body.actorUserId === "string" ? body.actorUserId : undefined,
-            }, createdHousekeepingTasks);
+            await this.ensureCheckoutHousekeepingTask(
+              tx,
+              {
+                hotelId: lockedPayment.hotelId,
+                roomId: lockedPayment.invoice.stay.roomId,
+                stayId: lockedPayment.stayId,
+                actorUserId: typeof body.actorUserId === "string" ? body.actorUserId : undefined,
+              },
+              createdHousekeepingTasks,
+            );
           }
           return {
             received: true,
@@ -4041,8 +4080,7 @@ export class BillingService {
     }
 
     const idempotencyKey = input.idempotencyKey?.trim();
-    const normalizedSplits =
-      input.splits && input.splits.length > 0 ? input.splits : null;
+    const normalizedSplits = input.splits && input.splits.length > 0 ? input.splits : null;
     const isMultiSplit = Boolean(normalizedSplits && normalizedSplits.length > 1);
     const effectivePaymentMethod =
       normalizedSplits && normalizedSplits.length === 1
@@ -4094,11 +4132,8 @@ export class BillingService {
             if (!allMatch) {
               throw new ConflictException("IDEMPOTENCY_KEY_PAYLOAD_MISMATCH");
             }
-            const ordered = normalizedSplits.map(
-              (_, idx) =>
-                existingSplitRows.find(
-                  (item) => item.idempotencyKey === `split:${safeBase}:${idx}`,
-                )!,
+            const ordered = normalizedSplits.map((_, idx) =>
+              existingSplitRows.find((item) => item.idempotencyKey === `split:${safeBase}:${idx}`)!,
             );
             return { ...ordered[0], payments: ordered };
           }
@@ -4268,8 +4303,13 @@ export class BillingService {
             (sum, leg) => sum.add(new Prisma.Decimal(leg.amount)),
             new Prisma.Decimal(0),
           );
-          if (rawAmount !== undefined && splitSum.sub(new Prisma.Decimal(rawAmount)).abs().gte("0.01")) {
-            throw new BadRequestException("Tổng tiền chia theo phương thức phải khớp số tiền đặt cọc");
+          if (
+            rawAmount !== undefined &&
+            splitSum.sub(new Prisma.Decimal(rawAmount)).abs().gte("0.01")
+          ) {
+            throw new BadRequestException(
+              "Tổng tiền chia theo phương thức phải khớp số tiền đặt cọc",
+            );
           }
           if (splitSum.lte(0)) {
             throw new BadRequestException("Số tiền thanh toán thực nhận phải lớn hơn 0");
@@ -4513,8 +4553,14 @@ export class BillingService {
 
     if (scopedIds !== null && scopedIds.length === 0) {
       return {
-        items: [], total: 0, page, limit, totalPages: 1,
-        ...(!includeCollections ? { summary: { original: 0, paid: 0, outstanding: 0, openCount: 0 } } : {}),
+        items: [],
+        total: 0,
+        page,
+        limit,
+        totalPages: 1,
+        ...(!includeCollections
+          ? { summary: { original: 0, paid: 0, outstanding: 0, openCount: 0 } }
+          : {}),
       };
     }
 
@@ -4525,9 +4571,15 @@ export class BillingService {
       ...(query?.debtorType ? { debtorType: query.debtorType } : {}),
       stay: {
         ...(scopedIds !== null ? { roomId: { in: scopedIds } } : {}),
-        ...(query?.groupCode ? {
-          reservation: { OR: [{ groupCode: query.groupCode }, { group: { groupCode: query.groupCode } }] },
-        } : query?.reservationId ? { reservationId: query.reservationId } : {}),
+        ...(query?.groupCode
+          ? {
+              reservation: {
+                OR: [{ groupCode: query.groupCode }, { group: { groupCode: query.groupCode } }],
+              },
+            }
+          : query?.reservationId
+            ? { reservationId: query.reservationId }
+            : {}),
       },
       ...(query?.q?.trim()
         ? {
@@ -4572,7 +4624,13 @@ export class BillingService {
             select: { id: true, folioNumber: true, totalAmount: true },
           },
           invoice: {
-            select: { id: true, invoiceNumber: true, totalAmount: true, paidAmount: true, balanceAmount: true },
+            select: {
+              id: true,
+              invoiceNumber: true,
+              totalAmount: true,
+              paidAmount: true,
+              balanceAmount: true,
+            },
           },
           debtorPartner: {
             select: { id: true, name: true, code: true },
@@ -4595,25 +4653,46 @@ export class BillingService {
           }),
     ]);
 
-    const summary = typeof totals === "number" ? undefined : totals.reduce(
-      (current, row) => ({
-        original: current.original.add(row._sum.originalAmount ?? 0),
-        paid: current.paid.add(row._sum.paidAmount ?? 0),
-        outstanding: current.outstanding.add(row._sum.outstandingAmount ?? 0),
-        openCount: current.openCount + (row.status === ReceivableStatus.OPEN || row.status === ReceivableStatus.PARTIALLY_COLLECTED ? row._count._all : 0),
-      }),
-      { original: new Prisma.Decimal(0), paid: new Prisma.Decimal(0), outstanding: new Prisma.Decimal(0), openCount: 0 },
-    );
-    const total = typeof totals === "number" ? totals : totals.reduce((sum, row) => sum + row._count._all, 0);
+    const summary =
+      typeof totals === "number"
+        ? undefined
+        : totals.reduce(
+            (current, row) => ({
+              original: current.original.add(row._sum.originalAmount ?? 0),
+              paid: current.paid.add(row._sum.paidAmount ?? 0),
+              outstanding: current.outstanding.add(row._sum.outstandingAmount ?? 0),
+              openCount:
+                current.openCount +
+                (row.status === ReceivableStatus.OPEN ||
+                row.status === ReceivableStatus.PARTIALLY_COLLECTED
+                  ? row._count._all
+                  : 0),
+            }),
+            {
+              original: new Prisma.Decimal(0),
+              paid: new Prisma.Decimal(0),
+              outstanding: new Prisma.Decimal(0),
+              openCount: 0,
+            },
+          );
+    const total =
+      typeof totals === "number" ? totals : totals.reduce((sum, row) => sum + row._count._all, 0);
 
     const items = rows.map((rec) => {
       const stay = rec.stay;
-      const bookingCode =
-        stay?.reservationCode ?? stay?.reservation?.reservationCode ?? null;
+      const bookingCode = stay?.reservationCode ?? stay?.reservation?.reservationCode ?? null;
       const stayDates = stay
         ? {
-            checkIn: stay.checkedInAt ? stay.checkedInAt.toISOString() : stay.plannedCheckInAt ? stay.plannedCheckInAt.toISOString() : null,
-            checkOut: stay.checkedOutAt ? stay.checkedOutAt.toISOString() : stay.plannedCheckOutAt ? stay.plannedCheckOutAt.toISOString() : null,
+            checkIn: stay.checkedInAt
+              ? stay.checkedInAt.toISOString()
+              : stay.plannedCheckInAt
+                ? stay.plannedCheckInAt.toISOString()
+                : null,
+            checkOut: stay.checkedOutAt
+              ? stay.checkedOutAt.toISOString()
+              : stay.plannedCheckOutAt
+                ? stay.plannedCheckOutAt.toISOString()
+                : null,
           }
         : null;
 
@@ -4643,14 +4722,16 @@ export class BillingService {
       page,
       limit,
       totalPages: Math.ceil(total / limit) || 1,
-      ...(summary ? {
-        summary: {
-          original: summary.original.toNumber(),
-          paid: summary.paid.toNumber(),
-          outstanding: summary.outstanding.toNumber(),
-          openCount: summary.openCount,
-        }
-      } : {}),
+      ...(summary
+        ? {
+            summary: {
+              original: summary.original.toNumber(),
+              paid: summary.paid.toNumber(),
+              outstanding: summary.outstanding.toNumber(),
+              openCount: summary.openCount,
+            },
+          }
+        : {}),
     };
   }
 
@@ -4685,7 +4766,15 @@ export class BillingService {
           },
         },
         folio: { select: { id: true, folioNumber: true, totalAmount: true } },
-        invoice: { select: { id: true, invoiceNumber: true, totalAmount: true, paidAmount: true, balanceAmount: true } },
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            totalAmount: true,
+            paidAmount: true,
+            balanceAmount: true,
+          },
+        },
         debtorPartner: { select: { id: true, name: true, code: true } },
         collections: {
           where: { isVoided: false },
@@ -4729,7 +4818,11 @@ export class BillingService {
     hotelId: string,
     query: ListCashMovementsQuery = {},
   ): Promise<CashMovementsResponse> {
-    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const scope = await this.hotelAccessService.resolveRoomScope(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
     return readCashMovements(this.prisma, hotelId, scope, query);
   }
 
@@ -4991,9 +5084,16 @@ export class BillingService {
             data: { status: RoomStatus.PROCESSING },
           });
           if (roomTransition.count === 1) {
-            await this.ensureCheckoutHousekeepingTask(tx, {
-              hotelId, roomId: stay.roomId, stayId: stay.id, actorUserId,
-            }, createdHousekeepingTasks);
+            await this.ensureCheckoutHousekeepingTask(
+              tx,
+              {
+                hotelId,
+                roomId: stay.roomId,
+                stayId: stay.id,
+                actorUserId,
+              },
+              createdHousekeepingTasks,
+            );
           }
         }
 
@@ -5063,24 +5163,36 @@ export class BillingService {
     receivableId: string,
     input: CollectReceivableInput,
   ) {
-    const scope = await this.hotelAccessService.resolveRoomScope(actorUserId, activeRoleId, hotelId);
+    const scope = await this.hotelAccessService.resolveRoomScope(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
     const requestedDate = input.collectedAt
-      ? (input.collectedAt.length === 10
-          ? startOfPlainDate(input.collectedAt, scope.hotel.timezone)
-          : new Date(input.collectedAt))
+      ? input.collectedAt.length === 10
+        ? startOfPlainDate(input.collectedAt, scope.hotel.timezone)
+        : new Date(input.collectedAt)
       : null;
     if (requestedDate && !Number.isFinite(requestedDate.getTime())) {
       throw new BadRequestException("Ngày thu tiền không hợp lệ");
     }
     const explicitTotal = input.collectedAmount ?? input.amount;
-    if (input.amount !== undefined && input.collectedAmount !== undefined && input.amount !== input.collectedAmount) {
+    if (
+      input.amount !== undefined &&
+      input.collectedAmount !== undefined &&
+      input.amount !== input.collectedAmount
+    ) {
       throw new BadRequestException("Hai giá trị số tiền thu không khớp");
     }
-    const splits = input.splits?.length ? input.splits : [{
-      method: input.paymentMethod ?? PaymentMethod.MANUAL,
-      amount: explicitTotal ?? 0,
-      destinationAccount: input.destinationAccount,
-    }];
+    const splits = input.splits?.length
+      ? input.splits
+      : [
+          {
+            method: input.paymentMethod ?? PaymentMethod.MANUAL,
+            amount: explicitTotal ?? 0,
+            destinationAccount: input.destinationAccount,
+          },
+        ];
     if (new Set(splits.map((leg) => leg.method)).size !== splits.length) {
       throw new BadRequestException("Không được trùng phương thức thanh toán khi thu nợ kết hợp");
     }
@@ -5089,34 +5201,54 @@ export class BillingService {
     }
     const collectionLegs = splits.map((leg) => {
       const amount = new Prisma.Decimal(leg.amount);
-      if (!amount.isFinite() || amount.lte(0) || amount.decimalPlaces() > 2 || amount.gt("9999999999.99")) {
-        throw new BadRequestException("Số tiền thu nợ phải lớn hơn 0 và có tối đa hai chữ số thập phân");
+      if (
+        !amount.isFinite() ||
+        amount.lte(0) ||
+        amount.decimalPlaces() > 2 ||
+        amount.gt("9999999999.99")
+      ) {
+        throw new BadRequestException(
+          "Số tiền thu nợ phải lớn hơn 0 và có tối đa hai chữ số thập phân",
+        );
       }
       return {
         method: leg.method,
         amount,
-        destinationAccount: leg.destinationAccount?.trim() || (splits.length === 1 && input.destinationAccount?.trim()) || null,
+        destinationAccount:
+          leg.destinationAccount?.trim() ||
+          (splits.length === 1 && input.destinationAccount?.trim()) ||
+          null,
       };
     });
-    const collectAmount = collectionLegs.reduce((sum, leg) => sum.add(leg.amount), new Prisma.Decimal(0));
+    const collectAmount = collectionLegs.reduce(
+      (sum, leg) => sum.add(leg.amount),
+      new Prisma.Decimal(0),
+    );
     if (explicitTotal !== undefined && !collectAmount.equals(explicitTotal)) {
       throw new BadRequestException("Tổng tiền chia theo phương thức phải khớp số tiền thu nợ");
     }
     const submissionKey = input.idempotencyKey?.trim() || null;
     const reference = input.reference?.trim() || null;
     const notes = input.notes?.trim() || null;
-    const requestHash = submissionKey ? createHash("sha256").update(JSON.stringify({
-      legs: [...collectionLegs].sort((a, b) => a.method.localeCompare(b.method)),
-      collectedAt: requestedDate?.toISOString() ?? null,
-      reference,
-      notes,
-    })).digest("hex") : null;
+    const requestHash = submissionKey
+      ? createHash("sha256")
+          .update(
+            JSON.stringify({
+              legs: [...collectionLegs].sort((a, b) => a.method.localeCompare(b.method)),
+              collectedAt: requestedDate?.toISOString() ?? null,
+              reference,
+              notes,
+            }),
+          )
+          .digest("hex")
+      : null;
 
     // READ COMMITTED lets a waiting recorder see the first commit immediately after the row lock.
     return this.prisma.$transaction(
       async (tx) => {
-        const locked = await tx.$queryRaw<Array<{ id: string }>>
-          `SELECT id FROM "HotelReceivable" WHERE id = ${receivableId} AND "hotelId" = ${hotelId} FOR UPDATE`;
+        const locked = await tx.$queryRaw<
+          Array<{ id: string }>
+        >`SELECT id FROM "HotelReceivable" WHERE id = ${receivableId} AND "hotelId" = ${hotelId} FOR UPDATE`;
         if (!locked.length) throw new NotFoundException("Không tìm thấy công nợ");
         const receivable = await tx.hotelReceivable.findFirst({
           where: { id: receivableId, hotelId },
@@ -5131,23 +5263,42 @@ export class BillingService {
             orderBy: { legIndex: "asc" },
           });
           if (existing.length) {
-            if (existing.length !== collectionLegs.length || existing.some((leg) => leg.requestHash !== requestHash)) {
+            if (
+              existing.length !== collectionLegs.length ||
+              existing.some((leg) => leg.requestHash !== requestHash)
+            ) {
               throw new ConflictException("CONCURRENT_SUBMISSION_CONFLICT");
             }
             return { receivable, collection: existing[0], collections: existing };
           }
           // Older rows stored the client key in reference only when no separate business reference was sent.
           const legacy = await tx.receivableCollection.findMany({
-            where: { hotelId, receivableId, submissionKey: null, reference: reference ?? submissionKey },
+            where: {
+              hotelId,
+              receivableId,
+              submissionKey: null,
+              reference: reference ?? submissionKey,
+            },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           });
           if (legacy.length) {
-            const exact = !reference && legacy.length === collectionLegs.length && collectionLegs.every((leg) =>
-              legacy.some((row) => row.paymentMethod === leg.method && row.collectedAmount.equals(leg.amount) &&
-                row.destinationAccount === leg.destinationAccount && row.notes === notes &&
-                (!requestedDate || row.collectedAt.getTime() === requestedDate.getTime())),
-            );
-            if (!exact) throw new ConflictException("Mã tham chiếu trùng phiếu thu cũ. Vui lòng đối chiếu chứng từ trước khi lập phiếu.");
+            const exact =
+              !reference &&
+              legacy.length === collectionLegs.length &&
+              collectionLegs.every((leg) =>
+                legacy.some(
+                  (row) =>
+                    row.paymentMethod === leg.method &&
+                    row.collectedAmount.equals(leg.amount) &&
+                    row.destinationAccount === leg.destinationAccount &&
+                    row.notes === notes &&
+                    (!requestedDate || row.collectedAt.getTime() === requestedDate.getTime()),
+                ),
+              );
+            if (!exact)
+              throw new ConflictException(
+                "Mã tham chiếu trùng phiếu thu cũ. Vui lòng đối chiếu chứng từ trước khi lập phiếu.",
+              );
             return { receivable, collection: legacy[0], collections: legacy };
           }
         }
@@ -5159,11 +5310,9 @@ export class BillingService {
           throw new BadRequestException("Công nợ đã bị xóa sổ (WRITTEN_OFF)");
         }
 
-        const currentOutstanding = new Prisma.Decimal(
-          receivable.outstandingAmount,
-        );
+        const currentOutstanding = new Prisma.Decimal(receivable.outstandingAmount);
         const currentPaid = new Prisma.Decimal(
-            receivable.paidAmount ??
+          receivable.paidAmount ??
             (receivable.originalAmount
               ? new Prisma.Decimal(receivable.originalAmount).sub(currentOutstanding)
               : 0),

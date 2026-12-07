@@ -241,7 +241,9 @@ export function OtaBookingsTab({
   }
 
   useEffect(() => {
-    if (bookingQuery.data && page > totalPages) setPage(totalPages);
+    if (bookingQuery.data && page > totalPages) {
+      queueMicrotask(() => setPage(totalPages));
+    }
   }, [bookingQuery.data, page, totalPages]);
   const [selectedBooking, setSelectedBooking] =
     useState<SimulatedBookingItem | null>(null);

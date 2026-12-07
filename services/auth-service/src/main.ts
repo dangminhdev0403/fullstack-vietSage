@@ -50,7 +50,7 @@ async function bootstrap() {
   app.enableShutdownHooks();
   await app.listen(config.port);
 
-  const server = app.getHttpServer() as Server;
+  const server = app.getHttpServer();
   server.requestTimeout = config.http.requestTimeoutMs;
   server.headersTimeout = config.http.headersTimeoutMs;
   server.keepAliveTimeout = config.http.keepAliveTimeoutMs;

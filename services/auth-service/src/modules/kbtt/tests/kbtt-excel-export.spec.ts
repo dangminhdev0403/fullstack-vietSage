@@ -11,17 +11,11 @@ import { getKbttSubmissionDateContext } from "../domain/schemas/kbtt.schema";
 describe("KbttExcelExportService", () => {
   const dateCtx = getKbttSubmissionDateContext(new Date());
   const todayIso = `${dateCtx.todayYmd}T07:00:00.000Z`;
-  const tomorrowDate = new Date(Date.now() + 2 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const tomorrowDate = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
   const tomorrowIso = `${tomorrowDate}T05:00:00.000Z`;
-  const oldArrivalDate = new Date(Date.now() - 5 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const oldArrivalDate = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
   const oldArrivalIso = `${oldArrivalDate}T07:00:00.000Z`;
-  const oldDepartureDate = new Date(Date.now() - 2 * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  const oldDepartureDate = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 10);
   const oldDepartureIso = `${oldDepartureDate}T05:00:00.000Z`;
 
   function createService(occupants: any[], declarations: any[] = []) {
@@ -206,12 +200,8 @@ describe("KbttExcelExportService", () => {
     expect(rebasedPreview.summary.vietnameseValidCount).toBe(2);
     expect(rebasedPreview.summary.rebasedCount).toBe(1);
     expect(rebasedPreview.summary.invalidCount).toBe(1);
-    const rebasedRow = rebasedPreview.vietnameseValid.find(
-      (r) => r.occupantId === "occ-vn-old",
-    );
+    const rebasedRow = rebasedPreview.vietnameseValid.find((r) => r.occupantId === "occ-vn-old");
     expect(rebasedRow?.rebasedToToday).toBe(true);
-    expect(rebasedRow?.arrivalDate).toBe(
-      formatIsoYmdToBcaExcelDate(dateCtx.todayYmd),
-    );
+    expect(rebasedRow?.arrivalDate).toBe(formatIsoYmdToBcaExcelDate(dateCtx.todayYmd));
   });
 });

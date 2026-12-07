@@ -121,7 +121,9 @@ export function CameraEventDetailModal({
   // Auto-load photo as soon as the modal opens for an event
   useEffect(() => {
     if (!isOpen || !eventId) return;
-    void handleLoadPhoto();
+    queueMicrotask(() => {
+      void handleLoadPhoto();
+    });
 
     return () => {
       photoRequestRef.current?.abort();

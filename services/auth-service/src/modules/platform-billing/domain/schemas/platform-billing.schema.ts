@@ -94,7 +94,10 @@ export const ownerAnalyticsQuerySchema = z.object({
 
 export const listAllPeriodsQuerySchema = z.object({
   page: pageSchema,
-  unpaidOnly: z.enum(["true", "false"]).transform((value) => value === "true").optional(),
+  unpaidOnly: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   status: z.enum(["DRAFT", "FINALIZED", "VOID"]).optional(),
   paymentState: z.enum(["UNPAID", "PARTIALLY_PAID", "PAID"]).optional(),
   isOverdue: z.preprocess((val) => val === "true" || val === true, z.boolean()).optional(),

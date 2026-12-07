@@ -980,15 +980,10 @@ export class MarketplaceOrderService {
     return { payment: await this.payments.getPaymentSummary(orderId) };
   }
 
-  async listOrdersPage(
-    scope: Prisma.MarketplaceOrderWhereInput,
-    query: MarketplaceOrderListQuery,
-  ) {
+  async listOrdersPage(scope: Prisma.MarketplaceOrderWhereInput, query: MarketplaceOrderListQuery) {
     const page = query.page ?? 1;
     const limit = query.limit;
-    const search = query.q
-      ? { contains: query.q, mode: "insensitive" as const }
-      : undefined;
+    const search = query.q ? { contains: query.q, mode: "insensitive" as const } : undefined;
     const where: Prisma.MarketplaceOrderWhereInput = {
       AND: [
         scope,
@@ -996,42 +991,68 @@ export class MarketplaceOrderService {
           ...(query.id ? { id: query.id } : {}),
           ...(query.status === "CLOSED"
             ? { status: { in: ["CANCELLED", "REJECTED"] } }
-            : query.status ? { status: query.status } : {}),
+            : query.status
+              ? { status: query.status }
+              : {}),
           ...(query.from || query.to ? { createdAt: { gte: query.from, lte: query.to } } : {}),
-          ...(query.roomNumber ? {
-            stay: { room: { roomNumber: { contains: query.roomNumber, mode: "insensitive" } } },
-          } : {}),
-          ...(search ? {
-            OR: [
-              { orderNumber: search }, { serviceNameSnapshot: search }, { guestNote: search },
-              { stay: { guestDisplayName: search } }, { stay: { room: { roomNumber: search } } },
-              { hotel: { name: search } }, { serviceTenant: { serviceProfile: { displayName: search } } },
-            ],
-          } : {}),
+          ...(query.roomNumber
+            ? {
+                stay: { room: { roomNumber: { contains: query.roomNumber, mode: "insensitive" } } },
+              }
+            : {}),
+          ...(search
+            ? {
+                OR: [
+                  { orderNumber: search },
+                  { serviceNameSnapshot: search },
+                  { guestNote: search },
+                  { stay: { guestDisplayName: search } },
+                  { stay: { room: { roomNumber: search } } },
+                  { hotel: { name: search } },
+                  { serviceTenant: { serviceProfile: { displayName: search } } },
+                ],
+              }
+            : {}),
         },
       ],
     };
     const sortField = {
-      created: "createdAt", orderNumber: "orderNumber", service: "serviceNameSnapshot",
-      quantity: "quantity", amount: "partnerSubtotal", status: "status",
+      created: "createdAt",
+      orderNumber: "orderNumber",
+      service: "serviceNameSnapshot",
+      quantity: "quantity",
+      amount: "partnerSubtotal",
+      status: "status",
     } as const;
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.marketplaceOrder.findMany({
-        where,
-        orderBy: [{ [sortField[query.sortBy]]: query.sortDirection }, { id: query.sortDirection }],
-        skip: (page - 1) * limit,
-        take: limit,
-        include: {
-          items: true,
-          voucher: true,
-          settlement: true,
-          stay: { select: { roomId: true, guestDisplayName: true, room: { select: { roomNumber: true } } } },
-          hotel: { select: { name: true } },
-          serviceTenant: { select: { serviceProfile: { select: { displayName: true } } } },
-        },
-      }),
-      this.prisma.marketplaceOrder.count({ where }),
-    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.marketplaceOrder.findMany({
+          where,
+          orderBy: [
+            { [sortField[query.sortBy]]: query.sortDirection },
+            { id: query.sortDirection },
+          ],
+          skip: (page - 1) * limit,
+          take: limit,
+          include: {
+            items: true,
+            voucher: true,
+            settlement: true,
+            stay: {
+              select: {
+                roomId: true,
+                guestDisplayName: true,
+                room: { select: { roomNumber: true } },
+              },
+            },
+            hotel: { select: { name: true } },
+            serviceTenant: { select: { serviceProfile: { select: { displayName: true } } } },
+          },
+        }),
+        this.prisma.marketplaceOrder.count({ where }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
     return { items, total, page, limit };
   }
 
@@ -2284,34 +2305,48 @@ export class MarketplaceOrderService {
       ...(query.serviceTenantId ? { serviceTenantId: query.serviceTenantId } : {}),
     };
     const where = { ...unfiltered, ...(query.status ? { status: query.status } : {}) };
-    const [items, total, byStatus, collected] = await this.prisma.$transaction([
-      this.prisma.marketplaceSettlement.findMany({
-        where,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: (page - 1) * limit,
-        take: limit,
-        include: {
-          order: {
-            select: {
-              orderNumber: true, serviceNameSnapshot: true, quantity: true,
-              completedAt: true, createdAt: true, currency: true,
-              serviceTenant: { select: { serviceProfile: { select: { displayName: true } } } },
-              hotel: { select: { id: true, name: true } },
-              stay: { select: { guestDisplayName: true, room: { select: { roomNumber: true } } } },
+    const [items, total, byStatus, collected] = await this.prisma.$transaction(
+      [
+        this.prisma.marketplaceSettlement.findMany({
+          where,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          skip: (page - 1) * limit,
+          take: limit,
+          include: {
+            order: {
+              select: {
+                orderNumber: true,
+                serviceNameSnapshot: true,
+                quantity: true,
+                completedAt: true,
+                createdAt: true,
+                currency: true,
+                serviceTenant: { select: { serviceProfile: { select: { displayName: true } } } },
+                hotel: { select: { id: true, name: true } },
+                stay: {
+                  select: { guestDisplayName: true, room: { select: { roomNumber: true } } },
+                },
+              },
             },
           },
-        },
-      }),
-      this.prisma.marketplaceSettlement.count({ where }),
-      this.prisma.marketplaceSettlement.groupBy({
-        by: ["status", "currency"], where: unfiltered, orderBy: [{ status: "asc" }, { currency: "asc" }],
-        _count: { _all: true }, _sum: { netAmount: true },
-      }),
-      this.prisma.marketplaceOrder.groupBy({
-        by: ["currency"], where: { settlement: { is: unfiltered } }, orderBy: { currency: "asc" },
-        _sum: { customerTotalAmount: true },
-      }),
-    ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+        }),
+        this.prisma.marketplaceSettlement.count({ where }),
+        this.prisma.marketplaceSettlement.groupBy({
+          by: ["status", "currency"],
+          where: unfiltered,
+          orderBy: [{ status: "asc" }, { currency: "asc" }],
+          _count: { _all: true },
+          _sum: { netAmount: true },
+        }),
+        this.prisma.marketplaceOrder.groupBy({
+          by: ["currency"],
+          where: { settlement: { is: unfiltered } },
+          orderBy: { currency: "asc" },
+          _sum: { customerTotalAmount: true },
+        }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
 
     return { items, total, page, limit, byStatus, collected };
   }

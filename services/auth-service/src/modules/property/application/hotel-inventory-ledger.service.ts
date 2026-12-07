@@ -100,7 +100,11 @@ export class HotelInventoryLedgerService {
     throw error;
   }
 
-  private isManagerOrOwner(actor: { isSuperAdmin?: boolean; roleCode?: string | null; permissions?: Set<string> }): boolean {
+  private isManagerOrOwner(actor: {
+    isSuperAdmin?: boolean;
+    roleCode?: string | null;
+    permissions?: Set<string>;
+  }): boolean {
     if (actor.isSuperAdmin) return true;
     const role = actor.roleCode?.toUpperCase() ?? "";
     return (
@@ -144,37 +148,38 @@ export class HotelInventoryLedgerService {
     const periodMonth = from.slice(0, 7);
 
     try {
-      const [categories, items, rooms, openingBalances, transactions] = await this.prisma.$transaction([
-        this.prisma.hotelInventoryCategory.findMany({
-          where: { hotelId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        }),
-        this.prisma.hotelInventoryItem.findMany({
-          where: query.includeInactive ? { hotelId } : { hotelId, isActive: true },
-          include: { categoryRef: { select: { id: true, name: true } } },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        }),
-        this.prisma.room.findMany({
-          where: { hotelId },
-          select: { id: true, roomNumber: true },
-          orderBy: { roomNumber: "asc" },
-        }),
-        this.prisma.hotelInventoryOpeningBalance.findMany({
-          where: { hotelId, periodMonth: { lte: periodMonth } },
-          orderBy: { periodMonth: "desc" },
-        }),
-        this.prisma.hotelInventoryTransaction.findMany({
-          where: {
-            hotelId,
-            recordDate: { lte: plainDate(to) },
-          },
-          include: {
-            item: { select: { name: true, code: true, defaultImportPrice: true } },
-            room: { select: { roomNumber: true } },
-          },
-          orderBy: [{ recordDate: "asc" }, { createdAt: "asc" }],
-        }),
-      ]);
+      const [categories, items, rooms, openingBalances, transactions] =
+        await this.prisma.$transaction([
+          this.prisma.hotelInventoryCategory.findMany({
+            where: { hotelId },
+            orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          }),
+          this.prisma.hotelInventoryItem.findMany({
+            where: query.includeInactive ? { hotelId } : { hotelId, isActive: true },
+            include: { categoryRef: { select: { id: true, name: true } } },
+            orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          }),
+          this.prisma.room.findMany({
+            where: { hotelId },
+            select: { id: true, roomNumber: true },
+            orderBy: { roomNumber: "asc" },
+          }),
+          this.prisma.hotelInventoryOpeningBalance.findMany({
+            where: { hotelId, periodMonth: { lte: periodMonth } },
+            orderBy: { periodMonth: "desc" },
+          }),
+          this.prisma.hotelInventoryTransaction.findMany({
+            where: {
+              hotelId,
+              recordDate: { lte: plainDate(to) },
+            },
+            include: {
+              item: { select: { name: true, code: true, defaultImportPrice: true } },
+              room: { select: { roomNumber: true } },
+            },
+            orderBy: [{ recordDate: "asc" }, { createdAt: "asc" }],
+          }),
+        ]);
 
       const balanceByItem = new Map<
         string,
@@ -260,19 +265,14 @@ export class HotelInventoryLedgerService {
           periodExportAmount: computed.periodExportAmount,
           closingQty: computed.closingQty,
           closingAmount: computed.closingAmount,
-          isLowStock:
-            item.minStockAlert > 0 && computed.closingQty <= item.minStockAlert,
+          isLowStock: item.minStockAlert > 0 && computed.closingQty <= item.minStockAlert,
           isLocked: bal?.periodMonth === periodMonth ? bal.isLocked : false,
         });
       }
 
       const selectedItem =
-        (query.itemId ? items.find((i) => i.id === query.itemId) : null) ??
-        items[0] ??
-        null;
-      const selectedComputed = selectedItem
-        ? computedByItemId.get(selectedItem.id)
-        : null;
+        (query.itemId ? items.find((i) => i.id === query.itemId) : null) ?? items[0] ?? null;
+      const selectedComputed = selectedItem ? computedByItemId.get(selectedItem.id) : null;
 
       const buildItemLedger = (
         item: (typeof items)[number],
@@ -321,9 +321,7 @@ export class HotelInventoryLedgerService {
         items: itemSummaries,
         rooms: rooms.map((r) => ({ id: r.id, number: r.roomNumber })),
         ledger:
-          selectedItem && selectedComputed
-            ? buildItemLedger(selectedItem, selectedComputed)
-            : null,
+          selectedItem && selectedComputed ? buildItemLedger(selectedItem, selectedComputed) : null,
         ...(query.includeAllLedgers
           ? {
               ledgers: items.flatMap((item) => {
@@ -406,12 +404,7 @@ export class HotelInventoryLedgerService {
     }
   }
 
-  async deleteCategory(
-    userId: string,
-    roleId: string,
-    hotelId: string,
-    categoryId: string,
-  ) {
+  async deleteCategory(userId: string, roleId: string, hotelId: string, categoryId: string) {
     await this.access.resolveRoomScope(userId, roleId, hotelId);
     try {
       const current = await this.prisma.hotelInventoryCategory.findUnique({
@@ -541,9 +534,7 @@ export class HotelInventoryLedgerService {
           ...(input.defaultExportPrice !== undefined
             ? { defaultExportPrice: input.defaultExportPrice }
             : {}),
-          ...(input.minStockAlert !== undefined
-            ? { minStockAlert: input.minStockAlert }
-            : {}),
+          ...(input.minStockAlert !== undefined ? { minStockAlert: input.minStockAlert } : {}),
           ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
@@ -553,12 +544,7 @@ export class HotelInventoryLedgerService {
     }
   }
 
-  async deleteItem(
-    userId: string,
-    roleId: string,
-    hotelId: string,
-    itemId: string,
-  ) {
+  async deleteItem(userId: string, roleId: string, hotelId: string, itemId: string) {
     await this.access.resolveRoomScope(userId, roleId, hotelId);
     try {
       const current = await this.prisma.hotelInventoryItem.findUnique({
@@ -693,7 +679,7 @@ export class HotelInventoryLedgerService {
       const createdIds = await this.prisma.$transaction(async (tx) => {
         const ids: string[] = [];
         for (let idx = 0; idx < input.lines.length; idx += 1) {
-          const line = input.lines[idx]!;
+          const line = input.lines[idx];
           const item = itemMap.get(line.itemId)!;
           const lineKey = `${input.idempotencyKey}:${idx}`;
           const existing = await tx.hotelInventoryTransaction.findUnique({
@@ -762,11 +748,7 @@ export class HotelInventoryLedgerService {
           "Bút toán kho đã được cập nhật bởi người khác. Vui lòng tải lại trang.",
         );
       }
-      await this.assertPeriodUnlocked(
-        hotelId,
-        current.itemId,
-        toYmd(current.recordDate, "UTC"),
-      );
+      await this.assertPeriodUnlocked(hotelId, current.itemId, toYmd(current.recordDate, "UTC"));
       await this.assertPeriodUnlocked(hotelId, current.itemId, input.recordDate);
 
       const room = input.roomId
@@ -825,15 +807,9 @@ export class HotelInventoryLedgerService {
         return { id: current.id, version: current.version };
       }
       if (current.version !== input.version) {
-        throw new ConflictException(
-          "Bút toán kho đã thay đổi. Vui lòng tải lại trước khi hủy.",
-        );
+        throw new ConflictException("Bút toán kho đã thay đổi. Vui lòng tải lại trước khi hủy.");
       }
-      await this.assertPeriodUnlocked(
-        hotelId,
-        current.itemId,
-        toYmd(current.recordDate, "UTC"),
-      );
+      await this.assertPeriodUnlocked(hotelId, current.itemId, toYmd(current.recordDate, "UTC"));
 
       const updated = await this.prisma.hotelInventoryTransaction.update({
         where: { id_hotelId: { id: txId, hotelId } },
@@ -872,11 +848,7 @@ export class HotelInventoryLedgerService {
           "Bút toán kho đã thay đổi. Vui lòng tải lại trước khi hoàn tác.",
         );
       }
-      await this.assertPeriodUnlocked(
-        hotelId,
-        current.itemId,
-        toYmd(current.recordDate, "UTC"),
-      );
+      await this.assertPeriodUnlocked(hotelId, current.itemId, toYmd(current.recordDate, "UTC"));
 
       const updated = await this.prisma.hotelInventoryTransaction.update({
         where: { id_hotelId: { id: txId, hotelId } },

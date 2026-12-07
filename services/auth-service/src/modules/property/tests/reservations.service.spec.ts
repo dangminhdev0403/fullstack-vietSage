@@ -31,10 +31,17 @@ function createRepository(overrides: Record<string, jest.Mock> = {}) {
       roomId: "room-1",
       status: "CONFIRMED",
     }),
-    listArrivals: jest.fn().mockResolvedValue([1, [{
-      id: "reservation-1", plannedCheckInAt: new Date("2026-11-01T07:00:00Z"),
-      plannedCheckOutAt: new Date("2026-11-03T05:00:00Z"), nightlyRateSnapshot: "500000",
-    }]]),
+    listArrivals: jest.fn().mockResolvedValue([
+      1,
+      [
+        {
+          id: "reservation-1",
+          plannedCheckInAt: new Date("2026-11-01T07:00:00Z"),
+          plannedCheckOutAt: new Date("2026-11-03T05:00:00Z"),
+          nightlyRateSnapshot: "500000",
+        },
+      ],
+    ]),
     assignRoom: jest.fn().mockResolvedValue({ id: "reservation-1", roomId: "room-1" }),
     checkInReservation: jest.fn().mockResolvedValue({
       idempotent: false,
@@ -1392,14 +1399,23 @@ describe("reservation check-in background BCA boundary", () => {
     let commit!: (value: unknown) => void;
     let repositoryStarted!: () => void;
     let finishBca!: () => void;
-    const commitResult = new Promise((resolve) => { commit = resolve; });
-    const started = new Promise<void>((resolve) => { repositoryStarted = resolve; });
-    const bcaResult = new Promise<void>((resolve) => { finishBca = resolve; });
+    const commitResult = new Promise((resolve) => {
+      commit = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      repositoryStarted = resolve;
+    });
+    const bcaResult = new Promise<void>((resolve) => {
+      finishBca = resolve;
+    });
     const listener = jest.fn(() => bcaResult);
     const bus = new StayCheckInEventBus();
     bus.subscribe(listener);
     const repository = createRepository({
-      checkInReservation: jest.fn(() => { repositoryStarted(); return commitResult; }),
+      checkInReservation: jest.fn(() => {
+        repositoryStarted();
+        return commitResult;
+      }),
     });
     const { service } = createService(repository, bus);
 
@@ -1414,7 +1430,11 @@ describe("reservation check-in background BCA boundary", () => {
     });
     try {
       await expect(checkIn).resolves.toMatchObject({ stay: { id: "stay-1", status: "ACTIVE" } });
-      expect(listener).toHaveBeenCalledWith({ hotelId: "hotel-1", stayId: "stay-1", actorUserId: "actor-1" });
+      expect(listener).toHaveBeenCalledWith({
+        hotelId: "hotel-1",
+        stayId: "stay-1",
+        actorUserId: "actor-1",
+      });
     } finally {
       finishBca();
     }
@@ -1425,12 +1445,16 @@ describe("reservation check-in background BCA boundary", () => {
     const bus = new StayCheckInEventBus();
     bus.subscribe(listener);
     const conflict = new ConflictException("ROOM_NOT_AVAILABLE");
-    const { service } = createService(createRepository({
-      checkInReservation: jest.fn().mockRejectedValue(conflict),
-    }), bus);
+    const { service } = createService(
+      createRepository({
+        checkInReservation: jest.fn().mockRejectedValue(conflict),
+      }),
+      bus,
+    );
 
-    await expect(service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"))
-      .rejects.toBe(conflict);
+    await expect(
+      service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"),
+    ).rejects.toBe(conflict);
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -1438,28 +1462,35 @@ describe("reservation check-in background BCA boundary", () => {
     const listener = jest.fn();
     const bus = new StayCheckInEventBus();
     bus.subscribe(listener);
-    const { service } = createService(createRepository({
-      checkInReservation: jest.fn().mockResolvedValue({
-        idempotent: true,
-        reservation: { id: "reservation-1", status: "CHECKED_IN" },
-        stay: { id: "stay-1", status: "ACTIVE" },
-        folio: { id: "folio-1", status: "OPEN" },
+    const { service } = createService(
+      createRepository({
+        checkInReservation: jest.fn().mockResolvedValue({
+          idempotent: true,
+          reservation: { id: "reservation-1", status: "CHECKED_IN" },
+          stay: { id: "stay-1", status: "ACTIVE" },
+          folio: { id: "folio-1", status: "OPEN" },
+        }),
       }),
-    }), bus);
+      bus,
+    );
 
-    await expect(service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"))
-      .resolves.toMatchObject({ idempotent: true, accessCode: null });
+    await expect(
+      service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"),
+    ).resolves.toMatchObject({ idempotent: true, accessCode: null });
     expect(listener).not.toHaveBeenCalled();
   });
 
   it("keeps check-in successful when the detached BCA listener fails", async () => {
     const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation(() => {});
     const bus = new StayCheckInEventBus();
-    bus.subscribe(async () => { throw new Error("provider unavailable"); });
+    bus.subscribe(async () => {
+      throw new Error("provider unavailable");
+    });
     const { service } = createService(createRepository(), bus);
 
-    await expect(service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"))
-      .resolves.toMatchObject({ stay: { id: "stay-1", status: "ACTIVE" } });
+    await expect(
+      service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"),
+    ).resolves.toMatchObject({ stay: { id: "stay-1", status: "ACTIVE" } });
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("provider unavailable"));
   });
@@ -1469,8 +1500,11 @@ describe("reservation realtime post-commit safety", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("keeps a committed check-in successful when the room reload fails", async () => {
-    const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated").mockImplementation(() => {});
-    const findRoomStatusInHotel = jest.fn()
+    const emit = jest
+      .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+      .mockImplementation(() => {});
+    const findRoomStatusInHotel = jest
+      .fn()
       .mockResolvedValueOnce({ status: RoomStatus.RESERVED })
       .mockRejectedValueOnce(new Error("post-commit room reload unavailable"));
     const checkInReservation = jest.fn().mockResolvedValue({
@@ -1479,10 +1513,13 @@ describe("reservation realtime post-commit safety", () => {
       stay: { id: "stay-1", roomId: "room-1", status: "ACTIVE" },
       folio: { id: "folio-1", status: "OPEN" },
     });
-    const { service } = createService(createRepository({ findRoomStatusInHotel, checkInReservation }));
+    const { service } = createService(
+      createRepository({ findRoomStatusInHotel, checkInReservation }),
+    );
 
-    await expect(service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"))
-      .resolves.toMatchObject({ stay: { id: "stay-1", status: "ACTIVE" }, idempotent: false });
+    await expect(
+      service.checkIn("actor-1", "active-role", "hotel-1", "reservation-1"),
+    ).resolves.toMatchObject({ stay: { id: "stay-1", status: "ACTIVE" }, idempotent: false });
     expect(checkInReservation).toHaveBeenCalledTimes(1);
     expect(findRoomStatusInHotel).toHaveBeenCalledTimes(2);
     expect(emit).not.toHaveBeenCalled();
@@ -1490,36 +1527,58 @@ describe("reservation realtime post-commit safety", () => {
 
   it("uses persisted status and timestamp while tolerating a failed realtime emit", async () => {
     const updatedAt = new Date("2026-11-06T05:00:00.000Z");
-    const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
-      .mockImplementation(() => { throw new Error("socket unavailable"); });
+    const emit = jest
+      .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+      .mockImplementation(() => {
+        throw new Error("socket unavailable");
+      });
     const result = { id: "reservation-1", roomId: "room-2" };
-    const { service } = createService(createRepository({
-      updateReservationPlacement: jest.fn().mockResolvedValue(result),
-      findRoomStatusInHotel: jest.fn().mockResolvedValue({
-        roomNumber: "202", status: RoomStatus.AVAILABLE, updatedAt,
+    const { service } = createService(
+      createRepository({
+        updateReservationPlacement: jest.fn().mockResolvedValue(result),
+        findRoomStatusInHotel: jest.fn().mockResolvedValue({
+          roomNumber: "202",
+          status: RoomStatus.AVAILABLE,
+          updatedAt,
+        }),
       }),
-    }));
+    );
 
-    await expect(service.updateReservationPlacement("actor-1", "active-role", "hotel-1", "reservation-1", {
-      targetRoomId: "room-2", expectedUpdatedAt: "2026-11-06T04:00:00.000Z",
-    })).resolves.toEqual(result);
+    await expect(
+      service.updateReservationPlacement("actor-1", "active-role", "hotel-1", "reservation-1", {
+        targetRoomId: "room-2",
+        expectedUpdatedAt: "2026-11-06T04:00:00.000Z",
+      }),
+    ).resolves.toEqual(result);
     expect(emit).toHaveBeenCalledWith({
-      hotelId: "hotel-1", roomId: "room-2", roomNumber: "202",
-      status: RoomStatus.AVAILABLE, previousStatus: RoomStatus.RESERVED, updatedAt,
+      hotelId: "hotel-1",
+      roomId: "room-2",
+      roomNumber: "202",
+      status: RoomStatus.AVAILABLE,
+      previousStatus: RoomStatus.RESERVED,
+      updatedAt,
     });
   });
 
   it("does not hide a reservation mutation failure behind realtime protection", async () => {
-    const emit = jest.spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated").mockImplementation(() => {});
+    const emit = jest
+      .spyOn(RequestRealtimeEmitter, "emitRoomStatusUpdated")
+      .mockImplementation(() => {});
     const findRoomStatusInHotel = jest.fn();
     const conflict = new ConflictException("ROOM_NOT_AVAILABLE");
-    const { service } = createService(createRepository({
-      updateReservationPlacement: jest.fn().mockRejectedValue(conflict), findRoomStatusInHotel,
-    }));
+    const { service } = createService(
+      createRepository({
+        updateReservationPlacement: jest.fn().mockRejectedValue(conflict),
+        findRoomStatusInHotel,
+      }),
+    );
 
-    await expect(service.updateReservationPlacement("actor-1", "active-role", "hotel-1", "reservation-1", {
-      targetRoomId: "room-2", expectedUpdatedAt: "2026-11-06T04:00:00.000Z",
-    })).rejects.toBe(conflict);
+    await expect(
+      service.updateReservationPlacement("actor-1", "active-role", "hotel-1", "reservation-1", {
+        targetRoomId: "room-2",
+        expectedUpdatedAt: "2026-11-06T04:00:00.000Z",
+      }),
+    ).rejects.toBe(conflict);
     expect(findRoomStatusInHotel).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();
   });
@@ -1530,13 +1589,22 @@ describe("reservation pricing projection regressions", () => {
     const updateReservationDates = jest.fn().mockResolvedValue({ id: "res-1", roomId: null });
     const repository = createRepository({ updateReservationDates });
     const { service } = createService(repository);
-    const chargeLines = [{
-      lineType: "ROOM_NIGHT" as const, serviceDate: "2026-11-01T07:00:00Z",
-      nameSnapshot: "Agreed free night", quantity: 1, unitPriceSnapshot: 0,
-      taxAmountSnapshot: 0, discountAmountSnapshot: 0, totalSnapshot: 0, currency: "VND",
-    }];
+    const chargeLines = [
+      {
+        lineType: "ROOM_NIGHT" as const,
+        serviceDate: "2026-11-01T07:00:00Z",
+        nameSnapshot: "Agreed free night",
+        quantity: 1,
+        unitPriceSnapshot: 0,
+        taxAmountSnapshot: 0,
+        discountAmountSnapshot: 0,
+        totalSnapshot: 0,
+        currency: "VND",
+      },
+    ];
     await service.updateReservationDates("actor-1", "active-role", "hotel-1", "res-1", {
-      expectedUpdatedAt: "2026-10-31T00:00:00Z", chargeLines,
+      expectedUpdatedAt: "2026-10-31T00:00:00Z",
+      chargeLines,
     });
     expect(updateReservationDates).toHaveBeenCalledWith(expect.objectContaining({ chargeLines }));
   });
@@ -1545,14 +1613,22 @@ describe("reservation pricing projection regressions", () => {
     const repository = createRepository();
     const data = await repository.findGroupConfirmation();
     const sharedPayment = {
-      id: "overlapping-payment", reservationId: "res-g-1", groupId: "group-1",
-      status: "COMPLETED", receivedAmount: "250000",
+      id: "overlapping-payment",
+      reservationId: "res-g-1",
+      groupId: "group-1",
+      status: "COMPLETED",
+      receivedAmount: "250000",
     };
     data.reservations[0].bookingPayments = [sharedPayment];
     data.groupRecord.bookingPayments = [sharedPayment];
     repository.findGroupConfirmation.mockResolvedValue(data);
     const { service } = createService(repository);
-    const result = await service.getGroupConfirmation("actor-1", "active-role", "hotel-1", "GRP_TOUR_01");
+    const result = await service.getGroupConfirmation(
+      "actor-1",
+      "active-role",
+      "hotel-1",
+      "GRP_TOUR_01",
+    );
     expect(result.pricing.paidAmount).toBe(250000);
     expect(result.pricing.balanceAmount).toBe(3750000);
   });
@@ -1563,11 +1639,13 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
     const cancelReservation = jest.fn();
     const updateReservationPlacement = jest.fn();
     const repository = createRepository({
-      findReservationById: jest.fn().mockImplementation(async (_hotelId, id) =>
-        id === "res-unassigned"
-          ? { id: "res-unassigned", hotelId: "hotel-1", roomId: null, status: "CONFIRMED" }
-          : { id, hotelId: "hotel-1", roomId: "room-2", status: "CONFIRMED" },
-      ),
+      findReservationById: jest
+        .fn()
+        .mockImplementation(async (_hotelId, id) =>
+          id === "res-unassigned"
+            ? { id: "res-unassigned", hotelId: "hotel-1", roomId: null, status: "CONFIRMED" }
+            : { id, hotelId: "hotel-1", roomId: "room-2", status: "CONFIRMED" },
+        ),
       cancelReservation,
       updateReservationPlacement,
     });
@@ -1672,23 +1750,34 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
   describe("R8 booking lookup & room scope verification (ReservationsService)", () => {
     it("forwards view: bookings and query q for past/current/future member & group lookup", async () => {
       const repository = createRepository({
-        listArrivals: jest.fn().mockResolvedValue([1, [{
-          id: "res-hist",
-          plannedCheckInAt: new Date("2026-10-01T07:00:00Z"),
-          plannedCheckOutAt: new Date("2026-10-03T05:00:00Z"),
-          nightlyRateSnapshot: "1000000",
-          chargeLines: [],
-        }]]),
+        listArrivals: jest.fn().mockResolvedValue([
+          1,
+          [
+            {
+              id: "res-hist",
+              plannedCheckInAt: new Date("2026-10-01T07:00:00Z"),
+              plannedCheckOutAt: new Date("2026-10-03T05:00:00Z"),
+              nightlyRateSnapshot: "1000000",
+              chargeLines: [],
+            },
+          ],
+        ]),
       });
       const access = {
-        assertHotelAccess: jest.fn().mockResolvedValue({ id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
+        assertHotelAccess: jest
+          .fn()
+          .mockResolvedValue({ id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
         resolveRoomScope: jest.fn().mockResolvedValue({
           hotel: { id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" },
           allowedRoomId: null,
         }),
         assertRoomAccess: jest.fn(),
       };
-      const service = new ReservationsService(repository as never, { generateEntityCode: jest.fn() } as never, access as never);
+      const service = new ReservationsService(
+        repository as never,
+        { generateEntityCode: jest.fn() } as never,
+        access as never,
+      );
 
       const result = await service.listArrivals("actor-1", "active-role", "hotel-1", {
         q: "VS-HIST-001",
@@ -1697,11 +1786,13 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
         limit: 20,
       });
 
-      expect(repository.listArrivals).toHaveBeenCalledWith(expect.objectContaining({
-        hotelId: "hotel-1",
-        q: "VS-HIST-001",
-        view: "bookings",
-      }));
+      expect(repository.listArrivals).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hotelId: "hotel-1",
+          q: "VS-HIST-001",
+          view: "bookings",
+        }),
+      );
       expect(result.items).toHaveLength(1);
     });
 
@@ -1710,7 +1801,9 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
         listArrivals: jest.fn().mockResolvedValue([0, []]),
       });
       const access = {
-        assertHotelAccess: jest.fn().mockResolvedValue({ id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
+        assertHotelAccess: jest
+          .fn()
+          .mockResolvedValue({ id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
         resolveRoomScope: jest.fn().mockResolvedValue({
           hotel: { id: "hotel-1", tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" },
           allowedRoomId: null,
@@ -1718,7 +1811,11 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
         }),
         assertRoomAccess: jest.fn(),
       };
-      const service = new ReservationsService(repository as never, { generateEntityCode: jest.fn() } as never, access as never);
+      const service = new ReservationsService(
+        repository as never,
+        { generateEntityCode: jest.fn() } as never,
+        access as never,
+      );
 
       const result = await service.listArrivals("actor-1", "active-role", "hotel-1", {
         view: "bookings",
@@ -1726,9 +1823,11 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
         limit: 20,
       });
 
-      expect(repository.listArrivals).toHaveBeenCalledWith(expect.objectContaining({
-        roomIds: [],
-      }));
+      expect(repository.listArrivals).toHaveBeenCalledWith(
+        expect.objectContaining({
+          roomIds: [],
+        }),
+      );
       expect(result.items).toHaveLength(0);
       expect(result.total).toBe(0);
     });
@@ -1750,10 +1849,17 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
           allowedRoomIds: ["room-101"],
         }),
       };
-      const service = new ReservationsService(repository as never, { generateEntityCode: jest.fn() } as never, access as never);
+      const service = new ReservationsService(
+        repository as never,
+        { generateEntityCode: jest.fn() } as never,
+        access as never,
+      );
 
-      await expect(service.getGroupReservation("actor-1", "active-role", "hotel-1", "GRP-MIXED"))
-        .rejects.toThrow("Tài khoản không có quyền truy cập thông tin đoàn có phòng ngoài phạm vi phân công");
+      await expect(
+        service.getGroupReservation("actor-1", "active-role", "hotel-1", "GRP-MIXED"),
+      ).rejects.toThrow(
+        "Tài khoản không có quyền truy cập thông tin đoàn có phòng ngoài phạm vi phân công",
+      );
     });
 
     it("rejects getGroupReservation with ForbiddenException when group has unassigned rooms under room-scoped staff", async () => {
@@ -1773,10 +1879,17 @@ describe("ReservationsService ROOM_EXCLUSIVE scope & arrival rate fallbacks", ()
           allowedRoomIds: ["room-101"],
         }),
       };
-      const service = new ReservationsService(repository as never, { generateEntityCode: jest.fn() } as never, access as never);
+      const service = new ReservationsService(
+        repository as never,
+        { generateEntityCode: jest.fn() } as never,
+        access as never,
+      );
 
-      await expect(service.getGroupReservation("actor-1", "active-role", "hotel-1", "GRP-UNASSIGNED"))
-        .rejects.toThrow("Tài khoản không có quyền truy cập thông tin đoàn có phòng ngoài phạm vi phân công");
+      await expect(
+        service.getGroupReservation("actor-1", "active-role", "hotel-1", "GRP-UNASSIGNED"),
+      ).rejects.toThrow(
+        "Tài khoản không có quyền truy cập thông tin đoàn có phòng ngoài phạm vi phân công",
+      );
     });
   });
 });

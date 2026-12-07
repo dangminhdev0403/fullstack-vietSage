@@ -63,45 +63,280 @@ export const kbttPaginationQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   q: z.string().trim().max(200).optional(),
-  stayIds: z.preprocess((value) => typeof value === "string" ? value.split(",") : value,
-    z.array(z.string().trim().min(1).max(128)).min(1).max(20)).optional(),
-  status: z.enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"]).optional(),
+  stayIds: z
+    .preprocess(
+      (value) => (typeof value === "string" ? value.split(",") : value),
+      z.array(z.string().trim().min(1).max(128)).min(1).max(20),
+    )
+    .optional(),
+  status: z
+    .enum(["UNSENT", "SUBMITTED", "LOCAL_ERROR", "REJECTED", "UNKNOWN", "CANCELLED"])
+    .optional(),
   nationality: z.enum(["VNM", "FOREIGN"]).optional(),
   checkInDate: z.string().refine(isValidCalendarDate, "Ngày nhận phòng không hợp lệ.").optional(),
-  skipMissingIdentity: z.preprocess((v) => v === true || v === "true" || v === "1", z.boolean()).optional(),
+  skipMissingIdentity: z
+    .preprocess((v) => v === true || v === "true" || v === "1", z.boolean())
+    .optional(),
 });
 export type KbttPaginationQuery = z.infer<typeof kbttPaginationQuerySchema>;
 
 const CCCD_PROVINCE_CODES = new Set<string>([
-  "001", "002", "004", "006", "008", "010", "011", "012", "014", "015",
-  "017", "019", "020", "022", "024", "025", "026", "027", "030", "031",
-  "033", "034", "035", "036", "037", "038", "040", "042", "044", "045",
-  "046", "048", "049", "051", "052", "054", "056", "058", "060", "062",
-  "064", "066", "067", "068", "070", "072", "074", "075", "077", "079",
-  "080", "082", "083", "084", "086", "087", "089", "091", "092", "093",
-  "094", "095", "096",
+  "001",
+  "002",
+  "004",
+  "006",
+  "008",
+  "010",
+  "011",
+  "012",
+  "014",
+  "015",
+  "017",
+  "019",
+  "020",
+  "022",
+  "024",
+  "025",
+  "026",
+  "027",
+  "030",
+  "031",
+  "033",
+  "034",
+  "035",
+  "036",
+  "037",
+  "038",
+  "040",
+  "042",
+  "044",
+  "045",
+  "046",
+  "048",
+  "049",
+  "051",
+  "052",
+  "054",
+  "056",
+  "058",
+  "060",
+  "062",
+  "064",
+  "066",
+  "067",
+  "068",
+  "070",
+  "072",
+  "074",
+  "075",
+  "077",
+  "079",
+  "080",
+  "082",
+  "083",
+  "084",
+  "086",
+  "087",
+  "089",
+  "091",
+  "092",
+  "093",
+  "094",
+  "095",
+  "096",
 ]);
 
 const CCCD_COUNTRY_CODES = new Set<string>([
-  "100", "104", "108", "112", "116", "120", "124", "132", "136", "140",
-  "144", "148", "152", "156", "158", "170", "174", "178", "180", "184",
-  "188", "191", "192", "196", "203", "204", "208", "212", "214", "218",
-  "222", "226", "231", "232", "233", "234", "238", "242", "246", "250",
-  "254", "258", "262", "266", "268", "270", "275", "276", "288", "292",
-  "296", "300", "304", "308", "312", "316", "320", "324", "328", "332",
-  "336", "340", "344", "348", "352", "356", "360", "364", "368", "372",
-  "376", "380", "384", "388", "392", "398", "400", "404", "408", "410",
-  "414", "417", "418", "422", "426", "428", "430", "434", "438", "440",
-  "442", "446", "450", "454", "458", "462", "466", "470", "474", "478",
-  "480", "484", "492", "496", "498", "499", "500", "504", "508", "512",
-  "516", "520", "524", "528", "531", "533", "540", "548", "554", "558",
-  "562", "566", "570", "578", "580", "583", "584", "585", "586", "591",
-  "598", "600", "604", "608", "616", "620", "624", "626", "630", "634",
-  "642", "643", "646", "659", "662", "670", "674", "678", "682", "686",
-  "688", "690", "694", "702", "703", "705", "706", "710", "716", "724",
-  "728", "729", "740", "748", "752", "756", "760", "762", "764", "768",
-  "776", "780", "784", "788", "792", "795", "798", "800", "804", "807",
-  "818", "826", "834", "840", "854", "858", "860", "862", "882", "887",
+  "100",
+  "104",
+  "108",
+  "112",
+  "116",
+  "120",
+  "124",
+  "132",
+  "136",
+  "140",
+  "144",
+  "148",
+  "152",
+  "156",
+  "158",
+  "170",
+  "174",
+  "178",
+  "180",
+  "184",
+  "188",
+  "191",
+  "192",
+  "196",
+  "203",
+  "204",
+  "208",
+  "212",
+  "214",
+  "218",
+  "222",
+  "226",
+  "231",
+  "232",
+  "233",
+  "234",
+  "238",
+  "242",
+  "246",
+  "250",
+  "254",
+  "258",
+  "262",
+  "266",
+  "268",
+  "270",
+  "275",
+  "276",
+  "288",
+  "292",
+  "296",
+  "300",
+  "304",
+  "308",
+  "312",
+  "316",
+  "320",
+  "324",
+  "328",
+  "332",
+  "336",
+  "340",
+  "344",
+  "348",
+  "352",
+  "356",
+  "360",
+  "364",
+  "368",
+  "372",
+  "376",
+  "380",
+  "384",
+  "388",
+  "392",
+  "398",
+  "400",
+  "404",
+  "408",
+  "410",
+  "414",
+  "417",
+  "418",
+  "422",
+  "426",
+  "428",
+  "430",
+  "434",
+  "438",
+  "440",
+  "442",
+  "446",
+  "450",
+  "454",
+  "458",
+  "462",
+  "466",
+  "470",
+  "474",
+  "478",
+  "480",
+  "484",
+  "492",
+  "496",
+  "498",
+  "499",
+  "500",
+  "504",
+  "508",
+  "512",
+  "516",
+  "520",
+  "524",
+  "528",
+  "531",
+  "533",
+  "540",
+  "548",
+  "554",
+  "558",
+  "562",
+  "566",
+  "570",
+  "578",
+  "580",
+  "583",
+  "584",
+  "585",
+  "586",
+  "591",
+  "598",
+  "600",
+  "604",
+  "608",
+  "616",
+  "620",
+  "624",
+  "626",
+  "630",
+  "634",
+  "642",
+  "643",
+  "646",
+  "659",
+  "662",
+  "670",
+  "674",
+  "678",
+  "682",
+  "686",
+  "688",
+  "690",
+  "694",
+  "702",
+  "703",
+  "705",
+  "706",
+  "710",
+  "716",
+  "724",
+  "728",
+  "729",
+  "740",
+  "748",
+  "752",
+  "756",
+  "760",
+  "762",
+  "764",
+  "768",
+  "776",
+  "780",
+  "784",
+  "788",
+  "792",
+  "795",
+  "798",
+  "800",
+  "804",
+  "807",
+  "818",
+  "826",
+  "834",
+  "840",
+  "854",
+  "858",
+  "860",
+  "862",
+  "882",
+  "887",
   "894",
 ]);
 
@@ -204,10 +439,16 @@ export function sanitizeKbttDraftPayload(
       .slice(0, 160);
   }
   if (typeof clean.soGiayTo === "string") {
-    clean.soGiayTo = clean.soGiayTo.trim().replace(/[\s.-]+/g, "").toUpperCase();
+    clean.soGiayTo = clean.soGiayTo
+      .trim()
+      .replace(/[\s.-]+/g, "")
+      .toUpperCase();
   }
   if (typeof clean.soHoChieu === "string") {
-    clean.soHoChieu = clean.soHoChieu.trim().replace(/[\s.-]+/g, "").toUpperCase();
+    clean.soHoChieu = clean.soHoChieu
+      .trim()
+      .replace(/[\s.-]+/g, "")
+      .toUpperCase();
   }
   if (typeof clean.soPhong === "string") {
     clean.soPhong = clean.soPhong.trim().slice(0, 32);
@@ -223,9 +464,7 @@ export function sanitizeKbttDraftPayload(
     const iso = normalizeDateStringToIso(clean.ngayThangNamSinhStr);
     if (iso) {
       clean.ngayThangNamSinhStr =
-        kind === "FOREIGN" && clean.loaiNgayThangNamSinh === "Y"
-          ? `${iso.slice(0, 4)}-01-01`
-          : iso;
+        kind === "FOREIGN" && clean.loaiNgayThangNamSinh === "Y" ? `${iso.slice(0, 4)}-01-01` : iso;
     }
   }
   for (const field of ["ngayDenCsltStr", "ngayDiDuKienStr", "thoiHanTamTruStr"] as const) {
@@ -363,9 +602,13 @@ export function normalizeKbttSubmissionDates(
   nowOrContext: Date | string | KbttSubmissionDateContext = new Date(),
 ): Record<string, unknown> {
   const normalized = { ...payload };
-  const context = typeof nowOrContext === "object" && nowOrContext !== null &&
-    !(nowOrContext instanceof Date) && "todayYmd" in nowOrContext
-    ? nowOrContext : getKbttSubmissionDateContext(nowOrContext);
+  const context =
+    typeof nowOrContext === "object" &&
+    nowOrContext !== null &&
+    !(nowOrContext instanceof Date) &&
+    "todayYmd" in nowOrContext
+      ? nowOrContext
+      : getKbttSubmissionDateContext(nowOrContext);
   // Never repair malformed values: the strict validator must still reject them.
   const validDateTime = (value: unknown): value is string =>
     typeof value === "string" && isValidCalendarDateTime(value);
@@ -434,9 +677,7 @@ export function normalizeKbttOutboundPayloadDates(
 
     if (kind === "FOREIGN") {
       const rawResidence = normalized.thoiHanTamTruStr;
-      let residenceDay = validDateTime(rawResidence)
-        ? rawResidence.slice(0, 10)
-        : departureDay;
+      let residenceDay = validDateTime(rawResidence) ? rawResidence.slice(0, 10) : departureDay;
       if (residenceDay < context.todayYmd) {
         residenceDay = context.todayYmd;
       }
@@ -486,7 +727,7 @@ export function validateKbttSubmissionDates(
     !(nowOrContext instanceof Date) &&
     "todayYmd" in nowOrContext
       ? nowOrContext
-      : getKbttSubmissionDateContext(nowOrContext as Date | string);
+      : getKbttSubmissionDateContext(nowOrContext);
 
   const issues: KbttSubmissionDateValidationIssue[] = [];
   const enforceArrivalWindow = options?.enforceArrivalWindow ?? true;
@@ -509,10 +750,7 @@ export function validateKbttSubmissionDates(
       message: "Ngày đến chưa đúng định dạng giờ/ngày hợp lệ (VD: 14:00:00 05/12/2026).",
     });
   } else {
-    if (
-      options?.authoritativeArrivalYmd &&
-      options.authoritativeArrivalYmd !== arrivalDay
-    ) {
+    if (options?.authoritativeArrivalYmd && options.authoritativeArrivalYmd !== arrivalDay) {
       issues.push({
         field: "ngayDenCsltStr",
         code: "ARRIVAL_MISMATCH_STAY",
@@ -547,8 +785,7 @@ export function validateKbttSubmissionDates(
     issues.push({
       field: "ngayDiDuKienStr",
       code: "INVALID_DATE_FORMAT",
-      message:
-        "Ngày đi dự kiến chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
+      message: "Ngày đi dự kiến chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
     });
   } else {
     if (arrivalValid && departureRaw < arrivalRaw) {
@@ -574,8 +811,7 @@ export function validateKbttSubmissionDates(
       issues.push({
         field: "thoiHanTamTruStr",
         code: "INVALID_DATE_FORMAT",
-        message:
-          "Thời hạn tạm trú chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
+        message: "Thời hạn tạm trú chưa đúng định dạng giờ/ngày hợp lệ (VD: 12:00:00 06/12/2026).",
       });
     } else {
       if (arrivalValid && residenceRaw < arrivalRaw) {
@@ -698,7 +934,10 @@ export const kbttForeignDraftDataSchema = z
       .trim()
       .min(1)
       .max(160)
-      .regex(/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối")
+      .regex(
+        /^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u,
+        "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối",
+      )
       .optional(),
     quocTich: z.string().trim().min(1).max(32).optional(),
     soHoChieu: z
@@ -882,7 +1121,10 @@ export const kbttForeignReadySchema = z
       .string({ message: "Họ tên là bắt buộc" })
       .trim()
       .min(1, "Họ tên là bắt buộc")
-      .regex(/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u, "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối"),
+      .regex(
+        /^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u,
+        "Họ tên chỉ được chứa chữ cái, khoảng trắng hoặc dấu gạch nối",
+      ),
     quocTich: z
       .string({ message: "Quốc tịch là bắt buộc" })
       .trim()
@@ -1153,19 +1395,23 @@ export interface KbttCatalogItemView {
 export const KBTT_DAILY_SCHEDULE_SLOTS = ["12:00", "21:00"] as const;
 export const KBTT_SCHEDULE_TIMEZONE = "Asia/Ho_Chi_Minh" as const;
 
-export const kbttAutoSubmitEnabledSchema = z.object({
-  autoSubmitEnabled: z.boolean(),
-}).strict();
+export const kbttAutoSubmitEnabledSchema = z
+  .object({
+    autoSubmitEnabled: z.boolean(),
+  })
+  .strict();
 
-export const kbttAutoSubmitConfigSchema = z.object({
-  autoSubmitEnabled: z.boolean(),
-  autoSubmitTime: z
-    .null({
-      message:
-        "Khung giờ gửi tự động cố định lúc 12:00 và 21:00 (Asia/Ho_Chi_Minh), không hỗ trợ tự chọn giờ.",
-    })
-    .optional(),
-}).strict();
+export const kbttAutoSubmitConfigSchema = z
+  .object({
+    autoSubmitEnabled: z.boolean(),
+    autoSubmitTime: z
+      .null({
+        message:
+          "Khung giờ gửi tự động cố định lúc 12:00 và 21:00 (Asia/Ho_Chi_Minh), không hỗ trợ tự chọn giờ.",
+      })
+      .optional(),
+  })
+  .strict();
 export type KbttAutoSubmitConfig = z.infer<typeof kbttAutoSubmitConfigSchema>;
 
 export const kbttAutoSubmitRunStatusSchema = z.enum([

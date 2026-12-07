@@ -821,27 +821,57 @@ export class ChannelManagerController {
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "channel", required: false, type: String })
   @ApiQuery({ name: "q", required: false, type: String })
-  @ApiQuery({ name: "status", required: false, enum: ["TODAY_ARRIVALS", "TODAY_DEPARTURES", "UNASSIGNED", "CONFIRMED", "CHECKED_IN", "CANCELLED"] })
+  @ApiQuery({
+    name: "status",
+    required: false,
+    enum: [
+      "TODAY_ARRIVALS",
+      "TODAY_DEPARTURES",
+      "UNASSIGNED",
+      "CONFIRMED",
+      "CHECKED_IN",
+      "CANCELLED",
+    ],
+  })
   @ApiOkResponse({
-    schema: successEnvelopeSchema({
-      type: "object",
-      required: ["page", "limit", "total", "items", "channels", "stats"],
-      properties: {
-        page: { type: "integer" }, limit: { type: "integer" }, total: { type: "integer" },
-        items: { type: "array", items: { type: "object", additionalProperties: true } },
-        channels: { type: "array", items: { type: "string" } },
-        stats: {
-          type: "object",
-          required: ["total", "confirmed", "checkedIn", "cancelled", "arrivals", "departures", "unassigned", "revenue"],
-          properties: {
-            total: { type: "integer" }, confirmed: { type: "integer" }, checkedIn: { type: "integer" },
-            cancelled: { type: "integer" }, arrivals: { type: "integer" }, departures: { type: "integer" },
-            unassigned: { type: "integer" },
-            revenue: { type: "object", additionalProperties: { type: "number" } },
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        required: ["page", "limit", "total", "items", "channels", "stats"],
+        properties: {
+          page: { type: "integer" },
+          limit: { type: "integer" },
+          total: { type: "integer" },
+          items: { type: "array", items: { type: "object", additionalProperties: true } },
+          channels: { type: "array", items: { type: "string" } },
+          stats: {
+            type: "object",
+            required: [
+              "total",
+              "confirmed",
+              "checkedIn",
+              "cancelled",
+              "arrivals",
+              "departures",
+              "unassigned",
+              "revenue",
+            ],
+            properties: {
+              total: { type: "integer" },
+              confirmed: { type: "integer" },
+              checkedIn: { type: "integer" },
+              cancelled: { type: "integer" },
+              arrivals: { type: "integer" },
+              departures: { type: "integer" },
+              unassigned: { type: "integer" },
+              revenue: { type: "object", additionalProperties: { type: "number" } },
+            },
           },
         },
       },
-    }, 200, "Thành công"),
+      200,
+      "Thành công",
+    ),
   })
   @Get("hotels/:hotelId/channex/ota-bookings")
   async listOtaBookings(
@@ -851,7 +881,10 @@ export class ChannelManagerController {
   ) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     await this.assertAccess(req, hotelId);
-    return this.channexBookingIngestionService.listOtaBookings(hotelId, parseWithZod(otaBookingPageQuerySchema, query));
+    return this.channexBookingIngestionService.listOtaBookings(
+      hotelId,
+      parseWithZod(otaBookingPageQuerySchema, query),
+    );
   }
 
   @ApiDescript("Lấy cấu hình Channex Property của khách sạn và danh sách properties từ Channex")

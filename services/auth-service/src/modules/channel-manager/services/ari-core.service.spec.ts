@@ -11,9 +11,11 @@ describe("AriCoreService.getInventoryGrid hardening", () => {
         ]),
       },
       roomType: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "rt-deluxe", name: "Deluxe", normalizedKey: "deluxe", basePrice: 1_000_000 },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: "rt-deluxe", name: "Deluxe", normalizedKey: "deluxe", basePrice: 1_000_000 },
+          ]),
       },
       reservation: {
         findMany: jest.fn().mockResolvedValue([

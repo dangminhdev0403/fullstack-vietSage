@@ -81,7 +81,6 @@ describe("KbttAutoSubmitSchedulerService", () => {
   });
 
   it("should process due hotels with dryRun=false", async () => {
-
     await scheduler.handleCron();
 
     expect(kbttService.executeAutoSubmitForHotel).toHaveBeenCalledWith(

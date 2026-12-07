@@ -86,11 +86,27 @@ export class HotelStaffAssignmentsService {
     return { ...assignment, user };
   }
 
-  async updateHousekeepingScope(actorUserId: string, activeRoleId: string, hotelId: string, userId: string, scope: HousekeepingScopeInput) {
+  async updateHousekeepingScope(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    userId: string,
+    scope: HousekeepingScopeInput,
+  ) {
     if (actorUserId === userId) throw new ForbiddenException("Không thể tự phân công chính mình");
-    const hotel = await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
+    const hotel = await this.hotelAccessService.assertHotelAccess(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
     await this.hotelUserDirectoryService.assertAssignableHotelUser(hotel.tenantId, userId);
-    return this.assignmentsRepository.updateHousekeepingScope(hotelId, userId, actorUserId, hotel.tenantId, scope);
+    return this.assignmentsRepository.updateHousekeepingScope(
+      hotelId,
+      userId,
+      actorUserId,
+      hotel.tenantId,
+      scope,
+    );
   }
 
   async revoke(actorUserId: string, activeRoleId: string, hotelId: string, userId: string) {

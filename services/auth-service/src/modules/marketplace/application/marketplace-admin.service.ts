@@ -204,24 +204,57 @@ export class MarketplaceAdminService {
     });
   }
 
-  async listServiceTenantsPage(query: { page: number; limit: number; search?: string; status: "all" | "active" | "pending" }) {
+  async listServiceTenantsPage(query: {
+    page: number;
+    limit: number;
+    search?: string;
+    status: "all" | "active" | "pending";
+  }) {
     const where: Prisma.TenantWhereInput = {
       type: TenantType.SERVICE,
       AND: [
-        ...(query.search ? [{
-          OR: [
-            { code: { contains: query.search, mode: "insensitive" as const } },
-            { name: { contains: query.search, mode: "insensitive" as const } },
-            { serviceProfile: { is: { displayName: { contains: query.search, mode: "insensitive" as const } } } },
-            { tenantUsers: { some: { user: { userType: UserType.PARTNER, email: { contains: query.search, mode: "insensitive" as const } } } } },
-          ],
-        }] : []),
-        ...(query.status === "active" ? [{
-          OR: [{ serviceProfile: { is: null } }, { serviceProfile: { is: { status: MarketplaceRecordStatus.ACTIVE } } }],
-        }] : []),
-        ...(query.status === "pending" ? [{
-          serviceProfile: { is: { status: { not: MarketplaceRecordStatus.ACTIVE } } },
-        }] : []),
+        ...(query.search
+          ? [
+              {
+                OR: [
+                  { code: { contains: query.search, mode: "insensitive" as const } },
+                  { name: { contains: query.search, mode: "insensitive" as const } },
+                  {
+                    serviceProfile: {
+                      is: { displayName: { contains: query.search, mode: "insensitive" as const } },
+                    },
+                  },
+                  {
+                    tenantUsers: {
+                      some: {
+                        user: {
+                          userType: UserType.PARTNER,
+                          email: { contains: query.search, mode: "insensitive" as const },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ]
+          : []),
+        ...(query.status === "active"
+          ? [
+              {
+                OR: [
+                  { serviceProfile: { is: null } },
+                  { serviceProfile: { is: { status: MarketplaceRecordStatus.ACTIVE } } },
+                ],
+              },
+            ]
+          : []),
+        ...(query.status === "pending"
+          ? [
+              {
+                serviceProfile: { is: { status: { not: MarketplaceRecordStatus.ACTIVE } } },
+              },
+            ]
+          : []),
       ],
     };
     const [total, items] = await this.prisma.$transaction([
@@ -256,7 +289,13 @@ export class MarketplaceAdminService {
         name: true,
         code: true,
         serviceProfile: {
-          select: { displayName: true, status: true, categoryId: true, googleSheetsUrl: true, deliveryServiceFeeRate: true },
+          select: {
+            displayName: true,
+            status: true,
+            categoryId: true,
+            googleSheetsUrl: true,
+            deliveryServiceFeeRate: true,
+          },
         },
         tenantUsers: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -268,7 +307,11 @@ export class MarketplaceAdminService {
     });
     if (!tenant) throw new NotFoundException("Không tìm thấy đối tác dịch vụ");
     const { tenantUsers, ...detail } = tenant;
-    return { ...detail, ownerEmail: tenantUsers[0]?.user.email ?? null, ownerFullName: tenantUsers[0]?.user.fullName ?? null };
+    return {
+      ...detail,
+      ownerEmail: tenantUsers[0]?.user.email ?? null,
+      ownerFullName: tenantUsers[0]?.user.fullName ?? null,
+    };
   }
 
   async listNearbyServiceTenants(hotelId: string) {
@@ -449,7 +492,10 @@ export class MarketplaceAdminService {
         select: { name: true },
       });
 
-      if (body.displayName && body.displayName.toLowerCase() !== existingTenant?.name.toLowerCase()) {
+      if (
+        body.displayName &&
+        body.displayName.toLowerCase() !== existingTenant?.name.toLowerCase()
+      ) {
         const duplicate = await tx.tenant.findFirst({
           where: {
             id: { not: tenantId },

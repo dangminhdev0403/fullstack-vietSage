@@ -243,19 +243,19 @@ export function DailyMovementsModal({
 
   useEffect(() => {
     if (arrivalsQuery.data && !arrivalsQuery.isFetching && arrivalPage > arrivalsTotalPages) {
-      setArrivalPage(arrivalsTotalPages);
+      queueMicrotask(() => setArrivalPage(arrivalsTotalPages));
     }
   }, [arrivalsQuery.data, arrivalsQuery.isFetching, arrivalPage, arrivalsTotalPages]);
 
   useEffect(() => {
     if (departuresQuery.data && !departuresQuery.isFetching && departurePage > departuresTotalPages) {
-      setDeparturePage(departuresTotalPages);
+      queueMicrotask(() => setDeparturePage(departuresTotalPages));
     }
   }, [departuresQuery.data, departuresQuery.isFetching, departurePage, departuresTotalPages]);
 
   useEffect(() => {
     if (groupsQuery.data && !groupsQuery.isFetching && groupPage > groupTotalPages) {
-      setGroupPage(groupTotalPages);
+      queueMicrotask(() => setGroupPage(groupTotalPages));
     }
   }, [groupsQuery.data, groupsQuery.isFetching, groupPage, groupTotalPages]);
 

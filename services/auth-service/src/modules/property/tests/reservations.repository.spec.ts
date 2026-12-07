@@ -185,7 +185,7 @@ describe("ReservationsRepository arrival reads", () => {
           ]),
         }),
       });
-      const countArg = (prisma.reservation.count as jest.Mock).mock.calls[0][0];
+      const countArg = prisma.reservation.count.mock.calls[0][0];
       expect(countArg.where.status).toBeUndefined();
     });
 
@@ -193,9 +193,11 @@ describe("ReservationsRepository arrival reads", () => {
       const prisma = {
         reservation: {
           count: jest.fn().mockResolvedValue(1),
-          findMany: jest.fn().mockResolvedValue([
-            { id: "res-grp", groupCode: "GRP-2026-01", reservationCode: "VS-G01" },
-          ]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: "res-grp", groupCode: "GRP-2026-01", reservationCode: "VS-G01" },
+            ]),
         },
       };
       const repository = new ReservationsRepository(prisma as never);
@@ -207,7 +209,7 @@ describe("ReservationsRepository arrival reads", () => {
         take: 20,
       });
 
-      const countArg = (prisma.reservation.count as jest.Mock).mock.calls[0][0];
+      const countArg = prisma.reservation.count.mock.calls[0][0];
       expect(countArg.where.groupCode).toEqual({ not: null });
       expect(countArg.where.status).toBeUndefined();
     });
@@ -216,9 +218,9 @@ describe("ReservationsRepository arrival reads", () => {
       const prisma = {
         reservation: {
           count: jest.fn().mockResolvedValue(1),
-          findMany: jest.fn().mockResolvedValue([
-            { id: "res-ind", groupCode: null, reservationCode: "VS-I01" },
-          ]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: "res-ind", groupCode: null, reservationCode: "VS-I01" }]),
         },
       };
       const repository = new ReservationsRepository(prisma as never);
@@ -232,7 +234,7 @@ describe("ReservationsRepository arrival reads", () => {
         take: 20,
       });
 
-      const countArg = (prisma.reservation.count as jest.Mock).mock.calls[0][0];
+      const countArg = prisma.reservation.count.mock.calls[0][0];
       expect(countArg.where.groupCode).toBeNull();
       expect(countArg.where.status).toBeUndefined();
       expect(countArg.where.hotelId).toBe("hotel-1");
@@ -240,7 +242,7 @@ describe("ReservationsRepository arrival reads", () => {
       expect(countArg.where.OR).toContainEqual({
         reservationCode: { contains: "VS-I01", mode: "insensitive" },
       });
-      const findArg = (prisma.reservation.findMany as jest.Mock).mock.calls[0][0];
+      const findArg = prisma.reservation.findMany.mock.calls[0][0];
       expect(findArg.where).toEqual(countArg.where);
     });
 
@@ -261,7 +263,7 @@ describe("ReservationsRepository arrival reads", () => {
         take: 20,
       });
 
-      const countArg = (prisma.reservation.count as jest.Mock).mock.calls[0][0];
+      const countArg = prisma.reservation.count.mock.calls[0][0];
       expect(countArg.where.roomId).toEqual({ in: [] });
     });
 
@@ -283,7 +285,7 @@ describe("ReservationsRepository arrival reads", () => {
         take: 20,
       });
 
-      const countArg = (prisma.reservation.count as jest.Mock).mock.calls[0][0];
+      const countArg = prisma.reservation.count.mock.calls[0][0];
       expect(countArg.where.roomId).toEqual({ in: ["room-101", "room-102"] });
       expect(countArg.where.OR).toBeDefined();
     });
@@ -1123,67 +1125,106 @@ describe("ReservationsRepository transactional lifecycle", () => {
     expect(result.stay.status).toBe("ACTIVE");
   });
 
-  it.each<[string, string, { confirmLateCheckIn?: boolean; allowLateCheckIn?: boolean; plannedCheckOutAt?: Date }]>([
+  it.each<
+    [
+      string,
+      string,
+      { confirmLateCheckIn?: boolean; allowLateCheckIn?: boolean; plannedCheckOutAt?: Date },
+    ]
+  >([
     ["past checkout", "2026-08-01T11:59:59.999Z", { confirmLateCheckIn: true }],
     ["checkout exactly now", "2026-08-01T12:00:00.000Z", { confirmLateCheckIn: true }],
     ["legacy late flag", "2026-08-01T05:00:00.000Z", { allowLateCheckIn: true }],
     ["without confirmation", "2026-08-01T05:00:00.000Z", {}],
-    ["inline extension", "2026-08-01T05:00:00.000Z", {
-      confirmLateCheckIn: true,
-      plannedCheckOutAt: new Date("2026-08-04T05:00:00.000Z"),
-    }],
-  ])("rejects expired late arrivals (%s) before any room, stay or money writes", async (_case, checkout, dto) => {
-    const reservation = {
-      id: "res-expired",
-      hotelId: "hotel-1",
-      roomId: "room-1",
-      status: ReservationStatus.ARRIVAL_READY,
-      plannedCheckInAt: new Date("2026-07-30T07:00:00.000Z"),
-      plannedCheckOutAt: new Date(checkout),
-    };
-    const tx = {
-      $queryRawUnsafe: jest.fn(),
-      reservation: { findFirst: jest.fn().mockResolvedValue(reservation), update: jest.fn() },
-      room: { findFirst: jest.fn(), updateMany: jest.fn() },
-      guestStay: { create: jest.fn(), updateMany: jest.fn() },
-      folio: { create: jest.fn(), updateMany: jest.fn() },
-      folioItem: { create: jest.fn(), createMany: jest.fn() },
-      bookingPayment: { create: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
-      domainEvent: { create: jest.fn() },
-    };
-    const { repository } = createRepository(tx);
-    const generateFolioNumber = jest.fn();
-    await expect(repository.checkInReservation({
-      hotelId: "hotel-1", tenantId: "tenant-1", reservationId: reservation.id,
-      actorUserId: "actor-1", accessCodeHash: "hash", accessCodeExpiresAt: new Date(),
-      generateFolioNumber, timezone: "America/Los_Angeles", dto,
-    })).rejects.toThrow("Lịch lưu trú đã hết hạn");
-    expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(1);
-    expect(tx.room.findFirst).not.toHaveBeenCalled();
-    expect(generateFolioNumber).not.toHaveBeenCalled();
-    for (const delegate of [tx.room, tx.guestStay, tx.folio, tx.folioItem, tx.bookingPayment, tx.domainEvent]) {
-      for (const operation of Object.values(delegate)) expect(operation).not.toHaveBeenCalled();
-    }
-    expect(tx.reservation.update).not.toHaveBeenCalled();
-  });
+    [
+      "inline extension",
+      "2026-08-01T05:00:00.000Z",
+      {
+        confirmLateCheckIn: true,
+        plannedCheckOutAt: new Date("2026-08-04T05:00:00.000Z"),
+      },
+    ],
+  ])(
+    "rejects expired late arrivals (%s) before any room, stay or money writes",
+    async (_case, checkout, dto) => {
+      const reservation = {
+        id: "res-expired",
+        hotelId: "hotel-1",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2026-07-30T07:00:00.000Z"),
+        plannedCheckOutAt: new Date(checkout),
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn(),
+        reservation: { findFirst: jest.fn().mockResolvedValue(reservation), update: jest.fn() },
+        room: { findFirst: jest.fn(), updateMany: jest.fn() },
+        guestStay: { create: jest.fn(), updateMany: jest.fn() },
+        folio: { create: jest.fn(), updateMany: jest.fn() },
+        folioItem: { create: jest.fn(), createMany: jest.fn() },
+        bookingPayment: { create: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn() },
+        domainEvent: { create: jest.fn() },
+      };
+      const { repository } = createRepository(tx);
+      const generateFolioNumber = jest.fn();
+      await expect(
+        repository.checkInReservation({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: reservation.id,
+          actorUserId: "actor-1",
+          accessCodeHash: "hash",
+          accessCodeExpiresAt: new Date(),
+          generateFolioNumber,
+          timezone: "America/Los_Angeles",
+          dto,
+        }),
+      ).rejects.toThrow("Lịch lưu trú đã hết hạn");
+      expect(tx.$queryRawUnsafe).toHaveBeenCalledTimes(1);
+      expect(tx.room.findFirst).not.toHaveBeenCalled();
+      expect(generateFolioNumber).not.toHaveBeenCalled();
+      for (const delegate of [
+        tx.room,
+        tx.guestStay,
+        tx.folio,
+        tx.folioItem,
+        tx.bookingPayment,
+        tx.domainEvent,
+      ]) {
+        for (const operation of Object.values(delegate)) expect(operation).not.toHaveBeenCalled();
+      }
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    },
+  );
 
   it("service rejects expired late arrivals before invoking the repository or publishing check-in", async () => {
     const repository = {
       findReservationById: jest.fn().mockResolvedValue({
-        id: "res-expired", roomId: "room-1", status: ReservationStatus.ARRIVAL_READY,
+        id: "res-expired",
+        roomId: "room-1",
+        status: ReservationStatus.ARRIVAL_READY,
         plannedCheckOutAt: new Date("2026-08-01T12:00:00.000Z"),
       }),
       checkInReservation: jest.fn(),
     };
     const access = {
-      assertHotelAccess: jest.fn().mockResolvedValue({ tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
+      assertHotelAccess: jest
+        .fn()
+        .mockResolvedValue({ tenantId: "tenant-1", timezone: "Asia/Ho_Chi_Minh" }),
       assertRoomAccess: jest.fn(),
     };
     const publisher = { publishStayCheckedIn: jest.fn() };
-    const service = new ReservationsService(repository as never, {} as never, access as never, publisher);
-    await expect(service.checkIn("actor-1", "role-1", "hotel-1", "res-expired", {
-      confirmLateCheckIn: true,
-    })).rejects.toThrow("Lịch lưu trú đã hết hạn");
+    const service = new ReservationsService(
+      repository as never,
+      {} as never,
+      access as never,
+      publisher,
+    );
+    await expect(
+      service.checkIn("actor-1", "role-1", "hotel-1", "res-expired", {
+        confirmLateCheckIn: true,
+      }),
+    ).rejects.toThrow("Lịch lưu trú đã hết hạn");
     expect(repository.checkInReservation).not.toHaveBeenCalled();
     expect(publisher.publishStayCheckedIn).not.toHaveBeenCalled();
   });
@@ -1691,7 +1732,9 @@ describe("ReservationsRepository transactional lifecycle", () => {
         updateMany: jest.fn(),
       },
       folio: {
-        findMany: jest.fn().mockResolvedValue([{ id: "folio-pending", status: FolioStatus.CHECKOUT_PENDING }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: "folio-pending", status: FolioStatus.CHECKOUT_PENDING }]),
       },
     };
     const { repository } = createRepository(tx);
@@ -1754,7 +1797,9 @@ describe("ReservationsRepository transactional lifecycle", () => {
         updateMany: jest.fn(),
       },
       folio: {
-        findMany: jest.fn().mockResolvedValue([{ id: "folio-empty-open", status: FolioStatus.OPEN }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: "folio-empty-open", status: FolioStatus.OPEN }]),
       },
       folioItem: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -2154,118 +2199,200 @@ describe("ReservationsRepository transactional lifecycle", () => {
     ["cancelReservation", ReservationStatus.CANCELLED, "RESERVATION_CANCELLED"],
     ["markNoShow", ReservationStatus.NO_SHOW, "RESERVATION_NO_SHOW"],
   ] as const)("%s deposit preservation and group isolation", (method, status, eventType) => {
-    it.each([false, true])("releases only the selected arrival and retains received payments (group=%s)", async (isGroup) => {
-      const selected: {
-        id: string;
-        hotelId: string;
-        roomId: string | null;
-        status: ReservationStatus;
-        groupId: string | null;
-        groupCode: string | null;
-        plannedCheckInAt: Date;
-        plannedCheckOutAt: Date;
-      } = {
-        id: "selected", hotelId: "hotel-1", roomId: "room-1",
-        status: ReservationStatus.ARRIVAL_READY,
-        groupId: isGroup ? "group-1" : null,
-        groupCode: isGroup ? "GRP-1" : null,
-        plannedCheckInAt: new Date("2026-07-28T07:00:00.000Z"),
-        plannedCheckOutAt: new Date("2026-07-30T05:00:00.000Z"),
-      };
-      const checkedInMember = { ...selected, id: "checked-in-member", roomId: "room-2", status: ReservationStatus.CHECKED_IN };
-      const waitingMember = { ...selected, id: "waiting-member", roomId: "room-3" };
-      const reservations = [selected, ...(isGroup ? [checkedInMember, waitingMember] : [])];
-      const otherMembersBefore = reservations.slice(1).map((r) => ({ ...r }));
-      const receivedAt = new Date("2026-07-20T02:30:00.000Z");
-      const payments = [Object.freeze({
-        id: "deposit-1", hotelId: "hotel-1", reservationId: selected.id,
-        amount: 500000, receivedAmount: 500000, receivedAt,
-        paymentType: "DEPOSIT", status: "COMPLETED",
-      }), ...(isGroup ? [Object.freeze({
-        id: "group-deposit", hotelId: "hotel-1", reservationId: null,
-        groupId: "group-1", groupCode: "GRP-1", amount: 1500000,
-        receivedAmount: 1500000, receivedAt: new Date("2026-07-19T03:00:00.000Z"),
-        paymentType: "DEPOSIT", status: "COMPLETED",
-      })] : [])];
-      const paymentsBefore = payments.map((p) => ({ ...p }));
-      const activeStay = Object.freeze({
-        id: "stay-2", reservationId: checkedInMember.id, roomId: "room-2",
-        status: GuestStayStatus.ACTIVE, checkedInAt: new Date("2026-07-28T07:00:00.000Z"),
-        checkedOutAt: null,
-      });
-      const forbiddenWrites = () => ({
-        create: jest.fn(), createMany: jest.fn(), update: jest.fn(), updateMany: jest.fn(),
-        delete: jest.fn(), deleteMany: jest.fn(), upsert: jest.fn(),
-      });
-      const tx = {
-        $queryRawUnsafe: jest.fn(),
-        reservation: {
-          findFirst: jest.fn(async ({ where }: { where: { id: string; hotelId: string } }) =>
-            reservations.find((r) => r.id === where.id && r.hotelId === where.hotelId)),
-          update: jest.fn(async ({ where, data }: { where: { id: string }; data: { status: ReservationStatus; roomId: null } }) => {
-            const index = reservations.findIndex((r) => r.id === where.id);
-            reservations[index] = { ...reservations[index], ...data };
-            return reservations[index];
+    it.each([false, true])(
+      "releases only the selected arrival and retains received payments (group=%s)",
+      async (isGroup) => {
+        const selected: {
+          id: string;
+          hotelId: string;
+          roomId: string | null;
+          status: ReservationStatus;
+          groupId: string | null;
+          groupCode: string | null;
+          plannedCheckInAt: Date;
+          plannedCheckOutAt: Date;
+        } = {
+          id: "selected",
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          status: ReservationStatus.ARRIVAL_READY,
+          groupId: isGroup ? "group-1" : null,
+          groupCode: isGroup ? "GRP-1" : null,
+          plannedCheckInAt: new Date("2026-07-28T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-07-30T05:00:00.000Z"),
+        };
+        const checkedInMember = {
+          ...selected,
+          id: "checked-in-member",
+          roomId: "room-2",
+          status: ReservationStatus.CHECKED_IN,
+        };
+        const waitingMember = { ...selected, id: "waiting-member", roomId: "room-3" };
+        const reservations = [selected, ...(isGroup ? [checkedInMember, waitingMember] : [])];
+        const otherMembersBefore = reservations.slice(1).map((r) => ({ ...r }));
+        const receivedAt = new Date("2026-07-20T02:30:00.000Z");
+        const payments = [
+          Object.freeze({
+            id: "deposit-1",
+            hotelId: "hotel-1",
+            reservationId: selected.id,
+            amount: 500000,
+            receivedAmount: 500000,
+            receivedAt,
+            paymentType: "DEPOSIT",
+            status: "COMPLETED",
           }),
+          ...(isGroup
+            ? [
+                Object.freeze({
+                  id: "group-deposit",
+                  hotelId: "hotel-1",
+                  reservationId: null,
+                  groupId: "group-1",
+                  groupCode: "GRP-1",
+                  amount: 1500000,
+                  receivedAmount: 1500000,
+                  receivedAt: new Date("2026-07-19T03:00:00.000Z"),
+                  paymentType: "DEPOSIT",
+                  status: "COMPLETED",
+                }),
+              ]
+            : []),
+        ];
+        const paymentsBefore = payments.map((p) => ({ ...p }));
+        const activeStay = Object.freeze({
+          id: "stay-2",
+          reservationId: checkedInMember.id,
+          roomId: "room-2",
+          status: GuestStayStatus.ACTIVE,
+          checkedInAt: new Date("2026-07-28T07:00:00.000Z"),
+          checkedOutAt: null,
+        });
+        const forbiddenWrites = () => ({
+          create: jest.fn(),
+          createMany: jest.fn(),
+          update: jest.fn(),
           updateMany: jest.fn(),
-        },
-        bookingPayment: { ...forbiddenWrites(), findMany: jest.fn().mockResolvedValue(payments) },
-        bookingPaymentAllocation: forbiddenWrites(),
-        reservationGroup: forbiddenWrites(),
-        reservationChargeLine: forbiddenWrites(),
-        guestStay: { ...forbiddenWrites(), findUnique: jest.fn().mockResolvedValue(activeStay) },
-        room: { ...forbiddenWrites(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        folio: forbiddenWrites(),
-        folioItem: forbiddenWrites(),
-        payment: forbiddenWrites(),
-        auditLog: { create: jest.fn() },
-        domainEvent: { create: jest.fn() },
-      };
-      const { repository, prisma } = createRepository(tx);
-      await repository[method]({
-        hotelId: "hotel-1", tenantId: "tenant-1", reservationId: selected.id,
-        actorUserId: "actor-1", reason: "Khách không tiếp tục lưu trú",
-      });
-      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      }));
-      expect(tx.reservation.findFirst).toHaveBeenCalledWith({ where: { id: "selected", hotelId: "hotel-1" } });
-      expect(reservations[0]).toMatchObject({ roomId: null, status });
-      expect(tx.reservation.update).toHaveBeenCalledTimes(1);
-      expect(tx.reservation.updateMany).not.toHaveBeenCalled();
-      expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-        entityId: "selected", action: eventType,
-        metadata: expect.objectContaining({ previousRoomId: "room-1", reason: "Khách không tiếp tục lưu trú" }),
-      }) });
-      expect(tx.domainEvent.create).toHaveBeenCalledTimes(1);
-      expect(tx.domainEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-        eventType, aggregateId: "selected",
-      }) });
-      expect(payments).toEqual(paymentsBefore);
-      expect(payments[0].receivedAt).toEqual(receivedAt);
-      expect(reservations.slice(1)).toEqual(otherMembersBefore);
-      expect(activeStay).toMatchObject({ status: GuestStayStatus.ACTIVE, checkedOutAt: null });
-      expect(tx.room.updateMany).toHaveBeenCalledWith({
-        where: { id: "room-1", hotelId: "hotel-1", status: RoomStatus.RESERVED },
-        data: { status: RoomStatus.AVAILABLE },
-      });
-      for (const delegate of [tx.bookingPayment, tx.bookingPaymentAllocation, tx.reservationGroup,
-        tx.reservationChargeLine, tx.guestStay, tx.folio, tx.folioItem, tx.payment]) {
-        for (const operation of Object.values(delegate)) expect(operation).not.toHaveBeenCalled();
-      }
-    });
+          delete: jest.fn(),
+          deleteMany: jest.fn(),
+          upsert: jest.fn(),
+        });
+        const tx = {
+          $queryRawUnsafe: jest.fn(),
+          reservation: {
+            findFirst: jest.fn(async ({ where }: { where: { id: string; hotelId: string } }) =>
+              reservations.find((r) => r.id === where.id && r.hotelId === where.hotelId),
+            ),
+            update: jest.fn(
+              async ({
+                where,
+                data,
+              }: {
+                where: { id: string };
+                data: { status: ReservationStatus; roomId: null };
+              }) => {
+                const index = reservations.findIndex((r) => r.id === where.id);
+                reservations[index] = { ...reservations[index], ...data };
+                return reservations[index];
+              },
+            ),
+            updateMany: jest.fn(),
+          },
+          bookingPayment: { ...forbiddenWrites(), findMany: jest.fn().mockResolvedValue(payments) },
+          bookingPaymentAllocation: forbiddenWrites(),
+          reservationGroup: forbiddenWrites(),
+          reservationChargeLine: forbiddenWrites(),
+          guestStay: { ...forbiddenWrites(), findUnique: jest.fn().mockResolvedValue(activeStay) },
+          room: { ...forbiddenWrites(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+          folio: forbiddenWrites(),
+          folioItem: forbiddenWrites(),
+          payment: forbiddenWrites(),
+          auditLog: { create: jest.fn() },
+          domainEvent: { create: jest.fn() },
+        };
+        const { repository, prisma } = createRepository(tx);
+        await repository[method]({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: selected.id,
+          actorUserId: "actor-1",
+          reason: "Khách không tiếp tục lưu trú",
+        });
+        expect(prisma.$transaction).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.objectContaining({
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          }),
+        );
+        expect(tx.reservation.findFirst).toHaveBeenCalledWith({
+          where: { id: "selected", hotelId: "hotel-1" },
+        });
+        expect(reservations[0]).toMatchObject({ roomId: null, status });
+        expect(tx.reservation.update).toHaveBeenCalledTimes(1);
+        expect(tx.reservation.updateMany).not.toHaveBeenCalled();
+        expect(tx.auditLog.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            entityId: "selected",
+            action: eventType,
+            metadata: expect.objectContaining({
+              previousRoomId: "room-1",
+              reason: "Khách không tiếp tục lưu trú",
+            }),
+          }),
+        });
+        expect(tx.domainEvent.create).toHaveBeenCalledTimes(1);
+        expect(tx.domainEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            eventType,
+            aggregateId: "selected",
+          }),
+        });
+        expect(payments).toEqual(paymentsBefore);
+        expect(payments[0].receivedAt).toEqual(receivedAt);
+        expect(reservations.slice(1)).toEqual(otherMembersBefore);
+        expect(activeStay).toMatchObject({ status: GuestStayStatus.ACTIVE, checkedOutAt: null });
+        expect(tx.room.updateMany).toHaveBeenCalledWith({
+          where: { id: "room-1", hotelId: "hotel-1", status: RoomStatus.RESERVED },
+          data: { status: RoomStatus.AVAILABLE },
+        });
+        for (const delegate of [
+          tx.bookingPayment,
+          tx.bookingPaymentAllocation,
+          tx.reservationGroup,
+          tx.reservationChargeLine,
+          tx.guestStay,
+          tx.folio,
+          tx.folioItem,
+          tx.payment,
+        ]) {
+          for (const operation of Object.values(delegate)) expect(operation).not.toHaveBeenCalled();
+        }
+      },
+    );
 
     it("rejects selecting an already checked-in group member without releasing its room", async () => {
-      const member = { id: "member-checked-in", hotelId: "hotel-1", groupCode: "GRP-1", roomId: "room-2", status: ReservationStatus.CHECKED_IN };
+      const member = {
+        id: "member-checked-in",
+        hotelId: "hotel-1",
+        groupCode: "GRP-1",
+        roomId: "room-2",
+        status: ReservationStatus.CHECKED_IN,
+      };
       const tx = {
         $queryRawUnsafe: jest.fn(),
         reservation: { findFirst: jest.fn().mockResolvedValue(member), update: jest.fn() },
-        auditLog: { create: jest.fn() }, domainEvent: { create: jest.fn() },
+        auditLog: { create: jest.fn() },
+        domainEvent: { create: jest.fn() },
       };
       const { repository } = createRepository(tx);
-      await expect(repository[method]({
-        hotelId: "hotel-1", tenantId: "tenant-1", reservationId: member.id, actorUserId: "actor-1",
-      })).rejects.toThrow(ConflictException);
+      await expect(
+        repository[method]({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: member.id,
+          actorUserId: "actor-1",
+        }),
+      ).rejects.toThrow(ConflictException);
       expect(member.roomId).toBe("room-2");
       expect(tx.reservation.update).not.toHaveBeenCalled();
       expect(tx.auditLog.create).not.toHaveBeenCalled();
@@ -3135,7 +3262,9 @@ describe("ReservationsRepository transactional lifecycle", () => {
           expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
           actorUserId: "actor-1",
         }),
-      ).rejects.toThrow(new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"));
+      ).rejects.toThrow(
+        new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"),
+      );
 
       expect(tx.reservation.update).not.toHaveBeenCalled();
     });
@@ -3181,7 +3310,9 @@ describe("ReservationsRepository transactional lifecycle", () => {
           expectedUpdatedAt: "2026-08-01T00:00:00.000Z",
           actorUserId: "actor-1",
         }),
-      ).rejects.toThrow(new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"));
+      ).rejects.toThrow(
+        new ConflictException("Phòng đang có khách lưu trú quá giờ chưa trả phòng"),
+      );
 
       expect(tx.reservation.update).not.toHaveBeenCalled();
     });
@@ -3205,8 +3336,16 @@ describe("ReservationsRepository transactional lifecycle", () => {
         room: {
           findFirst: jest
             .fn()
-            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
-            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED }),
+            .mockResolvedValueOnce({
+              id: "room-1",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            })
+            .mockResolvedValueOnce({
+              id: "room-2",
+              roomTypeId: "rt-1",
+              status: RoomStatus.OCCUPIED,
+            }),
         },
         guestStay: {
           findFirst: jest
@@ -3256,17 +3395,22 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const tx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(sourceRes)
-            .mockResolvedValueOnce(swapRes),
+          findFirst: jest.fn().mockResolvedValueOnce(sourceRes).mockResolvedValueOnce(swapRes),
           update: jest.fn(),
         },
         room: {
           findFirst: jest
             .fn()
-            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED })
-            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+            .mockResolvedValueOnce({
+              id: "room-1",
+              roomTypeId: "rt-1",
+              status: RoomStatus.OCCUPIED,
+            })
+            .mockResolvedValueOnce({
+              id: "room-2",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            }),
         },
         guestStay: {
           findFirst: jest
@@ -3320,17 +3464,22 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const tx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(sourceRes)
-            .mockResolvedValueOnce(swapRes),
+          findFirst: jest.fn().mockResolvedValueOnce(sourceRes).mockResolvedValueOnce(swapRes),
           update: jest.fn(),
         },
         room: {
           findFirst: jest
             .fn()
-            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
-            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.OCCUPIED }),
+            .mockResolvedValueOnce({
+              id: "room-1",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            })
+            .mockResolvedValueOnce({
+              id: "room-2",
+              roomTypeId: "rt-1",
+              status: RoomStatus.OCCUPIED,
+            }),
         },
         guestStay: {
           findFirst: jest
@@ -3474,7 +3623,12 @@ describe("ReservationsRepository transactional lifecycle", () => {
             price: new Prisma.Decimal(500000),
             roomTypeId: "rt-1",
             type: "Deluxe",
-            roomType: { id: "rt-1", name: "Deluxe", maxOccupancy: 2, basePrice: new Prisma.Decimal(500000) },
+            roomType: {
+              id: "rt-1",
+              name: "Deluxe",
+              maxOccupancy: 2,
+              basePrice: new Prisma.Decimal(500000),
+            },
           }),
         },
         reservation: {
@@ -3539,10 +3693,7 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const tx = {
         $queryRawUnsafe: jest.fn(),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(reservation)
-            .mockResolvedValueOnce(null),
+          findFirst: jest.fn().mockResolvedValueOnce(reservation).mockResolvedValueOnce(null),
           update: jest.fn(),
         },
         room: {
@@ -3587,17 +3738,22 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const moveTx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(sourceRes)
-            .mockResolvedValueOnce(null),
+          findFirst: jest.fn().mockResolvedValueOnce(sourceRes).mockResolvedValueOnce(null),
           update: jest.fn(),
         },
         room: {
           findFirst: jest
             .fn()
-            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
-            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+            .mockResolvedValueOnce({
+              id: "room-1",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            })
+            .mockResolvedValueOnce({
+              id: "room-2",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            }),
         },
         guestStay: {
           findFirst: jest.fn().mockResolvedValue(null),
@@ -3654,8 +3810,16 @@ describe("ReservationsRepository transactional lifecycle", () => {
         room: {
           findFirst: jest
             .fn()
-            .mockResolvedValueOnce({ id: "room-1", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE })
-            .mockResolvedValueOnce({ id: "room-2", roomTypeId: "rt-1", status: RoomStatus.AVAILABLE }),
+            .mockResolvedValueOnce({
+              id: "room-1",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            })
+            .mockResolvedValueOnce({
+              id: "room-2",
+              roomTypeId: "rt-1",
+              status: RoomStatus.AVAILABLE,
+            }),
         },
         guestStay: {
           findFirst: jest.fn().mockResolvedValue(null),
@@ -3717,10 +3881,7 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const datesTx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(res)
-            .mockResolvedValueOnce(null),
+          findFirst: jest.fn().mockResolvedValueOnce(res).mockResolvedValueOnce(null),
           update: jest.fn(),
         },
         room: {
@@ -3751,10 +3912,7 @@ describe("ReservationsRepository transactional lifecycle", () => {
       const updateTx = {
         $queryRawUnsafe: jest.fn().mockResolvedValue([]),
         reservation: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce(res)
-            .mockResolvedValueOnce(null),
+          findFirst: jest.fn().mockResolvedValueOnce(res).mockResolvedValueOnce(null),
           update: jest.fn(),
         },
         room: {

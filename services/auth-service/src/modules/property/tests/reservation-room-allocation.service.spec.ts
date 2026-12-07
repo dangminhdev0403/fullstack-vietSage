@@ -171,7 +171,9 @@ describe("ReservationRoomAllocationService", () => {
               if (checkInAt && checkOutAt) {
                 const bStart = new Date(block.startAt);
                 const bEnd = new Date(block.endAt);
-                return bStart.getTime() < checkOutAt.getTime() && bEnd.getTime() > checkInAt.getTime();
+                return (
+                  bStart.getTime() < checkOutAt.getTime() && bEnd.getTime() > checkInAt.getTime()
+                );
               }
               return true;
             }) ?? null
@@ -1195,7 +1197,9 @@ describe("ReservationRoomAllocationService", () => {
             }
           }
           if (where.plannedCheckOutAt?.lt) {
-            return new Date(stay.plannedCheckOutAt).getTime() < where.plannedCheckOutAt.lt.getTime();
+            return (
+              new Date(stay.plannedCheckOutAt).getTime() < where.plannedCheckOutAt.lt.getTime()
+            );
           }
           return true;
         });
@@ -1390,16 +1394,18 @@ describe("ReservationRoomAllocationService", () => {
       const batchTx: any = createMockTx({ rooms: [room101, room102], roomBlocks: [blockOn101] });
       batchTx.guestStay.findMany = jest.fn().mockResolvedValue([]);
       batchTx.reservation.findMany = jest.fn().mockResolvedValue([]);
-      batchTx.roomBlock.findMany = jest.fn().mockImplementation(async ({ where }: { where: any }) => {
-        return [blockOn101].filter((b) => {
-          if (where.roomId?.in && !where.roomId.in.includes(b.roomId)) return false;
-          if (where.releasedAt === null && b.releasedAt != null) return false;
-          return (
-            b.startAt.getTime() < where.startAt.lt.getTime() &&
-            b.endAt.getTime() > where.endAt.gt.getTime()
-          );
+      batchTx.roomBlock.findMany = jest
+        .fn()
+        .mockImplementation(async ({ where }: { where: any }) => {
+          return [blockOn101].filter((b) => {
+            if (where.roomId?.in && !where.roomId.in.includes(b.roomId)) return false;
+            if (where.releasedAt === null && b.releasedAt != null) return false;
+            return (
+              b.startAt.getTime() < where.startAt.lt.getTime() &&
+              b.endAt.getTime() > where.endAt.gt.getTime()
+            );
+          });
         });
-      });
 
       const batchAllocated = await service.allocateRoom(batchTx, {
         hotelId,

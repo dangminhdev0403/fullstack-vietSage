@@ -33,36 +33,78 @@ export type MoneyEvent = {
   splitGroupId?: string | null;
   isRefund?: boolean;
 };
-export type BookAccount = Pick<RevenueBookEntry, "id" | "source" | "date" | "roomId" | "roomNumber" | "documentNumber" | "description" | "category" | "amount" | "notes" | "declarationStatus" | "version" | "voidedAt" | "hasOpenReceivable" | "receivableStatus" | "receivableNotes"> & {
+export type BookAccount = Pick<
+  RevenueBookEntry,
+  | "id"
+  | "source"
+  | "date"
+  | "roomId"
+  | "roomNumber"
+  | "documentNumber"
+  | "description"
+  | "category"
+  | "amount"
+  | "notes"
+  | "declarationStatus"
+  | "version"
+  | "voidedAt"
+  | "hasOpenReceivable"
+  | "receivableStatus"
+  | "receivableNotes"
+> & {
   charges: MoneyEvent[];
   collections: MoneyEvent[];
   adjustments?: MoneyEvent[];
 };
 const decimal = (value: Prisma.Decimal | number) => new Prisma.Decimal(value);
-const sum = (events: MoneyEvent[]) => events.reduce((total, event) => total.add(event.amount), new Prisma.Decimal(0));
+const sum = (events: MoneyEvent[]) =>
+  events.reduce((total, event) => total.add(event.amount), new Prisma.Decimal(0));
 export function normalizeServiceCategoryName(name: string): string {
-  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/đ/g, "d").trim().replace(/\s+/g, " ");
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/đ/g, "d")
+    .trim()
+    .replace(/\s+/g, " ");
 }
-export function revenueCategory(itemType: string, name: string, explicit?: unknown): RevenueBookCategory {
-  if (explicit === "ROOM" || explicit === "MINIBAR" || explicit === "LAUNDRY" || explicit === "OTHER") return explicit;
+export function revenueCategory(
+  itemType: string,
+  name: string,
+  explicit?: unknown,
+): RevenueBookCategory {
+  if (
+    explicit === "ROOM" ||
+    explicit === "MINIBAR" ||
+    explicit === "LAUNDRY" ||
+    explicit === "OTHER"
+  )
+    return explicit;
   if (itemType === "ROOM_CHARGE") return "ROOM";
   const normalized = normalizeServiceCategoryName(name);
   if (/minibar|nuoc uong|beverage|do uong/.test(normalized)) return "MINIBAR";
   if (/giat|laundry/.test(normalized)) return "LAUNDRY";
   return "OTHER";
 }
-export function isSalesChannelBooking(booking?: {
-  sourceCategory?: string | null;
-  groupCode?: string | null;
-  group?: { sourceCategory?: string | null; groupCode?: string | null } | null;
-} | null): boolean {
+export function isSalesChannelBooking(
+  booking?: {
+    sourceCategory?: string | null;
+    groupCode?: string | null;
+    group?: { sourceCategory?: string | null; groupCode?: string | null } | null;
+  } | null,
+): boolean {
   const category = booking?.sourceCategory ?? booking?.group?.sourceCategory ?? null;
   if (category === "OTA" || category === "TRAVEL_AGENCY") return true;
   if (category) return false;
   const groupCode = booking?.groupCode ?? booking?.group?.groupCode ?? null;
   return Boolean(groupCode?.startsWith("CHANNEX:"));
 }
-export function projectBookAccount(account: BookAccount, from: Date, end: Date, timeZone: string): RevenueBookEntry | null {
+export function projectBookAccount(
+  account: BookAccount,
+  from: Date,
+  end: Date,
+  timeZone: string,
+): RevenueBookEntry | null {
   const beforePeriod = (event: MoneyEvent) => event.date < from;
   const inPeriod = (event: MoneyEvent) => event.date >= from && event.date < end;
   const preCharges = account.charges.filter(beforePeriod);
@@ -83,15 +125,18 @@ export function projectBookAccount(account: BookAccount, from: Date, end: Date, 
     ? Prisma.Decimal.min(openingBalance, effectiveSettled)
     : decimal(0);
   const carryForwardBalance = openingBalance.add(closing);
-  const lines = new Map<string, {
-    ROOM: Prisma.Decimal;
-    CHANNEL: Prisma.Decimal;
-    MINIBAR: Prisma.Decimal;
-    LAUNDRY: Prisma.Decimal;
-    OTHER: Prisma.Decimal;
-    otherService: Prisma.Decimal;
-    byServiceCategory: Map<string, Prisma.Decimal>;
-  }>();
+  const lines = new Map<
+    string,
+    {
+      ROOM: Prisma.Decimal;
+      CHANNEL: Prisma.Decimal;
+      MINIBAR: Prisma.Decimal;
+      LAUNDRY: Prisma.Decimal;
+      OTHER: Prisma.Decimal;
+      otherService: Prisma.Decimal;
+      byServiceCategory: Map<string, Prisma.Decimal>;
+    }
+  >();
   const entryServiceCategories = new Map<string, Prisma.Decimal>();
   let entryOtherService = decimal(0);
   for (const charge of charges) {
@@ -131,34 +176,74 @@ export function projectBookAccount(account: BookAccount, from: Date, end: Date, 
     }
     return out;
   };
-  const byCategory = (category: RevenueBookBucket) => sum(charges.filter((charge) => (charge.category ?? "OTHER") === category)).toNumber();
+  const byCategory = (category: RevenueBookBucket) =>
+    sum(charges.filter((charge) => (charge.category ?? "OTHER") === category)).toNumber();
   return {
-    id: account.id, source: account.source, date: account.date, roomId: account.roomId, roomNumber: account.roomNumber,
-    documentNumber: account.documentNumber, description: account.description, category: account.category, amount: account.amount,
-    notes: account.notes, declarationStatus: account.declarationStatus, version: account.version, voidedAt: account.voidedAt,
-    ...(account.hasOpenReceivable ? { hasOpenReceivable: true, receivableStatus: account.receivableStatus ?? null, receivableNotes: account.receivableNotes ?? null } : {}),
-    roomRevenue: byCategory("ROOM"), channelRevenue: byCategory("CHANNEL"), minibarRevenue: byCategory("MINIBAR"), laundryRevenue: byCategory("LAUNDRY"), otherRevenue: byCategory("OTHER"),
+    id: account.id,
+    source: account.source,
+    date: account.date,
+    roomId: account.roomId,
+    roomNumber: account.roomNumber,
+    documentNumber: account.documentNumber,
+    description: account.description,
+    category: account.category,
+    amount: account.amount,
+    notes: account.notes,
+    declarationStatus: account.declarationStatus,
+    version: account.version,
+    voidedAt: account.voidedAt,
+    ...(account.hasOpenReceivable
+      ? {
+          hasOpenReceivable: true,
+          receivableStatus: account.receivableStatus ?? null,
+          receivableNotes: account.receivableNotes ?? null,
+        }
+      : {}),
+    roomRevenue: byCategory("ROOM"),
+    channelRevenue: byCategory("CHANNEL"),
+    minibarRevenue: byCategory("MINIBAR"),
+    laundryRevenue: byCategory("LAUNDRY"),
+    otherRevenue: byCategory("OTHER"),
     serviceCategoryRevenues: mapToNumbers(entryServiceCategories),
     otherServiceRevenue: entryOtherService.toNumber(),
-    revenueTotal: revenueTotal.toNumber(), closingBalance: closing.toNumber(), balanceAdjustment: adjustment.toNumber(),
-    openingBalance: openingBalance.toNumber(), priorDebtCollected: priorDebtCollected.toNumber(), carryForwardBalance: carryForwardBalance.toNumber(),
-    deferredFromMonth: null, deferredToMonth: null, deferredOutAmount: 0, receivableId: null,
-    revenueLines: [...lines.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, line]) => ({
-      date,
-      roomRevenue: line.ROOM.toNumber(),
-      channelRevenue: line.CHANNEL.toNumber(),
-      minibarRevenue: line.MINIBAR.toNumber(),
-      laundryRevenue: line.LAUNDRY.toNumber(),
-      otherRevenue: line.OTHER.toNumber(),
-      serviceCategoryRevenues: mapToNumbers(line.byServiceCategory),
-      otherServiceRevenue: line.otherService.toNumber(),
-      revenueTotal: line.ROOM.add(line.CHANNEL).add(line.MINIBAR).add(line.LAUNDRY).add(line.OTHER).toNumber(),
-    })),
-    collections: collections.sort((a, b) => a.date.getTime() - b.date.getTime()).map((collection) => ({
-      id: collection.id!, receivedAt: collection.date.toISOString(), amount: decimal(collection.amount).toNumber(), method: collection.method ?? "OTHER", reference: collection.reference ?? null,
-      ...(collection.splitGroupId ? { splitGroupId: collection.splitGroupId } : {}),
-      ...(collection.isRefund ? { isRefund: true } : {}),
-    })),
+    revenueTotal: revenueTotal.toNumber(),
+    closingBalance: closing.toNumber(),
+    balanceAdjustment: adjustment.toNumber(),
+    openingBalance: openingBalance.toNumber(),
+    priorDebtCollected: priorDebtCollected.toNumber(),
+    carryForwardBalance: carryForwardBalance.toNumber(),
+    deferredFromMonth: null,
+    deferredToMonth: null,
+    deferredOutAmount: 0,
+    receivableId: null,
+    revenueLines: [...lines.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, line]) => ({
+        date,
+        roomRevenue: line.ROOM.toNumber(),
+        channelRevenue: line.CHANNEL.toNumber(),
+        minibarRevenue: line.MINIBAR.toNumber(),
+        laundryRevenue: line.LAUNDRY.toNumber(),
+        otherRevenue: line.OTHER.toNumber(),
+        serviceCategoryRevenues: mapToNumbers(line.byServiceCategory),
+        otherServiceRevenue: line.otherService.toNumber(),
+        revenueTotal: line.ROOM.add(line.CHANNEL)
+          .add(line.MINIBAR)
+          .add(line.LAUNDRY)
+          .add(line.OTHER)
+          .toNumber(),
+      })),
+    collections: collections
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+      .map((collection) => ({
+        id: collection.id!,
+        receivedAt: collection.date.toISOString(),
+        amount: decimal(collection.amount).toNumber(),
+        method: collection.method ?? "OTHER",
+        reference: collection.reference ?? null,
+        ...(collection.splitGroupId ? { splitGroupId: collection.splitGroupId } : {}),
+        ...(collection.isRefund ? { isRefund: true } : {}),
+      })),
   };
 }
 export function filterRevenueBookEntries(
@@ -199,14 +284,55 @@ export function filterRevenueBookEntries(
   });
 }
 export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals {
-  const fields = ["roomRevenue", "channelRevenue", "minibarRevenue", "laundryRevenue", "otherRevenue", "otherServiceRevenue", "revenueTotal", "closingBalance", "balanceAdjustment", "openingBalance", "priorDebtCollected", "carryForwardBalance"] as const;
-  const totals: RevenueBookTotals = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, refundTotal: 0, closingBalance: 0, balanceAdjustment: 0, openingBalance: 0, priorDebtCollected: 0, carryForwardBalance: 0, deferredOutTotal: 0 };
-  for (const field of fields) totals[field] = entries.reduce((total, entry) => total.add(entry[field]), decimal(0)).toNumber();
-  totals.deferredOutTotal = entries.reduce((total, entry) => total.add(entry.deferredOutAmount ?? 0), decimal(0)).toNumber();
+  const fields = [
+    "roomRevenue",
+    "channelRevenue",
+    "minibarRevenue",
+    "laundryRevenue",
+    "otherRevenue",
+    "otherServiceRevenue",
+    "revenueTotal",
+    "closingBalance",
+    "balanceAdjustment",
+    "openingBalance",
+    "priorDebtCollected",
+    "carryForwardBalance",
+  ] as const;
+  const totals: RevenueBookTotals = {
+    roomRevenue: 0,
+    channelRevenue: 0,
+    minibarRevenue: 0,
+    laundryRevenue: 0,
+    otherRevenue: 0,
+    serviceCategoryRevenues: {},
+    otherServiceRevenue: 0,
+    revenueTotal: 0,
+    collectedTotal: 0,
+    cashTotal: 0,
+    bankTransferTotal: 0,
+    otherCollectedTotal: 0,
+    refundTotal: 0,
+    closingBalance: 0,
+    balanceAdjustment: 0,
+    openingBalance: 0,
+    priorDebtCollected: 0,
+    carryForwardBalance: 0,
+    deferredOutTotal: 0,
+  };
+  for (const field of fields)
+    totals[field] = entries
+      .reduce((total, entry) => total.add(entry[field]), decimal(0))
+      .toNumber();
+  totals.deferredOutTotal = entries
+    .reduce((total, entry) => total.add(entry.deferredOutAmount ?? 0), decimal(0))
+    .toNumber();
   const serviceCategoryTotals = new Map<string, Prisma.Decimal>();
   for (const entry of entries) {
     for (const [categoryId, amount] of Object.entries(entry.serviceCategoryRevenues)) {
-      serviceCategoryTotals.set(categoryId, (serviceCategoryTotals.get(categoryId) ?? decimal(0)).add(amount));
+      serviceCategoryTotals.set(
+        categoryId,
+        (serviceCategoryTotals.get(categoryId) ?? decimal(0)).add(amount),
+      );
     }
   }
   for (const [categoryId, total] of serviceCategoryTotals.entries()) {
@@ -214,7 +340,12 @@ export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals
   }
   for (const collection of entries.flatMap((entry) => entry.collections)) {
     totals.collectedTotal = decimal(totals.collectedTotal).add(collection.amount).toNumber();
-    const field = collection.method === "CASH" ? "cashTotal" : collection.method === "BANK_TRANSFER" ? "bankTransferTotal" : "otherCollectedTotal";
+    const field =
+      collection.method === "CASH"
+        ? "cashTotal"
+        : collection.method === "BANK_TRANSFER"
+          ? "bankTransferTotal"
+          : "otherCollectedTotal";
     totals[field] = decimal(totals[field]).add(collection.amount).toNumber();
     if (collection.isRefund || collection.amount < 0) {
       totals.refundTotal = decimal(totals.refundTotal).add(Math.abs(collection.amount)).toNumber();
@@ -223,5 +354,8 @@ export function totalRevenueBook(entries: RevenueBookEntry[]): RevenueBookTotals
   return totals;
 }
 export function assertBookLimit(count: number): void {
-  if (count > 10000) throw new BadRequestException("Báo cáo vượt giới hạn 10.000 hồ sơ. Vui lòng chọn khoảng thời gian ngắn hơn hoặc liên hệ quản lý để đối soát.");
+  if (count > 10000)
+    throw new BadRequestException(
+      "Báo cáo vượt giới hạn 10.000 hồ sơ. Vui lòng chọn khoảng thời gian ngắn hơn hoặc liên hệ quản lý để đối soát.",
+    );
 }

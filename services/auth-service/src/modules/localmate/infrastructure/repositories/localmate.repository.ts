@@ -250,38 +250,45 @@ export class LocalMateRepository {
     }
 
     const total = await this.prisma.localMateProfile.count({ where });
-    const page = query.summary === "true"
-      ? Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)))
-      : query.page;
+    const page =
+      query.summary === "true"
+        ? Math.min(query.page, Math.max(1, Math.ceil(total / query.limit)))
+        : query.page;
     const range: Prisma.LocalMateProfileFindManyArgs = {
       where,
       skip: (page - 1) * query.limit,
       take: query.limit,
       orderBy: [{ rating: "desc" }, { createdAt: "desc" }, { id: "asc" }],
     };
-    const items = query.summary === "true"
-      ? await this.prisma.localMateProfile.findMany({
-          ...range,
-          select: {
-            id: true,
-            fullName: true,
-            status: true,
-            languages: true,
-            operatingRegions: true,
-            dailyRateVnd: true,
-          },
-        })
-      : await this.prisma.localMateProfile.findMany({
-          ...range,
-          include: {
-            user: { select: { id: true, email: true, fullName: true, status: true } },
-            telegramBinding: {
-              select: {
-                id: true, telegramUserId: true, telegramChatId: true, pairedAt: true, revokedAt: true, blockedAt: true,
+    const items =
+      query.summary === "true"
+        ? await this.prisma.localMateProfile.findMany({
+            ...range,
+            select: {
+              id: true,
+              fullName: true,
+              status: true,
+              languages: true,
+              operatingRegions: true,
+              dailyRateVnd: true,
+            },
+          })
+        : await this.prisma.localMateProfile.findMany({
+            ...range,
+            include: {
+              user: { select: { id: true, email: true, fullName: true, status: true } },
+              telegramBinding: {
+                select: {
+                  id: true,
+                  telegramUserId: true,
+                  telegramChatId: true,
+                  pairedAt: true,
+                  revokedAt: true,
+                  blockedAt: true,
+                },
               },
             },
-          },
-        });
+          });
 
     return {
       items,
@@ -429,8 +436,11 @@ export class LocalMateRepository {
     if (query.search) {
       const match = { contains: query.search, mode: "insensitive" } as const;
       where.OR = [
-        { title: match }, { tourCode: match }, { province: match },
-        { highlights: { has: query.search } }, { content: match },
+        { title: match },
+        { tourCode: match },
+        { province: match },
+        { highlights: { has: query.search } },
+        { content: match },
       ];
     }
     const total = await this.prisma.localMateTourKnowledge.count({ where });
@@ -440,7 +450,14 @@ export class LocalMateRepository {
       skip: (page - 1) * query.limit,
       take: query.limit,
       orderBy: [{ createdAt: "desc" }, { tourCode: "asc" }],
-      select: { id: true, title: true, provinceCode: true, province: true, tourScope: true, duration: true },
+      select: {
+        id: true,
+        title: true,
+        provinceCode: true,
+        province: true,
+        tourScope: true,
+        duration: true,
+      },
     });
     return { items, total, page, limit: query.limit };
   }
@@ -448,14 +465,19 @@ export class LocalMateRepository {
   async getTourDirectoryStats() {
     const [provinces, durations, withCoordinates] = await Promise.all([
       this.prisma.localMateTourKnowledge.groupBy({ by: ["provinceCode"], _count: { _all: true } }),
-      this.prisma.localMateTourKnowledge.groupBy({ by: ["duration"], orderBy: { duration: "asc" } }),
+      this.prisma.localMateTourKnowledge.groupBy({
+        by: ["duration"],
+        orderBy: { duration: "asc" },
+      }),
       this.prisma.localMateTourKnowledge.count({
         where: { latitude: { not: null }, longitude: { not: null } },
       }),
     ]);
     return {
       total: provinces.reduce((sum, row) => sum + row._count._all, 0),
-      provinceCounts: Object.fromEntries(provinces.map((row) => [row.provinceCode, row._count._all])),
+      provinceCounts: Object.fromEntries(
+        provinces.map((row) => [row.provinceCode, row._count._all]),
+      ),
       durations: durations.map((row) => row.duration),
       withCoordinates,
     };

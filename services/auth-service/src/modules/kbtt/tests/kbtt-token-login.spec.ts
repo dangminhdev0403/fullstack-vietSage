@@ -14,7 +14,10 @@ describe("KBTT token acquisition transport", () => {
     global.fetch = fetchMock;
     client = new KbttProviderClient();
   });
-  afterEach(() => { process.env = { ...savedEnv }; global.fetch = savedFetch; });
+  afterEach(() => {
+    process.env = { ...savedEnv };
+    global.fetch = savedFetch;
+  });
 
   it.each([401, 403])("makes token HTTP %i terminal authentication failure", async (status) => {
     fetchMock.mockResolvedValue(new Response(null, { status }));
@@ -23,25 +26,37 @@ describe("KBTT token acquisition transport", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-  it.each([429, 500, 503])("keeps token HTTP %i distinct from credential rejection", async (status) => {
-    fetchMock.mockResolvedValue(new Response(null, { status }));
-    await expect(client.login({ username: "fixture", password: "fixture" })).rejects.toMatchObject({
-      response: { code: "KBTT_PROVIDER_UNAVAILABLE" },
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
+  it.each([429, 500, 503])(
+    "keeps token HTTP %i distinct from credential rejection",
+    async (status) => {
+      fetchMock.mockResolvedValue(new Response(null, { status }));
+      await expect(
+        client.login({ username: "fixture", password: "fixture" }),
+      ).rejects.toMatchObject({
+        response: { code: "KBTT_PROVIDER_UNAVAILABLE" },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
   it("does not call the provider after a cancelled logout/recovery", async () => {
     const controller = new AbortController();
     controller.abort(new Error("recovery cancelled"));
-    await expect(client.login({ username: "fixture", password: "fixture" }, controller.signal)).rejects.toBe(controller.signal.reason);
+    await expect(
+      client.login({ username: "fixture", password: "fixture" }, controller.signal),
+    ).rejects.toBe(controller.signal.reason);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it.each(["429", "500", "503"])("keeps provider code %s distinct from invalid credentials under HTTP 200", async (code) => {
-    fetchMock.mockResolvedValue(Response.json({ code, data: null }));
-    await expect(client.login({ username: "fixture", password: "fixture" })).rejects.toMatchObject({
-      response: { code: "KBTT_PROVIDER_UNAVAILABLE" },
-    });
-  });
+  it.each(["429", "500", "503"])(
+    "keeps provider code %s distinct from invalid credentials under HTTP 200",
+    async (code) => {
+      fetchMock.mockResolvedValue(Response.json({ code, data: null }));
+      await expect(
+        client.login({ username: "fixture", password: "fixture" }),
+      ).rejects.toMatchObject({
+        response: { code: "KBTT_PROVIDER_UNAVAILABLE" },
+      });
+    },
+  );
   it("settles a stalled fetch on caller abort without waiting for the provider", async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     const controller = new AbortController();

@@ -917,6 +917,7 @@ describe("HotelsService", () => {
       },
       0,
       20,
+      { sortBy: undefined, sortDirection: undefined },
     );
   });
 
@@ -946,6 +947,7 @@ describe("HotelsService", () => {
       },
       0,
       20,
+      { sortBy: undefined, sortDirection: undefined },
     );
   });
 
@@ -1859,7 +1861,14 @@ describe("HotelsService", () => {
           floors: ["1"],
           types: ["Deluxe"],
           totalAvailable: 0,
-          byStatus: { available: 0, occupied: 0, reserved: 0, processing: 0, maintenance: 1, blocked: 0 },
+          byStatus: {
+            available: 0,
+            occupied: 0,
+            reserved: 0,
+            processing: 0,
+            maintenance: 1,
+            blocked: 0,
+          },
           items: [
             {
               id: "room-1",

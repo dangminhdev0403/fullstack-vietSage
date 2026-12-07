@@ -5,14 +5,14 @@ import ts from "typescript";
 import { saveKbttDraftPayloadSchema } from "./types/kbtt-contract.ts";
 
 const source = readFileSync(new URL("./in-house-draft.ts", import.meta.url), "utf8");
-const module = { exports: {} };
+const mod = { exports: {} };
 new Function("require", "module", "exports", ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText)((name) => {
   assert.equal(name, "./types/kbtt-contract");
   return { saveKbttDraftPayloadSchema };
-}, module, module.exports);
-const { buildInlineDraft } = module.exports;
+}, mod, mod.exports);
+const { buildInlineDraft } = mod.exports;
 const row = { source: "VIETSAGE", kind: "VIETNAMESE", occupantId: "test-1", status: "NOT_FOUND", declarationStatus: "FAILED",
   draftPayload: { hoTen: "Khách Mẫu", soGiayTo: "000000000001", loaiGiayTo: 1, lyDoCuTru: 1, ghiChu: "Giữ nguyên", soPhong: "101", gioiTinh: "M", ngayThangNamSinhStr: "1990-01-01", ngayDenCsltStr: "2026-11-17 09:00:00", ngayDiDuKienStr: "2026-11-19 11:00:00" } };
 

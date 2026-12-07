@@ -153,14 +153,17 @@ describe("Hotel operation permissions and command boundary enforcement", () => {
   });
 
   describe("Schema separation and strict boundary validation", () => {
-    it.each(Object.values(RoomStatus))("preserves canonical room status %s at the command boundary", (status) => {
-      const expectedUpdatedAt = new Date("2026-10-15T00:00:00.000Z");
+    it.each(Object.values(RoomStatus))(
+      "preserves canonical room status %s at the command boundary",
+      (status) => {
+        const expectedUpdatedAt = new Date("2026-10-15T00:00:00.000Z");
 
-      expect(parseWithZod(updateRoomStatusBodySchema, { status, expectedUpdatedAt })).toEqual({
-        status,
-        expectedUpdatedAt,
-      });
-    });
+        expect(parseWithZod(updateRoomStatusBodySchema, { status, expectedUpdatedAt })).toEqual({
+          status,
+          expectedUpdatedAt,
+        });
+      },
+    );
 
     it.each([
       [" bảo trì ", RoomStatus.MAINTENANCE],
@@ -170,14 +173,19 @@ describe("Hotel operation permissions and command boundary enforcement", () => {
       ["dirty", RoomStatus.PROCESSING],
       ["chờ dọn", RoomStatus.PROCESSING],
       ["cleaning", RoomStatus.PROCESSING],
-    ])("normalizes room status alias %s without confusing maintenance and locked states", (alias, status) => {
-      const expectedUpdatedAt = new Date("2026-10-15T00:00:00.000Z");
+    ])(
+      "normalizes room status alias %s without confusing maintenance and locked states",
+      (alias, status) => {
+        const expectedUpdatedAt = new Date("2026-10-15T00:00:00.000Z");
 
-      expect(parseWithZod(updateRoomStatusBodySchema, { status: alias, expectedUpdatedAt })).toEqual({
-        status,
-        expectedUpdatedAt,
-      });
-    });
+        expect(
+          parseWithZod(updateRoomStatusBodySchema, { status: alias, expectedUpdatedAt }),
+        ).toEqual({
+          status,
+          expectedUpdatedAt,
+        });
+      },
+    );
 
     it("updateRoomBodySchema accepts metadata fields and rejects status", () => {
       const validMetadata = parseWithZod(updateRoomBodySchema, {
@@ -329,12 +337,17 @@ describe("Hotel operation permissions and command boundary enforcement", () => {
         const expectedUpdatedAt = new Date("2026-10-15T00:00:00.000Z");
 
         const result = await service.updateRoomStatus(
-          "user-frontdesk", "role-frontdesk", "hotel-1", "room-1",
+          "user-frontdesk",
+          "role-frontdesk",
+          "hotel-1",
+          "room-1",
           { status: targetStatus, expectedUpdatedAt },
         );
 
         expect(repository.updateRoomInHotel).toHaveBeenCalledWith(
-          "hotel-1", "room-1", { status: targetStatus },
+          "hotel-1",
+          "room-1",
+          { status: targetStatus },
           { status: RoomStatus.OUT_OF_SERVICE, updatedAt: expectedUpdatedAt },
         );
         expect(result.status).toBe(targetStatus);

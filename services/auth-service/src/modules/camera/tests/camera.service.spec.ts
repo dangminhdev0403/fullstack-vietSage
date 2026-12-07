@@ -62,19 +62,31 @@ describe("CameraService", () => {
   describe("syncInventory", () => {
     it("derives the inventory scope from the workstation credential", async () => {
       const workstation = { id: "station-1", hotelId: HOTEL_ID };
-      const inventory = { cameras: [{ cameraId: "cam-1", name: "Camera 203", status: "RUNNING" as const }] };
+      const inventory = {
+        cameras: [{ cameraId: "cam-1", name: "Camera 203", status: "RUNNING" as const }],
+      };
       mockRepository.authenticateWorkstation!.mockResolvedValue(workstation);
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.syncInventory!.mockResolvedValue({ success: true, photoContexts: [] });
 
-      await expect(service.syncInventory(WORKSTATION_TOKEN, inventory)).resolves.toEqual({ success: true, photoContexts: [] });
-      expect(mockRepository.syncInventory).toHaveBeenCalledWith(workstation, inventory, expect.any(Date));
+      await expect(service.syncInventory(WORKSTATION_TOKEN, inventory)).resolves.toEqual({
+        success: true,
+        photoContexts: [],
+      });
+      expect(mockRepository.syncInventory).toHaveBeenCalledWith(
+        workstation,
+        inventory,
+        expect.any(Date),
+      );
     });
 
     it("rejects a revoked workstation before changing inventory", async () => {
       mockRepository.authenticateWorkstation!.mockResolvedValue(null);
-      await expect(service.syncInventory(WORKSTATION_TOKEN, { cameras: [] }))
-        .rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(
+        service.syncInventory(WORKSTATION_TOKEN, { cameras: [] }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(mockRepository.syncInventory).not.toHaveBeenCalled();
     });
   });
@@ -370,8 +382,10 @@ describe("CameraService", () => {
     const CAMERA_ID = "cam-phone-1";
     const CAMERA_CODE = "cam_phone";
     const WORKSTATION_ID = "station-frontdesk-1";
-    const SAMPLE_OFFER_SDP = "v=0\r\no=- 12345 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n";
-    const SAMPLE_ANSWER_SDP = "v=0\r\no=- 54321 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n";
+    const SAMPLE_OFFER_SDP =
+      "v=0\r\no=- 12345 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=recvonly\r\n";
+    const SAMPLE_ANSWER_SDP =
+      "v=0\r\no=- 54321 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n";
 
     beforeEach(() => {
       mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
@@ -396,13 +410,17 @@ describe("CameraService", () => {
       });
       const environment = jest.replaceProperty(process.env, "NODE_ENV", "production");
       try {
-        await expect(service.createLiveSession(HOTEL_ID, CAMERA_ID, {
-          offerSdp: SAMPLE_OFFER_SDP,
-        })).rejects.toThrow(ServiceUnavailableException);
-        await expect(service.renewLiveSession(HOTEL_ID, CAMERA_ID, session.sessionId))
-          .rejects.toThrow(ServiceUnavailableException);
-        await expect(service.closeLiveSession(HOTEL_ID, CAMERA_ID, session.sessionId))
-          .resolves.toEqual({ success: true });
+        await expect(
+          service.createLiveSession(HOTEL_ID, CAMERA_ID, {
+            offerSdp: SAMPLE_OFFER_SDP,
+          }),
+        ).rejects.toThrow(ServiceUnavailableException);
+        await expect(
+          service.renewLiveSession(HOTEL_ID, CAMERA_ID, session.sessionId),
+        ).rejects.toThrow(ServiceUnavailableException);
+        await expect(
+          service.closeLiveSession(HOTEL_ID, CAMERA_ID, session.sessionId),
+        ).resolves.toEqual({ success: true });
         expect(mockRepository.findCameraForLive).not.toHaveBeenCalled();
       } finally {
         environment.restore();
@@ -461,12 +479,15 @@ describe("CameraService", () => {
         offerSdp: SAMPLE_OFFER_SDP,
       });
 
-      await expect(service.getLiveSession(HOTEL_ID, "other-camera", session.sessionId))
-        .rejects.toThrow(NotFoundException);
-      await expect(service.renewLiveSession(HOTEL_ID, "other-camera", session.sessionId))
-        .rejects.toThrow(NotFoundException);
-      await expect(service.closeLiveSession(HOTEL_ID, "other-camera", session.sessionId))
-        .rejects.toThrow(NotFoundException);
+      await expect(
+        service.getLiveSession(HOTEL_ID, "other-camera", session.sessionId),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.renewLiveSession(HOTEL_ID, "other-camera", session.sessionId),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.closeLiveSession(HOTEL_ID, "other-camera", session.sessionId),
+      ).rejects.toThrow(NotFoundException);
       expect(liveSessionStore.getSession(session.sessionId)?.status).toBe("OFFERED");
     });
 
@@ -478,14 +499,22 @@ describe("CameraService", () => {
         cameraCode: CAMERA_CODE,
         offerSdp: SAMPLE_OFFER_SDP,
       });
-      mockRepository.authenticateWorkstation!.mockResolvedValue({ id: WORKSTATION_ID, hotelId: HOTEL_ID });
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_HN2N_CCCD_SCANNER]);
+      mockRepository.authenticateWorkstation!.mockResolvedValue({
+        id: WORKSTATION_ID,
+        hotelId: HOTEL_ID,
+      });
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_HN2N_CCCD_SCANNER,
+      ]);
 
-      await expect(service.getStationLiveSessions(WORKSTATION_TOKEN))
-        .resolves.toEqual({ liveCameraSessions: [] });
-      await expect(service.submitStationAnswer(WORKSTATION_TOKEN, session.sessionId, {
-        answerSdp: SAMPLE_ANSWER_SDP,
-      })).rejects.toThrow(ForbiddenException);
+      await expect(service.getStationLiveSessions(WORKSTATION_TOKEN)).resolves.toEqual({
+        liveCameraSessions: [],
+      });
+      await expect(
+        service.submitStationAnswer(WORKSTATION_TOKEN, session.sessionId, {
+          answerSdp: SAMPLE_ANSWER_SDP,
+        }),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it("creates active live session with OFFERED status and desired expiry", async () => {
@@ -688,7 +717,9 @@ describe("CameraService", () => {
 
       const renewed = await service.renewLiveSession(HOTEL_ID, CAMERA_ID, session.sessionId);
       expect(renewed.sessionId).toBe(session.sessionId);
-      expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(new Date(session.expiresAt).getTime() - 1000);
+      expect(new Date(renewed.expiresAt).getTime()).toBeGreaterThan(
+        new Date(session.expiresAt).getTime() - 1000,
+      );
     });
 
     it("closes session and frees the camera", async () => {
@@ -729,7 +760,9 @@ describe("CameraService", () => {
     const WORKSTATION_ID = "station-777";
 
     it("creates a photo ticket when event, camera, and station are authorized", async () => {
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.findEventForPhotoTicket!.mockResolvedValue({
         id: "cuid-event",
         eventId: EVENT_ID,
@@ -771,18 +804,26 @@ describe("CameraService", () => {
 
     it("rejects ticket creation if feature entitlement is not enabled", async () => {
       mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([]);
-      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
 
     it("rejects ticket creation if event does not exist", async () => {
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.findEventForPhotoTicket!.mockResolvedValue(null);
 
-      await expect(service.createPhotoTicket(HOTEL_ID, "non-existent")).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.createPhotoTicket(HOTEL_ID, "non-existent")).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
     });
 
     it("rejects ticket creation if camera has no bound workstation", async () => {
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.findEventForPhotoTicket!.mockResolvedValue({
         id: "cuid-event",
         eventId: EVENT_ID,
@@ -799,11 +840,15 @@ describe("CameraService", () => {
         },
       });
 
-      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
 
     it("rejects ticket creation if station is offline or expired", async () => {
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.findEventForPhotoTicket!.mockResolvedValue({
         id: "cuid-event",
         eventId: EVENT_ID,
@@ -821,16 +866,22 @@ describe("CameraService", () => {
       });
       mockRepository.findActiveWorkstationById!.mockResolvedValue(null);
 
-      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.createPhotoTicket(HOTEL_ID, EVENT_ID)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
     });
 
     it("rejects redemption if station token is invalid", async () => {
       mockRepository.authenticateWorkstation!.mockResolvedValue(null);
-      await expect(service.redeemPhotoTicket("bad-token", "some-ticket")).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(service.redeemPhotoTicket("bad-token", "some-ticket")).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
     });
 
     it("rejects redemption if wrong workstation attempts to redeem", async () => {
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
       mockRepository.findEventForPhotoTicket!.mockResolvedValue({
         id: "cuid-event",
         eventId: EVENT_ID,
@@ -860,7 +911,9 @@ describe("CameraService", () => {
         hotelId: HOTEL_ID,
       });
 
-      await expect(service.redeemPhotoTicket(WORKSTATION_TOKEN, ticket)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.redeemPhotoTicket(WORKSTATION_TOKEN, ticket)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
   });
 
@@ -892,7 +945,9 @@ describe("CameraService", () => {
         id: "ws-1",
         hotelId: HOTEL_ID,
       });
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
 
       const first = await camSvc.uploadEventPhoto(WORKSTATION_TOKEN, {
         eventId: "evt-tele-1",
@@ -928,7 +983,9 @@ describe("CameraService", () => {
         id: "ws-1",
         hotelId: HOTEL_ID,
       });
-      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([FRONTDESK_CAMERA_INTEGRATION]);
+      mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+        FRONTDESK_CAMERA_INTEGRATION,
+      ]);
 
       await expect(
         camSvc.uploadEventPhoto(WORKSTATION_TOKEN, {

@@ -53,7 +53,10 @@ export class HotelStayOccupantsReadService {
 
   async getActiveStayOccupants(
     hotelId: string,
-    options?: Pick<ActiveStayOccupantsPagedOptions, "stayIds" | "roomIds" | "arrivalStart" | "arrivalEnd" | "kbttFilter" | "take"> & { offset?: number },
+    options?: Pick<
+      ActiveStayOccupantsPagedOptions,
+      "stayIds" | "roomIds" | "arrivalStart" | "arrivalEnd" | "kbttFilter" | "take"
+    > & { offset?: number },
   ): Promise<ActiveStayOccupantRow[]> {
     if (!hotelId || typeof hotelId !== "string" || !hotelId.trim()) {
       return [];
@@ -99,7 +102,13 @@ export class HotelStayOccupantsReadService {
     }));
   }
 
-  countActiveStayOccupants(hotelId: string, options?: Pick<ActiveStayOccupantsPagedOptions, "roomIds" | "stayIds" | "arrivalStart" | "arrivalEnd">) {
+  countActiveStayOccupants(
+    hotelId: string,
+    options?: Pick<
+      ActiveStayOccupantsPagedOptions,
+      "roomIds" | "stayIds" | "arrivalStart" | "arrivalEnd"
+    >,
+  ) {
     return this.hotelRoomsRepository.countActiveStayOccupantsByHotel(hotelId, options);
   }
 
@@ -121,7 +130,10 @@ export class HotelStayOccupantsReadService {
     const normalizedHotelId = hotelId.trim();
     const take =
       options?.take !== undefined && Number.isFinite(options.take)
-        ? Math.min(Math.max(Math.trunc(options.take), 1), HotelStayOccupantsReadService.MAX_PAGE_SIZE)
+        ? Math.min(
+            Math.max(Math.trunc(options.take), 1),
+            HotelStayOccupantsReadService.MAX_PAGE_SIZE,
+          )
         : HotelStayOccupantsReadService.DEFAULT_PAGE_SIZE;
     const rows = await this.hotelRoomsRepository.findActiveStayOccupantsByHotel(normalizedHotelId, {
       cursor: options?.cursor,

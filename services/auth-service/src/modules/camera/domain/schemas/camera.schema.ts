@@ -4,7 +4,9 @@ export const cameraEventItemSchema = z
   .object({
     eventId: z.string().trim().min(1, "Mã sự kiện không được để trống").max(80),
     cameraId: z.string().trim().min(1, "Mã camera không được để trống").max(80),
-    occurredAt: z.string().datetime({ message: "occurredAt phải là chuỗi thời gian ISO 8601 hợp lệ" }),
+    occurredAt: z
+      .string()
+      .datetime({ message: "occurredAt phải là chuỗi thời gian ISO 8601 hợp lệ" }),
     direction: z.enum(["IN", "OUT", "APPEARANCE", "UNKNOWN"]).optional().default("UNKNOWN"),
     type: z.string().trim().optional(),
     delta: z.number().int().positive().optional().default(1),
@@ -34,37 +36,53 @@ export type RegisterHotelCameraInput = z.infer<typeof registerHotelCameraSchema>
 export const cameraStreamStatuses = ["RUNNING", "CONNECTING", "STOPPED", "ERROR"] as const;
 export const cameraAssignmentKinds = ["UNASSIGNED", "AREA", "ROOM"] as const;
 
-const inventoryCameraSchema = z.object({
-  cameraId: z.string().trim().min(1).max(80),
-  name: z.string().refine(
-    (name) => name.trim().length > 0 && Array.from(name).length <= 120,
-    "Tên camera phải có từ 1 đến 120 ký tự",
-  ),
-  status: z.enum(cameraStreamStatuses),
-}).strict();
+const inventoryCameraSchema = z
+  .object({
+    cameraId: z.string().trim().min(1).max(80),
+    name: z
+      .string()
+      .refine(
+        (name) => name.trim().length > 0 && Array.from(name).length <= 120,
+        "Tên camera phải có từ 1 đến 120 ký tự",
+      ),
+    status: z.enum(cameraStreamStatuses),
+  })
+  .strict();
 
-const cameraAssignmentSchema = z.object({
-  cameraId: z.string().trim().min(1).max(80),
-  assignment: z.enum(cameraAssignmentKinds),
-  roomId: z.string().trim().min(1).max(80).nullable(),
-}).strict().refine(
-  ({ assignment, roomId }) => (assignment === "ROOM") === (roomId !== null),
-  { path: ["roomId"], message: "Chọn phòng hợp lệ cho camera" },
-);
+const cameraAssignmentSchema = z
+  .object({
+    cameraId: z.string().trim().min(1).max(80),
+    assignment: z.enum(cameraAssignmentKinds),
+    roomId: z.string().trim().min(1).max(80).nullable(),
+  })
+  .strict()
+  .refine(({ assignment, roomId }) => (assignment === "ROOM") === (roomId !== null), {
+    path: ["roomId"],
+    message: "Chọn phòng hợp lệ cho camera",
+  });
 
 function hasUniqueCameraIds(entries: readonly { cameraId: string }[]) {
   return new Set(entries.map(({ cameraId }) => cameraId)).size === entries.length;
 }
 
-export const syncCameraInventorySchema = z.object({
-  cameras: z.array(inventoryCameraSchema).max(500)
-    .refine(hasUniqueCameraIds, "Mã camera bị trùng"),
-}).strict();
+export const syncCameraInventorySchema = z
+  .object({
+    cameras: z
+      .array(inventoryCameraSchema)
+      .max(500)
+      .refine(hasUniqueCameraIds, "Mã camera bị trùng"),
+  })
+  .strict();
 
-export const assignCameraRoomsSchema = z.object({
-  assignments: z.array(cameraAssignmentSchema).min(1).max(500)
-    .refine(hasUniqueCameraIds, "Mã camera bị trùng"),
-}).strict();
+export const assignCameraRoomsSchema = z
+  .object({
+    assignments: z
+      .array(cameraAssignmentSchema)
+      .min(1)
+      .max(500)
+      .refine(hasUniqueCameraIds, "Mã camera bị trùng"),
+  })
+  .strict();
 
 export type SyncCameraInventoryInput = z.infer<typeof syncCameraInventorySchema>;
 export type AssignCameraRoomsInput = z.infer<typeof assignCameraRoomsSchema>;
@@ -84,10 +102,7 @@ export const cameraQuerySchema = z
 
 export type CameraQueryInput = z.infer<typeof cameraQuerySchema>;
 
-export const cameraLiveAnswerErrorCodes = [
-  "SOURCE_UNAVAILABLE",
-  "NEGOTIATION_FAILED",
-] as const;
+export const cameraLiveAnswerErrorCodes = ["SOURCE_UNAVAILABLE", "NEGOTIATION_FAILED"] as const;
 
 export type CameraLiveAnswerErrorCode = (typeof cameraLiveAnswerErrorCodes)[number];
 
@@ -118,13 +133,10 @@ export const submitCameraLiveAnswerSchema = z
     errorCode: z.enum(cameraLiveAnswerErrorCodes).optional(),
   })
   .strict()
-  .refine(
-    (data) => Boolean(data.answerSdp) !== Boolean(data.errorCode),
-    {
-      message: "Phải cung cấp đúng một trong hai: answerSdp hoặc errorCode",
-      path: ["answerSdp"],
-    },
-  );
+  .refine((data) => Boolean(data.answerSdp) !== Boolean(data.errorCode), {
+    message: "Phải cung cấp đúng một trong hai: answerSdp hoặc errorCode",
+    path: ["answerSdp"],
+  });
 
 export type SubmitCameraLiveAnswerInput = z.infer<typeof submitCameraLiveAnswerSchema>;
 
@@ -147,7 +159,10 @@ export const cameraPhotoContextSchema = z
       })
       .nullable(),
     expiresAt: z.string().datetime(),
-    localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    localDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
     recordedToday: z.boolean().optional(),
   })
   .strict();
@@ -165,7 +180,10 @@ export const uploadCameraEventPhotoSchema = z
       .string()
       .datetime({ message: "occurredAt phải là chuỗi thời gian ISO 8601 hợp lệ" }),
     direction: z.enum(["IN", "OUT", "APPEARANCE", "UNKNOWN"]).optional().default("UNKNOWN"),
-    photoBase64: z.string().min(16, "Dữ liệu ảnh không hợp lệ").max(8_000_000, "Ảnh vượt quá dung lượng cho phép"),
+    photoBase64: z
+      .string()
+      .min(16, "Dữ liệu ảnh không hợp lệ")
+      .max(8_000_000, "Ảnh vượt quá dung lượng cho phép"),
   })
   .strict();
 
@@ -187,4 +205,3 @@ export const upsertCameraTelegramRouteSchema = z
   .strict();
 
 export type UpsertCameraTelegramRouteInput = z.infer<typeof upsertCameraTelegramRouteSchema>;
-

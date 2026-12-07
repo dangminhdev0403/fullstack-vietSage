@@ -6,7 +6,9 @@ describe("ReservationRoomAllocationService unassigned CONFIRMED pool guard", () 
   const checkInAt = new Date("2026-12-10T07:00:00.000Z");
   const checkOutAt = new Date("2026-12-12T05:00:00.000Z");
 
-  function buildTx(unassignedRows: Array<{ id: string; roomTypeId: string; roomTypeSnapshot: string }>) {
+  function buildTx(
+    unassignedRows: Array<{ id: string; roomTypeId: string; roomTypeSnapshot: string }>,
+  ) {
     return {
       $queryRaw: jest.fn().mockResolvedValue([{ id: "room-1" }]),
       roomType: {
@@ -91,9 +93,7 @@ describe("ReservationRoomAllocationService unassigned CONFIRMED pool guard", () 
 
   it("allows auto allocation when excludedReservationId is one of the unassigned CONFIRMED reservations", async () => {
     const service = new ReservationRoomAllocationService();
-    const tx = buildTx([
-      { id: "res-u2", roomTypeId: "rt-deluxe", roomTypeSnapshot: "Deluxe" },
-    ]);
+    const tx = buildTx([{ id: "res-u2", roomTypeId: "rt-deluxe", roomTypeSnapshot: "Deluxe" }]);
 
     const allocated = await service.allocateRoom(tx, {
       hotelId: "hotel-1",

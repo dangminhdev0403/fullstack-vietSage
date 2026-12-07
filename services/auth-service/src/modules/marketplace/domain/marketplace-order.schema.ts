@@ -91,10 +91,14 @@ export const marketplaceOrderListQuerySchema = z.object({
   id: marketplaceOrderIdSchema.optional(),
   q: z.string().trim().max(160).optional(),
   roomNumber: z.string().trim().max(80).optional(),
-  status: z.enum(["PENDING", "ACKNOWLEDGED", "COMPLETED", "CANCELLED", "REJECTED", "CLOSED"]).optional(),
+  status: z
+    .enum(["PENDING", "ACKNOWLEDGED", "COMPLETED", "CANCELLED", "REJECTED", "CLOSED"])
+    .optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
-  sortBy: z.enum(["created", "orderNumber", "service", "quantity", "amount", "status"]).default("created"),
+  sortBy: z
+    .enum(["created", "orderNumber", "service", "quantity", "amount", "status"])
+    .default("created"),
   sortDirection: z.enum(["asc", "desc"]).default("desc"),
 });
 

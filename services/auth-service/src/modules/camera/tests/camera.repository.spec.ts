@@ -12,25 +12,37 @@ describe("Camera inventory and room assignments", () => {
     expect(syncCameraInventorySchema.safeParse({ cameras: [] }).success).toBe(true);
     const camera = { cameraId: "cam-a", name: "Cửa 203", status: "RUNNING" };
     expect(syncCameraInventorySchema.safeParse({ cameras: [camera, camera] }).success).toBe(false);
-    expect(syncCameraInventorySchema.safeParse({
-      cameras: [{ ...camera, rtspUrl: "rtsp://local.invalid" }],
-    }).success).toBe(false);
-    expect(registerHotelCameraSchema.safeParse({
-      code: "cam-a", name: "Cửa 203", rtspUrl: "rtsp://local.invalid",
-    }).success).toBe(false);
+    expect(
+      syncCameraInventorySchema.safeParse({
+        cameras: [{ ...camera, rtspUrl: "rtsp://local.invalid" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      registerHotelCameraSchema.safeParse({
+        code: "cam-a",
+        name: "Cửa 203",
+        rtspUrl: "rtsp://local.invalid",
+      }).success,
+    ).toBe(false);
   });
 
   it("requires a room for ROOM and clears it explicitly for AREA", () => {
     const cameraId = "cam-a";
-    expect(assignCameraRoomsSchema.safeParse({
-      assignments: [{ cameraId, assignment: "ROOM", roomId: null }],
-    }).success).toBe(false);
-    expect(assignCameraRoomsSchema.safeParse({
-      assignments: [{ cameraId, assignment: "AREA", roomId: null }],
-    }).success).toBe(true);
-    expect(assignCameraRoomsSchema.safeParse({
-      assignments: [{ cameraId, assignment: "UNASSIGNED", roomId: "room-a" }],
-    }).success).toBe(false);
+    expect(
+      assignCameraRoomsSchema.safeParse({
+        assignments: [{ cameraId, assignment: "ROOM", roomId: null }],
+      }).success,
+    ).toBe(false);
+    expect(
+      assignCameraRoomsSchema.safeParse({
+        assignments: [{ cameraId, assignment: "AREA", roomId: null }],
+      }).success,
+    ).toBe(true);
+    expect(
+      assignCameraRoomsSchema.safeParse({
+        assignments: [{ cameraId, assignment: "UNASSIGNED", roomId: "room-a" }],
+      }).success,
+    ).toBe(false);
   });
 
   it("updates app metadata without overwriting the existing room mapping", async () => {
@@ -39,10 +51,15 @@ describe("Camera inventory and room assignments", () => {
       hotel: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Ho_Chi_Minh" }) },
       biometricWorkstation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       hotelCamera: {
-        findMany: jest.fn().mockResolvedValue([{
-          id: "hotel-camera", code: "cam-a", name: "Camera cũ",
-          cameraWorkstationId: "station-a", streamStatus: "ERROR",
-        }]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "hotel-camera",
+            code: "cam-a",
+            name: "Camera cũ",
+            cameraWorkstationId: "station-a",
+            streamStatus: "ERROR",
+          },
+        ]),
         update: jest.fn(),
         updateMany: jest.fn(),
       },
@@ -52,11 +69,13 @@ describe("Camera inventory and room assignments", () => {
       $transaction: (callback: (tx: typeof transaction) => unknown) => callback(transaction),
     } as unknown as PrismaService);
 
-    await expect(repository.syncInventory(
-      { id: "station-a", hotelId: "hotel-a" },
-      { cameras: [{ cameraId: "cam-a", name: "Camera 203", status: "RUNNING" }] },
-      new Date("2026-11-30T04:00:00.000Z"),
-    )).resolves.toEqual({
+    await expect(
+      repository.syncInventory(
+        { id: "station-a", hotelId: "hotel-a" },
+        { cameras: [{ cameraId: "cam-a", name: "Camera 203", status: "RUNNING" }] },
+        new Date("2026-11-30T04:00:00.000Z"),
+      ),
+    ).resolves.toEqual({
       success: true,
       photoContexts: [
         {
@@ -84,14 +103,16 @@ describe("Camera inventory and room assignments", () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       hotelCamera: {
-        findMany: jest.fn().mockResolvedValue([{
-          id: "hotel-camera-1",
-          code: "cam-door",
-          name: "Cửa vào",
-          cameraWorkstationId: "station-a",
-          streamStatus: "RUNNING",
-          room: { id: "room-uuid-101", roomNumber: "101" },
-        }]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "hotel-camera-1",
+            code: "cam-door",
+            name: "Cửa vào",
+            cameraWorkstationId: "station-a",
+            streamStatus: "RUNNING",
+            room: { id: "room-uuid-101", roomNumber: "101" },
+          },
+        ]),
         update: jest.fn(),
         updateMany: jest.fn(),
       },
@@ -138,9 +159,11 @@ describe("Camera inventory and room assignments", () => {
       $transaction: (callback: (transaction: typeof tx) => unknown) => callback(tx),
     } as unknown as PrismaService);
 
-    await expect(repository.assignRooms("hotel-a", {
-      assignments: [{ cameraId: "camera-a", assignment: "ROOM", roomId: "other-hotel-room" }],
-    })).rejects.toThrow("Phòng được chọn không thuộc khách sạn này");
+    await expect(
+      repository.assignRooms("hotel-a", {
+        assignments: [{ cameraId: "camera-a", assignment: "ROOM", roomId: "other-hotel-room" }],
+      }),
+    ).rejects.toThrow("Phòng được chọn không thuộc khách sạn này");
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -149,9 +172,14 @@ describe("Camera inventory and room assignments", () => {
     const tx = {
       $queryRaw: jest.fn(),
       hotelCamera: {
-        findMany: jest.fn().mockResolvedValue([{
-          id: "camera-a", roomId: "room-a", assignmentKind: "ROOM", roomAssignments: [],
-        }]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "camera-a",
+            roomId: "room-a",
+            assignmentKind: "ROOM",
+            roomAssignments: [],
+          },
+        ]),
         update: jest.fn(),
       },
       hotelCameraRoomAssignment: { createMany },
@@ -161,9 +189,11 @@ describe("Camera inventory and room assignments", () => {
       $transaction: (callback: (transaction: typeof tx) => unknown) => callback(tx),
     } as unknown as PrismaService);
 
-    await expect(repository.assignRooms("hotel-a", {
-      assignments: [{ cameraId: "camera-a", assignment: "ROOM", roomId: "room-b" }],
-    })).resolves.toEqual({ updated: 1 });
+    await expect(
+      repository.assignRooms("hotel-a", {
+        assignments: [{ cameraId: "camera-a", assignment: "ROOM", roomId: "room-b" }],
+      }),
+    ).resolves.toEqual({ updated: 1 });
     expect(createMany).toHaveBeenCalledWith({
       data: [
         { hotelCameraId: "camera-a", effectiveAt: new Date(0), roomId: "room-a" },
@@ -175,40 +205,56 @@ describe("Camera inventory and room assignments", () => {
   it("reports actual stream state and marks its stale station offline without clearing the room", async () => {
     const station = { id: "station-a", cameraInventoryAt: new Date() };
     const findFirst = jest.fn().mockResolvedValue(station);
-    const findMany = jest.fn().mockResolvedValue([{
-      id: "hotel-camera", cameraWorkstationId: "station-a",
-      streamStatus: "RUNNING", roomId: "room-a", lastSeenAt: null,
-    }]);
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: "hotel-camera",
+        cameraWorkstationId: "station-a",
+        streamStatus: "RUNNING",
+        roomId: "room-a",
+        lastSeenAt: null,
+      },
+    ]);
     const repository = new CameraRepository({
-      hotelCamera: { findMany }, biometricWorkstation: { findFirst },
+      hotelCamera: { findMany },
+      biometricWorkstation: { findFirst },
     } as unknown as PrismaService);
 
-    await expect(repository.listCameras("hotel-a"))
-      .resolves.toMatchObject([{ roomId: "room-a", assignment: "ROOM", connectionStatus: "RUNNING" }]);
+    await expect(repository.listCameras("hotel-a")).resolves.toMatchObject([
+      { roomId: "room-a", assignment: "ROOM", connectionStatus: "RUNNING" },
+    ]);
     findFirst.mockResolvedValue({ ...station, cameraInventoryAt: new Date(Date.now() - 120_000) });
-    await expect(repository.listCameras("hotel-a"))
-      .resolves.toMatchObject([{ roomId: "room-a", assignment: "ROOM", connectionStatus: "OFFLINE" }]);
+    await expect(repository.listCameras("hotel-a")).resolves.toMatchObject([
+      { roomId: "room-a", assignment: "ROOM", connectionStatus: "OFFLINE" },
+    ]);
   });
 
   it("uses the room effective at capture time, including a cleared assignment", async () => {
     const findUnique = jest.fn().mockResolvedValue({
-      id: "hotel-camera", code: "cam-a", roomId: "new-room", roomAssignments: [{ roomId: null }],
+      id: "hotel-camera",
+      code: "cam-a",
+      roomId: "new-room",
+      roomAssignments: [{ roomId: null }],
     });
-    const repository = new CameraRepository({ hotelCamera: { findUnique } } as unknown as PrismaService);
+    const repository = new CameraRepository({
+      hotelCamera: { findUnique },
+    } as unknown as PrismaService);
     const occurredAt = new Date("2026-11-30T08:00:00.000Z");
 
-    await expect(repository.findHotelCameraByCode("hotel-a", "cam-a", occurredAt))
-      .resolves.toMatchObject({ roomId: null });
-    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({
-      where: { hotelId_code: { hotelId: "hotel-a", code: "cam-a" } },
-      select: expect.objectContaining({
-        roomAssignments: expect.objectContaining({
-          where: { effectiveAt: { lte: occurredAt } },
-          orderBy: { effectiveAt: "desc" },
-          take: 1,
+    await expect(
+      repository.findHotelCameraByCode("hotel-a", "cam-a", occurredAt),
+    ).resolves.toMatchObject({ roomId: null });
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { hotelId_code: { hotelId: "hotel-a", code: "cam-a" } },
+        select: expect.objectContaining({
+          roomAssignments: expect.objectContaining({
+            where: { effectiveAt: { lte: occurredAt } },
+            orderBy: { effectiveAt: "desc" },
+            take: 1,
+          }),
         }),
       }),
-    }));
+    );
   });
 
   it("deduplicates same-day events per room or area camera while allowing distinct scopes and next-day events", async () => {
@@ -224,9 +270,7 @@ describe("Camera inventory and room assignments", () => {
       occurredAt,
       direction: CameraDirection.APPEARANCE,
       delta: 1,
-      occupancyAtEvent: roomId
-        ? CameraOccupancyStatus.NOT_CHECKED_IN
-        : CameraOccupancyStatus.AREA,
+      occupancyAtEvent: roomId ? CameraOccupancyStatus.NOT_CHECKED_IN : CameraOccupancyStatus.AREA,
       roomId,
     });
 
@@ -252,7 +296,11 @@ describe("Camera inventory and room assignments", () => {
       hotel: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Ho_Chi_Minh" }) },
       cameraEvent: {
         findMany: jest.fn().mockResolvedValue([
-          { roomId: "room-201", cameraId: "cam-201", occurredAt: new Date("2026-11-30T01:00:00.000Z") },
+          {
+            roomId: "room-201",
+            cameraId: "cam-201",
+            occurredAt: new Date("2026-11-30T01:00:00.000Z"),
+          },
         ]),
         createManyAndReturn: jest.fn().mockResolvedValue(expectedInserted),
       },
@@ -267,47 +315,65 @@ describe("Camera inventory and room assignments", () => {
       total: 6,
     });
 
-    expect(tx.cameraEvent.createManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
-      data: expectedInserted.map((event) => ({ ...event, hotelId: "hotel-a" })),
-      skipDuplicates: true,
-    }));
+    expect(tx.cameraEvent.createManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expectedInserted.map((event) => ({ ...event, hotelId: "hotel-a" })),
+        skipDuplicates: true,
+      }),
+    );
     expect(tx.hotelCamera.updateMany.mock.calls).toEqual([
-      [{
-        where: { hotelId: "hotel-a", id: "cam-lobby", OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: day1Area } }] },
-        data: { lastSeenAt: day1Area },
-      }],
-      [{
-        where: { hotelId: "hotel-a", id: "cam-phone", OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: day2Room200 } }] },
-        data: { lastSeenAt: day2Room200 },
-      }],
+      [
+        {
+          where: {
+            hotelId: "hotel-a",
+            id: "cam-lobby",
+            OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: day1Area } }],
+          },
+          data: { lastSeenAt: day1Area },
+        },
+      ],
+      [
+        {
+          where: {
+            hotelId: "hotel-a",
+            id: "cam-phone",
+            OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: day2Room200 } }],
+          },
+          data: { lastSeenAt: day2Room200 },
+        },
+      ],
     ]);
   });
 
   it("returns the authoritative counts and a bounded newest-first journal page", async () => {
     const latestEventAt = new Date("2026-11-30T05:00:00.000Z");
-    const queryRaw = jest.fn().mockResolvedValue([{
-      inTotal: 0n,
-      outTotal: 0n,
-      appearanceTotal: 5004n,
-      checkedInCount: 3000n,
-      notCheckedInCount: 2003n,
-      areaCount: 1n,
-      latestEventAt,
-      total: 53n,
-      events: [{
-        id: "row-1",
-        eventId: "evt-1",
-        cameraId: "cam-phone",
-        cameraName: "Cam Phone",
-        occurredAt: "2026-11-30T04:25:10+00:00",
-        direction: CameraDirection.APPEARANCE,
-        delta: 1,
-        occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN,
-        roomNumber: "200",
-        guestName: null,
-        reservationCode: null,
-      }],
-    }]);
+    const queryRaw = jest.fn().mockResolvedValue([
+      {
+        inTotal: 0n,
+        outTotal: 0n,
+        appearanceTotal: 5004n,
+        checkedInCount: 3000n,
+        notCheckedInCount: 2003n,
+        areaCount: 1n,
+        latestEventAt,
+        total: 53n,
+        events: [
+          {
+            id: "row-1",
+            eventId: "evt-1",
+            cameraId: "cam-phone",
+            cameraName: "Cam Phone",
+            occurredAt: "2026-11-30T04:25:10+00:00",
+            direction: CameraDirection.APPEARANCE,
+            delta: 1,
+            occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN,
+            roomNumber: "200",
+            guestName: null,
+            reservationCode: null,
+          },
+        ],
+      },
+    ]);
     const repository = new CameraRepository({
       $queryRaw: queryRaw,
       hotel: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Saigon" }) },
@@ -323,12 +389,17 @@ describe("Camera inventory and room assignments", () => {
     });
 
     expect(summary).toMatchObject({ total: 53, page: 2, limit: 20 });
-    expect(summary.events[0]).toMatchObject({ eventId: "evt-1", occurredAt: "2026-11-30T04:25:10.000Z" });
+    expect(summary.events[0]).toMatchObject({
+      eventId: "evt-1",
+      occurredAt: "2026-11-30T04:25:10.000Z",
+    });
     expect(summary.stats.totalEvents).toBe(5004);
     expect(summary.stats.lastUpdatedAt).toBe(latestEventAt.toISOString());
-    expect(queryRaw).toHaveBeenCalledWith(expect.objectContaining({
-      sql: expect.stringContaining('ORDER BY "occurredAt" DESC, id DESC'),
-      values: ["Asia/Ho_Chi_Minh", "hotel-a", "NOT_CHECKED_IN", "phòng 200", 20, 20],
-    }));
+    expect(queryRaw).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sql: expect.stringContaining('ORDER BY "occurredAt" DESC, id DESC'),
+        values: ["Asia/Ho_Chi_Minh", "hotel-a", "NOT_CHECKED_IN", "phòng 200", 20, 20],
+      }),
+    );
   });
 });
