@@ -221,7 +221,7 @@ async function sendTelegramHtml(text, extra = {}) {
     disable_web_page_preview: true,
     ...extra,
   };
-  if (process.env.TELEGRAM_THREAD_ID) {
+  if (!payload.message_thread_id && process.env.TELEGRAM_THREAD_ID) {
     payload.message_thread_id = Number(process.env.TELEGRAM_THREAD_ID);
   }
   return telegramApi("sendMessage", payload);
@@ -270,7 +270,9 @@ function formatRecentHistory() {
     .join("\n");
 }
 
-function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext }) {
+function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext, threadId }) {
+  const threadFlag = threadId ? ` --thread ${threadId}` : "";
+
   if (kind === "chat") {
     const historyBlock = formatRecentHistory();
     const lines = [
@@ -285,7 +287,7 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
     lines.push(
       `User request: ${userPrompt}`,
       `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. Reply in Vietnamese and send your final concise HTML answer to Telegram via:`,
-      `node scripts/telegram-antigravity-bridge.mjs --notify "<Vietnamese HTML reply>"`
+      `node scripts/telegram-antigravity-bridge.mjs --chat-reply${threadFlag} "<Vietnamese HTML reply>"`
     );
     return {
       title: `Telegram: ${String(userPrompt || "Chat").slice(0, 48)}`,
@@ -301,7 +303,7 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
         `1. Inspect VPS containers, RAM/Disk, and recent errors via: ssh -o BatchMode=yes ${VPS_SSH_ALIAS} "cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml ps && free -h && df -h / && docker compose -f docker-compose.prod.yml logs --no-color --since=6h --tail=80 auth-service frontend nginx"`,
         `2. Inspect recent GitHub Actions runs via: gh run list -R ${GITHUB_REPO} --limit 5`,
         `3. Identify any errors, warnings, restart loops, or resource risks (read-only; do NOT modify production or git push).`,
-        `4. Reply in Vietnamese and send a concise HTML report to Telegram: node scripts/telegram-antigravity-bridge.mjs --notify "<short Vietnamese HTML report>"`,
+        `4. Reply in Vietnamese and send a concise HTML report to Telegram: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<short Vietnamese HTML report>"`,
       ].join("\n"),
     };
   }
@@ -309,7 +311,7 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
   if (runId === "test") {
     return {
       title: "Telegram Fix Bridge — Self Test",
-      promptText: `CODE MODE. Telegram fix bridge test (${requestedBy}). Reply in Vietnamese and run: node scripts/telegram-antigravity-bridge.mjs --notify "✅ <b>Antigravity nhận lệnh test OK!</b>" (no code edits).`,
+      promptText: `CODE MODE. Telegram fix bridge test (${requestedBy}). Reply in Vietnamese and run: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "✅ <b>Antigravity nhận lệnh test OK!</b>" (no code edits).`,
     };
   }
 
@@ -323,7 +325,7 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
       `1. Inspect: gh run view ${runId} -R ${GITHUB_REPO} --log-failed`,
       `2. Fix root cause locally and run scoped verification.`,
       `3. Do NOT git push or deploy.`,
-      `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --notify "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
+      `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
     ].join("\n"),
   };
 }
@@ -437,17 +439,16 @@ function launchAntigravityApp() {
   return child.pid;
 }
 
-async function dispatchToAntigravity(item) {
+async function dispatchToAntigravity(item, { quietAck = false } = {}) {
   const label =
     item.kind === "audit"
       ? "Mode Siêu Rà Soát"
       : item.kind === "chat"
         ? `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`
         : `Run #${item.runId} (${item.kind})`;
-  const runUrl =
-    item.kind === "audit" || item.kind === "chat" || item.runId === "test"
-      ? null
-      : `https://github.com/${GITHUB_REPO}/actions/runs/${item.runId}`;
+  const threadExtra = item.threadId
+    ? { message_thread_id: Number(item.threadId) }
+    : {};
 
   try {
     const session = getCurrentSession();
@@ -457,15 +458,12 @@ async function dispatchToAntigravity(item) {
       `[BRIDGE] Triggered Antigravity conversation=${convId} for ${label} by ${item.requestedBy}`
     );
 
-    await sendTelegramHtml(
-      `🤖 <b>Antigravity đã tiếp nhận ${escapeHtml(label)}!</b>\n` +
-        `• Người yêu cầu: <code>${escapeHtml(item.requestedBy)}</code>\n` +
-        `• Hội thoại: <code>${escapeHtml(convId)}</code>\n` +
-        (runUrl
-          ? `• Logs: <a href="${escapeHtml(runUrl)}">GitHub Actions #${escapeHtml(item.runId)}</a>\n`
-          : "") +
-        `• Chế độ: CODE MODE (chờ duyệt trước khi push).`
-    );
+    if (!quietAck) {
+      await sendTelegramHtml(
+        `⏳ Đang xử lý: <b>${escapeHtml(label)}</b>...`,
+        threadExtra
+      );
+    }
   } catch (err) {
     if (err.code === "ANTIGRAVITY_OFFLINE") {
       try {
@@ -477,7 +475,8 @@ async function dispatchToAntigravity(item) {
         await sendTelegramHtml(
           `🚀 <b>Antigravity đang tắt — đã tự bật Antigravity.exe!</b>\n` +
             `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
-            `• Đã xếp hàng và sẽ tự chạy ngay khi IDE mở xong.`
+            `• Đã xếp hàng và sẽ tự chạy ngay khi IDE mở xong.`,
+          threadExtra
         );
 
         setTimeout(async () => {
@@ -694,7 +693,7 @@ async function handleOpsRuns() {
   );
 }
 
-async function handleFixCommand(explicitRunId, userName) {
+async function handleFixCommand(explicitRunId, userName, threadId = null, quietAck = false) {
   let runId = (explicitRunId || "").replace(/^#/, "").trim();
   let kind = "ci";
 
@@ -718,7 +717,8 @@ async function handleFixCommand(explicitRunId, userName) {
     const failed = res.ok ? JSON.parse(res.stdout || "[]") : [];
     if (!failed.length) {
       await sendTelegramHtml(
-        "✅ Không có GitHub Actions run nào đang lỗi gần đây!"
+        "✅ Không có GitHub Actions run nào đang lỗi gần đây!",
+        threadId ? { message_thread_id: Number(threadId) } : {}
       );
       return;
     }
@@ -728,12 +728,16 @@ async function handleFixCommand(explicitRunId, userName) {
 
   if (!/^\d+$/.test(runId)) {
     await sendTelegramHtml(
-      "⚠️ Run ID không hợp lệ. Dùng: <code>/fix</code> (lấy run lỗi gần nhất) hoặc <code>/fix 47722170967</code>."
+      "⚠️ Run ID không hợp lệ. Dùng: <code>/fix</code> (lấy run lỗi gần nhất) hoặc <code>/fix 47722170967</code>.",
+      threadId ? { message_thread_id: Number(threadId) } : {}
     );
     return;
   }
 
-  await dispatchToAntigravity({ runId, kind, requestedBy: userName });
+  await dispatchToAntigravity(
+    { runId, kind, requestedBy: userName, threadId },
+    { quietAck }
+  );
 }
 
 // ============================================================
@@ -773,18 +777,27 @@ if (args[0] === "--ensure-running") {
   process.exit(0);
 }
 
-if (args[0] === "--notify") {
+if (args[0] === "--notify" || args[0] === "--chat-reply") {
   if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
     console.error("[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID");
     process.exit(1);
   }
-  const msg = args.slice(1).join(" ").replace(/\\n/g, "\n");
+  const saveToChatHistory = args[0] === "--chat-reply";
+  let restArgs = args.slice(1);
+  const extra = {};
+  if (restArgs[0] === "--thread" && restArgs[1]) {
+    extra.message_thread_id = Number(restArgs[1]);
+    restArgs = restArgs.slice(2);
+  }
+  const msg = restArgs.join(" ").replace(/\\n/g, "\n");
   if (!msg) {
-    console.error("Usage: node scripts/telegram-antigravity-bridge.mjs --notify '<HTML text>'");
+    console.error("Usage: node scripts/telegram-antigravity-bridge.mjs --notify|--chat-reply [--thread <id>] '<HTML text>'");
     process.exit(2);
   }
-  await sendTelegramHtml(msg);
-  appendChatHistory("assistant", msg);
+  await sendTelegramHtml(msg, extra);
+  if (saveToChatHistory) {
+    appendChatHistory("assistant", msg);
+  }
   console.log("[TELEGRAM] Notification sent.");
   process.exit(0);
 }
@@ -927,24 +940,30 @@ async function handleCallbackQuery(cq) {
     await handleOpsRuns();
     return;
   }
+  const threadId = cq.message?.message_thread_id || null;
+
   if (data === "ops:fix_latest") {
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
       text: "🔧 Đang tìm run lỗi gần nhất...",
     });
-    await handleFixCommand("", userName);
+    await handleFixCommand("", userName, threadId, true);
     return;
   }
   if (data === "ops:audit") {
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
-      text: "🔎 Đang kích hoạt Mode Siêu Rà Soát...",
+      text: "🔎 Đã kích hoạt Mode Siêu Rà Soát — đang kiểm tra...",
     });
-    await dispatchToAntigravity({
-      runId: String(Date.now()),
-      kind: "audit",
-      requestedBy: userName,
-    });
+    await dispatchToAntigravity(
+      {
+        runId: String(Date.now()),
+        kind: "audit",
+        requestedBy: userName,
+        threadId,
+      },
+      { quietAck: true }
+    );
     return;
   }
 
@@ -969,11 +988,14 @@ async function handleCallbackQuery(cq) {
 
   await telegramApi("answerCallbackQuery", {
     callback_query_id: cq.id,
-    text: "🤖 Đã nhận lệnh! Đang kết nối Antigravity...",
+    text: `🤖 Đã giao Antigravity sửa #${runId} (chạy độc lập, không ảnh hưởng chat).`,
     show_alert: false,
   });
 
-  await dispatchToAntigravity({ runId, kind, requestedBy: userName });
+  await dispatchToAntigravity(
+    { runId, kind, requestedBy: userName, threadId },
+    { quietAck: true }
+  );
 }
 
 async function handleMessage(msg) {
@@ -985,6 +1007,7 @@ async function handleMessage(msg) {
   if (!isAuthorized(chatId, userId)) return;
 
   const userName = formatUser(msg.from);
+  const threadId = msg.message_thread_id || null;
 
   // Direct reply to any bot message -> continue chatting with Antigravity without needing /ask
   if (!text.startsWith("/")) {
@@ -998,6 +1021,7 @@ async function handleMessage(msg) {
         requestedBy: userName,
         userPrompt: text,
         replyContext,
+        threadId,
       });
     }
     return;
@@ -1011,7 +1035,8 @@ async function handleMessage(msg) {
     case "/ask":
       if (!arg) {
         await sendTelegramHtml(
-          "💬 Dùng: <code>/ask &lt;yêu cầu của bạn&gt;</code>\nHoặc <b>Reply trực tiếp</b> vào bất kỳ tin nhắn nào của bot để chat tiếp."
+          "💬 Dùng: <code>/ask &lt;yêu cầu của bạn&gt;</code>\nHoặc <b>Reply trực tiếp</b> vào bất kỳ tin nhắn nào của bot để chat tiếp.",
+          threadId ? { message_thread_id: Number(threadId) } : {}
         );
         return;
       }
@@ -1021,12 +1046,14 @@ async function handleMessage(msg) {
         kind: "chat",
         requestedBy: userName,
         userPrompt: arg,
+        threadId,
       });
       break;
     case "/new":
       clearChatHistory();
       await sendTelegramHtml(
-        "✨ Đã xóa ngữ cảnh cũ — bắt đầu phiên chat Telegram mới tinh! Dùng <code>/ask &lt;yêu cầu&gt;</code> hoặc reply tin nhắn này để chat với Antigravity."
+        "✨ Đã xóa ngữ cảnh cũ — bắt đầu phiên chat Telegram mới tinh! Dùng <code>/ask &lt;yêu cầu&gt;</code> hoặc reply tin nhắn này để chat với Antigravity.",
+        threadId ? { message_thread_id: Number(threadId) } : {}
       );
       break;
     case "/menu":
