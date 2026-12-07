@@ -3,6 +3,7 @@
 ## Core Rules
 
 - Before starting implementation, read and follow `docs/RULES.md` plus any relevant file in `docs/` for the task.
+- Follow the shared [Type Safety and Review workflow](../../../docs/RULES.md#type-safety-and-review).
 - For each implementation task, set a short mission name and keep the working plan aligned to that mission until completion.
 - Prefer Server Components by default
 - Do not fetch APIs directly inside UI components
