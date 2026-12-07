@@ -421,7 +421,7 @@ function roomCardClass(status: RoomStatusFilter): string {
     return "border-2 border-yellow-500 hover:border-yellow-600 bg-gradient-to-b from-yellow-100/90 via-yellow-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-yellow-500/15 transition-all cursor-pointer";
   if (status === "maintenance" || status === "blocked")
     return "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md transition-all cursor-pointer";
-  return "border-2 border-emerald-400 hover:border-emerald-500 bg-gradient-to-b from-emerald-100/90 via-emerald-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
+  return "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
 }
 
 function renderRoomAmbientGlow(status: RoomStatusFilter | "occupied_long") {
@@ -6173,7 +6173,7 @@ export function StaffRoomsClient({
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
     } else {
       cardClass =
-        "border-2 border-emerald-400 hover:border-emerald-500 bg-gradient-to-b from-emerald-100/90 via-emerald-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15";
+        "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15";
     }
 
     const rawRoomType = (room.type ?? "Tiêu chuẩn").trim();
@@ -6949,7 +6949,7 @@ export function StaffRoomsClient({
     const status: Record<typeof stateCategory, [string, string, string, string?]> = {
       available: [
         "Sẵn sàng",
-        "border-emerald-400 bg-emerald-100/85 text-emerald-950 hover:border-emerald-500 hover:bg-emerald-100",
+        "border-emerald-500 bg-white text-emerald-950 hover:border-emerald-600 hover:bg-emerald-50/40",
         "bg-emerald-700 text-white border-emerald-800",
         nextArrival ? `Đặt ${nextArrival}` : undefined,
       ],
