@@ -341,16 +341,17 @@ jobs:
 
           error_tail = (os.environ.get("ERROR_TAIL", "") or "").strip()
           if error_tail and not (job_status == "success" and result == "SUCCESS"):
-              snippet = error_tail[-600:]
-              extra += f"\n• Chi tiết lỗi:\n<pre>{html.escape(snippet)}</pre>"
+              snippet = error_tail[-700:]
+              extra += f"\n\n<blockquote expandable><b>🪵 Chi tiết lỗi (chạm để mở rộng)</b>\n{html.escape(snippet)}</blockquote>"
 
           text = (
               f"{header}\n"
-              f"• Repo: <code>{html.escape(os.environ['REPO_NAME'])}</code> ({html.escape(os.environ['DEPLOY_BRANCH'])})\n"
-              f"• Commit: <code>{html.escape(os.environ['SHORT_SHA'])}</code> — {html.escape(os.environ['COMMIT_SUBJECT'])}\n"
-              f"• Người kích hoạt: <code>{html.escape(os.environ['ACTOR'])}</code>\n"
+              "━━━━━━━━━━━━━━\n"
+              f"• <b>Nhánh:</b> <code>{html.escape(os.environ['DEPLOY_BRANCH'])}</code> (<code>{html.escape(os.environ['SHORT_SHA'])}</code>)\n"
+              f"• <b>Nội dung:</b> {html.escape(os.environ['COMMIT_SUBJECT'][:100])}\n"
+              f"• <b>Bởi:</b> <code>{html.escape(os.environ['ACTOR'])}</code>\n"
               f"{extra}\n"
-              f"• Logs: <a href=\"{html.escape(os.environ['RUN_URL'])}\">Xem chi tiết trên GitHub Actions</a>"
+              f"• <b>Logs:</b> <a href=\"{html.escape(os.environ['RUN_URL'])}\">Mở GitHub Actions</a>"
           )
 
           payload = {

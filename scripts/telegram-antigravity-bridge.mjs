@@ -327,6 +327,9 @@ function formatRecentHistory() {
     .join("\n");
 }
 
+const MOBILE_FORMAT_RULE =
+  `Telegram Mobile HTML format: Put a short scannable Vietnamese summary first (max 5 short lines: bold header, ━━━ divider, 🎯 Nguyên nhân/Kết quả, 🛠 Đã sửa, 🧪 Verify). Put any long file lists, logs, or caveats inside <blockquote expandable>...</blockquote> (valid Telegram HTML). Keep total message concise.`;
+
 function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext, threadId }) {
   const threadFlag = threadId ? ` --thread ${threadId}` : "";
 
@@ -343,8 +346,8 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
     }
     lines.push(
       `User request: ${userPrompt}`,
-      `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. Reply in Vietnamese and send your final concise HTML answer to Telegram via:`,
-      `node scripts/telegram-antigravity-bridge.mjs --chat-reply${threadFlag} "<Vietnamese HTML reply>"`
+      `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. ${MOBILE_FORMAT_RULE}`,
+      `Send final Vietnamese HTML reply via: node scripts/telegram-antigravity-bridge.mjs --chat-reply${threadFlag} "<HTML>"`
     );
     return {
       title: `Telegram: ${String(userPrompt || "Chat").slice(0, 48)}`,
@@ -359,8 +362,9 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
         `CODE MODE (Read-Only Deep Audit). Remote super-audit requested via Telegram (${requestedBy}) for ${GITHUB_REPO}.`,
         `1. Inspect VPS containers, RAM/Disk, and recent errors via: ssh -o BatchMode=yes ${VPS_SSH_ALIAS} "cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml ps && free -h && df -h / && docker compose -f docker-compose.prod.yml logs --no-color --since=6h --tail=80 auth-service frontend nginx"`,
         `2. Inspect recent GitHub Actions runs via: gh run list -R ${GITHUB_REPO} --limit 5`,
-        `3. Identify any errors, warnings, restart loops, or resource risks (read-only; do NOT modify production or git push).`,
-        `4. Reply in Vietnamese and send a concise HTML report to Telegram: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<short Vietnamese HTML report>"`,
+        `3. Identify anomalies, errors, or resource risks (read-only; do NOT modify production or git push).`,
+        `4. ${MOBILE_FORMAT_RULE}`,
+        `5. Send Vietnamese HTML report via: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<HTML>"`,
       ].join("\n"),
     };
   }
@@ -382,7 +386,8 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
       `1. Inspect: gh run view ${runId} -R ${GITHUB_REPO} --log-failed`,
       `2. Fix root cause locally and run scoped verification.`,
       `3. Do NOT git push or deploy.`,
-      `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --fix-done${threadFlag} "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
+      `4. ${MOBILE_FORMAT_RULE}`,
+      `5. Send Vietnamese HTML report via: node scripts/telegram-antigravity-bridge.mjs --fix-done${threadFlag} "<HTML>"`,
     ].join("\n"),
   };
 }
@@ -581,24 +586,43 @@ async function handleOpsMenu() {
 async function handleOpsHealth() {
   const remote = [
     `cd ${VPS_APP_DIR}`,
-    `echo "=== CONTAINERS ==="`,
-    `docker compose -f docker-compose.prod.yml ps --format "table {{.Service}}\t{{.Status}}"`,
-    `echo "=== RESOURCES ==="`,
-    `free -h | awk 'NR==1 || NR==2 {print}'`,
-    `df -h / | awk 'NR==2 {print "Disk /: "$3"/"$2" ("$5" used, "$4" free)"}'`,
-    `uptime`,
+    `MEM=$(free -h | awk 'NR==2 {print $3"/"$2" (trống "$7")"}')`,
+    `DISK=$(df -h / | awk 'NR==2 {print $3"/"$2" ("$5", trống "$4")"}')`,
+    `UP=$(uptime -p 2>/dev/null || uptime)`,
+    `echo "MEM=$MEM"`,
+    `echo "DISK=$DISK"`,
+    `echo "UP=$UP"`,
+    `echo "---PS---"`,
+    `docker compose -f docker-compose.prod.yml ps --format "{{.Service}}: {{.Status}}"`,
   ].join(" && ");
 
   const res = await runVpsCommand(remote, 15000);
   if (!res.ok) {
     await sendTelegramHtml(
-      `❌ <b>Health Check VPS thất bại</b>\n<pre>${escapeHtml((res.stderr || res.stdout).slice(-1200))}</pre>`
+      `❌ <b>Health Check VPS thất bại</b>\n━━━━━━━━━━━━━━\n<blockquote expandable>${escapeHtml((res.stderr || res.stdout).slice(-1200))}</blockquote>`
     );
     return;
   }
 
+  const [metaPart, psPart = ""] = res.stdout.split("---PS---");
+  const getVal = (k) =>
+    (metaPart.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1] || "n/a").trim();
+  const psLines = psPart
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => (/healthy|running|up/i.test(l) ? `🟢 ${l}` : `🔴 ${l}`));
+
+  const unhealthy = psLines.filter((l) => l.startsWith("🔴")).length;
+  const headerIcon = unhealthy === 0 ? "🩺" : "⚠️";
+
   await sendTelegramHtml(
-    `🩺 <b>VietSage VPS Health Check</b>\n<pre>${escapeHtml(res.stdout.slice(0, 3400))}</pre>`,
+    `${headerIcon} <b>VPS HEALTH CHECK</b>\n` +
+      `━━━━━━━━━━━━━━\n` +
+      `<b>• RAM:</b> <code>${escapeHtml(getVal("MEM"))}</code>\n` +
+      `<b>• Disk /:</b> <code>${escapeHtml(getVal("DISK"))}</code>\n` +
+      `<b>• Containers:</b> ${unhealthy === 0 ? `✅ Tất cả ổn (${psLines.length})` : `🔴 ${unhealthy} lỗi / ${psLines.length}`}\n\n` +
+      `<blockquote expandable><b>📦 Chi tiết containers (chạm để mở)</b>\n${escapeHtml(psLines.join("\n"))}\n⏱ ${escapeHtml(getVal("UP"))}</blockquote>`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -668,9 +692,13 @@ async function handleOpsLogs(serviceArg) {
     `cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml logs --no-color --tail=30 ${service}`,
     15000
   );
-  const output = (res.stdout || res.stderr || "(trống)").slice(-3200);
+  const output = (res.stdout || res.stderr || "(trống)").slice(-3000);
+  const lineCount = output.split(/\r?\n/).filter(Boolean).length;
   await sendTelegramHtml(
-    `📜 <b>Logs gần nhất: <code>${escapeHtml(service)}</code> (30 dòng)</b>\n<pre>${escapeHtml(output)}</pre>`,
+    `📜 <b>LOGS: <code>${escapeHtml(service)}</code></b>\n` +
+      `━━━━━━━━━━━━━━\n` +
+      `• Hiển thị <b>${lineCount} dòng</b> gần nhất (chạm khung dưới để mở rộng):\n\n` +
+      `<blockquote expandable>${escapeHtml(output)}</blockquote>`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -1108,15 +1136,18 @@ async function handleCallbackQuery(cq) {
       execCmd("git", ["status", "--short"], 10000),
       execCmd("git", ["diff", "--stat"], 10000),
     ]);
+    const stLines = (st.stdout || "").split(/\r?\n/).filter(Boolean);
     const body = [
-      "=== git status --short ===",
+      "--- git status --short ---",
       (st.stdout || "(clean)").slice(0, 1400),
       "",
-      "=== git diff --stat ===",
+      "--- git diff --stat ---",
       (df.stdout || "(no tracked diff)").slice(0, 1400),
     ].join("\n");
     await sendTelegramHtml(
-      `🔍 <b>Thay đổi hiện tại ở local</b>\n<pre>${escapeHtml(body)}</pre>`,
+      `🔍 <b>THAY ĐỔI Ở LOCAL (${stLines.length} mục)</b>\n` +
+        `━━━━━━━━━━━━━━\n` +
+        `<blockquote expandable>${escapeHtml(body)}</blockquote>`,
       { ...threadExtra, reply_markup: POST_FIX_KEYBOARD }
     );
     return;
