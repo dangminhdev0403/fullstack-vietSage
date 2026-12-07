@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 /**
- * Telegram <-> Antigravity Local Fix Bridge (with Auto-Launch)
+ * Telegram <-> Antigravity Local Ops & Fix Bridge (with Auto-Launch & Slash Menu)
  *
- * - Runs lightweight Telegram Long Polling (`callback_query` only, ~25MB RAM, a few KB/min).
- * - Can be started at Windows Logon (Task Scheduler) AND synced automatically by
- *   Antigravity's `SessionStart` hook (`--ensure-running`).
- * - When an authorized user clicks "🔧 Fix bằng Antigravity":
- *     * If Antigravity is already open -> immediately creates a CODE MODE conversation.
- *     * If Antigravity is closed -> auto-launches Antigravity.exe for this workspace,
- *       queues the fix request, and dispatches it as soon as Antigravity is ready.
+ * Fast direct ops (no AI tokens, 2-4s via local SSH / gh CLI):
+ *   /menu    - Interactive quick-action keyboard
+ *   /health  - VPS containers, readiness checks, RAM & Disk
+ *   /logs    - Recent container logs (auth | frontend | nginx | open-mrz)
+ *   /runs    - Last 5 GitHub Actions runs (with Fix button on failures)
+ *   /status  - VPS commit vs origin/master + Antigravity bridge status
+ *
+ * Deep AI commands (Antigravity CODE MODE, auto-launches Antigravity.exe if closed):
+ *   /audit   - Mode Siêu Rà Soát (deep read-only audit of VPS + logs + CI/CD)
+ *   /fix     - Fix latest failed GitHub Actions run (or `/fix <run_id>`)
  *
  * One-shot CLI modes:
  *   node scripts/telegram-antigravity-bridge.mjs --ensure-running
  *   node scripts/telegram-antigravity-bridge.mjs --notify "<b>HTML</b>"
+ *   node scripts/telegram-antigravity-bridge.mjs --send-menu
  *   node scripts/telegram-antigravity-bridge.mjs --test-button
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -65,6 +69,10 @@ const ALLOWED_USER_IDS = new Set(
 const GITHUB_REPO = (
   process.env.GITHUB_REPO || "dangminhdev0403/fullstack-vietSage"
 ).trim();
+const VPS_SSH_ALIAS = (process.env.VPS_SSH_ALIAS || "vietsage").trim();
+const VPS_APP_DIR = (
+  process.env.VPS_APP_DIR || "/var/www/fullstack-vietSage"
+).trim();
 const MODEL_TIER = (process.env.ANTIGRAVITY_MODEL || "pro").trim();
 const ANTIGRAVITY_EXE = (
   process.env.ANTIGRAVITY_EXE ||
@@ -77,6 +85,35 @@ const ANTIGRAVITY_EXE = (
     "Antigravity.exe"
   )
 ).trim();
+
+const BOT_COMMANDS = [
+  { command: "menu", description: "Bảng điều khiển nhanh (nút bấm 1 chạm)" },
+  { command: "health", description: "Kiểm tra sức khỏe VPS, Docker, RAM & Disk" },
+  { command: "logs", description: "Xem log gần đây (auth / frontend / nginx / mrz)" },
+  { command: "runs", description: "Xem 5 lần chạy CI & Deploy gần nhất" },
+  { command: "status", description: "Xem commit VPS vs GitHub & trạng thái Bridge" },
+  { command: "audit", description: "Mode Siêu Rà Soát (Antigravity kiểm tra tổng thể)" },
+  { command: "fix", description: "Gọi Antigravity sửa run lỗi gần nhất (/fix [id])" },
+];
+
+const QUICK_MENU_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: "🩺 Health Check VPS", callback_data: "ops:health" },
+      { text: "📊 Trạng thái & Commit", callback_data: "ops:status" },
+    ],
+    [
+      { text: "📜 Log Auth", callback_data: "ops:logs:auth-service" },
+      { text: "📜 Log Frontend", callback_data: "ops:logs:frontend" },
+      { text: "📜 Log Nginx", callback_data: "ops:logs:nginx" },
+    ],
+    [
+      { text: "🔁 CI / Deploy gần đây", callback_data: "ops:runs" },
+      { text: "🔧 Fix run lỗi gần nhất", callback_data: "ops:fix_latest" },
+    ],
+    [{ text: "🔎 Mode Siêu Rà Soát (Antigravity)", callback_data: "ops:audit" }],
+  ],
+};
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -108,6 +145,32 @@ function isPidAlive(pid) {
   } catch {
     return false;
   }
+}
+
+function execCmd(file, cmdArgs, timeoutMs = 15000) {
+  return new Promise((resolve) => {
+    execFile(
+      file,
+      cmdArgs,
+      { cwd: ROOT_DIR, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        resolve({
+          ok: !error,
+          code: error?.code ?? 0,
+          stdout: String(stdout || "").trim(),
+          stderr: String(stderr || "").trim(),
+        });
+      }
+    );
+  });
+}
+
+function runVpsCommand(remoteCmd, timeoutMs = 15000) {
+  return execCmd(
+    "ssh",
+    ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", VPS_SSH_ALIAS, remoteCmd],
+    timeoutMs
+  );
 }
 
 function saveLiveSessionFromEnv() {
@@ -161,35 +224,66 @@ async function sendTelegramHtml(text, extra = {}) {
   return telegramApi("sendMessage", payload);
 }
 
-function buildFixPrompt({ runId, kind, requestedBy }) {
-  const isTest = runId === "test";
+async function registerBotMenu() {
+  try {
+    await telegramApi("setMyCommands", {
+      commands: BOT_COMMANDS,
+      scope: { type: "chat", chat_id: Number(ALLOWED_CHAT_ID) },
+    });
+    await telegramApi("setMyCommands", {
+      commands: BOT_COMMANDS,
+      scope: { type: "default" },
+    });
+    console.log("[BRIDGE] Registered Telegram slash command menu.");
+  } catch (err) {
+    console.warn("[BRIDGE] Failed to register Telegram menu:", err.message);
+  }
+}
+
+function buildAntigravityTask({ runId, kind, requestedBy }) {
+  if (kind === "audit") {
+    return {
+      title: "Remote Super Audit (Telegram)",
+      promptText: [
+        `CODE MODE (Read-Only Deep Audit). Remote super-audit requested via Telegram (${requestedBy}) for ${GITHUB_REPO}.`,
+        `1. Inspect VPS containers, RAM/Disk, and recent errors via: ssh -o BatchMode=yes ${VPS_SSH_ALIAS} "cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml ps && free -h && df -h / && docker compose -f docker-compose.prod.yml logs --no-color --since=6h --tail=80 auth-service frontend nginx"`,
+        `2. Inspect recent GitHub Actions runs via: gh run list -R ${GITHUB_REPO} --limit 5`,
+        `3. Identify any errors, warnings, restart loops, or resource risks (read-only; do NOT modify production or git push).`,
+        `4. Reply in Vietnamese and send a concise HTML report to Telegram: node scripts/telegram-antigravity-bridge.mjs --notify "<short Vietnamese HTML report>"`,
+      ].join("\n"),
+    };
+  }
+
+  if (runId === "test") {
+    return {
+      title: "Telegram Fix Bridge — Self Test",
+      promptText: `CODE MODE. Telegram fix bridge test (${requestedBy}). Reply in Vietnamese and run: node scripts/telegram-antigravity-bridge.mjs --notify "✅ <b>Antigravity nhận lệnh test OK!</b>" (no code edits).`,
+    };
+  }
+
   const workflowLabel =
     kind === "ci" ? "CI Gate" : kind === "deploy" ? "Deploy Production" : "CI/CD";
 
   return {
-    title: isTest
-      ? "Telegram Fix Bridge — Self Test"
-      : `Fix ${workflowLabel} Run #${runId}`,
-    promptText: isTest
-      ? `CODE MODE. Telegram fix bridge test (${requestedBy}). Reply in Vietnamese and run: node scripts/telegram-antigravity-bridge.mjs --notify "✅ <b>Antigravity nhận lệnh test OK!</b>" (no code edits).`
-      : [
-          `CODE MODE. Fix failed GitHub Actions run #${runId} (${workflowLabel}) in ${GITHUB_REPO}.`,
-          `1. Inspect: gh run view ${runId} -R ${GITHUB_REPO} --log-failed`,
-          `2. Fix root cause locally and run scoped verification.`,
-          `3. Do NOT git push or deploy.`,
-          `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --notify "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
-        ].join("\n"),
+    title: `Fix ${workflowLabel} Run #${runId}`,
+    promptText: [
+      `CODE MODE. Fix failed GitHub Actions run #${runId} (${workflowLabel}) in ${GITHUB_REPO}.`,
+      `1. Inspect: gh run view ${runId} -R ${GITHUB_REPO} --log-failed`,
+      `2. Fix root cause locally and run scoped verification.`,
+      `3. Do NOT git push or deploy.`,
+      `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --notify "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
+    ].join("\n"),
   };
 }
 
-async function createAntigravityConversation({ runId, kind, requestedBy }, session) {
+async function createAntigravityConversation(item, session) {
   if (!session?.lsAddress || !session?.csrfToken) {
     const err = new Error("ANTIGRAVITY_OFFLINE");
     err.code = "ANTIGRAVITY_OFFLINE";
     throw err;
   }
 
-  const { title, promptText } = buildFixPrompt({ runId, kind, requestedBy });
+  const { title, promptText } = buildAntigravityTask(item);
   const body = {
     title,
     model: MODEL_TIER,
@@ -232,7 +326,7 @@ async function createAntigravityConversation({ runId, kind, requestedBy }, sessi
   return JSON.parse(text);
 }
 
-function enqueuePendingFix(item) {
+function enqueuePendingTask(item) {
   const queue = readJsonSafe(QUEUE_FILE) || [];
   if (!queue.some((q) => q.runId === item.runId && q.kind === item.kind)) {
     queue.push({ ...item, createdAt: new Date().toISOString() });
@@ -251,17 +345,18 @@ async function drainPendingQueue(session) {
       const created = await createAntigravityConversation(item, session);
       const convId = created?.conversation?.id || "unknown";
       console.log(
-        `[BRIDGE] Drained queued fix run=${item.runId} -> conversation=${convId}`
+        `[BRIDGE] Drained queued task kind=${item.kind} run=${item.runId} -> conversation=${convId}`
       );
       if (BOT_TOKEN && ALLOWED_CHAT_ID) {
+        const label =
+          item.kind === "audit" ? "Mode Siêu Rà Soát" : `Run #${item.runId}`;
         await sendTelegramHtml(
-          `🤖 <b>Antigravity đã mở xong và tiếp nhận Run #${escapeHtml(item.runId)}!</b>\n` +
-            `• Hội thoại: <code>${escapeHtml(convId)}</code>\n` +
-            `• Chế độ: CODE MODE (sửa local + verify, chờ duyệt trước khi push).`
+          `🤖 <b>Antigravity đã mở xong và tiếp nhận ${escapeHtml(label)}!</b>\n` +
+            `• Hội thoại: <code>${escapeHtml(convId)}</code>`
         ).catch(() => {});
       }
     } catch (err) {
-      console.error("[BRIDGE] Failed draining queued fix:", err.message);
+      console.error("[BRIDGE] Failed draining queued task:", err.message);
       remaining.push(item);
     }
   }
@@ -290,11 +385,309 @@ function launchAntigravityApp() {
   return child.pid;
 }
 
+async function dispatchToAntigravity(item) {
+  const label =
+    item.kind === "audit"
+      ? "Mode Siêu Rà Soát"
+      : `Run #${item.runId} (${item.kind})`;
+  const runUrl =
+    item.kind === "audit" || item.runId === "test"
+      ? null
+      : `https://github.com/${GITHUB_REPO}/actions/runs/${item.runId}`;
+
+  try {
+    const session = getCurrentSession();
+    const created = await createAntigravityConversation(item, session);
+    const convId = created?.conversation?.id || "unknown";
+    console.log(
+      `[BRIDGE] Triggered Antigravity conversation=${convId} for ${label} by ${item.requestedBy}`
+    );
+
+    await sendTelegramHtml(
+      `🤖 <b>Antigravity đã tiếp nhận ${escapeHtml(label)}!</b>\n` +
+        `• Người yêu cầu: <code>${escapeHtml(item.requestedBy)}</code>\n` +
+        `• Hội thoại: <code>${escapeHtml(convId)}</code>\n` +
+        (runUrl
+          ? `• Logs: <a href="${escapeHtml(runUrl)}">GitHub Actions #${escapeHtml(item.runId)}</a>\n`
+          : "") +
+        `• Chế độ: CODE MODE (chờ duyệt trước khi push).`
+    );
+  } catch (err) {
+    if (err.code === "ANTIGRAVITY_OFFLINE") {
+      try {
+        enqueuePendingTask(item);
+        const launchedPid = launchAntigravityApp();
+        console.log(
+          `[BRIDGE] Antigravity offline; auto-launched Antigravity.exe (PID=${launchedPid}) and queued ${label}`
+        );
+        await sendTelegramHtml(
+          `🚀 <b>Antigravity đang tắt — đã tự bật Antigravity.exe!</b>\n` +
+            `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
+            `• Đã xếp hàng và sẽ tự chạy ngay khi IDE mở xong.`
+        );
+
+        setTimeout(async () => {
+          for (let i = 0; i < 20; i++) {
+            await new Promise((r) => setTimeout(r, 3000));
+            const fresh = readJsonSafe(SESSION_FILE);
+            if (fresh) {
+              await drainPendingQueue(fresh);
+              if (!fs.existsSync(QUEUE_FILE)) break;
+            }
+          }
+        }, 3000);
+        return;
+      } catch (launchErr) {
+        console.error("[BRIDGE] Failed to auto-launch Antigravity:", launchErr);
+        await sendTelegramHtml(
+          `❌ <b>Không thể tự mở Antigravity.exe</b>\n` +
+            `• Lỗi: <code>${escapeHtml(launchErr.message || String(launchErr))}</code>`
+        );
+        return;
+      }
+    }
+
+    console.error("[BRIDGE] Failed to create Antigravity conversation:", err);
+    await sendTelegramHtml(
+      `❌ <b>Không gọi được Antigravity trên máy local</b>\n` +
+        `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
+        `• Lỗi: <code>${escapeHtml(err.message || String(err))}</code>`
+    );
+  }
+}
+
+// ============================================================
+// Fast Offline/Direct Remote Ops Handlers (Zero AI tokens)
+// ============================================================
+
+async function handleOpsMenu() {
+  await sendTelegramHtml(
+    "🎛 <b>VietSage Remote Ops — Bảng điều khiển nhanh</b>\n" +
+      "• Chọn nhanh nút bên dưới hoặc gõ <code>/</code> để xem danh sách lệnh:",
+    { reply_markup: QUICK_MENU_KEYBOARD }
+  );
+}
+
+async function handleOpsHealth() {
+  const remote = [
+    `cd ${VPS_APP_DIR}`,
+    `echo "=== CONTAINERS ==="`,
+    `docker compose -f docker-compose.prod.yml ps --format "table {{.Service}}\t{{.Status}}"`,
+    `echo "=== RESOURCES ==="`,
+    `free -h | awk 'NR==1 || NR==2 {print}'`,
+    `df -h / | awk 'NR==2 {print "Disk /: "$3"/"$2" ("$5" used, "$4" free)"}'`,
+    `uptime`,
+  ].join(" && ");
+
+  const res = await runVpsCommand(remote, 15000);
+  if (!res.ok) {
+    await sendTelegramHtml(
+      `❌ <b>Health Check VPS thất bại</b>\n<pre>${escapeHtml((res.stderr || res.stdout).slice(-1200))}</pre>`
+    );
+    return;
+  }
+
+  await sendTelegramHtml(
+    `🩺 <b>VietSage VPS Health Check</b>\n<pre>${escapeHtml(res.stdout.slice(0, 3400))}</pre>`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "📜 Log Auth", callback_data: "ops:logs:auth-service" },
+            { text: "📜 Log Frontend", callback_data: "ops:logs:frontend" },
+            { text: "🔎 Siêu Rà Soát", callback_data: "ops:audit" },
+          ],
+        ],
+      },
+    }
+  );
+}
+
+async function handleOpsStatus() {
+  const [vpsRes, ghRes] = await Promise.all([
+    runVpsCommand(
+      `cd ${VPS_APP_DIR} && echo "VPS_BRANCH=$(git branch --show-current)" && echo "VPS_SHA=$(git rev-parse --short HEAD)" && echo "VPS_MSG=$(git log -1 --pretty=%s)" && echo "VPS_DIRTY=$(git status --short --untracked-files=no | wc -l)"`,
+      12000
+    ),
+    execCmd("git", ["ls-remote", "origin", "refs/heads/master"], 10000),
+  ]);
+
+  const remoteSha = (ghRes.stdout.split(/\s+/)[0] || "").slice(0, 8) || "unknown";
+  const session = readJsonSafe(SESSION_FILE);
+  const agyStatus = session?.lsAddress
+    ? `online (${session.updatedAt?.slice(0, 19) || "synced"})`
+    : "chưa đồng bộ phiên (sẽ tự mở khi bấm Fix)";
+
+  const vpsBlock = vpsRes.ok
+    ? vpsRes.stdout
+    : `SSH lỗi: ${vpsRes.stderr || vpsRes.stdout}`;
+
+  await sendTelegramHtml(
+    `📊 <b>VietSage System Status</b>\n` +
+      `• GitHub <code>origin/master</code>: <code>${escapeHtml(remoteSha)}</code>\n` +
+      `• Bridge PID: <code>${process.pid}</code>\n` +
+      `• Antigravity: <code>${escapeHtml(agyStatus)}</code>\n` +
+      `<pre>${escapeHtml(vpsBlock.slice(0, 1800))}</pre>`,
+    { reply_markup: QUICK_MENU_KEYBOARD }
+  );
+}
+
+async function handleOpsLogs(serviceArg) {
+  const aliasMap = {
+    auth: "auth-service",
+    backend: "auth-service",
+    api: "auth-service",
+    "auth-service": "auth-service",
+    web: "frontend",
+    fe: "frontend",
+    frontend: "frontend",
+    nginx: "nginx",
+    mrz: "open-mrz",
+    "open-mrz": "open-mrz",
+    n8n: "n8n",
+  };
+  const service = aliasMap[(serviceArg || "auth-service").toLowerCase()];
+  if (!service) {
+    await sendTelegramHtml(
+      "⚠️ Service không hợp lệ. Dùng: <code>/logs auth</code>, <code>/logs frontend</code>, <code>/logs nginx</code>, <code>/logs mrz</code>, hoặc <code>/logs n8n</code>."
+    );
+    return;
+  }
+
+  const res = await runVpsCommand(
+    `cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml logs --no-color --tail=30 ${service}`,
+    15000
+  );
+  const output = (res.stdout || res.stderr || "(trống)").slice(-3200);
+  await sendTelegramHtml(
+    `📜 <b>Logs gần nhất: <code>${escapeHtml(service)}</code> (30 dòng)</b>\n<pre>${escapeHtml(output)}</pre>`,
+    {
+      reply_markup: {
+        inline_keyboard: [
+          [
+            { text: "🔄 Tải lại", callback_data: `ops:logs:${service}` },
+            { text: "🩺 Health", callback_data: "ops:health" },
+            { text: "🔎 Siêu Rà Soát", callback_data: "ops:audit" },
+          ],
+        ],
+      },
+    }
+  );
+}
+
+async function handleOpsRuns() {
+  const res = await execCmd(
+    "gh",
+    [
+      "run",
+      "list",
+      "-R",
+      GITHUB_REPO,
+      "--limit",
+      "5",
+      "--json",
+      "databaseId,workflowName,status,conclusion,headSha,displayTitle,url",
+    ],
+    15000
+  );
+
+  if (!res.ok) {
+    await sendTelegramHtml(
+      `❌ <b>Không lấy được danh sách GitHub Actions</b>\n<pre>${escapeHtml(res.stderr.slice(0, 800))}</pre>`
+    );
+    return;
+  }
+
+  const runs = JSON.parse(res.stdout || "[]");
+  if (runs.length === 0) {
+    await sendTelegramHtml("ℹ️ Chưa có workflow run nào.");
+    return;
+  }
+
+  const lines = runs.map((r) => {
+    const icon =
+      r.status !== "completed"
+        ? "⏳"
+        : r.conclusion === "success"
+          ? "✅"
+          : r.conclusion === "failure"
+            ? "❌"
+            : "⚪";
+    const sha = (r.headSha || "").slice(0, 7);
+    const title = (r.displayTitle || "").slice(0, 55);
+    return `${icon} <a href="${escapeHtml(r.url)}">#${r.databaseId}</a> <b>${escapeHtml(r.workflowName)}</b> (<code>${escapeHtml(sha)}</code>)\n   ${escapeHtml(title)}`;
+  });
+
+  const failedRun = runs.find((r) => r.conclusion === "failure");
+  const keyboard = [];
+  if (failedRun) {
+    const kind = /deploy/i.test(failedRun.workflowName) ? "deploy" : "ci";
+    keyboard.push([
+      {
+        text: `🔧 Fix #${failedRun.databaseId} bằng Antigravity`,
+        callback_data: `fix_run:${failedRun.databaseId}:${kind}`,
+      },
+    ]);
+  }
+  keyboard.push([
+    { text: "🔄 Làm mới", callback_data: "ops:runs" },
+    { text: "🎛 Menu", callback_data: "ops:menu" },
+  ]);
+
+  await sendTelegramHtml(
+    `🔁 <b>5 lần chạy CI/CD gần nhất</b>\n\n${lines.join("\n\n")}`,
+    { reply_markup: { inline_keyboard: keyboard } }
+  );
+}
+
+async function handleFixCommand(explicitRunId, userName) {
+  let runId = (explicitRunId || "").replace(/^#/, "").trim();
+  let kind = "ci";
+
+  if (!runId) {
+    const res = await execCmd(
+      "gh",
+      [
+        "run",
+        "list",
+        "-R",
+        GITHUB_REPO,
+        "--status",
+        "failure",
+        "--limit",
+        "1",
+        "--json",
+        "databaseId,workflowName",
+      ],
+      12000
+    );
+    const failed = res.ok ? JSON.parse(res.stdout || "[]") : [];
+    if (!failed.length) {
+      await sendTelegramHtml(
+        "✅ Không có GitHub Actions run nào đang lỗi gần đây!"
+      );
+      return;
+    }
+    runId = String(failed[0].databaseId);
+    kind = /deploy/i.test(failed[0].workflowName) ? "deploy" : "ci";
+  }
+
+  if (!/^\d+$/.test(runId)) {
+    await sendTelegramHtml(
+      "⚠️ Run ID không hợp lệ. Dùng: <code>/fix</code> (lấy run lỗi gần nhất) hoặc <code>/fix 47722170967</code>."
+    );
+    return;
+  }
+
+  await dispatchToAntigravity({ runId, kind, requestedBy: userName });
+}
+
+// ============================================================
 // CLI one-shot modes
+// ============================================================
 const args = process.argv.slice(2);
 
 if (args[0] === "--ensure-running") {
-  // Hook-safe mode for Antigravity SessionStart: always outputs valid JSON and exits 0.
   try {
     const session = saveLiveSessionFromEnv();
 
@@ -341,6 +734,17 @@ if (args[0] === "--notify") {
   process.exit(0);
 }
 
+if (args[0] === "--send-menu") {
+  if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
+    console.error("[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID");
+    process.exit(1);
+  }
+  await registerBotMenu();
+  await handleOpsMenu();
+  console.log("[TELEGRAM] Menu registered and sent.");
+  process.exit(0);
+}
+
 if (args[0] === "--test-button") {
   if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
     console.error("[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID");
@@ -367,7 +771,9 @@ if (args[0] === "--test-button") {
   process.exit(0);
 }
 
-// Daemon polling mode (works both from Windows Logon Task Scheduler and SessionStart)
+// ============================================================
+// Daemon polling mode
+// ============================================================
 if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
   console.error(
     "[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID in env or secrets/telegram-bridge.env"
@@ -375,7 +781,6 @@ if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
   process.exit(1);
 }
 
-// Prevent duplicate bridge daemons
 const existingPid = readJsonSafe(PID_FILE);
 if (
   existingPid &&
@@ -392,43 +797,107 @@ writeJsonSafe(PID_FILE, {
   startedAt: new Date().toISOString(),
 });
 
-// Save env session if launched from inside Antigravity
 saveLiveSessionFromEnv();
 
 const recentTriggers = new Map();
 const DEDUPE_MS = 10 * 60 * 1000;
 
+function isAuthorized(chatId, userId) {
+  if (String(chatId) !== ALLOWED_CHAT_ID) return false;
+  if (ALLOWED_USER_IDS.size > 0 && !ALLOWED_USER_IDS.has(String(userId))) {
+    return false;
+  }
+  return true;
+}
+
+function formatUser(from) {
+  if (!from) return "unknown";
+  return from.username
+    ? `@${from.username}`
+    : [from.first_name, from.last_name].filter(Boolean).join(" ") ||
+        String(from.id);
+}
+
 async function handleCallbackQuery(cq) {
   const data = String(cq.data || "");
+  const chatId = String(cq.message?.chat?.id ?? "");
+  const userId = String(cq.from?.id ?? "");
+  const userName = formatUser(cq.from);
+
+  if (!isAuthorized(chatId, userId)) {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "⛔ Bạn không có quyền thực thi lệnh này.",
+      show_alert: true,
+    });
+    return;
+  }
+
+  // Direct ops buttons
+  if (data === "ops:menu") {
+    await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+    await handleOpsMenu();
+    return;
+  }
+  if (data === "ops:health") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🩺 Đang kiểm tra sức khỏe VPS...",
+    });
+    await handleOpsHealth();
+    return;
+  }
+  if (data === "ops:status") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "📊 Đang lấy trạng thái hệ thống...",
+    });
+    await handleOpsStatus();
+    return;
+  }
+  if (data.startsWith("ops:logs:")) {
+    const svc = data.slice("ops:logs:".length);
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: `📜 Đang lấy log ${svc}...`,
+    });
+    await handleOpsLogs(svc);
+    return;
+  }
+  if (data === "ops:runs") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🔁 Đang tải danh sách CI/CD...",
+    });
+    await handleOpsRuns();
+    return;
+  }
+  if (data === "ops:fix_latest") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🔧 Đang tìm run lỗi gần nhất...",
+    });
+    await handleFixCommand("", userName);
+    return;
+  }
+  if (data === "ops:audit") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🔎 Đang kích hoạt Mode Siêu Rà Soát...",
+    });
+    await dispatchToAntigravity({
+      runId: String(Date.now()),
+      kind: "audit",
+      requestedBy: userName,
+    });
+    return;
+  }
+
+  // Fix run button from GitHub Actions alerts
   const match = data.match(/^fix_run:(\d+|test)(?::([a-zA-Z0-9_-]+))?$/);
   if (!match) return;
 
   const [, runId, kind = "deploy"] = match;
-  const chatId = String(cq.message?.chat?.id ?? "");
-  const userId = String(cq.from?.id ?? "");
-  const userName =
-    cq.from?.username
-      ? `@${cq.from.username}`
-      : [cq.from?.first_name, cq.from?.last_name].filter(Boolean).join(" ") ||
-        userId;
-
-  if (chatId !== ALLOWED_CHAT_ID) {
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: "⛔ Chat này không được cấp quyền gọi Antigravity.",
-      show_alert: true,
-    });
-    return;
-  }
-  if (ALLOWED_USER_IDS.size > 0 && !ALLOWED_USER_IDS.has(userId)) {
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: "⛔ Tài khoản của bạn chưa nằm trong danh sách cho phép.",
-      show_alert: true,
-    });
-    return;
-  }
-
   const dedupeKey = `${kind}:${runId}`;
   const now = Date.now();
   const prevTs = recentTriggers.get(dedupeKey);
@@ -449,90 +918,68 @@ async function handleCallbackQuery(cq) {
     show_alert: false,
   });
 
-  const item = { runId, kind, requestedBy: userName };
-  const runUrl =
-    runId === "test"
-      ? null
-      : `https://github.com/${GITHUB_REPO}/actions/runs/${runId}`;
+  await dispatchToAntigravity({ runId, kind, requestedBy: userName });
+}
 
-  try {
-    const session = getCurrentSession();
-    const created = await createAntigravityConversation(item, session);
-    const convId = created?.conversation?.id || "unknown";
-    console.log(
-      `[BRIDGE] Triggered Antigravity conversation=${convId} for run=${runId} (${kind}) by ${userName}`
-    );
+async function handleMessage(msg) {
+  const text = String(msg?.text || "").trim();
+  if (!text.startsWith("/")) return;
 
-    await sendTelegramHtml(
-      `🤖 <b>Antigravity đã tiếp nhận lệnh sửa lỗi!</b>\n` +
-        `• Run: <code>#${escapeHtml(runId)}</code> (${escapeHtml(kind)})\n` +
-        `• Người bấm: <code>${escapeHtml(userName)}</code>\n` +
-        `• Hội thoại: <code>${escapeHtml(convId)}</code>\n` +
-        (runUrl
-          ? `• Logs: <a href="${escapeHtml(runUrl)}">GitHub Actions #${escapeHtml(runId)}</a>\n`
-          : "") +
-        `• Chế độ: CODE MODE (sửa local + verify, chờ duyệt trước khi push).`
-    );
-  } catch (err) {
-    if (err.code === "ANTIGRAVITY_OFFLINE") {
-      try {
-        enqueuePendingFix(item);
-        const launchedPid = launchAntigravityApp();
-        console.log(
-          `[BRIDGE] Antigravity offline; auto-launched Antigravity.exe (PID=${launchedPid}) and queued run=${runId}`
-        );
-        await sendTelegramHtml(
-          `🚀 <b>Antigravity đang tắt — đã tự bật Antigravity.exe!</b>\n` +
-            `• Run: <code>#${escapeHtml(runId)}</code> (${escapeHtml(kind)})\n` +
-            `• Lệnh sửa đã xếp hàng và sẽ tự chạy ngay khi IDE mở xong.`
-        );
+  const chatId = String(msg.chat?.id ?? "");
+  const userId = String(msg.from?.id ?? "");
+  if (!isAuthorized(chatId, userId)) return;
 
-        // Background retry poll for up to 60s in case SessionStart refreshes session file
-        setTimeout(async () => {
-          for (let i = 0; i < 20; i++) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const fresh = readJsonSafe(SESSION_FILE);
-            if (fresh) {
-              await drainPendingQueue(fresh);
-              if (!fs.existsSync(QUEUE_FILE)) break;
-            }
-          }
-        }, 3000);
-        return;
-      } catch (launchErr) {
-        recentTriggers.delete(dedupeKey);
-        console.error("[BRIDGE] Failed to auto-launch Antigravity:", launchErr);
-        await sendTelegramHtml(
-          `❌ <b>Không thể tự mở Antigravity.exe</b>\n` +
-            `• Run: <code>#${escapeHtml(runId)}</code>\n` +
-            `• Lỗi: <code>${escapeHtml(launchErr.message || String(launchErr))}</code>`
-        );
-        return;
-      }
-    }
+  const userName = formatUser(msg.from);
+  const [rawCmd, ...rest] = text.split(/\s+/);
+  const cmd = rawCmd.toLowerCase().replace(/@[a-z0-9_]+$/i, "");
+  const arg = rest.join(" ").trim();
 
-    recentTriggers.delete(dedupeKey);
-    console.error("[BRIDGE] Failed to create Antigravity conversation:", err);
-    await sendTelegramHtml(
-      `❌ <b>Không gọi được Antigravity trên máy local</b>\n` +
-        `• Run: <code>#${escapeHtml(runId)}</code>\n` +
-        `• Lỗi: <code>${escapeHtml(err.message || String(err))}</code>`
-    );
+  switch (cmd) {
+    case "/menu":
+    case "/help":
+    case "/start":
+      await handleOpsMenu();
+      break;
+    case "/health":
+      await handleOpsHealth();
+      break;
+    case "/status":
+      await handleOpsStatus();
+      break;
+    case "/logs":
+      await handleOpsLogs(arg || "auth-service");
+      break;
+    case "/runs":
+      await handleOpsRuns();
+      break;
+    case "/audit":
+      await dispatchToAntigravity({
+        runId: String(Date.now()),
+        kind: "audit",
+        requestedBy: userName,
+      });
+      break;
+    case "/fix":
+      await handleFixCommand(arg, userName);
+      break;
+    default:
+      break;
   }
 }
 
 async function runBridge() {
   console.log(
-    `[BRIDGE] Running Telegram -> Antigravity bridge (PID=${process.pid}, chat=${ALLOWED_CHAT_ID}, repo=${GITHUB_REPO})`
+    `[BRIDGE] Running Telegram Ops & Fix bridge (PID=${process.pid}, chat=${ALLOWED_CHAT_ID}, repo=${GITHUB_REPO})`
   );
 
-  // Drain stale updates on startup so old clicks are not replayed
+  await registerBotMenu();
+
   let offset = 0;
   try {
     const initial = await telegramApi("getUpdates", {
       offset: -1,
       timeout: 0,
-      allowed_updates: ["callback_query"],
+      allowed_updates: ["callback_query", "message"],
     });
     if (Array.isArray(initial) && initial.length > 0) {
       offset = initial[initial.length - 1].update_id + 1;
@@ -541,20 +988,22 @@ async function runBridge() {
     console.warn("[BRIDGE] Initial drain warning:", err.message);
   }
 
-  console.log(`[BRIDGE] Listening for callback_query updates (offset=${offset})...`);
+  console.log(`[BRIDGE] Listening for commands & callbacks (offset=${offset})...`);
 
   while (true) {
     try {
       const updates = await telegramApi("getUpdates", {
         offset,
         timeout: 30,
-        allowed_updates: ["callback_query"],
+        allowed_updates: ["callback_query", "message"],
       });
 
       for (const upd of updates) {
         offset = upd.update_id + 1;
         if (upd.callback_query) {
           await handleCallbackQuery(upd.callback_query);
+        } else if (upd.message) {
+          await handleMessage(upd.message);
         }
       }
     } catch (err) {

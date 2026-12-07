@@ -193,6 +193,10 @@ wait_for_health() {
     if [ "$elapsed" -ge "$timeout" ]; then
       echo "[HEALTH] Timed out after ${elapsed}s. Failing services: ${failed_list[*]}" >&2
       docker compose -f "$COMPOSE_FILE" ps >&2 || true
+      for bad_svc in "${failed_list[@]}"; do
+        echo "--- [PRE-ROLLBACK LOGS] ${bad_svc} (last 40 lines) ---" >&2
+        docker compose -f "$COMPOSE_FILE" logs --no-color --tail=40 "$bad_svc" >&2 || true
+      done
       return 1
     fi
 
