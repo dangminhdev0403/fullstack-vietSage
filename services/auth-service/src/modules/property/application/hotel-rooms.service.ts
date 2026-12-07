@@ -1543,9 +1543,7 @@ export class HotelRoomsService {
         throw new BadRequestException("Thời gian trả phòng phải sau thời gian nhận phòng");
       }
       if (candidate.getTime() > Date.now() + 5 * 60 * 1000) {
-        throw new BadRequestException(
-          "Thời gian trả phòng không được lớn hơn thời điểm hiện tại",
-        );
+        throw new BadRequestException("Thời gian trả phòng không được lớn hơn thời điểm hiện tại");
       }
       resolvedCheckOutAt = candidate;
     }

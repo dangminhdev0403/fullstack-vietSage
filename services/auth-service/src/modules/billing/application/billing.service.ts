@@ -2776,10 +2776,16 @@ export class BillingService {
   }
 
   private resolveInvoiceCheckoutTiming(
-    invoice: {
-      invoiceSnapshotJson?: unknown;
-      stay?: { checkedInAt?: Date | string | null; plannedCheckInAt?: Date | string | null } | null;
-    } | null | undefined,
+    invoice:
+      | {
+          invoiceSnapshotJson?: unknown;
+          stay?: {
+            checkedInAt?: Date | string | null;
+            plannedCheckInAt?: Date | string | null;
+          } | null;
+        }
+      | null
+      | undefined,
     now: Date,
     fallbackStayStart?: Date | string | null,
   ): { checkedOutAt: Date; hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED" } {
@@ -2792,10 +2798,7 @@ export class BillingService {
     const rawEffective = checkoutTiming?.effectiveCheckOutAt;
     if (typeof rawEffective === "string" && rawEffective.trim()) {
       const parsed = new Date(rawEffective);
-      if (
-        Number.isFinite(parsed.getTime()) &&
-        parsed.getTime() <= now.getTime() + 5 * 60 * 1000
-      ) {
+      if (Number.isFinite(parsed.getTime()) && parsed.getTime() <= now.getTime() + 5 * 60 * 1000) {
         const stayStartRaw =
           invoice?.stay?.checkedInAt ?? invoice?.stay?.plannedCheckInAt ?? fallbackStayStart;
         const stayStart = stayStartRaw ? new Date(stayStartRaw) : null;
