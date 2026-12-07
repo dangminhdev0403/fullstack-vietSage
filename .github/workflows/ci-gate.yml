@@ -6,13 +6,17 @@ on:
       - "services/auth-service/**"
       - "frontends/front-end-vietsage/**"
       - "shared/api-contract/**"
+      - "tools/open-mrz/**"
       - "docker-compose*.yml"
       - "docker-compose*.yaml"
-      - "deploy/n8n/workflows/**"
+      - "deploy/**"
       - "scripts/capture-qa-window.ps1"
       - "scripts/init-secrets.sh"
-      - "scripts/verify-production-topology.py"
+      - "scripts/build-production-images.sh"
+      - "scripts/deploy-production.sh"
+      - "scripts/verify-production-*.py"
       - ".github/workflows/ci-gate.yml"
+      - ".github/workflows/deploy-prod.yml"
   push:
     branches:
       - main
@@ -21,13 +25,17 @@ on:
       - "services/auth-service/**"
       - "frontends/front-end-vietsage/**"
       - "shared/api-contract/**"
+      - "tools/open-mrz/**"
       - "docker-compose*.yml"
       - "docker-compose*.yaml"
-      - "deploy/n8n/workflows/**"
+      - "deploy/**"
       - "scripts/capture-qa-window.ps1"
       - "scripts/init-secrets.sh"
-      - "scripts/verify-production-topology.py"
+      - "scripts/build-production-images.sh"
+      - "scripts/deploy-production.sh"
+      - "scripts/verify-production-*.py"
       - ".github/workflows/ci-gate.yml"
+      - ".github/workflows/deploy-prod.yml"
 
 jobs:
   auth-service:
@@ -248,6 +256,7 @@ jobs:
           REPO_NAME: ${{ github.repository }}
           REF_NAME: ${{ github.ref_name }}
           SHORT_SHA: ${{ github.sha }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
           ACTOR: ${{ github.actor }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -268,13 +277,18 @@ jobs:
           failed_jobs = [k for k, v in needs.items() if v.get("result") == "failure"]
           failed_str = ", ".join(failed_jobs) if failed_jobs else "unknown"
           short_sha = os.environ.get("SHORT_SHA", "")[:7]
+          commit_subject = (os.environ.get("COMMIT_MSG", "") or "").splitlines()[0] if os.environ.get("COMMIT_MSG") else ""
           run_id = os.environ.get("RUN_ID", "").strip()
           run_url = os.environ["RUN_URL"]
 
+          commit_line = f"<code>{html.escape(short_sha)}</code>"
+          if commit_subject:
+              commit_line += f" — {html.escape(commit_subject[:120])}"
+
           text = (
-              "❌ <b>VietSage CI Gate — THẤT BẠI</b>\n"
+              "❌ <b>VietSage CI Gate — LỖI BUILD / TEST</b>\n"
               f"• Repo: <code>{html.escape(os.environ['REPO_NAME'])}</code> ({html.escape(os.environ['REF_NAME'])})\n"
-              f"• Commit: <code>{html.escape(short_sha)}</code>\n"
+              f"• Commit: {commit_line}\n"
               f"• Người push: <code>{html.escape(os.environ['ACTOR'])}</code>\n"
               f"• Job lỗi: <code>{html.escape(failed_str)}</code>\n"
               f"• Logs: <a href=\"{html.escape(run_url)}\">Xem chi tiết trên GitHub Actions</a>"

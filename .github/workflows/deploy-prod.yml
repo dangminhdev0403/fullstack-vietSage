@@ -123,6 +123,11 @@ jobs:
           chat_id = os.environ["TELEGRAM_CHAT_ID"]
           thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
 
+          error_tail = (os.environ.get("ERROR_TAIL", "") or "").strip()
+          if error_tail and not (job_status == "success" and result == "SUCCESS"):
+              snippet = error_tail[-600:]
+              extra += f"\n• Chi tiết lỗi:\n<pre>{html.escape(snippet)}</pre>"
+
           text = (
               "🚀 <b>VietSage Production Deploy — Bắt đầu</b>\n"
               f"• Repo: <code>{html.escape(os.environ['REPO_NAME'])}</code> ({html.escape(os.environ['DEPLOY_BRANCH'])})\n"
@@ -251,12 +256,20 @@ jobs:
           BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"
           MIGRATIONS_APPLIED="$(extract_marker MIGRATIONS_APPLIED)"
 
+          ERROR_TAIL=""
+          if [ "$SSH_EXIT" -ne 0 ] && [ -f "$LOG_FILE" ]; then
+            ERROR_TAIL="$(grep -Ev '^(DEPLOY_RESULT|FAILED_STEP|PREV_COMMIT|BUILT_SERVICES|MIGRATIONS_APPLIED|TARGET_COMMIT)=' "$LOG_FILE" | tail -n 10 | cut -c1-140 || true)"
+          fi
+
           {
             echo "deploy_result=${DEPLOY_RESULT:-UNKNOWN}"
             echo "failed_step=${FAILED_STEP:-none}"
             echo "prev_commit=${PREV_COMMIT:0:7}"
             echo "built_services=${BUILT_SERVICES:-unknown}"
             echo "migrations_applied=${MIGRATIONS_APPLIED:-false}"
+            echo "error_tail<<EOF_ERR"
+            printf '%s\n' "${ERROR_TAIL}"
+            echo "EOF_ERR"
           } >> "$GITHUB_OUTPUT"
 
           rm -f "$HOME/.ssh/deploy_key"
@@ -274,6 +287,7 @@ jobs:
           PREV_COMMIT: ${{ steps.vps_deploy.outputs.prev_commit }}
           BUILT_SERVICES: ${{ steps.vps_deploy.outputs.built_services }}
           MIGRATIONS_APPLIED: ${{ steps.vps_deploy.outputs.migrations_applied }}
+          ERROR_TAIL: ${{ steps.vps_deploy.outputs.error_tail }}
           REPO_NAME: ${{ github.repository }}
           DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
@@ -324,6 +338,11 @@ jobs:
           else:
               header = "❌ <b>VietSage Production Deploy — THẤT BẠI</b>"
               extra = f"• Trạng thái: <code>{html.escape(result)}</code> (step: <code>{html.escape(failed_step)}</code>)"
+
+          error_tail = (os.environ.get("ERROR_TAIL", "") or "").strip()
+          if error_tail and not (job_status == "success" and result == "SUCCESS"):
+              snippet = error_tail[-600:]
+              extra += f"\n• Chi tiết lỗi:\n<pre>{html.escape(snippet)}</pre>"
 
           text = (
               f"{header}\n"
