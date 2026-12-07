@@ -196,6 +196,12 @@ export default async function StaffRoomsPage({
               userPersona === "manager" ||
               userPersona === "owner")
           }
+          canCancelReservation={
+            !isHousekeeping &&
+            (isPrivileged ||
+              context.permissions.includes("hotel.reservations.manage") ||
+              context.permissions.includes("hotel.all"))
+          }
           canManageStays={
             !isHousekeeping &&
             (context.permissions.includes("hotel.stays.manage") ||

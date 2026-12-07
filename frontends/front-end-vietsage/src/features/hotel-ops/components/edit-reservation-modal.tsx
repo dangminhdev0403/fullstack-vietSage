@@ -36,12 +36,14 @@ import {
   toVietnamYmd,
 } from "@/libs/vietnam-temporal";
 import {
+  SwalVietSage,
   formatEarlyCheckInConfirmHtml,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
   showWarningAlert,
 } from "@/libs/swal";
+import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 
 export type EditReservationModalProps = {
   isOpen: boolean;
@@ -88,6 +90,8 @@ export type EditReservationModalProps = {
   onCheckIn?: (updated: HotelArrival) => void | Promise<void>;
   canCheckOut?: boolean;
   onCheckOut?: () => void | Promise<void>;
+  canCancelReservation?: boolean;
+  onCancelled?: () => void | Promise<void>;
   onViewDetails?: () => void;
   onOpenGroupOperations?: (groupCode: string) => void;
   onSelectReservation?: (res: { id: string; reservationCode?: string | null; roomNumber?: string | null }) => void;
@@ -377,6 +381,8 @@ export function EditReservationModal({
   onCheckIn,
   canCheckOut,
   onCheckOut,
+  canCancelReservation = false,
+  onCancelled,
   onViewDetails,
   onOpenGroupOperations,
   onSelectReservation,
@@ -406,6 +412,7 @@ export function EditReservationModal({
   const [showRoomOverride, setShowRoomOverride] = useState(false);
   const [editScope, setEditScope] = useState<"SINGLE" | "GROUP">("SINGLE");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [isMarkingRoomReady, setIsMarkingRoomReady] = useState(false);
   const [cleanedRoomIds, setCleanedRoomIds] = useState<string[]>([]);
 
@@ -653,6 +660,7 @@ export function EditReservationModal({
     setShowRoomOverride(false);
     setEditScope("SINGLE");
     setIsSubmitting(false);
+    setIsCancelling(false);
     setDepositAmount(null);
     setDepositPercent(null);
     setDepositInputMode(null);
@@ -689,6 +697,7 @@ export function EditReservationModal({
     firstInputRef.current?.focus();
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (SwalVietSage.isVisible()) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -1216,6 +1225,39 @@ export function EditReservationModal({
       );
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  const normalizedResStatus = (reservation.status || "").trim().toUpperCase();
+  const isReservationCancellable = Boolean(
+    canCancelReservation &&
+      reservation.id &&
+      (!normalizedResStatus ||
+        normalizedResStatus === "CONFIRMED" ||
+        normalizedResStatus === "ARRIVAL_READY" ||
+        normalizedResStatus === "RESERVED" ||
+        normalizedResStatus === "PENDING"),
+  );
+
+  async function handleCancelReservation() {
+    if (!reservation || !isReservationCancellable || isSubmitting || isCancelling) return;
+    setIsCancelling(true);
+    try {
+      const cancelled = await promptAndCancelReservation({
+        hotelId,
+        reservationId: reservation.id,
+        guestName: guestDisplayName.trim() || reservation.guestDisplayName,
+        reservationCode: reservation.reservationCode,
+        roomNumber: selectedRoomNumber || reservation.roomNumber || null,
+        depositPaidAmount: bookingPaymentsPage ? paidDeposits.total : undefined,
+        queryClient,
+        onAfterCancel: onCancelled,
+      });
+      if (cancelled) {
+        onClose();
+      }
+    } finally {
+      setIsCancelling(false);
     }
   }
 
@@ -2185,31 +2227,45 @@ export function EditReservationModal({
 
           {/* Sticky Footer buttons */}
           <footer className="shrink-0 grid grid-cols-2 sm:flex sm:flex-wrap items-center sm:justify-between gap-2 px-4 sm:px-6 py-3 border-t border-slate-200 bg-slate-50/95">
-            {canCheckIn && (
-              <button
-                type="button"
-                onClick={() => void handleExpressCheckIn()}
-                disabled={isSubmitting}
-                className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-base font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-              >
-                <VsIcon name="bolt" className="text-lg" />
-                <span>{selectedRoomNumber ? `Nhận phòng P.${selectedRoomNumber}` : "Nhận phòng nhanh"}</span>
-              </button>
-            )}
+            <div className="col-span-2 flex flex-wrap items-center gap-2">
+              {canCheckIn && (
+                <button
+                  type="button"
+                  onClick={() => void handleExpressCheckIn()}
+                  disabled={isSubmitting || isCancelling}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-base font-bold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <VsIcon name="bolt" className="text-lg" />
+                  <span>{selectedRoomNumber ? `Nhận phòng P.${selectedRoomNumber}` : "Nhận phòng nhanh"}</span>
+                </button>
+              )}
+
+              {isReservationCancellable && (
+                <button
+                  type="button"
+                  onClick={() => void handleCancelReservation()}
+                  disabled={isSubmitting || isCancelling}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 px-4 py-2 text-base font-bold text-rose-700 transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <VsIcon name="cancel" className="text-base text-rose-600" />
+                  <span>{isCancelling ? "Đang hủy..." : "Hủy đặt phòng"}</span>
+                </button>
+              )}
+            </div>
 
             <div className="col-span-2 grid grid-cols-2 sm:ml-auto sm:flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                disabled={isSubmitting}
-                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-base font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                disabled={isSubmitting || isCancelling}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-base font-bold text-slate-700 transition hover:bg-slate-100 cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                <span>Hủy bỏ</span>
+                <span>Đóng</span>
               </button>
               <button
                 type="submit"
-                disabled={isSubmitting}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 px-5 py-2 text-base font-bold text-white shadow-xs transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                disabled={isSubmitting || isCancelling}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-blue-700 hover:bg-blue-800 px-5 py-2 text-base font-bold text-white shadow-xs transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
                 {isSubmitting ? (
                   <>

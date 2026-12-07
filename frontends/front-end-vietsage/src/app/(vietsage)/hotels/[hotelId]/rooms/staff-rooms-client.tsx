@@ -5,8 +5,6 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  SWAL_CANCEL_BTN_CLASS,
-  SWAL_DANGER_BTN_CLASS,
   SwalVietSage,
   escapeHtml,
   formatEarlyCheckInConfirmHtml,
@@ -24,6 +22,7 @@ import {
 
 import { BrandedRoomQr } from "@/features/hotel-ops/components/branded-room-qr";
 import { formatFriendlyCheckInError, formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
+import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 import {
   FrontDeskRoomDetailPanel,
   resolveRoomStatusModel,
@@ -156,6 +155,7 @@ export type StaffRoomsClientProps = {
   canManageRooms: boolean;
   hasFullRoomScope: boolean;
   canManageReservations?: boolean;
+  canCancelReservation?: boolean;
   canManageStays: boolean;
   canViewBilling?: boolean;
   canCheckoutBilling?: boolean;
@@ -735,6 +735,7 @@ export function StaffRoomsClient({
   canManageRooms,
   hasFullRoomScope,
   canManageReservations = false,
+  canCancelReservation,
   canManageStays,
   canViewBilling = false,
   canCheckoutBilling = false,
@@ -754,6 +755,7 @@ export function StaffRoomsClient({
   currentUser,
 }: StaffRoomsClientProps) {
   const queryClient = useQueryClient();
+  const effectiveCanCancelReservation = canCancelReservation ?? canManageReservations;
 
   const todayYmd = useMemo(() => getVietnamToday(), []);
   const tomorrowYmd = useMemo(() => addDaysYmd(todayYmd, 1), [todayYmd]);
@@ -5726,105 +5728,27 @@ export function StaffRoomsClient({
     item: PriorityRoomAlertItem,
     _triggerEl: HTMLElement | null,
   ) {
-    if (!canManageReservations) return;
+    if (!effectiveCanCancelReservation) return;
     const reservationId = item.reservationId || item.arrival?.id || item.fallbackReservation?.id;
     if (!reservationId) return;
 
-    // Load arrival details to get guest name, room, and deposit
     const arrival = item.arrival ?? (await resolvePriorityArrival(item));
     const guestName = arrival?.guestDisplayName || item.guestName || "Khách đặt trước";
     const reservationCode = arrival?.reservationCode || item.code || "";
     const roomNumber = arrival?.room?.roomNumber || item.roomNumber || "";
 
-    // Load booking payments to see actual deposit amount
-    let depositPaidAmount = 0;
-    try {
-      const paymentRes = await staffRoomsRepository.listBookingPayments(hotelId, { reservationId });
-      depositPaidAmount = (paymentRes?.items || []).reduce((sum: number, p: { receivedAmount?: number | string | null; amount?: number | string | null }) => {
-        const val = Number(
-          ("receivedAmount" in p && p.receivedAmount != null ? p.receivedAmount : undefined) ??
-            p.amount ??
-            0,
-        );
-        return sum + val;
-      }, 0);
-    } catch {
-      // If payment query fails, proceed with 0
-    }
-
-    const defaultReasonKind = item.bucket === "overdue" ? "NO_SHOW" : "GUEST_CANCELLED";
-
-    const summaryHtml = `
-      <div class="space-y-2 text-left text-sm text-pretty">
-        <div><span class="font-semibold text-slate-600">Đặt phòng:</span> <span class="font-bold text-slate-900">${escapeHtml(guestName)}${reservationCode ? ` · #${escapeHtml(reservationCode)}` : ""}</span></div>
-        <div><span class="font-semibold text-slate-600">Phòng:</span> <span class="font-bold text-slate-900">${escapeHtml(roomNumber ? `P.${roomNumber}` : "Chưa gán phòng")}</span> <span class="text-xs text-emerald-700 font-semibold">(sẽ được đưa về trạng thái TRỐNG)</span></div>
-        ${depositPaidAmount > 0 ? `<div><span class="font-semibold text-slate-600">Tiền cọc thực nhận:</span> <span class="font-bold text-emerald-700">${escapeHtml(formatMoney({ price: depositPaidAmount, currency: "VND" }))}</span></div>` : ""}
-        <div class="mt-2 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900 border border-amber-200">
-          <p class="font-semibold">Quy tắc hủy đặt phòng:</p>
-          <ul class="list-disc list-inside mt-1 space-y-0.5">
-            <li>Trạng thái phòng ${escapeHtml(roomNumber ? `P.${roomNumber}` : "")} sẽ được đưa về <strong class="text-emerald-800">TRỐNG</strong> sẵn sàng đón khách khác.</li>
-            <li>Khoản tiền cọc ${depositPaidAmount > 0 ? `(${escapeHtml(formatMoney({ price: depositPaidAmount, currency: "VND" }))}) ` : ""}<strong class="text-emerald-800">vẫn được tính</strong> và bảo toàn trong báo cáo doanh thu / sổ thu chi (không hoàn cọc).</li>
-          </ul>
-        </div>
-        <div class="pt-2 px-0.5 pb-0.5">
-          <label for="priority-cancel-reason" class="block text-left text-sm font-semibold text-slate-800">Lý do hủy <span class="text-rose-600">*</span></label>
-          <div class="relative mt-1.5">
-            <select id="priority-cancel-reason" data-cancel-reason-select class="block h-12 min-h-[44px] w-full appearance-none rounded-xl border-2 border-slate-300 bg-white px-3.5 pr-10 text-base font-medium text-slate-900 shadow-xs transition-colors hover:border-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer">
-              <option value="NO_SHOW" ${defaultReasonKind === "NO_SHOW" ? "selected" : ""}>Khách không đến (No-show)</option>
-              <option value="GUEST_CANCELLED" ${defaultReasonKind === "GUEST_CANCELLED" ? "selected" : ""}>Khách báo hủy</option>
-            </select>
-            <svg class="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd" />
-            </svg>
-          </div>
-        </div>
-      </div>
-    `;
-
-    const confirm = await SwalVietSage.fire({
-      icon: "warning",
-      title: "Hủy đặt phòng & Trả phòng trống",
-      html: summaryHtml,
-      position: "center",
-      showCancelButton: true,
-      confirmButtonText: "Hủy đặt phòng & Về trống",
-      cancelButtonText: "Giữ đặt phòng",
-      reverseButtons: false,
-      customClass: {
-        confirmButton: `${SWAL_DANGER_BTN_CLASS} whitespace-nowrap`,
-        cancelButton: `${SWAL_CANCEL_BTN_CLASS} whitespace-nowrap`,
-      },
-      preConfirm: () => {
-        const reasonKind = SwalVietSage.getPopup()
-          ?.querySelector<HTMLSelectElement>("[data-cancel-reason-select]")
-          ?.value;
-        if (reasonKind !== "NO_SHOW" && reasonKind !== "GUEST_CANCELLED") {
-          SwalVietSage.showValidationMessage("Chọn lý do hủy đặt phòng.");
-          return false;
-        }
-        const reason = reasonKind === "NO_SHOW" ? "Khách không đến" : "Khách báo hủy";
-        return { reasonKind, reason };
+    await promptAndCancelReservation({
+      hotelId,
+      reservationId,
+      guestName,
+      reservationCode,
+      roomNumber,
+      defaultReasonKind: item.bucket === "overdue" ? "NO_SHOW" : "GUEST_CANCELLED",
+      queryClient,
+      onAfterCancel: async () => {
+        await refetch();
       },
     });
-
-    if (!confirm.isConfirmed || !confirm.value) return;
-
-    try {
-      const { reasonKind, reason } = confirm.value;
-      if (reasonKind === "NO_SHOW") {
-        await staffRoomsRepository.markNoShowReservation(hotelId, reservationId, { reason });
-      } else {
-        await staffRoomsRepository.cancelReservation(hotelId, reservationId, { reason });
-      }
-      await invalidateHotelRealtimeQueries(queryClient, hotelId);
-      await refetch();
-      await showSuccessAlert(
-        "Đã hủy đặt phòng",
-        `Đã hủy đặt phòng ${reservationCode ? `#${reservationCode}` : ""}. Phòng ${roomNumber ? `P.${roomNumber} ` : ""}đã được đưa về trạng thái TRỐNG và tiền cọc được bảo toàn trong doanh thu.`,
-      );
-    } catch (err) {
-      await showErrorAlert("Không thể hủy đặt phòng", formatFriendlyHotelOpsError(err));
-    }
   }
 
   const handledFlowCheckInRef = useRef(false);
@@ -7001,7 +6925,7 @@ export function StaffRoomsClient({
 
   function renderCompactRoomCard(room: HotelRoomSummary) {
     const {
-      stay, isInToday, incomingOta, resDetails, incomingCheckInAt,
+      effectiveStatus, stay, isInToday, incomingOta, resDetails, incomingCheckInAt,
       incomingGroupCode, stateCategory, targetYmd, incomingGuestName, stayDays,
       arrivalCheckInYmd,
     } = getRoomCardState(room, true);
@@ -7108,23 +7032,21 @@ export function StaffRoomsClient({
         }
         return;
       }
-      if (stateCategory === "arriving_today" && !isFutureDate && canCheckInStay) {
-        if (incomingGroupCode) {
-          openGroupCheckIn(incomingGroupCode);
-          return;
-        }
-        if (incomingOta && canManageStays) {
+      if (stateCategory === "arriving_today") {
+        if (
+          !room.projectedReservation &&
+          !resDetails?.arrival &&
+          !room.upcomingReservation &&
+          effectiveStatus !== "reserved" &&
+          incomingOta &&
+          !isFutureDate &&
+          canManageStays
+        ) {
           void handleOtaFastCheckIn(incomingOta, room);
           return;
         }
-        if (resDetails?.arrival) {
-          handleCheckInArrival(resDetails.arrival);
-          return;
-        }
-        if (resDetails) {
-          handleCheckInReservationGeneric(room, resDetails);
-          return;
-        }
+        openRoomContextPanel(room, trigger);
+        return;
       }
       if (stateCategory === "processing" && !isFutureDate) {
         void handleProcessingRoomClick(room);
@@ -7865,7 +7787,7 @@ export function StaffRoomsClient({
           isFutureDate={isFutureDate}
           canCheckInStay={canCheckInStay}
           canManageRooms={canManageRooms}
-          canManageReservations={canManageReservations}
+          canManageReservations={effectiveCanCancelReservation}
           onInspectItem={handleInspectPriorityItem}
           onPrimaryAction={handlePrimaryPriorityAction}
           onCancelReservation={handleCancelPriorityReservation}
@@ -7890,6 +7812,7 @@ export function StaffRoomsClient({
           onSearchQueryChange={setInputQuery}
           canCheckInStay={canCheckInStay}
           canManageRooms={canManageRooms}
+          canCancelReservation={effectiveCanCancelReservation}
           onRefresh={async () => {
             await invalidateHotelRealtimeQueries(queryClient, hotelId);
             await refetch();
@@ -11154,6 +11077,10 @@ export function StaffRoomsClient({
         canManageStays={canManageStays}
         canCheckOutStay={canCheckOutStay}
         canCheckInStay={canCheckInStay}
+        canCancelReservation={effectiveCanCancelReservation}
+        onCancelReservationComplete={async () => {
+          await Promise.all([refetch(), loadArrivals(arrivalsRange)]);
+        }}
         onOpenQrPreview={(r) => {
           setRoomQrPreview({
             room: r,
@@ -11329,6 +11256,12 @@ export function StaffRoomsClient({
             : null
         }
         availableRooms={rooms}
+        canCancelReservation={effectiveCanCancelReservation}
+        onCancelled={async () => {
+          setReassignReservation(null);
+          setReassignOriginalRoom(null);
+          await Promise.all([refetch(), loadArrivals(arrivalsRange)]);
+        }}
         onSuccess={async (updated) => {
           const targetRoom = reassignOriginalRoom;
           setReassignReservation(null);
