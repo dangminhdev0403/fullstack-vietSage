@@ -209,18 +209,16 @@ jobs:
           SKIP_RB="$6"
 
           cd "$APP_DIR"
-          # Ensure deploy script exists (bootstrap pull if first-time rollout)
-          if [ ! -f scripts/deploy-production.sh ]; then
-            git fetch origin "$BRANCH"
-            git checkout "origin/${BRANCH}" -- scripts/deploy-production.sh
-          fi
+          git fetch --prune origin "$BRANCH"
+          git show "origin/${BRANCH}:scripts/deploy-production.sh" > /tmp/vietsage-deploy-run.sh
 
           DEPLOY_BRANCH="$BRANCH" \
           TARGET_COMMIT="$COMMIT" \
           DEPLOY_SERVICES="$SERVICES" \
           BUILD_MODE="$MODE" \
           SKIP_ROLLBACK="$SKIP_RB" \
-          bash scripts/deploy-production.sh
+          bash /tmp/vietsage-deploy-run.sh
+          rm -f /tmp/vietsage-deploy-run.sh
           REMOTE_EOF
           SSH_EXIT=${PIPESTATUS[0]}
           set -e

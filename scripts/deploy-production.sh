@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Production deployment script for VietSage VPS with automatic rollback on failure.
+# Production deployment script for VietSage VPS with immutable commit-SHA image tags
+# and automatic rollback on failure.
 #
 # Usage:
 #   bash scripts/deploy-production.sh [--commit <sha>] [--branch <branch>] [--services <auto|all|list>] [--build-mode <auto|sequential|parallel>]
@@ -78,40 +79,57 @@ CURRENT_STEP="init"
 ROLLBACK_NEEDED=0
 CONTAINERS_TOUCHED=0
 MIGRATIONS_APPLIED="false"
-ROLLBACK_IMAGES=()
+ENV_BACKUP_CREATED=0
+RELEASE_ENV_BACKUP_CREATED=0
 BUILT_SERVICES=()
 
 emit_marker() {
   echo "$1=$2"
 }
 
-image_exists() {
-  docker image inspect "$1" >/dev/null 2>&1
-}
-
-snapshot_image() {
-  local base_image="$1"
-  local prod_tag="${base_image}:prod"
-  local rollback_tag="${base_image}:rollback"
-  if image_exists "$prod_tag"; then
-    docker tag "$prod_tag" "$rollback_tag"
-    ROLLBACK_IMAGES+=("$base_image")
-    echo "[SNAPSHOT] Tagged ${prod_tag} -> ${rollback_tag}"
+upsert_env_var() {
+  local file="$1"
+  local key="$2"
+  local val="$3"
+  touch "$file"
+  if grep -qE "^${key}=" "$file"; then
+    local tmp="${file}.tmp.$$"
+    awk -v k="$key" -v v="$val" '
+      BEGIN { replaced=0 }
+      $0 ~ ("^" k "=") { print k "=" v; replaced=1; next }
+      { print }
+      END { if (!replaced) print k "=" v }
+    ' "$file" > "$tmp"
+    mv "$tmp" "$file"
   else
-    echo "[SNAPSHOT] Skipped ${prod_tag} (not present locally yet)"
+    printf '%s=%s\n' "$key" "$val" >> "$file"
   fi
 }
 
-restore_images() {
-  local base_image
-  for base_image in "${ROLLBACK_IMAGES[@]}"; do
-    local prod_tag="${base_image}:prod"
-    local rollback_tag="${base_image}:rollback"
-    if image_exists "$rollback_tag"; then
-      docker tag "$rollback_tag" "$prod_tag"
-      echo "[ROLLBACK] Restored ${rollback_tag} -> ${prod_tag}"
-    fi
-  done
+backup_env_files() {
+  if [ -f .env ]; then
+    cp -a .env .env.rollback
+    ENV_BACKUP_CREATED=1
+  fi
+  if [ -f .release-images.env ]; then
+    cp -a .release-images.env .release-images.env.rollback
+    RELEASE_ENV_BACKUP_CREATED=1
+  fi
+}
+
+restore_env_files() {
+  if [ "$ENV_BACKUP_CREATED" -eq 1 ] && [ -f .env.rollback ]; then
+    mv -f .env.rollback .env
+    echo "[ROLLBACK] Restored .env from .env.rollback"
+  fi
+  if [ "$RELEASE_ENV_BACKUP_CREATED" -eq 1 ] && [ -f .release-images.env.rollback ]; then
+    mv -f .release-images.env.rollback .release-images.env
+    echo "[ROLLBACK] Restored .release-images.env from .release-images.env.rollback"
+  fi
+}
+
+cleanup_env_backups() {
+  rm -f .env.rollback .release-images.env.rollback
 }
 
 check_service_health() {
@@ -198,6 +216,7 @@ perform_rollback() {
 
   if [ "$SKIP_ROLLBACK" = "1" ] || [ "$ROLLBACK_NEEDED" -eq 0 ]; then
     echo "[ROLLBACK] Skipped (SKIP_ROLLBACK=${SKIP_ROLLBACK}, ROLLBACK_NEEDED=${ROLLBACK_NEEDED})."
+    restore_env_files
     emit_marker "DEPLOY_RESULT" "FAILED_NO_ROLLBACK"
     exit "$exit_code"
   fi
@@ -210,10 +229,10 @@ perform_rollback() {
     rb_ok=0
   fi
 
-  restore_images
+  restore_env_files
 
   if [ "$CONTAINERS_TOUCHED" -eq 1 ]; then
-    echo "[ROLLBACK] Recreating application containers from :rollback images (--no-deps)..."
+    echo "[ROLLBACK] Recreating application containers from previous commit-SHA images (--no-deps)..."
     if ! docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate auth-service open-mrz frontend nginx; then
       echo "[ROLLBACK] Failed to restart rollback containers." >&2
       rb_ok=0
@@ -244,24 +263,24 @@ echo "Previous SHA : ${PREV_COMMIT}"
 echo "Build mode   : ${BUILD_MODE}"
 echo "Services arg : ${DEPLOY_SERVICES}"
 
-# 1. Verify tracked working tree is clean (secrets/** is gitignored).
+# 1. Verify tracked working tree is clean (secrets/** and .release* are untracked/gitignored).
 CURRENT_STEP="git-clean-check"
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "[ABORT] VPS working tree has uncommitted changes to tracked files. Clean them before automated deploy." >&2
-  git status --short >&2
+  git status --short --untracked-files=no >&2
   exit 1
 fi
 
 # 2. Fetch and resolve target commit.
 CURRENT_STEP="git-fetch"
 git fetch --prune origin "$DEPLOY_BRANCH"
-if [ -n "$TARGET_COMMIT" ]; then
+if [ -z "$TARGET_COMMIT" ] || [ "$TARGET_COMMIT" = "$DEPLOY_BRANCH" ]; then
+  TARGET_SHA="$(git rev-parse "origin/${DEPLOY_BRANCH}")"
+else
   if ! git cat-file -e "${TARGET_COMMIT}^{commit}" 2>/dev/null; then
     git fetch --prune origin "$TARGET_COMMIT"
   fi
   TARGET_SHA="$(git rev-parse "${TARGET_COMMIT}^{commit}")"
-else
-  TARGET_SHA="$(git rev-parse "origin/${DEPLOY_BRANCH}")"
 fi
 echo "Target SHA   : ${TARGET_SHA}"
 emit_marker "TARGET_COMMIT" "$TARGET_SHA"
@@ -272,7 +291,7 @@ if [ "$DEPLOY_SERVICES" = "all" ]; then
   BUILT_SERVICES=("auth-service" "open-mrz" "frontend")
 elif [ "$DEPLOY_SERVICES" = "auto" ]; then
   if [ "$PREV_COMMIT" = "$TARGET_SHA" ]; then
-    BUILT_SERVICES=("auth-service" "frontend")
+    echo "[INFO] VPS is already at target commit ${TARGET_SHA}; skipping image rebuild."
   else
     CHANGED_FILES="$(git diff --name-only "$PREV_COMMIT" "$TARGET_SHA" || true)"
     NEED_AUTH=0
@@ -294,7 +313,7 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     if [ "$NEED_FRONTEND" -eq 1 ]; then BUILT_SERVICES+=("frontend"); fi
 
     if [ "${#BUILT_SERVICES[@]}" -eq 0 ]; then
-      echo "[INFO] No app container paths changed; skipping image rebuild and applying config/checks only."
+      echo "[INFO] No app container paths changed; skipping image rebuild and verifying live stack."
     fi
   fi
 else
@@ -305,11 +324,9 @@ fi
 echo "Build targets: ${BUILT_SERVICES[*]:-(none)}"
 emit_marker "BUILT_SERVICES" "${BUILT_SERVICES[*]:-none}"
 
-# 4. Snapshot existing :prod images for rollback before modifying git/images.
-CURRENT_STEP="snapshot-images"
-snapshot_image "vietsage-auth-service"
-snapshot_image "vietsage-open-mrz"
-snapshot_image "vietsage-frontend"
+# 4. Back up .env and .release-images.env for instant rollback.
+CURRENT_STEP="backup-env"
+backup_env_files
 
 # 5. Checkout target commit.
 CURRENT_STEP="git-checkout"
@@ -322,32 +339,51 @@ docker compose -f "$COMPOSE_FILE" config --quiet
 "$PYTHON_BIN" scripts/verify-production-topology.py
 "$PYTHON_BIN" scripts/verify-production-migration.py
 
-# 7. Build updated production images using resource-guarded builder.
+# 7. Update immutable commit-SHA image tags in .env (and .release-images.env) for rebuilt services, then build.
 if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
+  CURRENT_STEP="prepare-image-tags"
+  for svc in "${BUILT_SERVICES[@]}"; do
+    case "$svc" in
+      auth-service)
+        upsert_env_var .env AUTH_SERVICE_IMAGE "vietsage-auth-service:${TARGET_SHA}"
+        [ -f .release-images.env ] && upsert_env_var .release-images.env AUTH_SERVICE_IMAGE "vietsage-auth-service:${TARGET_SHA}"
+        ;;
+      frontend)
+        upsert_env_var .env FRONTEND_IMAGE "vietsage-frontend:${TARGET_SHA}"
+        [ -f .release-images.env ] && upsert_env_var .release-images.env FRONTEND_IMAGE "vietsage-frontend:${TARGET_SHA}"
+        ;;
+      open-mrz)
+        upsert_env_var .env OPEN_MRZ_IMAGE "vietsage-open-mrz:${TARGET_SHA}"
+        [ -f .release-images.env ] && upsert_env_var .release-images.env OPEN_MRZ_IMAGE "vietsage-open-mrz:${TARGET_SHA}"
+        ;;
+    esac
+  done
+
   CURRENT_STEP="build-images"
   BUILD_MODE="$BUILD_MODE" bash scripts/build-production-images.sh "${BUILT_SERVICES[@]}"
+
+  # 8. Ensure PostgreSQL is running, then run idempotent migrate & seed.
+  CURRENT_STEP="database-migrate"
+  docker compose -f "$COMPOSE_FILE" up -d --no-build postgres
+  docker compose -f "$COMPOSE_FILE" run --rm migrate
+  MIGRATIONS_APPLIED="true"
+
+  CURRENT_STEP="database-seed"
+  docker compose -f "$COMPOSE_FILE" run --rm seed
+
+  # 9. Roll out updated containers.
+  CURRENT_STEP="compose-up"
+  CONTAINERS_TOUCHED=1
+  docker compose -f "$COMPOSE_FILE" up -d --no-build postgres auth-service open-mrz n8n
+  docker compose -f "$COMPOSE_FILE" up -d --no-build frontend nginx
 fi
-
-# 8. Ensure PostgreSQL is running, then run idempotent migrate & seed.
-CURRENT_STEP="database-migrate"
-docker compose -f "$COMPOSE_FILE" up -d --no-build postgres
-docker compose -f "$COMPOSE_FILE" run --rm migrate
-MIGRATIONS_APPLIED="true"
-
-CURRENT_STEP="database-seed"
-docker compose -f "$COMPOSE_FILE" run --rm seed
-
-# 9. Roll out containers.
-CURRENT_STEP="compose-up"
-CONTAINERS_TOUCHED=1
-docker compose -f "$COMPOSE_FILE" up -d --no-build postgres auth-service open-mrz n8n
-docker compose -f "$COMPOSE_FILE" up -d --no-build frontend nginx
 
 # 10. Post-deploy health verification.
 CURRENT_STEP="health-check"
 wait_for_health "$HEALTH_TIMEOUT_SEC"
 
 trap - ERR
+cleanup_env_backups
 emit_marker "MIGRATIONS_APPLIED" "$MIGRATIONS_APPLIED"
 emit_marker "DEPLOY_RESULT" "SUCCESS"
 echo "=== Deployment succeeded at ${TARGET_SHA} ==="
