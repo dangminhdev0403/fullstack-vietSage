@@ -549,3 +549,16 @@ export interface DirectBookingOrdersPage {
     totalRevenue?: number;
   };
 }
+
+export interface UploadedDirectBookingMedia {
+  key: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface UploadDirectBookingMediaInput {
+  scope: "hotel" | "room-type";
+  roomTypeId?: string;
+  file: File;
+}

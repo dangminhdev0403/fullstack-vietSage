@@ -40,6 +40,8 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  UploadDirectBookingMediaInput,
+  UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
 
 export type ChannelManagerScope = {
@@ -596,6 +598,34 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
           scope.roleScope,
         ),
       invalidates: [{ type: "query", operation: "directBookingRoomTypes" }],
+    }),
+    uploadDirectBookingMedia: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        UploadDirectBookingMediaInput
+      >): Promise<UploadedDirectBookingMedia> =>
+        channelManagerRepository.uploadDirectBookingMedia(
+          scope.hotelId,
+          variables,
+          scope.roleScope,
+        ),
+    }),
+    deleteDirectBookingMedia: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<ChannelManagerScope, { url: string }>): Promise<{
+        deleted: boolean;
+        key: string;
+      }> =>
+        channelManagerRepository.deleteDirectBookingMedia(
+          scope.hotelId,
+          variables.url,
+          scope.roleScope,
+        ),
     }),
   },
 });

@@ -1,8 +1,16 @@
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { HotelStatus, ReservationStatus, RoomStatus } from "@prisma/client";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { addDaysYmd, todayYmd, VIETNAM_TIME_ZONE } from "../../common/time/vietnam-temporal";
 import { DirectBookingManagementService } from "./application/direct-booking-management.service";
 import { DirectBookingPublicService } from "./application/direct-booking-public.service";
+import {
+  buildHotelMediaKey,
+  extractHotelMediaKeyFromUrl,
+  LocalDiskMediaStorageService,
+} from "./infrastructure/storage/local-disk-media-storage.service";
 
 describe("DirectBookingPublicService & DirectBookingManagementService", () => {
   const tomorrow = addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), 1);
@@ -366,5 +374,567 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     await expect(
       service.lookup({ bookingCode: "VSB-123", contact: "wrong@example.com" }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it("creates multi-room-type booking with only guestName & guestPhone (no guestEmail) and auto-assigns distinct rooms", async () => {
+    const createdPayloads: any[] = [];
+    const lockCalls: any[] = [];
+    const tx = {
+      $executeRawUnsafe: jest.fn().mockImplementation(async (...args: any[]) => {
+        lockCalls.push(args);
+        return 1;
+      }),
+      reservation: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async (args: any) => {
+          createdPayloads.push(args.data);
+          return {
+            id: `res-${createdPayloads.length}`,
+            ...args.data,
+            room: { roomNumber: `10${createdPayloads.length}`, floor: "1" },
+            roomType: {
+              id: args.data.roomTypeId,
+              name: args.data.roomTypeSnapshot,
+            },
+            chargeLines: args.data.chargeLines.create.map((l: any, idx: number) => ({
+              id: `cl-${createdPayloads.length}-${idx}`,
+              ...l,
+            })),
+            createdAt: new Date(),
+          };
+        }),
+      },
+    };
+
+    const prisma: any = {
+      reservation: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue(buildConfig({ autoAssignRoom: true, maxRoomsPerBooking: 5 })),
+      },
+      roomType: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "rt-b",
+            name: "VIP Master",
+            normalizedKey: "vip-master",
+            basePrice: 800_000,
+            maxOccupancy: 2,
+          },
+          {
+            id: "rt-a",
+            name: "Deluxe Twin",
+            normalizedKey: "deluxe-twin",
+            basePrice: 500_000,
+            maxOccupancy: 2,
+          },
+        ]),
+      },
+      hotelConfirmationTemplate: {
+        findUnique: jest.fn().mockResolvedValue(buildTemplate()),
+      },
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    };
+
+    const ariCoreService: any = {
+      getInventoryGrid: jest.fn().mockResolvedValue({
+        roomTypes: [
+          {
+            roomType: "VIP Master",
+            days: [
+              {
+                date: tomorrow,
+                availableRooms: 2,
+                rate: 800_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+              {
+                date: addDaysYmd(tomorrow, 1),
+                availableRooms: 2,
+                rate: 800_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+              {
+                date: checkOut,
+                availableRooms: 2,
+                rate: 800_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+            ],
+          },
+          {
+            roomType: "Deluxe Twin",
+            days: [
+              {
+                date: tomorrow,
+                availableRooms: 3,
+                rate: 500_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+              {
+                date: addDaysYmd(tomorrow, 1),
+                availableRooms: 3,
+                rate: 500_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+              {
+                date: checkOut,
+                availableRooms: 3,
+                rate: 500_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+            ],
+          },
+        ],
+      }),
+    };
+
+    let allocIdx = 0;
+    const allocationService: any = {
+      allocateRoom: jest.fn().mockImplementation(async () => {
+        allocIdx += 1;
+        return {
+          roomId: `room-${allocIdx}`,
+          roomNumber: `10${allocIdx}`,
+          status: RoomStatus.AVAILABLE,
+        };
+      }),
+    };
+
+    const service = new DirectBookingPublicService(prisma, ariCoreService, allocationService);
+    const result = await service.createReservation({
+      slug: "grand-saigon",
+      checkInDate: tomorrow,
+      checkOutDate: checkOut,
+      items: [
+        { roomTypeId: "rt-b", roomsCount: 2 },
+        { roomTypeId: "rt-a", roomsCount: 1 },
+      ],
+      guestName: "Nguyễn Minh Anh",
+      guestPhone: "+84 901 234 567",
+      guestCount: 5,
+      idempotencyKey: "multi-rt-idem-1",
+    });
+
+    // Deterministic sorted advisory lock order: rt-a before rt-b
+    expect(lockCalls.map((c) => c[2])).toEqual(["rt-a", "rt-b"]);
+    expect(createdPayloads).toHaveLength(3);
+    expect(createdPayloads[0].guestPhone).toBe("0901234567");
+    expect(createdPayloads[0].guestEmail).toBeNull();
+    expect(createdPayloads[0].groupCode).toBeTruthy();
+    expect(new Set(createdPayloads.map((p) => p.groupCode)).size).toBe(1);
+    expect(result.data.roomsCount).toBe(3);
+    expect(result.data.totalAmount).toBe(2 * 1_600_000 + 1_000_000);
+    expect(result.data.roomItems).toHaveLength(2);
+    expect(result.data.assignedRooms.map((r) => r.roomTypeName)).toEqual([
+      "VIP Master",
+      "VIP Master",
+      "Deluxe Twin",
+    ]);
+  });
+
+  it("supports phone-first lookup without deduplication and prioritizes nearest upcoming date", async () => {
+    const farFutureIn = addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), 14);
+    const farFutureOut = addDaysYmd(farFutureIn, 2);
+    const nearIn = addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), 1);
+    const nearOut = addDaysYmd(nearIn, 1);
+    const pastIn = addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), -5);
+    const pastOut = addDaysYmd(pastIn, 1);
+
+    const buildResRow = (overrides: Record<string, unknown>) => ({
+      id: "res-x",
+      hotelId: "hotel-1",
+      roomId: null,
+      roomTypeId: "rt-1",
+      roomTypeSnapshot: "Deluxe",
+      reservationCode: "VSB-X",
+      groupCode: null,
+      guestDisplayName: "Lê Văn C",
+      guestPhone: "0901234567",
+      guestEmail: null,
+      bookingChannel: "VIETSAGE_BOOKING",
+      lookupTokenHash: null,
+      status: ReservationStatus.CONFIRMED,
+      plannedCheckInAt: new Date(`${nearIn}T07:00:00.000Z`),
+      plannedCheckOutAt: new Date(`${nearOut}T05:00:00.000Z`),
+      guestCount: 2,
+      notes: null,
+      createdAt: new Date("2026-12-01T10:00:00.000Z"),
+      room: null,
+      roomType: { id: "rt-1", name: "Deluxe" },
+      stay: null,
+      chargeLines: [
+        {
+          lineType: "ROOM_NIGHT",
+          serviceDate: new Date(`${nearIn}T00:00:00.000Z`),
+          unitPriceSnapshot: 800_000,
+          totalSnapshot: 800_000,
+        },
+      ],
+      hotel: {
+        id: "hotel-1",
+        name: "Grand Saigon",
+        province: "TP.HCM",
+        area: "Quận 1",
+        directBookingConfig: buildConfig(),
+        confirmationTemplate: buildTemplate(),
+      },
+      ...overrides,
+    });
+
+    const prisma: any = {
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([
+          // Far future order
+          buildResRow({
+            id: "res-far",
+            reservationCode: "VSB-FAR",
+            plannedCheckInAt: new Date(`${farFutureIn}T07:00:00.000Z`),
+            plannedCheckOutAt: new Date(`${farFutureOut}T05:00:00.000Z`),
+            createdAt: new Date("2026-12-06T10:00:00.000Z"),
+          }),
+          // Cancelled past order
+          buildResRow({
+            id: "res-past",
+            reservationCode: "VSB-PAST",
+            status: ReservationStatus.CANCELLED,
+            plannedCheckInAt: new Date(`${pastIn}T07:00:00.000Z`),
+            plannedCheckOutAt: new Date(`${pastOut}T05:00:00.000Z`),
+          }),
+          // Two distinct active orders on the same near date (must NOT be deduplicated!)
+          buildResRow({
+            id: "res-near-1",
+            reservationCode: "VSB-NEAR-1",
+            createdAt: new Date("2026-12-05T08:00:00.000Z"),
+          }),
+          buildResRow({
+            id: "res-near-2",
+            reservationCode: "VSB-NEAR-2",
+            createdAt: new Date("2026-12-06T08:00:00.000Z"),
+          }),
+        ]),
+      },
+    };
+
+    const service = new DirectBookingPublicService(prisma, {} as any, {} as any);
+    const res = await service.lookup({ contact: "+84 901 234 567" });
+
+    // All 4 distinct bookings preserved (no deduplication!)
+    expect(res.items).toHaveLength(4);
+    expect(res.items.map((item) => item.bookingCode)).toEqual([
+      "VSB-NEAR-2",
+      "VSB-NEAR-1",
+      "VSB-FAR",
+      "VSB-PAST",
+    ]);
+    expect(res.items[0].isNearestUpcoming).toBe(true);
+
+    await expect(service.lookup({ contact: "090" })).rejects.toThrow(BadRequestException);
+  });
+
+  it("marks sold-out and stop-sell room types in getHotelBySlug without hiding rooms for multi-room guest counts", async () => {
+    const prisma: any = {
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue(buildConfig()),
+      },
+      hotelConfirmationTemplate: {
+        findUnique: jest.fn().mockResolvedValue(buildTemplate()),
+      },
+      roomType: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "rt-avail",
+            name: "Deluxe",
+            normalizedKey: "deluxe",
+            basePrice: 800_000,
+            maxOccupancy: 2,
+            description: null,
+            areaSqm: 28,
+            bedType: "Queen",
+            bedCount: 1,
+            hasSeaView: false,
+            amenities: [],
+            images: [],
+            rooms: [{ id: "r1" }, { id: "r2" }],
+          },
+          {
+            id: "rt-sold",
+            name: "Suite",
+            normalizedKey: "suite",
+            basePrice: 1_500_000,
+            maxOccupancy: 2,
+            description: null,
+            areaSqm: 45,
+            bedType: "King",
+            bedCount: 1,
+            hasSeaView: true,
+            amenities: [],
+            images: [],
+            rooms: [{ id: "r3" }],
+          },
+        ]),
+      },
+    };
+
+    const ariCoreService: any = {
+      getInventoryGrid: jest.fn().mockResolvedValue({
+        roomTypes: [
+          {
+            roomType: "Deluxe",
+            days: [
+              {
+                date: tomorrow,
+                availableRooms: 2,
+                rate: 800_000,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+              },
+              {
+                date: addDaysYmd(tomorrow, 1),
+                availableRooms: 2,
+                rate: 800_000,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+              },
+            ],
+          },
+          {
+            roomType: "Suite",
+            days: [
+              {
+                date: tomorrow,
+                availableRooms: 0,
+                rate: 1_500_000,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+              },
+              {
+                date: addDaysYmd(tomorrow, 1),
+                availableRooms: 1,
+                rate: 1_500_000,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+              },
+            ],
+          },
+        ],
+      }),
+    };
+
+    const service = new DirectBookingPublicService(prisma, ariCoreService, {} as any);
+    const detail = await service.getHotelBySlug("grand-saigon", {
+      checkInDate: tomorrow,
+      checkOutDate: checkOut,
+      guests: 4,
+    });
+
+    expect(detail.roomTypes).toHaveLength(2);
+    expect(detail.roomTypes[0]).toMatchObject({
+      id: "rt-avail",
+      availableRooms: 2,
+      isSoldOut: false,
+      isBookable: true,
+    });
+    expect(detail.roomTypes[1]).toMatchObject({
+      id: "rt-sold",
+      availableRooms: 0,
+      isSoldOut: true,
+      isBookable: false,
+      unavailableReason: "Hết phòng",
+    });
+  });
+
+  it("includes all 3 online room types (including capacity 1 for guests=2) and counts unlinked normalized rooms", async () => {
+    const prisma: any = {
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue(buildConfig()),
+      },
+      hotelConfirmationTemplate: {
+        findUnique: jest.fn().mockResolvedValue(buildTemplate()),
+      },
+      roomType: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "rt-don",
+            name: "Đơn",
+            normalizedKey: "đơn",
+            basePrice: 400_000,
+            maxOccupancy: 1,
+            description: null,
+            areaSqm: 18,
+            bedType: "Single",
+            bedCount: 1,
+            hasSeaView: false,
+            amenities: [],
+            images: [],
+            rooms: [{ id: "r1" }],
+          },
+          {
+            id: "rt-doi",
+            name: "Đôi",
+            normalizedKey: "đôi",
+            basePrice: 500_000,
+            maxOccupancy: 2,
+            description: null,
+            areaSqm: 25,
+            bedType: "Double",
+            bedCount: 1,
+            hasSeaView: false,
+            amenities: [],
+            images: [],
+            rooms: [],
+          },
+          {
+            id: "rt-vip",
+            name: "VIP Master",
+            normalizedKey: "vip master",
+            basePrice: 800_000,
+            maxOccupancy: null,
+            description: null,
+            areaSqm: 40,
+            bedType: "King",
+            bedCount: 1,
+            hasSeaView: true,
+            amenities: [],
+            images: [],
+            rooms: [{ id: "r4" }],
+          },
+        ]),
+      },
+      room: {
+        findMany: jest.fn().mockResolvedValue([
+          { type: "Đôi" },
+          { type: "Đôi" },
+          { type: "Đôi" },
+        ]),
+      },
+    };
+
+    const service = new DirectBookingPublicService(prisma, {} as any, {} as any);
+    const detail = await service.getHotelBySlug("a21-hotel", { guests: 2 });
+
+    expect(detail.roomTypes).toHaveLength(3);
+    expect(detail.roomTypes.map((rt) => rt.name)).toEqual(["Đơn", "Đôi", "VIP Master"]);
+    expect(detail.roomTypes[0].maxOccupancy).toBe(1);
+    expect(detail.roomTypes[1].physicalRoomsCount).toBe(3);
+    expect(detail.roomTypes[2].maxOccupancy).toBe(2);
+  });
+
+  it("uploads, reads, scopes, and cleans up hotel and room-type images on VPS disk", async () => {
+    const tempDir = await mkdtemp(path.join(os.tmpdir(), "vietsage-media-test-"));
+    try {
+      const storage = new LocalDiskMediaStorageService({ rootDir: tempDir });
+      const prisma: any = {
+        hotel: {
+          findUnique: jest.fn().mockResolvedValue({ id: "hotel-1" }),
+        },
+        roomType: {
+          findFirst: jest.fn().mockResolvedValue({ id: "rt-1", normalizedKey: "deluxe", images: [] }),
+        },
+      };
+      const mgmt = new DirectBookingManagementService(prisma, storage);
+
+      // Minimal valid 1x1 PNG bytes
+      const pngBytes = Buffer.from(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+        "hex",
+      );
+
+      const heroUpload = await mgmt.uploadHotelMedia("hotel-1", {
+        scope: "hotel",
+        mimeType: "image/png",
+        dataBase64: pngBytes.toString("base64"),
+      });
+
+      expect(heroUpload.url).toMatch(
+        /^\/api\/v1\/public\/booking\/media\/hotels\/hotel-1\/hero\/[a-f0-9-]+\.png$/,
+      );
+      const heroKey = extractHotelMediaKeyFromUrl("hotel-1", heroUpload.url);
+      expect(heroKey).toBeTruthy();
+      expect(extractHotelMediaKeyFromUrl("other-hotel", heroUpload.url)).toBeNull();
+
+      const stored = await storage.readImage(heroKey!);
+      expect(stored?.mimeType).toBe("image/png");
+      expect(stored?.sizeBytes).toBe(pngBytes.length);
+
+      await expect(
+        mgmt.uploadHotelMedia("hotel-1", {
+          scope: "hotel",
+          mimeType: "image/png",
+          dataBase64: Buffer.from("not-a-valid-png-file-123456").toString("base64"),
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        mgmt.deleteHotelMedia("other-hotel", { url: heroUpload.url }),
+      ).rejects.toThrow(BadRequestException);
+
+      await mgmt.deleteHotelMedia("hotel-1", { url: heroUpload.url });
+      await expect(storage.readImage(heroKey!)).resolves.toBeNull();
+
+      expect(
+        buildHotelMediaKey({
+          hotelId: "hotel-1",
+          scope: "room-type",
+          roomTypeId: "rt-1",
+          mimeType: "image/jpeg",
+        }),
+      ).toMatch(/^hotels\/hotel-1\/room-types\/rt-1\/[a-f0-9-]+\.jpg$/);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   });
 });

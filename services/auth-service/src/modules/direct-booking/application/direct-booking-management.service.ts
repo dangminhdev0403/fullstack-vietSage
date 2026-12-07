@@ -1,8 +1,10 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import { Prisma, ReservationStatus } from "@prisma/client";
 import { loadAppConfig } from "../../../common/config/env.config";
@@ -15,20 +17,70 @@ import {
 import { PrismaService } from "../../../prisma/prisma.service";
 import {
   AdminDirectBookingOverviewQueryDto,
+  DeleteDirectBookingMediaDto,
   ListDirectBookingOrdersQueryDto,
   UpdateDirectBookingConfigDto,
   UpdateDirectBookingRoomTypeDto,
+  UploadDirectBookingMediaDto,
 } from "../domain/schemas/direct-booking.schema";
+import {
+  buildHotelMediaKey,
+  extractHotelMediaKeyFromUrl,
+  MAX_MEDIA_FILE_BYTES,
+} from "../infrastructure/storage/local-disk-media-storage.service";
+import { MEDIA_STORAGE_PORT, type MediaStoragePort } from "../infrastructure/storage/media-storage.port";
 import {
   ensureDirectBookingConfig,
   ensureHotelConfirmationTemplate,
+  normalizePhoneDigits,
+  normalizeRoomTypeKey,
 } from "./direct-booking-config.helper";
 
 @Injectable()
 export class DirectBookingManagementService {
   private readonly appConfig = loadAppConfig();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(MEDIA_STORAGE_PORT)
+    private readonly mediaStorage?: MediaStoragePort,
+  ) {}
+
+  private async cleanupRemovedHotelMedia(
+    hotelId: string,
+    previousUrls: string[],
+    nextUrls: string[],
+  ): Promise<void> {
+    if (!this.mediaStorage || previousUrls.length === 0) return;
+    const retained = new Set(nextUrls);
+    const removed = previousUrls.filter((url) => !retained.has(url));
+    await Promise.all(
+      removed.map(async (url) => {
+        const key = extractHotelMediaKeyFromUrl(hotelId, url);
+        if (!key) return;
+        await this.mediaStorage!.deleteImage(key).catch(() => undefined);
+      }),
+    );
+  }
+
+  private collectHotelConfigMediaUrls(config: {
+    thumbnailUrl?: string | null;
+    galleryImages?: unknown;
+  }): string[] {
+    const urls: string[] = [];
+    if (typeof config.thumbnailUrl === "string" && config.thumbnailUrl.trim()) {
+      urls.push(config.thumbnailUrl.trim());
+    }
+    if (Array.isArray(config.galleryImages)) {
+      for (const item of config.galleryImages) {
+        if (typeof item === "string" && item.trim()) {
+          urls.push(item.trim());
+        }
+      }
+    }
+    return urls;
+  }
 
   private buildPublicBookingUrl(slug: string): string {
     const base = process.env.NEXT_PUBLIC_BOOKING_WEB_URL?.trim() || "https://booking.vietsage.com";
@@ -174,6 +226,14 @@ export class DirectBookingManagementService {
         return { updatedConfig, updatedTemplate };
       });
 
+      if (dto.thumbnailUrl !== undefined || dto.galleryImages !== undefined) {
+        await this.cleanupRemovedHotelMedia(
+          hotelId,
+          this.collectHotelConfigMediaUrls(existing),
+          this.collectHotelConfigMediaUrls(updated.updatedConfig),
+        );
+      }
+
       return {
         config: this.mapConfig(updated.updatedConfig),
         confirmationTemplate: updated.updatedTemplate
@@ -209,13 +269,28 @@ export class DirectBookingManagementService {
       },
     });
 
+    const unlinkedRooms =
+      typeof (this.prisma.room as any)?.findMany === "function"
+        ? await this.prisma.room.findMany({
+            where: { hotelId, roomTypeId: null, type: { not: null } },
+            select: { type: true },
+          })
+        : [];
+    const unlinkedCountByKey = new Map<string, number>();
+    for (const room of unlinkedRooms) {
+      const key = normalizeRoomTypeKey(room.type);
+      if (key) {
+        unlinkedCountByKey.set(key, (unlinkedCountByKey.get(key) ?? 0) + 1);
+      }
+    }
+
     return {
       items: roomTypes.map((rt) => ({
         id: rt.id,
         hotelId: rt.hotelId,
         name: rt.name,
         normalizedKey: rt.normalizedKey,
-        physicalRoomsCount: rt._count.rooms,
+        physicalRoomsCount: rt._count.rooms + (unlinkedCountByKey.get(rt.normalizedKey) ?? 0),
         basePrice: rt.basePrice !== null ? Number(rt.basePrice) : null,
         maxOccupancy: rt.maxOccupancy ?? null,
         isListedOnline: Boolean(rt.isListedOnline),
@@ -231,6 +306,63 @@ export class DirectBookingManagementService {
     };
   }
 
+  async uploadHotelMedia(hotelId: string, dto: UploadDirectBookingMediaDto) {
+    if (!this.mediaStorage) {
+      throw new BadRequestException("MEDIA_STORAGE_UNAVAILABLE");
+    }
+
+    const hotel = await this.prisma.hotel.findUnique({
+      where: { id: hotelId },
+      select: { id: true },
+    });
+    if (!hotel) {
+      throw new NotFoundException("HOTEL_NOT_FOUND");
+    }
+
+    if (dto.scope === "room-type") {
+      const roomType = await this.prisma.roomType.findFirst({
+        where: { id: dto.roomTypeId, hotelId },
+        select: { id: true },
+      });
+      if (!roomType) {
+        throw new NotFoundException("ROOM_TYPE_NOT_FOUND");
+      }
+    }
+
+    const cleanedBase64 = dto.dataBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, "").trim();
+    const buffer = Buffer.from(cleanedBase64, "base64");
+    if (buffer.length === 0 || buffer.length > MAX_MEDIA_FILE_BYTES) {
+      throw new BadRequestException("IMAGE_SIZE_INVALID");
+    }
+
+    const key = buildHotelMediaKey({
+      hotelId,
+      scope: dto.scope,
+      roomTypeId: dto.roomTypeId,
+      mimeType: dto.mimeType,
+    });
+
+    return this.mediaStorage.putImage({
+      key,
+      buffer,
+      mimeType: dto.mimeType,
+    });
+  }
+
+  async deleteHotelMedia(hotelId: string, dto: DeleteDirectBookingMediaDto) {
+    if (!this.mediaStorage) {
+      throw new BadRequestException("MEDIA_STORAGE_UNAVAILABLE");
+    }
+
+    const key = extractHotelMediaKeyFromUrl(hotelId, dto.url);
+    if (!key) {
+      throw new BadRequestException("INVALID_HOTEL_MEDIA_URL");
+    }
+
+    await this.mediaStorage.deleteImage(key);
+    return { deleted: true, key };
+  }
+
   async updateHotelRoomType(
     hotelId: string,
     roomTypeId: string,
@@ -238,7 +370,7 @@ export class DirectBookingManagementService {
   ) {
     const existing = await this.prisma.roomType.findFirst({
       where: { id: roomTypeId, hotelId },
-      select: { id: true },
+      select: { id: true, normalizedKey: true, images: true },
     });
     if (!existing) {
       throw new NotFoundException("ROOM_TYPE_NOT_FOUND");
@@ -269,12 +401,33 @@ export class DirectBookingManagementService {
       },
     });
 
+    if (dto.images !== undefined) {
+      const previousImages = Array.isArray(existing.images)
+        ? existing.images.filter((item): item is string => typeof item === "string")
+        : [];
+      const nextImages = Array.isArray(updated.images)
+        ? updated.images.filter((item): item is string => typeof item === "string")
+        : [];
+      await this.cleanupRemovedHotelMedia(hotelId, previousImages, nextImages);
+    }
+
+    const unlinkedRooms =
+      typeof (this.prisma.room as any)?.findMany === "function"
+        ? await this.prisma.room.findMany({
+            where: { hotelId, roomTypeId: null, type: { not: null } },
+            select: { type: true },
+          })
+        : [];
+    const unlinkedCount = unlinkedRooms.filter(
+      (room) => normalizeRoomTypeKey(room.type) === updated.normalizedKey,
+    ).length;
+
     return {
       id: updated.id,
       hotelId: updated.hotelId,
       name: updated.name,
       normalizedKey: updated.normalizedKey,
-      physicalRoomsCount: updated._count.rooms,
+      physicalRoomsCount: updated._count.rooms + unlinkedCount,
       basePrice: updated.basePrice !== null ? Number(updated.basePrice) : null,
       maxOccupancy: updated.maxOccupancy ?? null,
       isListedOnline: Boolean(updated.isListedOnline),
@@ -299,6 +452,7 @@ export class DirectBookingManagementService {
       bookingChannel: "VIETSAGE_BOOKING",
     };
 
+    const normalizedQ = q ? normalizePhoneDigits(q) : "";
     const where: Prisma.ReservationWhereInput = {
       ...baseWhere,
       ...(statusFilter ? { status: statusFilter } : {}),
@@ -309,6 +463,9 @@ export class DirectBookingManagementService {
               { groupCode: { contains: q, mode: "insensitive" } },
               { guestDisplayName: { contains: q, mode: "insensitive" } },
               { guestPhone: { contains: q } },
+              ...(normalizedQ.length >= 6 && normalizedQ !== q
+                ? [{ guestPhone: { contains: normalizedQ } }]
+                : []),
               { guestEmail: { contains: q, mode: "insensitive" } },
             ],
           }

@@ -24,6 +24,8 @@ import {
   publicHotelSlugParamSchema,
   publicHotelsQuerySchema,
   publicLookupBodySchema,
+  publicMediaHeroParamsSchema,
+  publicMediaRoomTypeParamsSchema,
   publicQuoteBodySchema,
 } from "../domain/schemas/direct-booking.schema";
 import {
@@ -54,9 +56,50 @@ export class PublicBookingController {
     return this.publicService.getHotelBySlug(slug, parsedQuery);
   }
 
+  @Get("media/hotels/:hotelId/hero/:filename")
+  @DirectBookingRateLimit({ key: "public-media", limit: 300, ttlSeconds: 60 })
+  async getHeroMedia(
+    @Param("hotelId") hotelId: unknown,
+    @Param("filename") filename: unknown,
+    @Res() res: Response,
+  ) {
+    const parsed = parseWithZod(publicMediaHeroParamsSchema, { hotelId, filename });
+    const media = await this.publicService.readPublicMedia(
+      `hotels/${parsed.hotelId}/hero/${parsed.filename}`,
+    );
+    res.setHeader("Content-Type", media.mimeType);
+    res.setHeader("Content-Length", String(media.sizeBytes));
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(media.buffer);
+  }
+
+  @Get("media/hotels/:hotelId/room-types/:roomTypeId/:filename")
+  @DirectBookingRateLimit({ key: "public-media", limit: 300, ttlSeconds: 60 })
+  async getRoomTypeMedia(
+    @Param("hotelId") hotelId: unknown,
+    @Param("roomTypeId") roomTypeId: unknown,
+    @Param("filename") filename: unknown,
+    @Res() res: Response,
+  ) {
+    const parsed = parseWithZod(publicMediaRoomTypeParamsSchema, {
+      hotelId,
+      roomTypeId,
+      filename,
+    });
+    const media = await this.publicService.readPublicMedia(
+      `hotels/${parsed.hotelId}/room-types/${parsed.roomTypeId}/${parsed.filename}`,
+    );
+    res.setHeader("Content-Type", media.mimeType);
+    res.setHeader("Content-Length", String(media.sizeBytes));
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(media.buffer);
+  }
+
   @Post("quote")
   @HttpCode(HttpStatus.OK)
-  @DirectBookingRateLimit({ key: "public-quote", limit: 30, ttlSeconds: 60 })
+  @DirectBookingRateLimit({ key: "public-quote", limit: 60, ttlSeconds: 60 })
   @SuccessMessage("Báo giá đặt phòng thành công")
   async quote(@Body() body: unknown) {
     const parsed = parseWithZod(publicQuoteBodySchema, body);
@@ -64,7 +107,7 @@ export class PublicBookingController {
   }
 
   @Post("reservations")
-  @DirectBookingRateLimit({ key: "public-create-reservation", limit: 5, ttlSeconds: 900 })
+  @DirectBookingRateLimit({ key: "public-create-reservation", limit: 10, ttlSeconds: 900 })
   @SuccessMessage("Đặt phòng trực tiếp thành công")
   async createReservation(
     @Body() body: unknown,

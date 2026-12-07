@@ -26,6 +26,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: "8080"
+      MEDIA_LOCAL_DIR: "/app/uploads"
+    volumes:
+      - vietsage_media_data:/app/uploads
     ports:
       - "8080:8080"
     depends_on:
@@ -123,6 +126,7 @@ services:
 
 volumes:
   vietsage_postgres_data:
+  vietsage_media_data:
   n8n_vietsage_data:
     external: true
     name: n8n-vietsage-test_n8n_vietsage_data

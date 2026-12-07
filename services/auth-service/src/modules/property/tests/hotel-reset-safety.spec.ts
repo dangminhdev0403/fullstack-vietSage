@@ -430,6 +430,7 @@ describe("hotel operational reset safety", () => {
       "hotelRoomStaffAssignment",
       "bookingSourcePartner",
       "hotelConfirmationTemplate",
+      "hotelDirectBookingConfig",
       "hotelServiceCategory",
       "hotelServiceItem",
       "notificationRoute",

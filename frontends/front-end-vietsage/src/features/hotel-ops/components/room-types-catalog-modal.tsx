@@ -7,6 +7,9 @@ import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { ownerRoomTypesResource } from "@/features/hotel-ops/resources/owner-room-types-resource";
 import { ownerRoomsResource } from "@/features/hotel-ops/resources/owner-rooms-resource";
 import type { HotelRoomType } from "@/features/hotel-ops/types/hotel-ops-contract";
+import { RoomTypeShowcaseModal } from "@/features/channel-manager/components/room-type-showcase-modal";
+import { useDirectBookingRoomTypes } from "@/features/channel-manager/hooks/use-channel-manager";
+import type { DirectBookingRoomTypeItem } from "@/features/channel-manager/types/channel-manager.types";
 
 type RoomTypesCatalogModalProps = {
   hotelId: string;
@@ -64,6 +67,20 @@ export function RoomTypesCatalogModal({
   const [newTypePrice, setNewTypePrice] = useState("");
   const [newTypeCapacity, setNewTypeCapacity] = useState("");
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [editingShowcaseRoomType, setEditingShowcaseRoomType] =
+    useState<DirectBookingRoomTypeItem | null>(null);
+
+  const { roomTypes: directBookingRoomTypes, refetch: refetchDirectBookingRoomTypes } =
+    useDirectBookingRoomTypes({
+      hotelId,
+      roleScope: "owner",
+      enabled: isOpen,
+    });
+
+  const directBookingById = useMemo(
+    () => new Map(directBookingRoomTypes.map((rt) => [rt.id, rt])),
+    [directBookingRoomTypes],
+  );
 
   const items: HotelRoomType[] = useMemo(() => roomTypeData?.items ?? [], [roomTypeData]);
 
@@ -318,6 +335,8 @@ export function RoomTypesCatalogModal({
                     const isLegacy = item.id.startsWith("legacy:");
                     const isReady = item.readiness === "READY" && (item.basePrice ?? 0) > 0;
                     const isBusy = savingId === item.id;
+                    const showcaseRt = !isLegacy ? directBookingById.get(item.id) : undefined;
+                    const imageCount = showcaseRt?.images?.length ?? 0;
                     const rawInput = editingPrices[item.id] !== undefined
                       ? editingPrices[item.id]
                       : (item.basePrice ? String(item.basePrice) : "");
@@ -404,6 +423,17 @@ export function RoomTypesCatalogModal({
                                 </>
                               )}
                             </button>
+                            {!isLegacy && showcaseRt && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingShowcaseRoomType(showcaseRt)}
+                                className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-3 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap cursor-pointer"
+                                title="Cấu hình hình ảnh và mô tả riêng của hạng phòng"
+                              >
+                                <VsIcon name="photo_library" className="text-sm" />
+                                <span>{imageCount > 0 ? `Ảnh (${imageCount})` : "Thêm ảnh"}</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -519,6 +549,18 @@ export function RoomTypesCatalogModal({
           </button>
         </div>
       </div>
+
+      <RoomTypeShowcaseModal
+        hotelId={hotelId}
+        roomType={editingShowcaseRoomType}
+        roleScope="owner"
+        canManage
+        onClose={() => setEditingShowcaseRoomType(null)}
+        onSaved={() => {
+          void refetchDirectBookingRoomTypes();
+          onUpdated?.();
+        }}
+      />
     </div>
   );
 }

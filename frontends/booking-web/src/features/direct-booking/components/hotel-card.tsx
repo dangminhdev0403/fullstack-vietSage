@@ -1,10 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { MapPin, Star, BedDouble, ArrowRight } from "lucide-react";
 import type { PublicHotelSummary } from "../types/direct-booking-contract";
 import { formatVnd } from "../utils/formatters";
+import { SafeMediaImage } from "./safe-media-image";
 
 interface HotelCardProps {
   hotel: PublicHotelSummary;
@@ -20,7 +20,7 @@ export function HotelCard({ hotel, checkInDate, checkOutDate, guests }: HotelCar
   if (guests) query.set("guests", String(guests));
   const qs = query.toString();
   const href = `/hotels/${encodeURIComponent(hotel.slug)}${qs ? `?${qs}` : ""}`;
-  const coverSrc = hotel.thumbnailUrl || hotel.galleryImages?.[0] || "/images/hero-cover.jpg";
+  const coverSrc = hotel.thumbnailUrl || hotel.galleryImages?.[0] || null;
 
   return (
     <Link
@@ -28,11 +28,11 @@ export function HotelCard({ hotel, checkInDate, checkOutDate, guests }: HotelCar
       className="group flex flex-col overflow-hidden rounded-2xl border border-outline-variant bg-surface shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
     >
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-surface-container">
-        <Image
+        <SafeMediaImage
           src={coverSrc}
           alt={hotel.displayName}
-          fill
-          className="object-cover transition-transform duration-300 group-hover:scale-105"
+          variant="hotel"
+          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
         />
         <div className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-surface/95 px-2.5 py-1 text-xs font-semibold text-on-surface shadow-sm whitespace-nowrap">
           <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />

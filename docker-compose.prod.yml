@@ -123,8 +123,10 @@ services:
       HTTP_REQUEST_TIMEOUT_MS: "12000"
       HTTP_HEADERS_TIMEOUT_MS: "10000"
       HTTP_KEEP_ALIVE_TIMEOUT_MS: "5000"
+      MEDIA_LOCAL_DIR: "/app/uploads"
     volumes:
       - "./secrets/production/google-service-account.json:/run/secrets/google-service-account.json:ro"
+      - vietsage_media_data:/app/uploads
     read_only: true
     tmpfs:
       - /tmp
@@ -388,6 +390,7 @@ services:
 
 volumes:
   vietsage_postgres_data:
+  vietsage_media_data:
   n8n_vietsage_data:
   certbot_webroot:
   letsencrypt:

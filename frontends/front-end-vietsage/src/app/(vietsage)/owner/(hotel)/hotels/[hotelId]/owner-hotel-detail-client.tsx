@@ -9,6 +9,7 @@ import { setOperationalResetActive } from "@/features/request-realtime/operation
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type { Hotel } from "@/features/admin/types/admin-contract";
+import { HotelHeroMediaCard } from "@/features/channel-manager/components/hotel-hero-media-card";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
 
 type OwnerHotelDetailClientProps = {
@@ -295,6 +296,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
 
         <LocationFields value={location} onChange={setLocation} hideMapPreview />
       </div>
+
+      {/* Hotel Hero Images (3 Representative Photos) */}
+      <HotelHeroMediaCard hotelId={hotel.id} roleScope="owner" />
 
       {/* Operational Reset Card (Khởi động lại dữ liệu vận hành) */}
       <div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 to-orange-50/60 p-5 sm:p-7 shadow-sm space-y-5">

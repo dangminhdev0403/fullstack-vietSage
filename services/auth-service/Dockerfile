@@ -29,7 +29,9 @@ FROM node:22-alpine AS runtime
 
 WORKDIR /app
 RUN apk upgrade --no-cache \
-    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+    && mkdir -p /app/uploads \
+    && chown node:node /app/uploads
 ENV NODE_ENV=production
 ENV PORT=8080
 

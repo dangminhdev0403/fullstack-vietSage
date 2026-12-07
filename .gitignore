@@ -81,3 +81,6 @@ scripts/deploy-vps.ps1
 scripts/deploy-vps.bat
 !scripts/deploy-vps.ps1.example
 !scripts/deploy-vps.bat.example
+
+# Local uploaded hotel/room media storage
+services/auth-service/uploads/

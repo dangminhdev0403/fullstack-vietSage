@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -37,16 +38,54 @@ import {
   PublicHotelsQueryDto,
   PublicLookupBodyDto,
   PublicQuoteBodyDto,
+  PublicQuoteRoomItemDto,
 } from "../domain/schemas/direct-booking.schema";
 import {
   ensureHotelConfirmationTemplate,
   normalizePhoneDigits,
+  normalizeRoomTypeKey,
+  resolveCanonicalPhoneForStorage,
 } from "./direct-booking-config.helper";
+import { MEDIA_STORAGE_PORT, type MediaStoragePort } from "../infrastructure/storage/media-storage.port";
 
 const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
   RoomStatus.MAINTENANCE,
   RoomStatus.OUT_OF_SERVICE,
 ];
+
+const ACTIVE_BOOKING_STATUSES = new Set<ReservationStatus>([
+  ReservationStatus.CONFIRMED,
+  ReservationStatus.ARRIVAL_READY,
+  ReservationStatus.CHECKED_IN,
+]);
+
+interface NormalizedRoomRequestItem {
+  roomTypeId: string;
+  roomsCount: number;
+}
+
+interface QuoteNightlyItem {
+  date: string;
+  unitRate: number;
+  roomsCount: number;
+  lineTotal: number;
+  ratePlanCode: string;
+}
+
+interface EvaluatedRoomItemQuote {
+  roomType: {
+    id: string;
+    name: string;
+    normalizedKey: string;
+    basePrice: Prisma.Decimal | number | null;
+    maxOccupancy: number | null;
+  };
+  roomsCount: number;
+  availableRooms: number;
+  perRoomTotal: number;
+  subtotalAmount: number;
+  nightlyBreakdown: QuoteNightlyItem[];
+}
 
 @Injectable()
 export class DirectBookingPublicService {
@@ -57,7 +96,44 @@ export class DirectBookingPublicService {
     private readonly ariCoreService: AriCoreService,
     private readonly roomAllocationService: ReservationRoomAllocationService,
     @Optional() private readonly channexAriSyncService?: ChannexAriSyncService,
+    @Optional()
+    @Inject(MEDIA_STORAGE_PORT)
+    private readonly mediaStorage?: MediaStoragePort,
   ) {}
+
+  async readPublicMedia(key: string) {
+    if (!this.mediaStorage) {
+      throw new NotFoundException("MEDIA_NOT_FOUND");
+    }
+    const found = await this.mediaStorage.readImage(key);
+    if (!found) {
+      throw new NotFoundException("MEDIA_NOT_FOUND");
+    }
+    return found;
+  }
+
+  private async countUnlinkedSellableRoomsByKey(hotelId: string): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (typeof (this.prisma.room as any)?.findMany !== "function") {
+      return counts;
+    }
+    const unlinkedRooms = await this.prisma.room.findMany({
+      where: {
+        hotelId,
+        roomTypeId: null,
+        type: { not: null },
+        status: { notIn: NON_SELLABLE_ROOM_STATUSES },
+      },
+      select: { type: true },
+    });
+    for (const room of unlinkedRooms) {
+      const key = normalizeRoomTypeKey(room.type);
+      if (key) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
 
   private hashLookupToken(token: string): string {
     return createHash("sha256").update(token).digest("hex");
@@ -188,6 +264,7 @@ export class DirectBookingPublicService {
       description: string | null;
       starRating: number;
       thumbnailUrl: string | null;
+      galleryImages: unknown[];
       minNightlyRate: number | null;
       listedRoomTypesCount: number;
       maxGuests: number;
@@ -196,7 +273,12 @@ export class DirectBookingPublicService {
 
     for (const cfg of configs) {
       const cityValue = (cfg.city ?? cfg.hotel.province ?? "").trim() || null;
-      const sellableRoomTypes = cfg.hotel.roomTypes.filter((rt) => rt.rooms.length > 0);
+      const unlinkedCounts = await this.countUnlinkedSellableRoomsByKey(cfg.hotelId);
+      const roomTypesWithSellableCount = cfg.hotel.roomTypes.map((rt) => ({
+        ...rt,
+        sellableCount: rt.rooms.length + (unlinkedCounts.get(rt.normalizedKey) ?? 0),
+      }));
+      const sellableRoomTypes = roomTypesWithSellableCount.filter((rt) => rt.sellableCount > 0);
       if (sellableRoomTypes.length === 0) {
         continue;
       }
@@ -225,14 +307,14 @@ export class DirectBookingPublicService {
         }
       }
 
-      const guestFilteredRoomTypes = query.guests
-        ? sellableRoomTypes.filter(
-            (rt) => rt.maxOccupancy === null || rt.maxOccupancy >= query.guests!,
-          )
-        : sellableRoomTypes;
-      if (guestFilteredRoomTypes.length === 0) {
+      const totalSellableCapacity = sellableRoomTypes.reduce(
+        (sum, rt) => sum + Math.max(1, rt.maxOccupancy ?? 2) * rt.sellableCount,
+        0,
+      );
+      if (query.guests && totalSellableCapacity < query.guests) {
         continue;
       }
+      const guestFilteredRoomTypes = sellableRoomTypes;
 
       let minRate: number | null = null;
       let maxGuests = 0;
@@ -264,6 +346,10 @@ export class DirectBookingPublicService {
         continue;
       }
 
+      const galleryImages = Array.isArray(cfg.galleryImages)
+        ? cfg.galleryImages.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        : [];
+
       rawItems.push({
         hotelId: cfg.hotelId,
         slug: cfg.slug,
@@ -272,7 +358,8 @@ export class DirectBookingPublicService {
         address: addressValue,
         description: cfg.description ?? null,
         starRating: Number(cfg.starRating ?? 4),
-        thumbnailUrl: cfg.thumbnailUrl ?? null,
+        thumbnailUrl: cfg.thumbnailUrl ?? galleryImages[0] ?? null,
+        galleryImages,
         minNightlyRate: minRate,
         listedRoomTypesCount: sellableRoomTypes.length,
         maxGuests: maxGuests || 2,
@@ -337,7 +424,7 @@ export class DirectBookingPublicService {
       throw new NotFoundException("HOTEL_NOT_FOUND");
     }
 
-    const [template, roomTypes] = await Promise.all([
+    const [template, roomTypes, unlinkedCounts] = await Promise.all([
       ensureHotelConfirmationTemplate(
         this.prisma,
         config.hotelId,
@@ -347,11 +434,6 @@ export class DirectBookingPublicService {
         where: {
           hotelId: config.hotelId,
           isListedOnline: true,
-          ...(query.guests
-            ? {
-                OR: [{ maxOccupancy: null }, { maxOccupancy: { gte: query.guests } }],
-              }
-            : {}),
         },
         include: {
           rooms: {
@@ -363,34 +445,107 @@ export class DirectBookingPublicService {
         },
         orderBy: [{ basePrice: "asc" }, { name: "asc" }],
       }),
+      this.countUnlinkedSellableRoomsByKey(config.hotelId),
     ]);
 
-    const sellableRoomTypes = roomTypes.filter((rt) => rt.rooms.length > 0);
+    const sellableRoomTypes = roomTypes
+      .map((rt) => ({
+        ...rt,
+        sellableCount: rt.rooms.length + (unlinkedCounts.get(rt.normalizedKey) ?? 0),
+      }))
+      .filter((rt) => rt.sellableCount > 0);
+    const today = todayYmd(VIETNAM_TIME_ZONE);
+    const hasValidDateRange = Boolean(
+      query.checkInDate &&
+        query.checkOutDate &&
+        query.checkOutDate > query.checkInDate &&
+        query.checkInDate >= today,
+    );
+    const stayNights = hasValidDateRange
+      ? listYmdRange(query.checkInDate!, addDaysYmd(query.checkOutDate!, -1))
+      : [];
+
     let grid: Awaited<ReturnType<AriCoreService["getInventoryGrid"]>> | null = null;
-    if (query.checkInDate && query.checkOutDate && query.checkOutDate > query.checkInDate) {
-      const lastNight = addDaysYmd(query.checkOutDate, -1);
+    if (hasValidDateRange && stayNights.length > 0 && stayNights.length <= 30) {
       grid = await this.ariCoreService.getInventoryGrid(
         config.hotelId,
-        query.checkInDate,
-        lastNight,
+        query.checkInDate!,
+        query.checkOutDate!,
       );
     }
 
     const mappedRoomTypes = sellableRoomTypes.map((rt) => {
       const basePrice = rt.basePrice !== null ? Number(rt.basePrice) : null;
-      let availableRooms: number | null = rt.rooms.length;
+      let availableRooms: number = rt.sellableCount;
       let nightlyPriceFrom: number | null = basePrice;
+      let isSoldOut = availableRooms <= 0;
+      let isBookable = !isSoldOut;
+      let unavailableReason: string | null = isSoldOut ? "Hết phòng" : null;
 
-      if (grid) {
+      if (grid && stayNights.length > 0) {
         const rtGrid = grid.roomTypes.find((g) => g.roomType === rt.name);
-        if (rtGrid && rtGrid.days.length > 0) {
-          const minAvail = Math.min(...rtGrid.days.map((d) => (d.stopSell ? 0 : d.availableRooms)));
-          availableRooms = Math.max(0, minAvail);
-          const rates = rtGrid.days
+        if (!rtGrid) {
+          availableRooms = 0;
+          isSoldOut = true;
+          isBookable = false;
+          unavailableReason = "Hết phòng";
+        } else {
+          const dayMap = new Map(rtGrid.days.map((d) => [d.date, d]));
+          const stayDays = stayNights
+            .map((d) => dayMap.get(d))
+            .filter((d): d is NonNullable<typeof d> => Boolean(d));
+          const checkInDay = stayDays[0];
+          const checkOutDay = dayMap.get(query.checkOutDate!);
+
+          const rates = stayDays
             .map((d) => d.rate)
             .filter((r): r is number => r !== null && r > 0);
           if (rates.length > 0) {
             nightlyPriceFrom = Math.min(...rates);
+          }
+
+          if (stayDays.length !== stayNights.length) {
+            availableRooms = 0;
+            isSoldOut = true;
+            isBookable = false;
+            unavailableReason = "Hết phòng";
+          } else if (stayDays.some((d) => d.stopSell)) {
+            availableRooms = 0;
+            isSoldOut = true;
+            isBookable = false;
+            unavailableReason = "Ngừng mở bán";
+          } else if (stayDays.some((d) => d.rate === null || d.rate <= 0)) {
+            availableRooms = 0;
+            isSoldOut = true;
+            isBookable = false;
+            unavailableReason = "Chưa mở giá";
+          } else {
+            const minAvail = Math.max(0, Math.min(...stayDays.map((d) => d.availableRooms)));
+            availableRooms = minAvail;
+            if (minAvail <= 0) {
+              isSoldOut = true;
+              isBookable = false;
+              unavailableReason = "Hết phòng";
+            } else if (checkInDay?.closedToArrival || checkOutDay?.closedToDeparture) {
+              isSoldOut = false;
+              isBookable = false;
+              unavailableReason = "Không nhận/trả phòng ngày này";
+            } else if (
+              (checkInDay?.minStayArrival ?? 1) > stayNights.length ||
+              stayDays.some((d) => d.minStayThrough > stayNights.length)
+            ) {
+              isSoldOut = false;
+              isBookable = false;
+              unavailableReason = "Chưa đủ số đêm tối thiểu";
+            } else if (stayDays.some((d) => d.maxStay > 0 && stayNights.length > d.maxStay)) {
+              isSoldOut = false;
+              isBookable = false;
+              unavailableReason = "Vượt quá số đêm tối đa";
+            } else {
+              isSoldOut = false;
+              isBookable = true;
+              unavailableReason = null;
+            }
           }
         }
       }
@@ -402,7 +557,10 @@ export class DirectBookingPublicService {
         basePrice,
         nightlyPriceFrom,
         availableRooms,
-        physicalRoomsCount: rt.rooms.length,
+        isSoldOut,
+        isBookable,
+        unavailableReason,
+        physicalRoomsCount: rt.sellableCount,
         maxOccupancy: rt.maxOccupancy ?? 2,
         description: rt.description ?? null,
         areaSqm: rt.areaSqm ?? null,
@@ -436,8 +594,70 @@ export class DirectBookingPublicService {
     };
   }
 
+  private normalizeRequestedRoomItems(input: {
+    items?: PublicQuoteRoomItemDto[];
+    roomTypeId?: string;
+    roomsCount?: number;
+  }): NormalizedRoomRequestItem[] {
+    const merged = new Map<string, number>();
+    if (input.items && input.items.length > 0) {
+      for (const item of input.items) {
+        const id = item.roomTypeId.trim();
+        if (!id) continue;
+        merged.set(id, (merged.get(id) ?? 0) + item.roomsCount);
+      }
+    } else if (input.roomTypeId) {
+      merged.set(input.roomTypeId.trim(), input.roomsCount ?? 1);
+    }
+
+    const result = Array.from(merged.entries()).map(([roomTypeId, roomsCount]) => ({
+      roomTypeId,
+      roomsCount,
+    }));
+    if (result.length === 0) {
+      throw new BadRequestException("NO_ROOMS_SELECTED");
+    }
+    return result;
+  }
+
+  private async loadListedRoomTypes(hotelId: string, roomTypeIds: string[]) {
+    if (typeof (this.prisma.roomType as any)?.findMany === "function") {
+      return this.prisma.roomType.findMany({
+        where: {
+          id: { in: roomTypeIds },
+          hotelId,
+          isListedOnline: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          normalizedKey: true,
+          basePrice: true,
+          maxOccupancy: true,
+        },
+      });
+    }
+    const found = await Promise.all(
+      roomTypeIds.map((id) =>
+        this.prisma.roomType.findFirst({
+          where: { id, hotelId, isListedOnline: true },
+          select: {
+            id: true,
+            name: true,
+            normalizedKey: true,
+            basePrice: true,
+            maxOccupancy: true,
+          },
+        }),
+      ),
+    );
+    return found.filter((rt): rt is NonNullable<typeof rt> => Boolean(rt));
+  }
+
   private async evaluateQuoteInternal(dto: PublicQuoteBodyDto) {
     const nights = this.validateStayDates(dto.checkInDate, dto.checkOutDate);
+    const requestedItems = this.normalizeRequestedRoomItems(dto);
+    const totalRoomsCount = requestedItems.reduce((sum, item) => sum + item.roomsCount, 0);
 
     const config = await this.prisma.hotelDirectBookingConfig.findFirst({
       where: {
@@ -462,107 +682,126 @@ export class DirectBookingPublicService {
       throw new NotFoundException("HOTEL_NOT_FOUND");
     }
 
-    if (dto.roomsCount > config.maxRoomsPerBooking) {
+    if (totalRoomsCount > config.maxRoomsPerBooking) {
       throw new BadRequestException("MAX_ROOMS_EXCEEDED");
     }
 
-    const roomType = await this.prisma.roomType.findFirst({
-      where: {
-        id: dto.roomTypeId,
-        hotelId: config.hotelId,
-        isListedOnline: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        normalizedKey: true,
-        basePrice: true,
-        maxOccupancy: true,
-      },
-    });
-    if (!roomType) {
-      throw new NotFoundException("ROOM_TYPE_NOT_FOUND");
+    const roomTypeIds = requestedItems.map((item) => item.roomTypeId);
+    const roomTypes = await this.loadListedRoomTypes(config.hotelId, roomTypeIds);
+    const roomTypeById = new Map(roomTypes.map((rt) => [rt.id, rt]));
+
+    for (const item of requestedItems) {
+      if (!roomTypeById.has(item.roomTypeId)) {
+        throw new NotFoundException("ROOM_TYPE_NOT_FOUND");
+      }
     }
 
     const grid = await this.ariCoreService.getInventoryGrid(
       config.hotelId,
       dto.checkInDate,
       dto.checkOutDate,
-      roomType.name,
+      requestedItems.length === 1 ? roomTypeById.get(requestedItems[0].roomTypeId)?.name : undefined,
     );
-    const rtGrid = grid.roomTypes.find((g) => g.roomType === roomType.name);
-    if (!rtGrid) {
-      throw new ConflictException("ROOM_NOT_AVAILABLE");
-    }
 
-    const dayMap = new Map(rtGrid.days.map((d) => [d.date, d]));
-    const stayDays = nights
-      .map((d) => dayMap.get(d))
-      .filter((d): d is NonNullable<typeof d> => Boolean(d));
-    if (stayDays.length !== nights.length) {
-      throw new ConflictException("ROOM_NOT_AVAILABLE");
-    }
+    const itemQuotes: EvaluatedRoomItemQuote[] = [];
+    const aggregatedNightMap = new Map<string, number>();
+    let totalAmount = 0;
 
-    const checkInDay = stayDays[0];
-    if (checkInDay.closedToArrival) {
-      throw new ConflictException("RESTRICTION_VIOLATION");
-    }
-    const checkOutDay = dayMap.get(dto.checkOutDate);
-    if (checkOutDay?.closedToDeparture) {
-      throw new ConflictException("RESTRICTION_VIOLATION");
-    }
-    if (checkInDay.minStayArrival > nights.length) {
-      throw new ConflictException("RESTRICTION_VIOLATION");
-    }
-
-    let minAvailableRooms = Number.MAX_SAFE_INTEGER;
-    let perRoomTotal = 0;
-    const nightlyBreakdown: Array<{
-      date: string;
-      unitRate: number;
-      roomsCount: number;
-      lineTotal: number;
-      ratePlanCode: string;
-    }> = [];
-
-    for (const day of stayDays) {
-      if (day.stopSell) {
-        throw new ConflictException("STOP_SELL_ACTIVE");
-      }
-      if (day.minStayThrough > nights.length) {
-        throw new ConflictException("RESTRICTION_VIOLATION");
-      }
-      if (day.maxStay > 0 && nights.length > day.maxStay) {
-        throw new ConflictException("RESTRICTION_VIOLATION");
-      }
-      if (day.availableRooms < dto.roomsCount) {
+    for (const item of requestedItems) {
+      const roomType = roomTypeById.get(item.roomTypeId)!;
+      const rtGrid = grid.roomTypes.find((g) => g.roomType === roomType.name);
+      if (!rtGrid) {
         throw new ConflictException("ROOM_NOT_AVAILABLE");
       }
-      if (day.rate === null || day.rate <= 0) {
+
+      const dayMap = new Map(rtGrid.days.map((d) => [d.date, d]));
+      const stayDays = nights
+        .map((d) => dayMap.get(d))
+        .filter((d): d is NonNullable<typeof d> => Boolean(d));
+      if (stayDays.length !== nights.length) {
         throw new ConflictException("ROOM_NOT_AVAILABLE");
       }
-      minAvailableRooms = Math.min(minAvailableRooms, day.availableRooms);
-      const unitRate = Math.round(day.rate);
-      const lineTotal = unitRate * dto.roomsCount;
-      perRoomTotal += unitRate;
-      nightlyBreakdown.push({
-        date: day.date,
-        unitRate,
-        roomsCount: dto.roomsCount,
-        lineTotal,
-        ratePlanCode: day.ratePlanCode || "STANDARD",
+
+      const checkInDay = stayDays[0];
+      if (checkInDay.closedToArrival) {
+        throw new ConflictException("RESTRICTION_VIOLATION");
+      }
+      const checkOutDay = dayMap.get(dto.checkOutDate);
+      if (checkOutDay?.closedToDeparture) {
+        throw new ConflictException("RESTRICTION_VIOLATION");
+      }
+      if (checkInDay.minStayArrival > nights.length) {
+        throw new ConflictException("RESTRICTION_VIOLATION");
+      }
+
+      let minAvailableRooms = Number.MAX_SAFE_INTEGER;
+      let perRoomTotal = 0;
+      const nightlyBreakdown: QuoteNightlyItem[] = [];
+
+      for (const day of stayDays) {
+        if (day.stopSell) {
+          throw new ConflictException("STOP_SELL_ACTIVE");
+        }
+        if (day.minStayThrough > nights.length) {
+          throw new ConflictException("RESTRICTION_VIOLATION");
+        }
+        if (day.maxStay > 0 && nights.length > day.maxStay) {
+          throw new ConflictException("RESTRICTION_VIOLATION");
+        }
+        if (day.availableRooms < item.roomsCount) {
+          throw new ConflictException("ROOM_NOT_AVAILABLE");
+        }
+        if (day.rate === null || day.rate <= 0) {
+          throw new ConflictException("ROOM_NOT_AVAILABLE");
+        }
+        minAvailableRooms = Math.min(minAvailableRooms, day.availableRooms);
+        const unitRate = Math.round(day.rate);
+        const lineTotal = unitRate * item.roomsCount;
+        perRoomTotal += unitRate;
+        nightlyBreakdown.push({
+          date: day.date,
+          unitRate,
+          roomsCount: item.roomsCount,
+          lineTotal,
+          ratePlanCode: day.ratePlanCode || "STANDARD",
+        });
+        aggregatedNightMap.set(day.date, (aggregatedNightMap.get(day.date) ?? 0) + lineTotal);
+      }
+
+      const subtotalAmount = perRoomTotal * item.roomsCount;
+      totalAmount += subtotalAmount;
+      itemQuotes.push({
+        roomType,
+        roomsCount: item.roomsCount,
+        availableRooms: minAvailableRooms === Number.MAX_SAFE_INTEGER ? 0 : minAvailableRooms,
+        perRoomTotal,
+        subtotalAmount,
+        nightlyBreakdown,
       });
     }
 
-    const totalAmount = perRoomTotal * dto.roomsCount;
+    const aggregatedNightlyBreakdown = Array.from(aggregatedNightMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, lineTotal]) => ({
+        date,
+        unitRate: Math.round(lineTotal / Math.max(1, totalRoomsCount)),
+        roomsCount: totalRoomsCount,
+        lineTotal: Math.round(lineTotal),
+        ratePlanCode: "STANDARD",
+      }));
+
+    const primaryItem = itemQuotes[0];
 
     return {
       config,
-      roomType,
+      roomType: primaryItem.roomType,
+      itemQuotes,
       nightsCount: nights.length,
-      availableRooms: minAvailableRooms === Number.MAX_SAFE_INTEGER ? 0 : minAvailableRooms,
-      nightlyBreakdown,
-      perRoomTotal,
+      totalRoomsCount,
+      availableRooms: primaryItem.availableRooms,
+      nightlyBreakdown:
+        itemQuotes.length === 1 ? primaryItem.nightlyBreakdown : aggregatedNightlyBreakdown,
+      perRoomTotal: primaryItem.perRoomTotal,
       totalAmount,
     };
   }
@@ -574,15 +813,25 @@ export class DirectBookingPublicService {
       hotelName: evaluated.config.displayName ?? evaluated.config.hotel.name,
       slug: evaluated.config.slug,
       roomTypeId: evaluated.roomType.id,
-      roomTypeName: evaluated.roomType.name,
+      roomTypeName: evaluated.itemQuotes.map((item) => item.roomType.name).join(", "),
       checkInDate: dto.checkInDate,
       checkOutDate: dto.checkOutDate,
       nights: evaluated.nightsCount,
-      roomsCount: dto.roomsCount,
+      roomsCount: evaluated.totalRoomsCount,
+      totalRoomsCount: evaluated.totalRoomsCount,
       currency: "VND" as const,
       paymentMode: "PAY_AT_HOTEL" as const,
       availableRooms: evaluated.availableRooms,
       maxRoomsPerBooking: evaluated.config.maxRoomsPerBooking,
+      items: evaluated.itemQuotes.map((item) => ({
+        roomTypeId: item.roomType.id,
+        roomTypeName: item.roomType.name,
+        roomsCount: item.roomsCount,
+        availableRooms: item.availableRooms,
+        perRoomTotal: item.perRoomTotal,
+        subtotalAmount: item.subtotalAmount,
+        nightlyBreakdown: item.nightlyBreakdown,
+      })),
       nightlyBreakdown: evaluated.nightlyBreakdown,
       perRoomTotal: evaluated.perRoomTotal,
       totalAmount: evaluated.totalAmount,
@@ -593,7 +842,7 @@ export class DirectBookingPublicService {
     reservations: Array<any>,
     config: any,
     hotel: any,
-    roomType: any,
+    fallbackRoomType: any,
     template: any,
     lookupToken: string | null,
   ) {
@@ -603,29 +852,82 @@ export class DirectBookingPublicService {
     const nights = Math.max(1, diffCalendarDays(checkInDate, checkOutDate, VIETNAM_TIME_ZONE));
 
     const linesByDate = new Map<string, number>();
+    const byRoomType = new Map<
+      string,
+      {
+        roomTypeId: string;
+        roomTypeName: string;
+        roomsCount: number;
+        subtotalAmount: number;
+        linesByDate: Map<string, number>;
+      }
+    >();
     let totalAmount = 0;
+
     for (const res of reservations) {
+      const rtId = res.roomType?.id ?? res.roomTypeId ?? fallbackRoomType?.id ?? "room-type";
+      const rtName =
+        res.roomType?.name ?? res.roomTypeSnapshot ?? fallbackRoomType?.name ?? "Phòng tiêu chuẩn";
+      const rtGroup = byRoomType.get(rtId) ?? {
+        roomTypeId: rtId,
+        roomTypeName: rtName,
+        roomsCount: 0,
+        subtotalAmount: 0,
+        linesByDate: new Map<string, number>(),
+      };
+      rtGroup.roomsCount += 1;
+
       for (const line of res.chargeLines ?? []) {
         if (line.lineType !== "ROOM_NIGHT") continue;
         const amt = Number(line.totalSnapshot ?? 0);
         totalAmount += amt;
+        rtGroup.subtotalAmount += amt;
         if (line.serviceDate) {
           const d = toYmd(new Date(line.serviceDate), VIETNAM_TIME_ZONE);
           linesByDate.set(d, (linesByDate.get(d) ?? 0) + Number(line.unitPriceSnapshot ?? amt));
+          rtGroup.linesByDate.set(
+            d,
+            (rtGroup.linesByDate.get(d) ?? 0) + Number(line.unitPriceSnapshot ?? amt),
+          );
         }
       }
+      byRoomType.set(rtId, rtGroup);
     }
+
+    const roomItems = Array.from(byRoomType.values()).map((rtGroup) => {
+      const rtNightly = Array.from(rtGroup.linesByDate.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, sumUnit]) => ({
+          date,
+          unitRate: Math.round(sumUnit / Math.max(1, rtGroup.roomsCount)),
+          roomsCount: rtGroup.roomsCount,
+          lineTotal: Math.round(sumUnit),
+        }));
+      const subtotalAmount = Math.round(rtGroup.subtotalAmount);
+      return {
+        roomTypeId: rtGroup.roomTypeId,
+        roomTypeName: rtGroup.roomTypeName,
+        roomsCount: rtGroup.roomsCount,
+        perRoomTotal: Math.round(subtotalAmount / Math.max(1, rtGroup.roomsCount)),
+        subtotalAmount,
+        nightlyBreakdown: rtNightly,
+      };
+    });
 
     const nightlyBreakdown = Array.from(linesByDate.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, sumUnit]) => ({
         date,
-        unitRate: Math.round(sumUnit / reservations.length),
+        unitRate: Math.round(sumUnit / Math.max(1, reservations.length)),
         roomsCount: reservations.length,
         lineTotal: Math.round(sumUnit),
       }));
 
     const bookingCode = primary.groupCode ?? primary.reservationCode;
+    const combinedRoomTypeName =
+      roomItems.length > 1
+        ? roomItems.map((item) => `${item.roomsCount} × ${item.roomTypeName}`).join(", ")
+        : (roomItems[0]?.roomTypeName ?? fallbackRoomType?.name ?? "");
 
     return {
       bookingCode,
@@ -644,12 +946,15 @@ export class DirectBookingPublicService {
         hotlinePhone: config.hotlinePhone ?? null,
       },
       roomType: {
-        id: roomType.id,
-        name: roomType.name,
+        id: roomItems[0]?.roomTypeId ?? fallbackRoomType?.id ?? "",
+        name: combinedRoomTypeName,
       },
+      roomItems,
       assignedRooms: reservations.map((r) => ({
         reservationId: r.id,
         reservationCode: r.reservationCode,
+        roomTypeId: r.roomType?.id ?? r.roomTypeId ?? null,
+        roomTypeName: r.roomType?.name ?? r.roomTypeSnapshot ?? fallbackRoomType?.name ?? null,
         roomNumber: r.room?.roomNumber ?? null,
         floor: r.room?.floor ?? null,
       })),
@@ -659,8 +964,8 @@ export class DirectBookingPublicService {
       roomsCount: reservations.length,
       guestName: primary.guestDisplayName,
       guestPhone: primary.guestPhone ?? "",
-      guestEmail: primary.guestEmail ?? "",
-      guestCount: primary.guestCount ?? 1,
+      guestEmail: primary.guestEmail ?? null,
+      guestCount: reservations.reduce((sum, r) => sum + (Number(r.guestCount) || 0), 0) || 1,
       notes: primary.notes ?? null,
       currency: "VND" as const,
       nightlyBreakdown,
@@ -678,7 +983,7 @@ export class DirectBookingPublicService {
     const idempotencyKey =
       headerIdempotencyKey?.trim() || dto.idempotencyKey?.trim() || randomUUID();
 
-    // Check fast-path idempotency before phone-limit check
+    // Check fast-path idempotency first
     const existingPreLock = await this.prisma.reservation.findUnique({
       where: { idempotencyKey },
       include: {
@@ -699,6 +1004,7 @@ export class DirectBookingPublicService {
             where: { hotelId: existingPreLock.hotelId, groupCode: existingPreLock.groupCode },
             include: {
               room: { select: { roomNumber: true, floor: true } },
+              roomType: { select: { id: true, name: true } },
               chargeLines: true,
             },
             orderBy: { reservationCode: "asc" },
@@ -729,70 +1035,44 @@ export class DirectBookingPublicService {
       };
     }
 
-    // Anti-spam: max 3 active direct bookings per normalized guestPhone
-    const normalizedPhone = normalizePhoneDigits(dto.guestPhone);
-    if (normalizedPhone.length >= 6) {
-      const activeDirectBookings = await this.prisma.reservation.findMany({
-        where: {
-          bookingChannel: "VIETSAGE_BOOKING",
-          status: {
-            in: [
-              ReservationStatus.CONFIRMED,
-              ReservationStatus.ARRIVAL_READY,
-              ReservationStatus.CHECKED_IN,
-            ],
-          },
-          guestPhone: { not: null },
-        },
-        select: { id: true, groupCode: true, guestPhone: true },
-      });
-      const matchingKeys = new Set<string>();
-      for (const b of activeDirectBookings) {
-        if (normalizePhoneDigits(b.guestPhone) === normalizedPhone) {
-          matchingKeys.add(b.groupCode ?? b.id);
-        }
-      }
-      if (matchingKeys.size >= 3) {
-        throw new ConflictException("DIRECT_BOOKING_PHONE_LIMIT_EXCEEDED");
-      }
-    }
-
     const evaluated = await this.evaluateQuoteInternal({
       slug: dto.slug,
       roomTypeId: dto.roomTypeId,
       checkInDate: dto.checkInDate,
       checkOutDate: dto.checkOutDate,
       roomsCount: dto.roomsCount,
+      items: dto.items,
     });
+
+    const canonicalPhone = resolveCanonicalPhoneForStorage(dto.guestPhone);
+    const cleanEmail = dto.guestEmail?.trim() || null;
+    const totalRoomsCount = evaluated.totalRoomsCount;
+    const totalGuests = Math.max(1, dto.guestCount ?? totalRoomsCount);
 
     const checkInAt = plainDateAtTime(dto.checkInDate, "14:00:00", VIETNAM_TIME_ZONE);
     const checkOutAt = plainDateAtTime(dto.checkOutDate, "12:00:00", VIETNAM_TIME_ZONE);
     const lookupToken = randomBytes(24).toString("hex");
     const lookupTokenHash = this.hashLookupToken(lookupToken);
 
-    const avgNightlyRate = new Prisma.Decimal(evaluated.perRoomTotal)
-      .div(evaluated.nightsCount)
-      .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
-    const baseNightlyRate =
-      evaluated.roomType.basePrice !== null && Number(evaluated.roomType.basePrice) > 0
-        ? new Prisma.Decimal(evaluated.roomType.basePrice)
-        : avgNightlyRate;
-
     const dateStamp = dto.checkInDate.replace(/-/g, "").slice(2);
     const bookingCodeBase = `VSB-${dateStamp}-${randomBytes(2).toString("hex").toUpperCase()}`;
-    const groupCode = dto.roomsCount > 1 ? bookingCodeBase : null;
+    const groupCode = totalRoomsCount > 1 ? bookingCodeBase : null;
+    const sortedLockRoomTypeIds = evaluated.itemQuotes.map((q) => q.roomType.id).sort();
 
     const txResult = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(
-        "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
-        evaluated.config.hotelId,
-        evaluated.roomType.id,
-      );
+      for (const lockRoomTypeId of sortedLockRoomTypeIds) {
+        await tx.$executeRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+          evaluated.config.hotelId,
+          lockRoomTypeId,
+        );
+      }
 
       const replay = await tx.reservation.findUnique({
         where: { idempotencyKey },
         include: {
           room: { select: { roomNumber: true, floor: true } },
+          roomType: { select: { id: true, name: true } },
           chargeLines: true,
         },
       });
@@ -802,6 +1082,7 @@ export class DirectBookingPublicService {
               where: { hotelId: replay.hotelId, groupCode: replay.groupCode },
               include: {
                 room: { select: { roomNumber: true, floor: true } },
+                roomType: { select: { id: true, name: true } },
                 chargeLines: true,
               },
               orderBy: { reservationCode: "asc" },
@@ -810,89 +1091,132 @@ export class DirectBookingPublicService {
         return { isIdempotentReplay: true, reservations: siblings };
       }
 
-      // Re-verify live availability inside advisory lock
+      // Re-verify live availability inside advisory locks
       const reEvaluated = await this.evaluateQuoteInternal({
         slug: dto.slug,
         roomTypeId: dto.roomTypeId,
         checkInDate: dto.checkInDate,
         checkOutDate: dto.checkOutDate,
         roomsCount: dto.roomsCount,
+        items: dto.items,
       });
+
+      let groupId: string | null = null;
+      if (groupCode && (tx as any).reservationGroup?.upsert) {
+        const savedGroup = await (tx as any).reservationGroup.upsert({
+          where: {
+            hotelId_groupCode: { hotelId: reEvaluated.config.hotelId, groupCode },
+          },
+          update: {
+            leadGuestName: dto.guestName,
+            leadGuestPhone: canonicalPhone,
+          },
+          create: {
+            hotelId: reEvaluated.config.hotelId,
+            groupCode,
+            leadGuestName: dto.guestName,
+            leadGuestPhone: canonicalPhone,
+            sourceCategory: BookingSourceCategory.DIRECT,
+            notes: dto.notes ?? null,
+          },
+          select: { id: true },
+        });
+        groupId = savedGroup?.id ?? null;
+      }
 
       const createdReservations: Array<any> = [];
       const allocatedRoomIds: string[] = [];
-      const perRoomGuestCount = Math.max(1, Math.ceil(dto.guestCount / dto.roomsCount));
+      const basePerRoomGuest = Math.max(1, Math.floor(totalGuests / totalRoomsCount));
+      const extraGuestRemainder = Math.max(0, totalGuests - basePerRoomGuest * totalRoomsCount);
+      let roomSeq = 0;
 
-      for (let i = 0; i < dto.roomsCount; i += 1) {
-        let assignedRoomId: string | null = null;
-        let assignedAt: Date | null = null;
-        let status: ReservationStatus = ReservationStatus.CONFIRMED;
+      for (const itemQuote of reEvaluated.itemQuotes) {
+        const avgNightlyRate = new Prisma.Decimal(itemQuote.perRoomTotal)
+          .div(reEvaluated.nightsCount)
+          .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+        const baseNightlyRate =
+          itemQuote.roomType.basePrice !== null && Number(itemQuote.roomType.basePrice) > 0
+            ? new Prisma.Decimal(itemQuote.roomType.basePrice)
+            : avgNightlyRate;
 
-        if (reEvaluated.config.autoAssignRoom) {
-          const allocated = await this.roomAllocationService.allocateRoom(tx, {
-            hotelId: reEvaluated.config.hotelId,
-            roomTypeId: reEvaluated.roomType.id,
-            interval: { checkInAt, checkOutAt },
-            mode: "auto",
-            excludedRoomIds: allocatedRoomIds,
-            guestCount: perRoomGuestCount,
-          });
-          assignedRoomId = allocated.roomId;
-          assignedAt = new Date();
-          status = ReservationStatus.ARRIVAL_READY;
-          allocatedRoomIds.push(allocated.roomId);
-        }
+        for (let i = 0; i < itemQuote.roomsCount; i += 1) {
+          roomSeq += 1;
+          const roomGuestCount =
+            roomSeq <= extraGuestRemainder ? basePerRoomGuest + 1 : basePerRoomGuest;
 
-        const reservationCode =
-          dto.roomsCount > 1 ? `${bookingCodeBase}-R${i + 1}` : bookingCodeBase;
-        const rowIdempotencyKey = i === 0 ? idempotencyKey : `${idempotencyKey}#${i}`;
+          let assignedRoomId: string | null = null;
+          let assignedAt: Date | null = null;
+          let status: ReservationStatus = ReservationStatus.CONFIRMED;
 
-        const created = await tx.reservation.create({
-          data: {
-            hotelId: reEvaluated.config.hotelId,
-            roomId: assignedRoomId,
-            roomTypeId: reEvaluated.roomType.id,
-            roomTypeSnapshot: reEvaluated.roomType.name,
-            reservationCode,
-            groupCode,
-            guestDisplayName: dto.guestName,
-            guestPhone: dto.guestPhone,
-            guestEmail: dto.guestEmail,
-            bookingChannel: "VIETSAGE_BOOKING",
-            sourceCategory: BookingSourceCategory.DIRECT,
-            lookupTokenHash,
-            idempotencyKey: rowIdempotencyKey,
-            status,
-            plannedCheckInAt: checkInAt,
-            plannedCheckOutAt: checkOutAt,
-            baseNightlyRateSnapshot: baseNightlyRate,
-            nightlyRateSnapshot: avgNightlyRate,
-            guestCount: perRoomGuestCount,
-            notes: dto.notes ?? null,
-            assignedAt,
-            chargeLines: {
-              create: reEvaluated.nightlyBreakdown.map((night) => ({
-                hotelId: reEvaluated.config.hotelId,
-                lineType: ReservationChargeLineType.ROOM_NIGHT,
-                serviceDate: new Date(`${night.date}T00:00:00.000Z`),
-                nameSnapshot: `Tiền phòng đêm ${night.date} (${reEvaluated.roomType.name})`,
-                codeSnapshot: reEvaluated.roomType.normalizedKey,
-                quantity: 1,
-                unitPriceSnapshot: new Prisma.Decimal(night.unitRate),
-                taxAmountSnapshot: new Prisma.Decimal(0),
-                discountAmountSnapshot: new Prisma.Decimal(0),
-                totalSnapshot: new Prisma.Decimal(night.unitRate),
-                currency: "VND",
-                isPostedToFolio: false,
-              })),
+          if (reEvaluated.config.autoAssignRoom) {
+            const allocated = await this.roomAllocationService.allocateRoom(tx, {
+              hotelId: reEvaluated.config.hotelId,
+              roomTypeId: itemQuote.roomType.id,
+              interval: { checkInAt, checkOutAt },
+              mode: "auto",
+              excludedRoomIds: allocatedRoomIds,
+              guestCount: roomGuestCount,
+            });
+            assignedRoomId = allocated.roomId;
+            assignedAt = new Date();
+            status = ReservationStatus.ARRIVAL_READY;
+            allocatedRoomIds.push(allocated.roomId);
+          }
+
+          const reservationCode =
+            totalRoomsCount > 1 ? `${bookingCodeBase}-R${roomSeq}` : bookingCodeBase;
+          const rowIdempotencyKey =
+            roomSeq === 1 ? idempotencyKey : `${idempotencyKey}#${roomSeq - 1}`;
+
+          const created = await tx.reservation.create({
+            data: {
+              hotelId: reEvaluated.config.hotelId,
+              roomId: assignedRoomId,
+              roomTypeId: itemQuote.roomType.id,
+              roomTypeSnapshot: itemQuote.roomType.name,
+              reservationCode,
+              groupCode,
+              groupId,
+              guestDisplayName: dto.guestName,
+              guestPhone: canonicalPhone,
+              guestEmail: cleanEmail,
+              bookingChannel: "VIETSAGE_BOOKING",
+              sourceCategory: BookingSourceCategory.DIRECT,
+              lookupTokenHash,
+              idempotencyKey: rowIdempotencyKey,
+              status,
+              plannedCheckInAt: checkInAt,
+              plannedCheckOutAt: checkOutAt,
+              baseNightlyRateSnapshot: baseNightlyRate,
+              nightlyRateSnapshot: avgNightlyRate,
+              guestCount: roomGuestCount,
+              notes: dto.notes ?? null,
+              assignedAt,
+              chargeLines: {
+                create: itemQuote.nightlyBreakdown.map((night) => ({
+                  hotelId: reEvaluated.config.hotelId,
+                  lineType: ReservationChargeLineType.ROOM_NIGHT,
+                  serviceDate: new Date(`${night.date}T00:00:00.000Z`),
+                  nameSnapshot: `Tiền phòng đêm ${night.date} (${itemQuote.roomType.name})`,
+                  codeSnapshot: itemQuote.roomType.normalizedKey,
+                  quantity: 1,
+                  unitPriceSnapshot: new Prisma.Decimal(night.unitRate),
+                  taxAmountSnapshot: new Prisma.Decimal(0),
+                  discountAmountSnapshot: new Prisma.Decimal(0),
+                  totalSnapshot: new Prisma.Decimal(night.unitRate),
+                  currency: "VND",
+                  isPostedToFolio: false,
+                })),
+              },
             },
-          },
-          include: {
-            room: { select: { roomNumber: true, floor: true } },
-            chargeLines: true,
-          },
-        });
-        createdReservations.push(created);
+            include: {
+              room: { select: { roomNumber: true, floor: true } },
+              roomType: { select: { id: true, name: true } },
+              chargeLines: true,
+            },
+          });
+          createdReservations.push(created);
+        }
       }
 
       return { isIdempotentReplay: false, reservations: createdReservations };
@@ -934,10 +1258,14 @@ export class DirectBookingPublicService {
       throw new NotFoundException("BOOKING_NOT_FOUND");
     }
 
+    const normalizedCode = bookingCode.trim();
     const rows = await this.prisma.reservation.findMany({
       where: {
         bookingChannel: "VIETSAGE_BOOKING",
-        OR: [{ reservationCode: bookingCode }, { groupCode: bookingCode }],
+        OR: [
+          { reservationCode: { equals: normalizedCode, mode: "insensitive" } },
+          { groupCode: { equals: normalizedCode, mode: "insensitive" } },
+        ],
       },
       include: {
         room: { select: { roomNumber: true, floor: true } },
@@ -970,23 +1298,74 @@ export class DirectBookingPublicService {
       throw new NotFoundException("BOOKING_NOT_FOUND");
     }
 
+    // If the user looked up by an individual room subcode (-R1) of a multi-room booking, fetch all siblings
+    if (
+      primary.groupCode &&
+      rows.length === 1 &&
+      primary.groupCode.toUpperCase() !== normalizedCode.toUpperCase()
+    ) {
+      const groupRows = await this.prisma.reservation.findMany({
+        where: {
+          hotelId: primary.hotelId,
+          bookingChannel: "VIETSAGE_BOOKING",
+          groupCode: primary.groupCode,
+        },
+        include: {
+          room: { select: { roomNumber: true, floor: true } },
+          roomType: { select: { id: true, name: true } },
+          stay: { select: { id: true, status: true } },
+          chargeLines: true,
+          hotel: {
+            include: {
+              directBookingConfig: true,
+              confirmationTemplate: true,
+            },
+          },
+        },
+        orderBy: { reservationCode: "asc" },
+      });
+      if (groupRows.length > 0) {
+        return groupRows;
+      }
+    }
+
     return rows;
   }
 
-  async lookup(dto: PublicLookupBodyDto, headerLookupToken?: string) {
-    const token = headerLookupToken?.trim() || dto.lookupToken?.trim();
-    const rows = await this.findVerifiedReservations(dto.bookingCode, dto.contact, token);
+  private getBookingOrderRank(
+    booking: {
+      status: ReservationStatus;
+      checkInDate: string;
+      checkOutDate: string;
+      createdAt: string;
+    },
+    today: string,
+  ) {
+    const isActive = ACTIVE_BOOKING_STATUSES.has(booking.status);
+    const isCurrentOrUpcoming = booking.checkOutDate >= today;
+
+    let tier = 3;
+    if (isActive && isCurrentOrUpcoming) tier = 0;
+    else if (isActive) tier = 1;
+    else if (isCurrentOrUpcoming) tier = 2;
+
+    const distanceDays = Math.abs(diffCalendarDays(today, booking.checkInDate, VIETNAM_TIME_ZONE));
+    const isFutureOrToday = booking.checkInDate >= today ? 0 : 1;
+    return { tier, distanceDays, isFutureOrToday };
+  }
+
+  private async buildLookupBookingItem(rows: Array<any>, today: string) {
     const primary = rows[0];
     const tpl =
-      primary.hotel.confirmationTemplate ??
+      primary.hotel?.confirmationTemplate ??
       (await ensureHotelConfirmationTemplate(this.prisma, primary.hotelId, primary.hotel.name));
 
     const view = await this.buildPublicBookingResponse(
       rows,
-      primary.hotel.directBookingConfig ?? {
+      primary.hotel?.directBookingConfig ?? {
         hotelId: primary.hotelId,
         slug: "",
-        displayName: primary.hotel.name,
+        displayName: primary.hotel?.name ?? "Khách sạn VietSage",
       },
       primary.hotel,
       primary.roomType ?? { id: primary.roomTypeId ?? "", name: primary.roomTypeSnapshot ?? "" },
@@ -994,7 +1373,6 @@ export class DirectBookingPublicService {
       null,
     );
 
-    const today = todayYmd(VIETNAM_TIME_ZONE);
     const canSelfCancel =
       rows.every(
         (r) =>
@@ -1004,12 +1382,114 @@ export class DirectBookingPublicService {
       ) && view.checkInDate >= today;
 
     return {
-      items: [
-        {
-          ...view,
-          canSelfCancel,
+      ...view,
+      canSelfCancel,
+    };
+  }
+
+  async lookup(dto: PublicLookupBodyDto, headerLookupToken?: string) {
+    const token = headerLookupToken?.trim() || dto.lookupToken?.trim();
+    const bookingCode = dto.bookingCode?.trim() || undefined;
+    const today = todayYmd(VIETNAM_TIME_ZONE);
+
+    if (bookingCode) {
+      const rows = await this.findVerifiedReservations(bookingCode, dto.contact, token);
+      const item = await this.buildLookupBookingItem(rows, today);
+      return {
+        items: [
+          {
+            ...item,
+            isNearestUpcoming: ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
+          },
+        ],
+      };
+    }
+
+    const contact = dto.contact?.trim() ?? "";
+    if (!contact) {
+      throw new NotFoundException("BOOKING_NOT_FOUND");
+    }
+
+    const isEmailSearch = contact.includes("@");
+    const normalizedPhone = isEmailSearch ? "" : normalizePhoneDigits(contact);
+    if (!isEmailSearch && normalizedPhone.length < 8) {
+      throw new BadRequestException("INVALID_LOOKUP_PHONE");
+    }
+
+    const candidateRows = await this.prisma.reservation.findMany({
+      where: {
+        bookingChannel: "VIETSAGE_BOOKING",
+        ...(isEmailSearch
+          ? { guestEmail: { equals: contact, mode: "insensitive" } }
+          : {
+              OR: [
+                { guestPhone: normalizedPhone },
+                { guestPhone: contact },
+                ...(normalizedPhone.length >= 2
+                  ? [{ guestPhone: { endsWith: normalizedPhone.slice(-2) } }]
+                  : []),
+              ],
+            }),
+      },
+      include: {
+        room: { select: { roomNumber: true, floor: true } },
+        roomType: { select: { id: true, name: true } },
+        stay: { select: { id: true, status: true } },
+        chargeLines: true,
+        hotel: {
+          include: {
+            directBookingConfig: true,
+            confirmationTemplate: true,
+          },
         },
-      ],
+      },
+      orderBy: [{ plannedCheckInAt: "asc" }, { createdAt: "desc" }],
+    });
+
+    const verifiedRows = candidateRows.filter((row) =>
+      this.verifyContactMatch(contact, row.guestPhone, row.guestEmail),
+    );
+    if (verifiedRows.length === 0) {
+      throw new NotFoundException("BOOKING_NOT_FOUND");
+    }
+
+    // Group ONLY by true multi-room booking key (hotelId + groupCode) or individual reservation id.
+    // Never deduplicate distinct bookings made with the same phone number.
+    const groupedOrders = new Map<string, Array<any>>();
+    for (const row of verifiedRows) {
+      const orderKey = row.groupCode ? `${row.hotelId}::${row.groupCode}` : row.id;
+      const list = groupedOrders.get(orderKey);
+      if (list) {
+        list.push(row);
+      } else {
+        groupedOrders.set(orderKey, [row]);
+      }
+    }
+
+    const items = await Promise.all(
+      Array.from(groupedOrders.values()).map((orderRows) => {
+        orderRows.sort((a, b) => a.reservationCode.localeCompare(b.reservationCode));
+        return this.buildLookupBookingItem(orderRows, today);
+      }),
+    );
+
+    items.sort((a, b) => {
+      const rankA = this.getBookingOrderRank(a, today);
+      const rankB = this.getBookingOrderRank(b, today);
+      if (rankA.tier !== rankB.tier) return rankA.tier - rankB.tier;
+      if (rankA.distanceDays !== rankB.distanceDays) return rankA.distanceDays - rankB.distanceDays;
+      if (rankA.isFutureOrToday !== rankB.isFutureOrToday) {
+        return rankA.isFutureOrToday - rankB.isFutureOrToday;
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    return {
+      items: items.map((item, idx) => ({
+        ...item,
+        isNearestUpcoming:
+          idx === 0 && ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
+      })),
     };
   }
 

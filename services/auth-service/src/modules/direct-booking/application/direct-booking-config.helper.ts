@@ -17,7 +17,25 @@ export function slugifyVietnamese(value: string): string {
 
 export function normalizePhoneDigits(phone: string | null | undefined): string {
   if (!phone) return "";
-  return phone.replace(/\D/g, "");
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("0084") && digits.length >= 12) {
+    return `0${digits.slice(4)}`;
+  }
+  if (digits.startsWith("84") && digits.length >= 10 && digits.length <= 12) {
+    return `0${digits.slice(2)}`;
+  }
+  return digits;
+}
+
+export function resolveCanonicalPhoneForStorage(phone: string): string {
+  const canonical = normalizePhoneDigits(phone);
+  return canonical.length >= 8 ? canonical : phone.trim();
+}
+
+export function normalizeRoomTypeKey(name: string | null | undefined): string {
+  if (!name) return "";
+  return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 export async function ensureDirectBookingConfig(txOrPrisma: PrismaExecutor, hotelId: string) {

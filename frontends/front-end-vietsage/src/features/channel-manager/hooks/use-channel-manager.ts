@@ -12,7 +12,9 @@ import type {
   RestrictionUpdateItem,
   UpdateDirectBookingConfigInput,
   UpdateDirectBookingRoomTypeInput,
+  UploadDirectBookingMediaInput,
 } from "../types/channel-manager.types";
+import { ownerRoomTypesResource } from "@/features/hotel-ops/resources/owner-room-types-resource";
 
 export interface UseInventoryGridOptions {
   hotelId: string | null | undefined;
@@ -448,7 +450,10 @@ export function useUpdateDirectBookingRoomType(options: {
   const mutation = useMutation({
     ...boundResource.mutations.updateDirectBookingRoomType.options(),
     onSuccess: async () => {
-      await boundResource.invalidate(queryClient);
+      await Promise.all([
+        boundResource.invalidate(queryClient),
+        ownerRoomTypesResource.bind({ hotelId }).invalidate(queryClient),
+      ]);
     },
   });
 
@@ -458,6 +463,42 @@ export function useUpdateDirectBookingRoomType(options: {
       payload: UpdateDirectBookingRoomTypeInput,
     ) => mutation.mutateAsync({ roomTypeId, payload }),
     isUpdating: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useUploadDirectBookingMedia(options: {
+  hotelId: string;
+  roleScope?: "owner" | "admin";
+}) {
+  const { hotelId, roleScope = "owner" } = options;
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId, roleScope }),
+    [hotelId, roleScope],
+  );
+  const mutation = useMutation(boundResource.mutations.uploadDirectBookingMedia.options());
+
+  return {
+    uploadMedia: (input: UploadDirectBookingMediaInput) => mutation.mutateAsync(input),
+    isUploading: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useDeleteDirectBookingMedia(options: {
+  hotelId: string;
+  roleScope?: "owner" | "admin";
+}) {
+  const { hotelId, roleScope = "owner" } = options;
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId, roleScope }),
+    [hotelId, roleScope],
+  );
+  const mutation = useMutation(boundResource.mutations.deleteDirectBookingMedia.options());
+
+  return {
+    deleteMedia: (url: string) => mutation.mutateAsync({ url }),
+    isDeleting: mutation.isPending,
     error: mutation.error,
   };
 }

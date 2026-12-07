@@ -40,6 +40,8 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  UploadDirectBookingMediaInput,
+  UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
 
 export type ChannelManagerRoleScope = "owner" | "admin";
@@ -654,6 +656,37 @@ export const channelManagerRepository = {
     const response = await requestInternalApiEnvelope<DirectBookingOrdersPage>(
       `${basePath(hotelId, scope)}/direct-booking/bookings${qs ? `?${qs}` : ""}`,
       { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async uploadDirectBookingMedia(
+    hotelId: string,
+    input: UploadDirectBookingMediaInput,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<UploadedDirectBookingMedia> {
+    const formData = new FormData();
+    formData.append("scope", input.scope);
+    if (input.roomTypeId) {
+      formData.append("roomTypeId", input.roomTypeId);
+    }
+    formData.append("file", input.file);
+
+    const response = await requestInternalApiEnvelope<UploadedDirectBookingMedia>(
+      `${basePath(hotelId, scope)}/direct-booking/media`,
+      { method: "POST", body: formData },
+    );
+    return response.data;
+  },
+
+  async deleteDirectBookingMedia(
+    hotelId: string,
+    url: string,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<{ deleted: boolean; key: string }> {
+    const response = await requestInternalApiEnvelope<{ deleted: boolean; key: string }>(
+      `${basePath(hotelId, scope)}/direct-booking/media`,
+      { method: "DELETE", body: { url } },
     );
     return response.data;
   },
