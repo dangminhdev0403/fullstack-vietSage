@@ -170,6 +170,7 @@ export const kbttRepository = {
     if (params?.nationality) query.set("nationality", params.nationality);
     if (params?.checkInDate) query.set("checkInDate", params.checkInDate);
     if (params?.stayIds) query.set("stayIds", params.stayIds);
+    if (params?.skipMissingIdentity) query.set("skipMissingIdentity", "true");
     const url = `${declarationsPath(hotelId)}?${query}`;
     const payload = await requestInternalApiEnvelope<unknown>(url, {
       method: "GET",

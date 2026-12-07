@@ -1529,6 +1529,27 @@ export class HotelRoomsService {
       throw new ConflictException("Please complete billing checkout before closing the stay.");
     }
 
+    let resolvedCheckOutAt: Date | undefined;
+    if (dto.effectiveCheckOutAt !== undefined) {
+      const candidate =
+        dto.effectiveCheckOutAt instanceof Date
+          ? dto.effectiveCheckOutAt
+          : new Date(dto.effectiveCheckOutAt);
+      if (!Number.isFinite(candidate.getTime())) {
+        throw new BadRequestException("Thời gian trả phòng không hợp lệ");
+      }
+      const stayStart = stay.checkedInAt ?? stay.plannedCheckInAt;
+      if (stayStart && candidate.getTime() <= new Date(stayStart).getTime()) {
+        throw new BadRequestException("Thời gian trả phòng phải sau thời gian nhận phòng");
+      }
+      if (candidate.getTime() > Date.now() + 5 * 60 * 1000) {
+        throw new BadRequestException(
+          "Thời gian trả phòng không được lớn hơn thời điểm hiện tại",
+        );
+      }
+      resolvedCheckOutAt = candidate;
+    }
+
     const checkedOut = await this.hotelRoomsRepository.checkOutStay({
       hotelId,
       stayId,
@@ -1538,6 +1559,7 @@ export class HotelRoomsService {
       nextRoomStatus: dto.nextRoomStatus ?? RoomStatus.PROCESSING,
       cleaningPriority: dto.cleaningPriority,
       notes: dto.notes,
+      checkedOutAt: resolvedCheckOutAt,
     });
 
     this.stayCheckInPublisher?.publishStayDepartureChanged?.({

@@ -1,3 +1,9 @@
+## 2026-12-06 — Lock checkout price adjustments on unpaid/receivable checkout
+
+- Extended `POST /hotels/{hotelId}/folios/{folioId}/checkout/issue-invoice` with optional additive boolean field `forReceivable` (default `false`):
+  - When `forReceivable: true`, backend ignores checkout `adjustments` (`MANUAL_CHARGE` / `DISCOUNT`), disables `isEarlyDeparture` recalculation, and forces `hourlyCheckoutMode` to `"ON_TIME"` so receivable balances reflect strictly the authoritative base room and service charges; mismatched `expectedBalanceAmount` still fails closed with `CHECKOUT_BALANCE_CHANGED`.
+  - Synchronized `shared/api-contract/openapi/v1/openapi.json`, `openapi.yaml`, and `frontends/front-end-vietsage/src/generated/openapi/v1.ts`.
+
 ## 2026-12-06 — Tenant-scoped BCA Submission Configuration (`Cấu hình gửi BCA`)
 
 - Added hotel/tenant-scoped endpoints under `/hotels/{hotelId}/kbtt`:

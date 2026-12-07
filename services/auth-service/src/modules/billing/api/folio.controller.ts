@@ -151,6 +151,21 @@ export class FolioController {
             },
           },
         },
+        effectiveCheckOutAt: {
+          type: "string",
+          format: "date-time",
+          description: "Thời điểm trả phòng thực tế/chốt tính tiền (tùy chọn cho phòng theo giờ)",
+        },
+        hourlyCheckoutMode: {
+          type: "string",
+          enum: ["ON_TIME", "ADJUSTED"],
+          description: "Chế độ chốt trả phòng theo giờ (đúng giờ hoặc đã điều chỉnh)",
+        },
+        forReceivable: {
+          type: "boolean",
+          description:
+            "Đánh dấu phát hành hóa đơn để ghi nhận công nợ (bỏ qua phụ thu/giảm giá phát sinh khi checkout)",
+        },
       },
     },
   })

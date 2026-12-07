@@ -9,7 +9,6 @@ import {
   Prisma,
   ReceivableDebtorType,
   ReceivableStatus,
-  RoomQRCodeStatus,
   RoomStatus,
 } from "@prisma/client";
 import { BillingService } from "./billing.service";
@@ -379,10 +378,10 @@ describe("BillingService - Commercial Ledger, Deposit Modes, Idempotency & Recei
     });
   });
 
-  describe("AUD-07: transferStayToReceivable concurrency, QR deactivation & lifecycle cleanup", () => {
+  describe("AUD-07: transferStayToReceivable concurrency, QR preservation & lifecycle cleanup", () => {
     const stayId = "stay-101";
 
-    it("locks GuestStay FOR UPDATE in Serializable tx, guards duplicate receivable, deactivates QR, records AuditLog, and closes conversation", async () => {
+    it("locks GuestStay FOR UPDATE in Serializable tx, guards duplicate receivable, preserves room QR, records AuditLog, and closes conversation", async () => {
       mockTx.$queryRaw.mockResolvedValue([
         { id: stayId, status: GuestStayStatus.ACTIVE, roomId: "room-101", reservationId: "res-1" },
       ]);
@@ -427,20 +426,23 @@ describe("BillingService - Commercial Ledger, Deposit Modes, Idempotency & Recei
         }),
       );
       expect(mockTx.$queryRaw).toHaveBeenCalledTimes(2);
-      expect(mockTx.roomQRCode.updateMany).toHaveBeenCalledWith({
+      expect(mockTx.roomQRCode.updateMany).not.toHaveBeenCalled();
+      expect(mockTx.guestSession.updateMany).toHaveBeenCalledWith({
         where: {
-          hotelId,
-          currentStayId: stayId,
-          status: RoomQRCodeStatus.ACTIVE,
+          stayId,
+          status: {
+            in: ["CREATED", "ACTIVE", "IDLE"],
+          },
         },
         data: {
-          status: RoomQRCodeStatus.INACTIVE,
-          validTo: expect.any(Date),
+          status: "CLOSED",
+          closedAt: expect.any(Date),
         },
       });
       expect(mockTx.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
+            tenantId: "tenant-1",
             action: "STAY_TRANSFERRED_TO_RECEIVABLE",
             entityType: "HotelReceivable",
             entityId: "rec-101",

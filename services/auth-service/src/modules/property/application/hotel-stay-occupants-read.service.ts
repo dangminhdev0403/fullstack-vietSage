@@ -24,6 +24,7 @@ export interface ActiveStayOccupantRow {
   plannedCheckOutAt: Date;
   checkedInAt: Date | null;
   stayStatus: GuestStayStatus;
+  billingMode?: string | null;
   reservationCode: string;
   groupCode?: string | null;
   createdAt: Date;
@@ -95,6 +96,7 @@ export class HotelStayOccupantsReadService {
       plannedCheckOutAt: row.stay.plannedCheckOutAt,
       checkedInAt: row.stay.checkedInAt ?? null,
       stayStatus: row.stay.status,
+      billingMode: row.stay.billingMode ?? null,
       reservationCode: row.stay.reservationCode,
       groupCode: row.stay.reservation?.groupCode ?? null,
       createdAt: row.createdAt,
@@ -169,6 +171,7 @@ export class HotelStayOccupantsReadService {
       plannedCheckOutAt: row.stay.plannedCheckOutAt,
       checkedInAt: row.stay.checkedInAt ?? null,
       stayStatus: row.stay.status,
+      billingMode: row.stay.billingMode ?? null,
       reservationCode: row.stay.reservationCode,
       groupCode: row.stay.reservation?.groupCode ?? null,
       createdAt: row.createdAt,

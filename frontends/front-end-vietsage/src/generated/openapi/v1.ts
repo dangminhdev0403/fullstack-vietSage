@@ -1489,6 +1489,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelInventoryLedgerController_restoreTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/reports/inventory-ledger/opening-balance": {
         parameters: {
             query?: never;
@@ -4795,6 +4811,40 @@ export interface paths {
         };
         /** List active occupants and local background delivery status */
         get: operations["KbttController_listDeclarations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/declarations/export-excel/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview valid and invalid KBTT declarations for manual BCA Excel export */
+        get: operations["KbttController_previewExportExcel"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/kbtt/declarations/export-excel/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download BCA-ready .xlsx file containing only valid VietSage declarations (VN TBLT or Foreign KBTT) */
+        get: operations["KbttController_downloadExportExcel"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9159,6 +9209,9 @@ export interface operations {
                     plannedCheckInAt: string;
                     /** Format: date-time */
                     plannedCheckOutAt: string;
+                    /** @enum {string} */
+                    billingMode?: "NIGHTLY" | "HOURLY";
+                    hourlyDurationHours?: number;
                     nightlyRateSnapshot?: number;
                     occupants?: Record<string, never>[];
                 };
@@ -10444,6 +10497,26 @@ export interface operations {
         };
     };
     HotelInventoryLedgerController_voidTransaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                txId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelInventoryLedgerController_restoreTransaction: {
         parameters: {
             query?: never;
             header?: never;
@@ -12341,6 +12414,18 @@ export interface operations {
                         /** @default 1 */
                         quantity?: number;
                     }[];
+                    /**
+                     * Format: date-time
+                     * @description Thời điểm trả phòng thực tế/chốt tính tiền (tùy chọn cho phòng theo giờ)
+                     */
+                    effectiveCheckOutAt?: string;
+                    /**
+                     * @description Chế độ chốt trả phòng theo giờ (đúng giờ hoặc đã điều chỉnh)
+                     * @enum {string}
+                     */
+                    hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
+                    /** @description Đánh dấu phát hành hóa đơn để ghi nhận công nợ (bỏ qua phụ thu/giảm giá phát sinh khi checkout) */
+                    forReceivable?: boolean;
                 };
             };
         };
@@ -17358,6 +17443,100 @@ export interface operations {
                 limit?: number;
                 page?: number;
             };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_previewExportExcel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Hotel scope or business permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_AUTH_FAILED; sanitized provider authentication failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    KbttController_downloadExportExcel: {
+        parameters: {
+            query?: never;
             header?: never;
             path: {
                 hotelId: string;

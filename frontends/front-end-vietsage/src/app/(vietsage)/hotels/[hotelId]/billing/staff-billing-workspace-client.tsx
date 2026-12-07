@@ -571,13 +571,23 @@ export function StaffBillingWorkspaceClient({
       : estimatedDepositAmount;
   }, [currentInvoice, estimatedDepositAmount]);
 
-  const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
-  const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
+  const isClosedFolio = selectedFolio?.status === "CLOSED";
+  const baseGrossTotal = useMemo(
+    () => Math.max(0, subtotal + tax - existingDiscountTotal),
+    [subtotal, tax, existingDiscountTotal],
+  );
+  const baseComputedTotal = isClosedFolio ? 0 : Math.max(0, baseGrossTotal - alreadyPaidAmount);
+  const effectiveIsGuestUnpaid = !isClosedFolio && isGuestUnpaid && baseComputedTotal > 0;
+
+  const discountParsed = effectiveIsGuestUnpaid
+    ? { amount: 0, isPercentage: false, percentage: 0 }
+    : parseAmountOrPercentage(discountInput, subtotal);
+  const surchargeParsed = effectiveIsGuestUnpaid
+    ? { amount: 0, isPercentage: false, percentage: 0 }
+    : parseAmountOrPercentage(surchargeInput, subtotal);
 
   const discountVal = Math.max(0, discountParsed.amount);
   const surchargeVal = Math.max(0, surchargeParsed.amount);
-
-  const isClosedFolio = selectedFolio?.status === "CLOSED";
 
   const grossTotal = useMemo(() => {
     return Math.max(0, subtotal + tax - existingDiscountTotal + surchargeVal - discountVal);
@@ -829,7 +839,9 @@ export function StaffBillingWorkspaceClient({
       return;
     }
 
-    const discountCheck = parseAmountOrPercentage(discountInput, subtotal);
+    const discountCheck = effectiveIsGuestUnpaid
+      ? { amount: 0, isPercentage: false, percentage: 0 }
+      : parseAmountOrPercentage(discountInput, subtotal);
     if (
       discountCheck.amount > 0 &&
       subtotal + tax - existingDiscountTotal + surchargeVal - discountCheck.amount < 0
@@ -840,7 +852,7 @@ export function StaffBillingWorkspaceClient({
 
     setCheckoutError("");
     const isZeroBalance = computedTotal <= 0;
-    const unpaidMode = computedTotal > 0 && isGuestUnpaid;
+    const unpaidMode = computedTotal > 0 && effectiveIsGuestUnpaid;
     const refundMode = !unpaidMode && isRefundToGuest;
     const stayId = activeSummary?.stayId ?? selectedFolio.stayId ?? selectedFolio.stay?.id;
 
@@ -968,54 +980,56 @@ export function StaffBillingWorkspaceClient({
         quantity?: number;
       }> = [];
 
-      const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
-      if (surchargeParsed.amount > 0) {
-        const noteText = surchargeNote.trim();
-        const defaultName = surchargeParsed.isPercentage
-          ? `Phụ thu ${surchargeParsed.percentage}%`
-          : "Phụ thu thủ công";
-        const name = noteText ? `Phụ thu: ${noteText}` : defaultName;
-        const description = surchargeParsed.isPercentage
-          ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
-          : noteText || undefined;
+      if (!unpaidMode) {
+        const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
+        if (surchargeParsed.amount > 0) {
+          const noteText = surchargeNote.trim();
+          const defaultName = surchargeParsed.isPercentage
+            ? `Phụ thu ${surchargeParsed.percentage}%`
+            : "Phụ thu thủ công";
+          const name = noteText ? `Phụ thu: ${noteText}` : defaultName;
+          const description = surchargeParsed.isPercentage
+            ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
+            : noteText || undefined;
 
-        const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${noteText}`;
-        if (!checkoutAttemptIdsRef.current[surchargeKey]) {
-          checkoutAttemptIdsRef.current[surchargeKey] = generateFallbackAttemptId("surcharge");
+          const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${noteText}`;
+          if (!checkoutAttemptIdsRef.current[surchargeKey]) {
+            checkoutAttemptIdsRef.current[surchargeKey] = generateFallbackAttemptId("surcharge");
+          }
+          adjustments.push({
+            clientRequestId: checkoutAttemptIdsRef.current[surchargeKey],
+            itemType: "MANUAL_CHARGE",
+            name,
+            description,
+            amount: surchargeParsed.amount,
+            quantity: 1,
+          });
         }
-        adjustments.push({
-          clientRequestId: checkoutAttemptIdsRef.current[surchargeKey],
-          itemType: "MANUAL_CHARGE",
-          name,
-          description,
-          amount: surchargeParsed.amount,
-          quantity: 1,
-        });
-      }
 
-      const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
-      if (discountParsed.amount > 0) {
-        const noteText = discountNote.trim();
-        const defaultName = discountParsed.isPercentage
-          ? `Giảm giá ${discountParsed.percentage}%`
-          : "Giảm giá";
-        const name = noteText ? `Giảm giá: ${noteText}` : defaultName;
-        const description = discountParsed.isPercentage
-          ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
-          : noteText || undefined;
+        const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
+        if (discountParsed.amount > 0) {
+          const noteText = discountNote.trim();
+          const defaultName = discountParsed.isPercentage
+            ? `Giảm giá ${discountParsed.percentage}%`
+            : "Giảm giá";
+          const name = noteText ? `Giảm giá: ${noteText}` : defaultName;
+          const description = discountParsed.isPercentage
+            ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
+            : noteText || undefined;
 
-        const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${noteText}`;
-        if (!checkoutAttemptIdsRef.current[discountKey]) {
-          checkoutAttemptIdsRef.current[discountKey] = generateFallbackAttemptId("discount");
+          const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${noteText}`;
+          if (!checkoutAttemptIdsRef.current[discountKey]) {
+            checkoutAttemptIdsRef.current[discountKey] = generateFallbackAttemptId("discount");
+          }
+          adjustments.push({
+            clientRequestId: checkoutAttemptIdsRef.current[discountKey],
+            itemType: "DISCOUNT",
+            name,
+            description,
+            amount: discountParsed.amount,
+            quantity: 1,
+          });
         }
-        adjustments.push({
-          clientRequestId: checkoutAttemptIdsRef.current[discountKey],
-          itemType: "DISCOUNT",
-          name,
-          description,
-          amount: discountParsed.amount,
-          quantity: 1,
-        });
       }
 
       const invoiceResponse = await requestInternalApiEnvelope<Invoice>(
@@ -1027,7 +1041,8 @@ export function StaffBillingWorkspaceClient({
               requestId: request.id,
               action: reconciliations[request.id].action,
             })),
-            adjustments: adjustments.length > 0 ? adjustments : undefined,
+            adjustments: !unpaidMode && adjustments.length > 0 ? adjustments : undefined,
+            ...(unpaidMode ? { forReceivable: true } : {}),
           },
         },
       );
@@ -2854,6 +2869,12 @@ export function StaffBillingWorkspaceClient({
                   </div>
                 ) : (
                   <>
+                    {effectiveIsGuestUnpaid ? (
+                      <p className="rounded-xl border border-amber-400/40 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 text-pretty">
+                        Đã khóa phụ thu và giảm giá khi ghi nhận công nợ để giữ nguyên số tiền gốc.
+                      </p>
+                    ) : null}
+
                     {/* Phụ thu (Tăng giá) */}
                     <div className="space-y-1.5 border-t border-[#d4af37]/25 pt-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -2865,13 +2886,15 @@ export function StaffBillingWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={surchargeInput}
-                            onChange={(e) =>
+                            disabled={saving || effectiveIsGuestUnpaid}
+                            onChange={(e) => {
+                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(
                                 formatNumberOrPercentInput(e.target.value),
-                              )
-                            }
+                              );
+                            }}
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                         </dd>
                       </div>
@@ -2880,9 +2903,10 @@ export function StaffBillingWorkspaceClient({
                         <input
                           type="text"
                           value={surchargeNote}
+                          disabled={saving || effectiveIsGuestUnpaid}
                           onChange={(e) => setSurchargeNote(e.target.value)}
                           placeholder="Lý do phụ thu..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       ) : null}
 
@@ -2897,41 +2921,49 @@ export function StaffBillingWorkspaceClient({
                         <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput("5%");
                               if (!surchargeNote) setSurchargeNote("Phụ thu 5%");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             +5%
                           </button>
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput("10%");
                               if (!surchargeNote) setSurchargeNote("Phụ thu 10%");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             +10%
                           </button>
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(formatNumberInput("50000"));
                               setSurchargeNote("Phụ thu nhận phòng sớm");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             +50k Sớm
                           </button>
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(formatNumberInput("100000"));
                               setSurchargeNote("Phụ thu trả phòng muộn");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             +100k Muộn
                           </button>
@@ -2950,13 +2982,15 @@ export function StaffBillingWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={discountInput}
-                            onChange={(e) =>
+                            disabled={saving || effectiveIsGuestUnpaid}
+                            onChange={(e) => {
+                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput(
                                 formatNumberOrPercentInput(e.target.value),
-                              )
-                            }
+                              );
+                            }}
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
+                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                         </dd>
                       </div>
@@ -2965,9 +2999,10 @@ export function StaffBillingWorkspaceClient({
                         <input
                           type="text"
                           value={discountNote}
+                          disabled={saving || effectiveIsGuestUnpaid}
                           onChange={(e) => setDiscountNote(e.target.value)}
                           placeholder="Lý do giảm giá..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       ) : null}
 
@@ -2982,31 +3017,37 @@ export function StaffBillingWorkspaceClient({
                         <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("5%");
                               setDiscountNote("Giảm giá 5% Khách VIP");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             -5% VIP
                           </button>
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("10%");
                               setDiscountNote("Giảm giá 10% Khách VIP");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             -10% VIP
                           </button>
                           <button
                             type="button"
+                            disabled={saving || effectiveIsGuestUnpaid}
                             onClick={() => {
+                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("15%");
                               setDiscountNote("Ưu đãi voucher -15%");
                             }}
-                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                            className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                           >
                             -15% Voucher
                           </button>
@@ -3016,21 +3057,30 @@ export function StaffBillingWorkspaceClient({
 
                     {canManage && computedTotal > 0 ? (
                       <div className="space-y-3 border-t border-[#d4af37]/25 pt-2.5">
-                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
-                          <input
-                            type="checkbox"
-                            checked={isGuestUnpaid}
-                            onChange={(e) => {
-                              checkoutPaymentAttemptRef.current = null;
-                              setIsGuestUnpaid(e.target.checked);
-                            }}
-                            disabled={saving}
-                            className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
-                          />
-                          <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
-                        </label>
+                        {baseComputedTotal > 0 ? (
+                          <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                            <input
+                              type="checkbox"
+                              checked={effectiveIsGuestUnpaid}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                checkoutPaymentAttemptRef.current = null;
+                                setIsGuestUnpaid(checked);
+                                if (checked) {
+                                  setSurchargeInput("");
+                                  setSurchargeNote("");
+                                  setDiscountInput("");
+                                  setDiscountNote("");
+                                }
+                              }}
+                              disabled={saving}
+                              className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                            />
+                            <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                          </label>
+                        ) : null}
 
-                        {isGuestUnpaid ? (
+                        {effectiveIsGuestUnpaid ? (
                           <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
                             <p className="text-xs font-semibold text-rose-200 text-pretty">
                               Số tiền chưa thanh toán ({formatMoney(computedTotal, currency)}) sẽ được chuyển vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
@@ -3199,7 +3249,7 @@ export function StaffBillingWorkspaceClient({
                     saving
                   }
                   className={`w-full inline-flex h-12 items-center justify-center gap-2 rounded-xl px-4 text-sm sm:text-base font-black shadow-xl transition active:scale-[0.99] disabled:opacity-50 cursor-pointer text-balance ${
-                    computedTotal > 0 && isGuestUnpaid
+                    computedTotal > 0 && effectiveIsGuestUnpaid
                       ? "bg-gradient-to-r from-rose-600 to-rose-700 text-white shadow-rose-950/60 hover:from-rose-700 hover:to-rose-800"
                       : isRefundToGuest
                         ? "bg-gradient-to-r from-sky-500 to-sky-600 text-white shadow-sky-950/60 hover:from-sky-600 hover:to-sky-700"
@@ -3212,7 +3262,7 @@ export function StaffBillingWorkspaceClient({
                   />
                   {saving
                     ? "Đang xử lý trả phòng..."
-                    : computedTotal > 0 && isGuestUnpaid
+                    : computedTotal > 0 && effectiveIsGuestUnpaid
                       ? "Xác nhận công nợ & Trả phòng"
                       : isRefundToGuest
                         ? "Xác nhận trả lại khách & Trả phòng"

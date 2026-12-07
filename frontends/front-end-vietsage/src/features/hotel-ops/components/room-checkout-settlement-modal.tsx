@@ -27,6 +27,16 @@ import {
   checkoutRefundDue,
   isFolioMissingRoomCharge,
 } from "@/features/hotel-ops/utils/checkout-settlement";
+import {
+  analyzeHourlyCheckout,
+  buildHourlyAdjustmentNote,
+  formatDurationVi,
+  parseVietnamDateTimeLocalValue,
+  resolveHourlyEffectiveCheckOutAt,
+  suggestHourlyUnitRate,
+  toVietnamDateTimeLocalValue,
+  type HourlyCheckoutMode,
+} from "@/features/hotel-ops/utils/hourly-checkout";
 
 export type RoomCheckoutSettlementModalProps = {
   isOpen: boolean;
@@ -158,6 +168,16 @@ function CheckoutSettlementForm({
   // Option to auto-mark room as clean/ready after checkout to immediately receive next guest
   const [autoMarkReady, setAutoMarkReady] = useState(true);
 
+  // Hourly stay customization states (defaults to ON_TIME so paying immediately always settles on time)
+  const isHourlyStay = stay.billingMode === "HOURLY";
+  const [modalOpenedAt] = useState<Date>(() => new Date());
+  const [hourlyMode, setHourlyMode] = useState<HourlyCheckoutMode>("ON_TIME");
+  const [hourlyDelta, setHourlyDelta] = useState<number>(0);
+  const [hourlyAdjustAmountInput, setHourlyAdjustAmountInput] = useState<string>("");
+  const [hourlyCustomTimeInput, setHourlyCustomTimeInput] = useState<string>("");
+  const [hourlyTimeEditorOpen, setHourlyTimeEditorOpen] = useState<boolean>(false);
+  const hourlyAppliedKindRef = useRef<"SURCHARGE" | "DISCOUNT" | null>(null);
+
   // Always fetch fresh folio context so stale parent props never hide an open/pending invoice or deposit
   const stayId = stay?.id || "";
   const {
@@ -252,18 +272,39 @@ function CheckoutSettlementForm({
     return baseFolioTotal + reconciledServiceTotal;
   }, [baseFolioTotal, currentInvoice, reconciledServiceTotal]);
 
+  const baseRemainingDue = checkoutRemainingBalance({
+    invoice: currentInvoice,
+    total: folioTotal,
+    deposits: paidDepositsTotal,
+  });
+  const effectiveIsGuestUnpaid = isGuestUnpaid && baseRemainingDue > 0;
+  const isPriceAdjustmentLocked = Boolean(currentInvoice) || effectiveIsGuestUnpaid;
+
   const surchargeParsed = useMemo(
-    () => (currentInvoice ? { amount: 0, isPercentage: false, percentage: 0 } : parseAmountOrPercentage(surchargeInput, folioTotal)),
-    [currentInvoice, surchargeInput, folioTotal],
+    () =>
+      isPriceAdjustmentLocked
+        ? { amount: 0, isPercentage: false, percentage: 0 }
+        : parseAmountOrPercentage(surchargeInput, folioTotal),
+    [isPriceAdjustmentLocked, surchargeInput, folioTotal],
   );
   const discountParsed = useMemo(
-    () => (currentInvoice ? { amount: 0, isPercentage: false, percentage: 0 } : parseAmountOrPercentage(discountInput, folioTotal)),
-    [currentInvoice, discountInput, folioTotal],
+    () =>
+      isPriceAdjustmentLocked
+        ? { amount: 0, isPercentage: false, percentage: 0 }
+        : parseAmountOrPercentage(discountInput, folioTotal),
+    [isPriceAdjustmentLocked, discountInput, folioTotal],
   );
   const adjustedFolioTotal = useMemo(() => {
     if (currentInvoice?.totalAmount != null) return Number(currentInvoice.totalAmount);
+    if (effectiveIsGuestUnpaid) return folioTotal;
     return Math.max(0, folioTotal + surchargeParsed.amount - discountParsed.amount);
-  }, [currentInvoice, folioTotal, surchargeParsed.amount, discountParsed.amount]);
+  }, [
+    currentInvoice,
+    effectiveIsGuestUnpaid,
+    folioTotal,
+    surchargeParsed.amount,
+    discountParsed.amount,
+  ]);
 
   const folioMissingRoomCharge = useMemo(() => {
     const items = effectiveFolioContext?.items ?? [];
@@ -295,6 +336,131 @@ function CheckoutSettlementForm({
     folioMissingRoomCharge ||
     unresolvedServiceCount > 0;
 
+  const stayStartDate = useMemo(() => {
+    const parsed = new Date(stay.checkedInAt || stay.plannedCheckInAt || modalOpenedAt);
+    return Number.isFinite(parsed.getTime()) ? parsed : modalOpenedAt;
+  }, [modalOpenedAt, stay.checkedInAt, stay.plannedCheckInAt]);
+
+  const plannedCheckOutDate = useMemo(() => {
+    const parsed = new Date(stay.plannedCheckOutAt || modalOpenedAt);
+    return Number.isFinite(parsed.getTime()) ? parsed : modalOpenedAt;
+  }, [modalOpenedAt, stay.plannedCheckOutAt]);
+
+  const parsedCustomCheckOutDate = useMemo(
+    () => (hourlyCustomTimeInput ? parseVietnamDateTimeLocalValue(hourlyCustomTimeInput) : null),
+    [hourlyCustomTimeInput],
+  );
+
+  const referenceCheckOutDate = parsedCustomCheckOutDate ?? modalOpenedAt;
+
+  const hourlyAnalysis = useMemo(
+    () =>
+      analyzeHourlyCheckout({
+        checkedInAt: stayStartDate,
+        plannedCheckOutAt: plannedCheckOutDate,
+        referenceCheckOutAt: referenceCheckOutDate,
+        plannedHours: stay.hourlyDurationHours,
+      }),
+    [plannedCheckOutDate, referenceCheckOutDate, stay.hourlyDurationHours, stayStartDate],
+  );
+
+  const baseHourlyRoomCharge = useMemo(() => {
+    const roomItem = effectiveFolioContext?.items?.find(
+      (item) => item.itemType === "ROOM_CHARGE" || item.itemType === "ROOM_NIGHT",
+    );
+    if (roomItem && Number.isFinite(Number(roomItem.totalSnapshot))) {
+      return Number(roomItem.totalSnapshot);
+    }
+    const snapshotRate = Number(stay.nightlyRateSnapshot ?? 0);
+    if (Number.isFinite(snapshotRate) && snapshotRate > 0) return snapshotRate;
+    return Math.max(0, baseFolioTotal);
+  }, [baseFolioTotal, effectiveFolioContext?.items, stay.nightlyRateSnapshot]);
+
+  const hourlyUnitRef = useMemo(
+    () => suggestHourlyUnitRate(baseHourlyRoomCharge, hourlyAnalysis.plannedHours),
+    [baseHourlyRoomCharge, hourlyAnalysis.plannedHours],
+  );
+
+  function applyHourlyAdjustment(nextDeltaRaw: number, rawAmountOverride?: string) {
+    if (effectiveIsGuestUnpaid) return;
+    const minDelta = -(hourlyAnalysis.plannedHours - 1);
+    const maxDelta = Math.max(1, 72 - hourlyAnalysis.plannedHours);
+    const nextDelta = Math.max(minDelta, Math.min(maxDelta, Math.round(nextDeltaRaw)));
+
+    paymentAttempt.current = null;
+    setPaymentAmount(undefined);
+    setRefundAmount(undefined);
+
+    if (nextDelta === 0) {
+      setHourlyMode("ON_TIME");
+      setHourlyDelta(0);
+      setHourlyAdjustAmountInput("");
+      if (hourlyAppliedKindRef.current === "SURCHARGE") {
+        setSurchargeInput("");
+        setSurchargeNote("");
+      } else if (hourlyAppliedKindRef.current === "DISCOUNT") {
+        setDiscountInput("");
+        setDiscountNote("");
+      }
+      hourlyAppliedKindRef.current = null;
+      return;
+    }
+
+    const formattedAmount = formatNumberInput(
+      rawAmountOverride !== undefined ? rawAmountOverride : hourlyAdjustAmountInput,
+    );
+    const note = buildHourlyAdjustmentNote({
+      deltaHours: nextDelta,
+      plannedHours: hourlyAnalysis.plannedHours,
+    });
+
+    setHourlyMode("ADJUSTED");
+    setHourlyDelta(nextDelta);
+    setHourlyAdjustAmountInput(formattedAmount);
+
+    if (nextDelta > 0) {
+      setSurchargeInput(formattedAmount);
+      setSurchargeNote(note);
+      if (hourlyAppliedKindRef.current === "DISCOUNT") {
+        setDiscountInput("");
+        setDiscountNote("");
+      }
+      hourlyAppliedKindRef.current = "SURCHARGE";
+    } else {
+      setDiscountInput(formattedAmount);
+      setDiscountNote(note);
+      if (hourlyAppliedKindRef.current === "SURCHARGE") {
+        setSurchargeInput("");
+        setSurchargeNote("");
+      }
+      hourlyAppliedKindRef.current = "DISCOUNT";
+    }
+  }
+
+  function resetHourlyToOnTime() {
+    setHourlyCustomTimeInput("");
+    applyHourlyAdjustment(0);
+  }
+
+  function handleToggleGuestUnpaid(checked: boolean) {
+    paymentAttempt.current = null;
+    setPaymentAmount(undefined);
+    setRefundAmount(undefined);
+    setIsGuestUnpaid(checked);
+    if (checked) {
+      setSurchargeInput("");
+      setSurchargeNote("");
+      setDiscountInput("");
+      setDiscountNote("");
+      if (hourlyDelta !== 0 || hourlyMode !== "ON_TIME" || hourlyAdjustAmountInput) {
+        setHourlyMode("ON_TIME");
+        setHourlyDelta(0);
+        setHourlyAdjustAmountInput("");
+        hourlyAppliedKindRef.current = null;
+      }
+    }
+  }
+
   // Remaining balance & excess deposit refund due
   const remainingDue = checkoutRemainingBalance({
     invoice: currentInvoice, total: adjustedFolioTotal, deposits: paidDepositsTotal,
@@ -323,12 +489,67 @@ function CheckoutSettlementForm({
   async function handleSettlePaymentAndCheckout() {
     if (submittingRef.current || isCheckoutBlocked || !effectiveFolioContext) return;
 
-    if (!currentInvoice && folioTotal + surchargeParsed.amount - discountParsed.amount < 0) {
+    if (
+      !currentInvoice &&
+      !effectiveIsGuestUnpaid &&
+      folioTotal + surchargeParsed.amount - discountParsed.amount < 0
+    ) {
       await showWarningAlert(
         "Giảm giá vượt quá tổng tiền",
         "Số tiền giảm giá không được làm tổng tiền trở thành số âm.",
       );
       return;
+    }
+
+    let checkoutTimingPayload:
+      | { effectiveCheckOutAt?: string; hourlyCheckoutMode?: HourlyCheckoutMode }
+      | undefined;
+
+    if (isHourlyStay && !currentInvoice) {
+      const submitNow = new Date();
+      if (hourlyCustomTimeInput.trim()) {
+        if (!parsedCustomCheckOutDate) {
+          await showWarningAlert(
+            "Giờ trả phòng chưa hợp lệ",
+            "Vui lòng chọn lại thời gian trả phòng đúng định dạng.",
+          );
+          return;
+        }
+        if (parsedCustomCheckOutDate.getTime() <= stayStartDate.getTime()) {
+          await showWarningAlert(
+            "Giờ trả phòng chưa hợp lệ",
+            "Thời gian trả phòng phải sau thời gian nhận phòng.",
+          );
+          return;
+        }
+        if (parsedCustomCheckOutDate.getTime() > submitNow.getTime() + 5 * 60_000) {
+          await showWarningAlert(
+            "Giờ trả phòng chưa hợp lệ",
+            "Thời gian trả phòng không được lớn hơn thời điểm hiện tại.",
+          );
+          return;
+        }
+      }
+
+      const effectiveHourlyMode: HourlyCheckoutMode = effectiveIsGuestUnpaid
+        ? "ON_TIME"
+        : hourlyMode;
+      const effectiveCheckOutDate =
+        parsedCustomCheckOutDate ??
+        resolveHourlyEffectiveCheckOutAt({
+          mode: effectiveHourlyMode,
+          checkedInAt: stayStartDate,
+          plannedCheckOutAt: plannedCheckOutDate,
+          customCheckOutAt: null,
+          now: submitNow,
+        });
+
+      checkoutTimingPayload = {
+        hourlyCheckoutMode: effectiveHourlyMode,
+        ...(effectiveCheckOutDate
+          ? { effectiveCheckOutAt: effectiveCheckOutDate.toISOString() }
+          : {}),
+      };
     }
 
     const reconciliations = activeServiceRequests.map((req) => ({
@@ -345,7 +566,7 @@ function CheckoutSettlementForm({
       amount: number;
       quantity?: number;
     }> = [];
-    if (!currentInvoice) {
+    if (!currentInvoice && !effectiveIsGuestUnpaid) {
       if (surchargeParsed.amount > 0) {
         const noteText = surchargeNote.trim();
         const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${noteText}`;
@@ -390,7 +611,7 @@ function CheckoutSettlementForm({
       }
     }
 
-    if (remainingDue > 0 && isGuestUnpaid) {
+    if (remainingDue > 0 && effectiveIsGuestUnpaid) {
       submittingRef.current = true;
       setIsSubmitting(true);
       try {
@@ -405,7 +626,11 @@ function CheckoutSettlementForm({
               effectiveFolioContext.folio!.id,
               remainingDue,
               reconciliations,
-              adjustments,
+              undefined,
+              {
+                ...checkoutTimingPayload,
+                forReceivable: true,
+              },
             ),
           transferToReceivable: () =>
             staffRoomsRepository.transferStayToReceivable(hotelId, stay.id, {
@@ -470,6 +695,7 @@ function CheckoutSettlementForm({
               remainingDue,
               reconciliations,
               adjustments,
+              checkoutTimingPayload,
             ),
           refundCheckout: (amount) =>
             staffRoomsRepository.refundCheckout(hotelId, effectiveFolioContext.folio!.id, {
@@ -482,7 +708,12 @@ function CheckoutSettlementForm({
           checkOutStay: () =>
             stay.status === "CHECKED_OUT"
               ? Promise.resolve()
-              : staffRoomsRepository.checkOutStay(hotelId, stay.id, { nextRoomStatus: "PROCESSING" }),
+              : staffRoomsRepository.checkOutStay(hotelId, stay.id, {
+                  nextRoomStatus: "PROCESSING",
+                  ...(checkoutTimingPayload?.effectiveCheckOutAt
+                    ? { effectiveCheckOutAt: checkoutTimingPayload.effectiveCheckOutAt }
+                    : {}),
+                }),
           markRoomReady: async () => {
             const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
             const currentRoom = items.find((item) => item.id === room.id);
@@ -540,6 +771,8 @@ function CheckoutSettlementForm({
             effectiveFolioContext.folio!.id,
             remainingDue,
             reconciliations,
+            adjustments,
+            checkoutTimingPayload,
           ),
         confirmPayment: (invoiceId, amount) => staffRoomsRepository.confirmCheckoutPayment(hotelId, invoiceId, {
           method: amount ? resolvedMethod : "MANUAL",
@@ -549,7 +782,12 @@ function CheckoutSettlementForm({
           clientRequestId: paymentAttempt.current!,
         }),
         checkOutStay: () => stay.status === "CHECKED_OUT" ? Promise.resolve() :
-          staffRoomsRepository.checkOutStay(hotelId, stay.id, { nextRoomStatus: "PROCESSING" }),
+          staffRoomsRepository.checkOutStay(hotelId, stay.id, {
+            nextRoomStatus: "PROCESSING",
+            ...(checkoutTimingPayload?.effectiveCheckOutAt
+              ? { effectiveCheckOutAt: checkoutTimingPayload.effectiveCheckOutAt }
+              : {}),
+          }),
         markRoomReady: async () => {
           const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
           const currentRoom = items.find((item) => item.id === room.id);
@@ -614,6 +852,11 @@ function CheckoutSettlementForm({
               <span className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-3 py-1 text-sm font-black text-blue-900 uppercase tracking-wide whitespace-nowrap">
                 Phòng {room.roomNumber}
               </span>
+              {isHourlyStay ? (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-3 py-1 text-sm font-bold text-amber-900 whitespace-nowrap">
+                  Theo giờ · {hourlyAnalysis.plannedHours} giờ
+                </span>
+              ) : null}
               <h2 id={titleId} className="text-2xl sm:text-[26px] font-black tracking-tight text-slate-900 text-balance leading-tight">
                 Quyết toán trả phòng · {stay.guestDisplayName}
               </h2>
@@ -674,6 +917,275 @@ function CheckoutSettlementForm({
                 </dd>
               </div>
             </dl>
+
+            {/* Tùy chỉnh trả phòng theo giờ (chỉ hiện với phòng theo giờ trước khi xuất hóa đơn) */}
+            {isHourlyStay && !currentInvoice ? (
+              <section className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <VsIcon name="schedule" className="text-lg text-slate-600 shrink-0" />
+                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider text-balance">
+                      Thời lượng lưu trú theo giờ
+                    </h3>
+                    <span
+                      className={`rounded-md px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                        hourlyAnalysis.timingStatus === "LATE"
+                          ? "bg-amber-100 text-amber-900"
+                          : hourlyAnalysis.timingStatus === "EARLY"
+                            ? "bg-sky-100 text-sky-900"
+                            : "bg-emerald-100 text-emerald-900"
+                      }`}
+                    >
+                      {hourlyAnalysis.timingStatus === "GRACE_ROUNDED_DOWN"
+                        ? `Quá ${hourlyAnalysis.deltaMinutes} phút · Làm tròn xuống đủ ${hourlyAnalysis.plannedHours} giờ`
+                        : hourlyAnalysis.timingStatus === "LATE"
+                          ? `Thực tế ${formatDurationVi(hourlyAnalysis.elapsedMinutes)} · Gợi ý +${hourlyAnalysis.suggestedHourDelta} giờ`
+                          : hourlyAnalysis.timingStatus === "EARLY"
+                            ? `Thực tế ${formatDurationVi(hourlyAnalysis.elapsedMinutes)} · Sớm ${Math.abs(hourlyAnalysis.suggestedHourDelta)} giờ`
+                            : `Đúng giờ · ${formatDurationVi(hourlyAnalysis.elapsedMinutes)}`}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHourlyTimeEditorOpen((prev) => !prev)}
+                    disabled={isSubmitting}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50 transition cursor-pointer whitespace-nowrap"
+                  >
+                    <VsIcon name="edit_calendar" className="text-base" />
+                    <span>{hourlyTimeEditorOpen ? "Ẩn giờ trả" : "Tùy chỉnh giờ trả"}</span>
+                  </button>
+                </div>
+
+                <div className="p-4 space-y-3">
+                  {/* Các nút chọn nhanh chế độ chốt giờ */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => resetHourlyToOnTime()}
+                      disabled={isSubmitting}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                        hourlyMode === "ON_TIME" && hourlyDelta === 0
+                          ? "border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600/30"
+                          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <VsIcon name="check_circle" className="text-base" />
+                      <span>Đúng giờ ({hourlyAnalysis.plannedHours} giờ)</span>
+                    </button>
+
+                    {hourlyAnalysis.plannedHours > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => applyHourlyAdjustment(-1)}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        className={`inline-flex min-h-[40px] items-center rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                          hourlyDelta === -1
+                            ? "border-sky-600 bg-sky-50 text-sky-900 ring-1 ring-sky-600/30"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        -1 giờ (Trả sớm)
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() => applyHourlyAdjustment(1)}
+                      disabled={isSubmitting || effectiveIsGuestUnpaid}
+                      className={`inline-flex min-h-[40px] items-center rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                        hourlyDelta === 1
+                          ? "border-amber-600 bg-amber-50 text-amber-950 ring-1 ring-amber-600/30"
+                          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      +1 giờ (Ở thêm)
+                    </button>
+
+                    {Math.abs(hourlyAnalysis.suggestedHourDelta) >= 2 ? (
+                      <button
+                        type="button"
+                        onClick={() => applyHourlyAdjustment(hourlyAnalysis.suggestedHourDelta)}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        className={`inline-flex min-h-[40px] items-center rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed ${
+                          hourlyDelta === hourlyAnalysis.suggestedHourDelta
+                            ? "border-blue-600 bg-blue-50 text-blue-900 ring-1 ring-blue-600/30"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        Theo thực tế ({hourlyAnalysis.suggestedHourDelta > 0
+                          ? `+${hourlyAnalysis.suggestedHourDelta}`
+                          : hourlyAnalysis.suggestedHourDelta}{" "}
+                        giờ)
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {hourlyDelta === 0 ? (
+                    <p className="text-sm text-slate-600 text-pretty">
+                      Thanh toán ngay không bấm điều chỉnh sẽ mặc định chốt{" "}
+                      <strong className="text-slate-900">đúng giờ ({hourlyAnalysis.plannedHours} giờ)</strong> theo giá đã thỏa thuận. Phần lẻ dưới 15 phút tự làm tròn xuống.
+                    </p>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-800 whitespace-nowrap">
+                            Điều chỉnh giờ:
+                          </span>
+                          <div className="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                            <button
+                              type="button"
+                              aria-label="Giảm 1 giờ"
+                              disabled={
+                                isSubmitting ||
+                                hourlyAnalysis.plannedHours + hourlyDelta <= 1
+                              }
+                              onClick={() => applyHourlyAdjustment(hourlyDelta - 1)}
+                              className="flex h-10 w-10 items-center justify-center text-base font-black text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <span className="min-w-[78px] px-2.5 text-center text-sm font-black tabular-nums text-slate-900 whitespace-nowrap">
+                              {hourlyDelta > 0 ? `+${hourlyDelta}` : hourlyDelta} giờ
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Tăng 1 giờ"
+                              disabled={
+                                isSubmitting ||
+                                hourlyAnalysis.plannedHours + hourlyDelta >= 72
+                              }
+                              onClick={() => applyHourlyAdjustment(hourlyDelta + 1)}
+                              className="flex h-10 w-10 items-center justify-center text-base font-black text-slate-700 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="rounded-lg bg-slate-200/80 px-2.5 py-1 text-xs font-bold text-slate-800 tabular-nums whitespace-nowrap">
+                            Tổng: {hourlyAnalysis.plannedHours + hourlyDelta} giờ
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="hourly-adjust-amount"
+                            className="text-sm font-bold text-slate-800 whitespace-nowrap"
+                          >
+                            {hourlyDelta > 0 ? "Số tiền thêm:" : "Số tiền giảm:"}
+                          </label>
+                          <input
+                            id="hourly-adjust-amount"
+                            type="text"
+                            inputMode="numeric"
+                            value={hourlyAdjustAmountInput}
+                            onChange={(e) => applyHourlyAdjustment(hourlyDelta, e.target.value)}
+                            placeholder="VD: 50.000"
+                            disabled={isSubmitting}
+                            className="h-10 w-36 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-right text-base font-black tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-medium text-slate-600 text-pretty">
+                          {hourlyDelta > 0
+                            ? "Tự đồng bộ vào mục Phụ thu kèm lý do ở cột thanh toán (để trống nếu miễn phí)."
+                            : "Tự đồng bộ vào mục Giảm giá kèm lý do ở cột thanh toán."}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => applyHourlyAdjustment(hourlyDelta, "50000")}
+                            disabled={isSubmitting}
+                            className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
+                          >
+                            50.000 ₫
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyHourlyAdjustment(hourlyDelta, "100000")}
+                            disabled={isSubmitting}
+                            className="min-h-[34px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
+                          >
+                            100.000 ₫
+                          </button>
+                          {hourlyUnitRef > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyHourlyAdjustment(
+                                  hourlyDelta,
+                                  String(hourlyUnitRef * Math.abs(hourlyDelta)),
+                                )
+                              }
+                              disabled={isSubmitting}
+                              className="min-h-[34px] rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800 hover:bg-blue-100 transition cursor-pointer whitespace-nowrap"
+                            >
+                              Gợi ý {formatVnd(hourlyUnitRef * Math.abs(hourlyDelta))}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {hourlyTimeEditorOpen ? (
+                    <div className="flex flex-wrap items-end justify-between gap-3 border-t border-slate-200 pt-3">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="hourly-custom-checkout-time"
+                          className="block text-xs font-bold text-slate-700"
+                        >
+                          Mốc giờ trả phòng ghi nhận
+                        </label>
+                        <input
+                          id="hourly-custom-checkout-time"
+                          type="datetime-local"
+                          value={
+                            hourlyCustomTimeInput ||
+                            toVietnamDateTimeLocalValue(referenceCheckOutDate)
+                          }
+                          onChange={(e) => {
+                            paymentAttempt.current = null;
+                            setHourlyCustomTimeInput(e.target.value);
+                          }}
+                          disabled={isSubmitting}
+                          className="h-10 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {plannedCheckOutDate.getTime() <= modalOpenedAt.getTime() ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              paymentAttempt.current = null;
+                              setHourlyCustomTimeInput(
+                                toVietnamDateTimeLocalValue(plannedCheckOutDate),
+                              );
+                            }}
+                            disabled={isSubmitting}
+                            className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
+                          >
+                            Bằng giờ dự kiến
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setHourlyCustomTimeInput(toVietnamDateTimeLocalValue(new Date()));
+                          }}
+                          disabled={isSubmitting}
+                          className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap"
+                        >
+                          Giờ hiện tại
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
 
             {/* Bảng rà soát chi tiết bảng kê tiền phòng & dịch vụ */}
             <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
@@ -848,6 +1360,11 @@ function CheckoutSettlementForm({
               {/* Phụ thu & Giảm giá (chỉ áp dụng trước khi xuất hóa đơn) */}
               {!currentInvoice ? (
                 <div className="space-y-3 border-t border-[#d4af37]/25 pt-3">
+                  {effectiveIsGuestUnpaid ? (
+                    <p className="rounded-xl border border-amber-400/40 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 text-pretty">
+                      Đã khóa phụ thu và giảm giá khi ghi nhận công nợ để giữ nguyên số tiền gốc.
+                    </p>
+                  ) : null}
                   {/* Phụ thu */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -859,12 +1376,19 @@ function CheckoutSettlementForm({
                         inputMode="numeric"
                         value={surchargeInput}
                         onChange={(e) => {
+                          if (effectiveIsGuestUnpaid) return;
+                          const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
-                          setSurchargeInput(formatNumberOrPercentInput(e.target.value));
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
+                          setSurchargeInput(nextVal);
+                          if (hourlyDelta > 0) {
+                            setHourlyAdjustAmountInput(formatNumberInput(nextVal));
+                          }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting}
-                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
                     <input
@@ -872,47 +1396,67 @@ function CheckoutSettlementForm({
                       value={surchargeNote}
                       onChange={(e) => setSurchargeNote(e.target.value)}
                       placeholder="Lý do phụ thu..."
-                      disabled={isSubmitting}
-                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                      disabled={isSubmitting || effectiveIsGuestUnpaid}
+                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setSurchargeInput("5%");
                           if (!surchargeNote) setSurchargeNote("Phụ thu 5%");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         +5%
                       </button>
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setSurchargeInput("10%");
                           if (!surchargeNote) setSurchargeNote("Phụ thu 10%");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         +10%
                       </button>
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setSurchargeInput(formatNumberInput("50000"));
                           setSurchargeNote("Phụ thu nhận phòng sớm");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         +50k Sớm
                       </button>
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setSurchargeInput(formatNumberInput("100000"));
                           setSurchargeNote("Phụ thu trả phòng muộn");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#ffe270] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         +100k Muộn
                       </button>
@@ -930,12 +1474,19 @@ function CheckoutSettlementForm({
                         inputMode="numeric"
                         value={discountInput}
                         onChange={(e) => {
+                          if (effectiveIsGuestUnpaid) return;
+                          const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
-                          setDiscountInput(formatNumberOrPercentInput(e.target.value));
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
+                          setDiscountInput(nextVal);
+                          if (hourlyDelta < 0) {
+                            setHourlyAdjustAmountInput(formatNumberInput(nextVal));
+                          }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting}
-                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
                     <input
@@ -943,37 +1494,52 @@ function CheckoutSettlementForm({
                       value={discountNote}
                       onChange={(e) => setDiscountNote(e.target.value)}
                       placeholder="Lý do giảm giá..."
-                      disabled={isSubmitting}
-                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                      disabled={isSubmitting || effectiveIsGuestUnpaid}
+                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setDiscountInput("5%");
                           setDiscountNote("Giảm giá 5% Khách VIP");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         -5% VIP
                       </button>
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setDiscountInput("10%");
                           setDiscountNote("Giảm giá 10% Khách VIP");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         -10% VIP
                       </button>
                       <button
                         type="button"
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
+                          if (effectiveIsGuestUnpaid) return;
+                          paymentAttempt.current = null;
+                          setPaymentAmount(undefined);
+                          setRefundAmount(undefined);
                           setDiscountInput("15%");
                           setDiscountNote("Ưu đãi voucher -15%");
                         }}
-                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer"
+                        className="rounded-lg bg-[#d4af37]/30 px-2 py-0.5 text-xs font-bold text-[#fef08a] hover:bg-[#d4af37]/50 border border-[#d4af37]/50 transition shrink-0 whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#d4af37]/30"
                       >
                         -15% Voucher
                       </button>
@@ -1066,21 +1632,20 @@ function CheckoutSettlementForm({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
-                      <input
-                        type="checkbox"
-                        checked={isGuestUnpaid}
-                        onChange={(e) => {
-                          paymentAttempt.current = null;
-                          setIsGuestUnpaid(e.target.checked);
-                        }}
-                        disabled={isSubmitting}
-                        className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
-                      />
-                      <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
-                    </label>
+                    {baseRemainingDue > 0 ? (
+                      <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                        <input
+                          type="checkbox"
+                          checked={effectiveIsGuestUnpaid}
+                          onChange={(e) => handleToggleGuestUnpaid(e.target.checked)}
+                          disabled={isSubmitting}
+                          className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                        />
+                        <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                      </label>
+                    ) : null}
 
-                    {isGuestUnpaid ? (
+                    {effectiveIsGuestUnpaid ? (
                       <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
                         <p className="text-xs font-semibold text-rose-200 text-pretty">
                           Số tiền chưa thanh toán ({formatVnd(remainingDue)}) sẽ được ghi nhận vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
@@ -1172,7 +1737,7 @@ function CheckoutSettlementForm({
               disabled={isSubmitting || isCheckoutBlocked || !effectiveFolioContext}
               onClick={() => void handleSettlePaymentAndCheckout()}
               className={`inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl px-6 py-2.5 text-sm sm:text-base font-bold text-white shadow-md transition active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap ${
-                remainingDue > 0 && isGuestUnpaid
+                remainingDue > 0 && effectiveIsGuestUnpaid
                   ? "bg-rose-700 hover:bg-rose-800"
                   : isRefundToGuest
                     ? "bg-sky-700 hover:bg-sky-800"
@@ -1183,7 +1748,7 @@ function CheckoutSettlementForm({
               <span>
                 {isSubmitting
                   ? "Đang xử lý..."
-                  : remainingDue > 0 && isGuestUnpaid
+                  : remainingDue > 0 && effectiveIsGuestUnpaid
                     ? "Xác nhận công nợ & Trả phòng"
                     : isRefundToGuest
                       ? "Xác nhận trả lại khách & Trả phòng"

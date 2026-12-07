@@ -91,6 +91,7 @@ export const kbttResource = createResource<HotelScope>()({
         input.nationality ?? "",
         input.checkInDate ?? "",
         input.stayIds ?? "",
+        Boolean(input.skipMissingIdentity),
       ],
       queryFn: ({
         scope,
