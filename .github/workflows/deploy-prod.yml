@@ -1,0 +1,339 @@
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ["CI Gate"]
+    types: [completed]
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit SHA to deploy"
+        required: false
+        default: "master"
+      services:
+        description: "Services to rebuild (auto | all | auth-service frontend | frontend | auth-service | open-mrz)"
+        required: false
+        default: "auto"
+      build_mode:
+        description: "Docker build mode (auto | sequential | parallel)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - sequential
+          - parallel
+      skip_rollback:
+        description: "Disable automatic rollback on failure"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+    environment: production
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    steps:
+      - name: Resolve deploy metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_REF: ${{ github.event.inputs.ref }}
+          INPUT_SERVICES: ${{ github.event.inputs.services }}
+          INPUT_BUILD_MODE: ${{ github.event.inputs.build_mode }}
+          INPUT_SKIP_ROLLBACK: ${{ github.event.inputs.skip_rollback }}
+          WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          WF_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WF_COMMIT_MSG: ${{ github.event.workflow_run.head_commit.message }}
+          WF_ACTOR: ${{ github.event.workflow_run.actor.login }}
+          GITHUB_SHA_DEFAULT: ${{ github.sha }}
+          GITHUB_ACTOR_DEFAULT: ${{ github.actor }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            TARGET_SHA="$WF_HEAD_SHA"
+            DEPLOY_BRANCH="${WF_HEAD_BRANCH:-master}"
+            SERVICES="auto"
+            BUILD_MODE="auto"
+            SKIP_ROLLBACK="0"
+            TRIGGER_ACTOR="${WF_ACTOR:-$GITHUB_ACTOR_DEFAULT}"
+            COMMIT_SUBJECT="$(printf '%s' "$WF_COMMIT_MSG" | head -n 1)"
+          else
+            TARGET_SHA="${INPUT_REF:-$GITHUB_SHA_DEFAULT}"
+            DEPLOY_BRANCH="master"
+            SERVICES="${INPUT_SERVICES:-auto}"
+            BUILD_MODE="${INPUT_BUILD_MODE:-auto}"
+            if [ "$INPUT_SKIP_ROLLBACK" = "true" ]; then
+              SKIP_ROLLBACK="1"
+            else
+              SKIP_ROLLBACK="0"
+            fi
+            TRIGGER_ACTOR="$GITHUB_ACTOR_DEFAULT"
+            COMMIT_SUBJECT="Manual deploy (${TARGET_SHA})"
+          fi
+
+          SHORT_SHA="${TARGET_SHA:0:7}"
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+          {
+            echo "target_sha=${TARGET_SHA}"
+            echo "short_sha=${SHORT_SHA}"
+            echo "deploy_branch=${DEPLOY_BRANCH}"
+            echo "services=${SERVICES}"
+            echo "build_mode=${BUILD_MODE}"
+            echo "skip_rollback=${SKIP_ROLLBACK}"
+            echo "actor=${TRIGGER_ACTOR}"
+            echo "run_url=${RUN_URL}"
+            echo "commit_subject<<EOF"
+            echo "${COMMIT_SUBJECT}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Notify Telegram (Deploy started)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          REPO_NAME: ${{ github.repository }}
+          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          ACTOR: ${{ steps.meta.outputs.actor }}
+          SERVICES: ${{ steps.meta.outputs.services }}
+          COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping start notification."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import html, json, os, urllib.request
+
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
+
+          text = (
+              "🚀 <b>VietSage Production Deploy — Bắt đầu</b>\n"
+              f"• Repo: <code>{html.escape(os.environ['REPO_NAME'])}</code> ({html.escape(os.environ['DEPLOY_BRANCH'])})\n"
+              f"• Commit: <code>{html.escape(os.environ['SHORT_SHA'])}</code> — {html.escape(os.environ['COMMIT_SUBJECT'])}\n"
+              f"• Người kích hoạt: <code>{html.escape(os.environ['ACTOR'])}</code>\n"
+              f"• Services: <code>{html.escape(os.environ['SERVICES'])}</code>\n"
+              f"• Logs: <a href=\"{html.escape(os.environ['RUN_URL'])}\">Xem GitHub Actions</a>"
+          )
+
+          payload = {
+              "chat_id": chat_id,
+              "text": text,
+              "parse_mode": "HTML",
+              "disable_web_page_preview": True,
+          }
+          if thread_id:
+              payload["message_thread_id"] = int(thread_id)
+
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"[TELEGRAM] Start notification sent (HTTP {resp.status})")
+          except Exception as exc:
+              print(f"[WARN] Failed to send Telegram start notification: {exc}")
+          PY
+
+      - name: Configure SSH and deploy on VPS
+        id: vps_deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          TARGET_SHA: ${{ steps.meta.outputs.target_sha }}
+          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
+          DEPLOY_SERVICES: ${{ steps.meta.outputs.services }}
+          BUILD_MODE: ${{ steps.meta.outputs.build_mode }}
+          SKIP_ROLLBACK: ${{ steps.meta.outputs.skip_rollback }}
+        run: |
+          set -euo pipefail
+
+          for var in VPS_HOST VPS_USER VPS_SSH_KEY VPS_APP_DIR; do
+            if [ -z "${!var:-}" ]; then
+              echo "[ERROR] Missing required GitHub Secret: ${var}" >&2
+              exit 1
+            fi
+          done
+
+          PORT="${VPS_PORT:-22}"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+
+          if [ -n "${VPS_SSH_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          else
+            ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts"
+          fi
+          chmod 644 "$HOME/.ssh/known_hosts"
+
+          LOG_FILE="$RUNNER_TEMP/vps-deploy.log"
+          set +e
+          ssh -i "$HOME/.ssh/deploy_key" \
+              -p "$PORT" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 \
+              -o ServerAliveCountMax=20 \
+              "${VPS_USER}@${VPS_HOST}" \
+              "bash -s" -- "$VPS_APP_DIR" "$DEPLOY_BRANCH" "$TARGET_SHA" "$DEPLOY_SERVICES" "$BUILD_MODE" "$SKIP_ROLLBACK" <<'REMOTE_EOF' 2>&1 | tee "$LOG_FILE"
+          set -euo pipefail
+          APP_DIR="$1"
+          BRANCH="$2"
+          COMMIT="$3"
+          SERVICES="$4"
+          MODE="$5"
+          SKIP_RB="$6"
+
+          cd "$APP_DIR"
+          # Ensure deploy script exists (bootstrap pull if first-time rollout)
+          if [ ! -f scripts/deploy-production.sh ]; then
+            git fetch origin "$BRANCH"
+            git checkout "origin/${BRANCH}" -- scripts/deploy-production.sh
+          fi
+
+          DEPLOY_BRANCH="$BRANCH" \
+          TARGET_COMMIT="$COMMIT" \
+          DEPLOY_SERVICES="$SERVICES" \
+          BUILD_MODE="$MODE" \
+          SKIP_ROLLBACK="$SKIP_RB" \
+          bash scripts/deploy-production.sh
+          REMOTE_EOF
+          SSH_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          extract_marker() {
+            grep -E "^${1}=" "$LOG_FILE" | tail -n 1 | cut -d'=' -f2- || true
+          }
+
+          DEPLOY_RESULT="$(extract_marker DEPLOY_RESULT)"
+          FAILED_STEP="$(extract_marker FAILED_STEP)"
+          PREV_COMMIT="$(extract_marker PREV_COMMIT)"
+          BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"
+          MIGRATIONS_APPLIED="$(extract_marker MIGRATIONS_APPLIED)"
+
+          {
+            echo "deploy_result=${DEPLOY_RESULT:-UNKNOWN}"
+            echo "failed_step=${FAILED_STEP:-none}"
+            echo "prev_commit=${PREV_COMMIT:0:7}"
+            echo "built_services=${BUILT_SERVICES:-unknown}"
+            echo "migrations_applied=${MIGRATIONS_APPLIED:-false}"
+          } >> "$GITHUB_OUTPUT"
+
+          rm -f "$HOME/.ssh/deploy_key"
+          exit "$SSH_EXIT"
+
+      - name: Notify Telegram (Deploy result)
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
+          JOB_STATUS: ${{ job.status }}
+          DEPLOY_RESULT: ${{ steps.vps_deploy.outputs.deploy_result }}
+          FAILED_STEP: ${{ steps.vps_deploy.outputs.failed_step }}
+          PREV_COMMIT: ${{ steps.vps_deploy.outputs.prev_commit }}
+          BUILT_SERVICES: ${{ steps.vps_deploy.outputs.built_services }}
+          MIGRATIONS_APPLIED: ${{ steps.vps_deploy.outputs.migrations_applied }}
+          REPO_NAME: ${{ github.repository }}
+          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          ACTOR: ${{ steps.meta.outputs.actor }}
+          COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
+          RUN_URL: ${{ steps.meta.outputs.run_url }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping result notification."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import html, json, os, urllib.request
+
+          token = os.environ["TELEGRAM_BOT_TOKEN"]
+          chat_id = os.environ["TELEGRAM_CHAT_ID"]
+          thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
+
+          job_status = os.environ.get("JOB_STATUS", "failure")
+          result = os.environ.get("DEPLOY_RESULT", "UNKNOWN")
+          failed_step = os.environ.get("FAILED_STEP", "none")
+          prev_commit = os.environ.get("PREV_COMMIT", "")
+          built_services = os.environ.get("BUILT_SERVICES", "unknown")
+          migrations_applied = os.environ.get("MIGRATIONS_APPLIED", "false")
+
+          if job_status == "success" and result == "SUCCESS":
+              header = "✅ <b>VietSage Production Deploy — THÀNH CÔNG</b>"
+              extra = f"• Services đã build: <code>{html.escape(built_services)}</code>"
+          elif result == "ROLLED_BACK":
+              header = "⚠️ <b>VietSage Production Deploy — LỖI (ĐÃ TỰ ĐỘNG ROLLBACK)</b>"
+              extra = (
+                  f"• Lỗi tại bước: <code>{html.escape(failed_step)}</code>\n"
+                  f"• Đã khôi phục về commit: <code>{html.escape(prev_commit or 'previous')}</code>\n"
+                  f"• DB migration đã chạy: <code>{html.escape(migrations_applied)}</code>"
+              )
+          elif result == "ROLLBACK_FAILED":
+              header = "🚨 <b>VietSage Production Deploy — LỖI &amp; ROLLBACK THẤT BẠI</b>"
+              extra = (
+                  f"• Lỗi tại bước: <code>{html.escape(failed_step)}</code>\n"
+                  f"• DB migration đã chạy: <code>{html.escape(migrations_applied)}</code>\n"
+                  "• <b>Cần SSH vào VPS kiểm tra ngay!</b>"
+              )
+          elif result == "LOCKED":
+              header = "⏳ <b>VietSage Production Deploy — BỊ CHẶN DO LOCK</b>"
+              extra = "• Đang có một tiến trình deploy khác chạy trên VPS."
+          else:
+              header = "❌ <b>VietSage Production Deploy — THẤT BẠI</b>"
+              extra = f"• Trạng thái: <code>{html.escape(result)}</code> (step: <code>{html.escape(failed_step)}</code>)"
+
+          text = (
+              f"{header}\n"
+              f"• Repo: <code>{html.escape(os.environ['REPO_NAME'])}</code> ({html.escape(os.environ['DEPLOY_BRANCH'])})\n"
+              f"• Commit: <code>{html.escape(os.environ['SHORT_SHA'])}</code> — {html.escape(os.environ['COMMIT_SUBJECT'])}\n"
+              f"• Người kích hoạt: <code>{html.escape(os.environ['ACTOR'])}</code>\n"
+              f"{extra}\n"
+              f"• Logs: <a href=\"{html.escape(os.environ['RUN_URL'])}\">Xem chi tiết trên GitHub Actions</a>"
+          )
+
+          payload = {
+              "chat_id": chat_id,
+              "text": text,
+              "parse_mode": "HTML",
+              "disable_web_page_preview": True,
+          }
+          if thread_id:
+              payload["message_thread_id"] = int(thread_id)
+
+          req = urllib.request.Request(
+              f"https://api.telegram.org/bot{token}/sendMessage",
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"[TELEGRAM] Result notification sent (HTTP {resp.status})")
+          except Exception as exc:
+              print(f"[WARN] Failed to send Telegram result notification: {exc}")
+          PY

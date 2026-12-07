@@ -353,3 +353,29 @@ Configure this secret in `services/auth-service/.env` under `STRIPE_WEBHOOK_SECR
    STRIPE_WEBHOOK_SECRET=whsec_...
    STRIPE_CHECKOUT_RETURN_BASE_URL=https://vietsage.com
    ```
+
+## 11. Automated GitHub Actions CD, Rollback, and Telegram Alerts
+
+Production deployments can run automatically via `.github/workflows/deploy-prod.yml` and `scripts/deploy-production.sh`:
+
+- **Triggers**:
+  - Automatic: after `CI Gate` succeeds on a push to `master` (or `main`).
+  - Manual: via GitHub Actions -> **Deploy Production** -> **Run workflow** (supports custom `ref`, `services`, and `build_mode`).
+- **Concurrency & Host Locking**: GitHub Actions uses `concurrency: deploy-production` (`cancel-in-progress: false`), and the VPS script holds `/tmp/vietsage-deploy.lock` via `flock` so overlapping deploys cannot corrupt state.
+- **Automatic Rollback**: Before checking out the new commit or rebuilding images, `scripts/deploy-production.sh` tags the currently working `:prod` images as `:rollback`. If preflight checks, image build, migration, container startup, or post-deploy readiness checks fail, the script automatically restores the previous Git commit and `:rollback` images and recreates the application containers (`--no-deps`), then re-verifies health. Note that Prisma migrations are forward-only; if a failure happens after `migrate`, the Telegram alert explicitly reports `MIGRATIONS_APPLIED=true`.
+
+### Required GitHub Secrets (`Settings -> Secrets and variables -> Actions` or Environment `production`)
+
+| Secret | Required | Description |
+| --- | --- | --- |
+| `VPS_HOST` | Yes | VPS IP or hostname (e.g. `72.62.69.172`) |
+| `VPS_PORT` | No | SSH port (defaults to `22`) |
+| `VPS_USER` | Yes | SSH user on VPS with Docker access |
+| `VPS_SSH_KEY` | Yes | Dedicated Ed25519 private key for GitHub Actions (add matching `.pub` to `~/.ssh/authorized_keys` on VPS) |
+| `VPS_SSH_KNOWN_HOSTS` | No | Optional pinned output of `ssh-keyscan -p <port> -H <VPS_HOST>` |
+| `VPS_APP_DIR` | Yes | Absolute repo path on VPS (e.g. `/opt/vietsageWeb`) |
+| `TELEGRAM_BOT_TOKEN` | No | Bot token from `@BotFather` for start/success/rollback alerts |
+| `TELEGRAM_CHAT_ID` | No | Target Telegram user/group chat ID |
+| `TELEGRAM_THREAD_ID` | No | Optional topic ID when posting to a Telegram forum group |
+
+Optional safety gate: configure a **Required reviewer** on the `production` GitHub Environment if you want a manual approval click before each rollout.
