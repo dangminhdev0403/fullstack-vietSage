@@ -33,7 +33,7 @@ Do not load every markdown file by default.
 | `ARCHITECTURE.md` | Cross-system modular-monolith architecture overview. |
 | `DOMAIN_MAP.md` | Bounded context ownership map and allowed dependencies. |
 | `SERVICE_EVOLUTION.md` | Criteria and roadmap for future service extraction. |
-| `RULES.md` | Documentation governance and plan-mode rules. |
+| `RULES.md` | Documentation governance, plan-mode rules, and [type-safety review](RULES.md#type-safety-and-review). |
 | `API_SPEC.md` | API contract policy/runtime notes; generated OpenAPI remains source of truth. |
 | `SERVICE_BOUNDARY.md` | Service/module ownership and boundary notes. |
 | `EVENT_FLOW.md` | Event envelope, lifecycle flow, and outbox-readiness notes. |

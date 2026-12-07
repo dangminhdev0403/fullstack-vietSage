@@ -2,22 +2,7 @@ name: CI Gate
 
 on:
   pull_request:
-    paths:
-      - "services/auth-service/**"
-      - "frontends/front-end-vietsage/**"
-      - "frontends/booking-web/**"
-      - "shared/api-contract/**"
-      - "tools/open-mrz/**"
-      - "docker-compose*.yml"
-      - "docker-compose*.yaml"
-      - "deploy/**"
-      - "scripts/capture-qa-window.ps1"
-      - "scripts/init-secrets.sh"
-      - "scripts/build-production-images.sh"
-      - "scripts/deploy-production.sh"
-      - "scripts/verify-production-*.py"
-      - ".github/workflows/ci-gate.yml"
-      - ".github/workflows/deploy-prod.yml"
+    branches: [main, master]
   push:
     branches:
       - main
@@ -114,13 +99,13 @@ jobs:
       - name: Lint
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
-        run: npx eslint "{src,apps,libs,test}/**/*.ts"
+        run: npx eslint --concurrency 2 "{src,apps,libs,test}/**/*.ts"
 
       - name: Build
         run: npm run build
 
       - name: Test
-        run: npm test -- --runInBand
+        run: npm test -- --maxWorkers=2
 
       - name: E2E test
         run: npm run test:e2e -- --runInBand
@@ -274,9 +259,10 @@ jobs:
       - name: Validate docker-compose.prod.yml
         run: docker compose -f docker-compose.prod.yml config --quiet
 
-  notify-failure:
-    name: Notify Telegram on CI failure
+  required-ci:
+    name: CI Required
     runs-on: ubuntu-latest
+    permissions: {}
     needs:
       - auth-service
       - frontend
@@ -285,19 +271,40 @@ jobs:
       - localmate-workflows
       - api-contract
       - compose
-    if: always() && contains(needs.*.result, 'failure')
+    if: always()
     steps:
-      - name: Send Telegram alert with Fix button
+      - name: Require every CI job to succeed
+        env:
+          CI_JOB_RESULTS: ${{ toJSON(needs.*.result) }}
+        run: jq -e 'length == 7 and all(.[]; . == "success")' <<< "$CI_JOB_RESULTS"
+
+  notify-failure:
+    name: Notify Telegram on CI failure
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    needs:
+      - auth-service
+      - frontend
+      - booking-web
+      - qa-capture
+      - localmate-workflows
+      - api-contract
+      - compose
+    if: always() && github.event_name == 'push' && contains(needs.*.result, 'failure')
+    steps:
+      - name: Send Telegram CI failure alert
+        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
-          REPO_NAME: ${{ github.repository }}
-          REF_NAME: ${{ github.ref_name }}
-          SHORT_SHA: ${{ github.sha }}
-          COMMIT_MSG: ${{ github.event.head_commit.message }}
-          ACTOR: ${{ github.actor }}
-          RUN_ID: ${{ github.run_id }}
+          ACTIONS_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          COMMIT_MSG: ${{ github.event.pull_request.title || github.event.head_commit.message }}
+          ACTOR: ${{ github.triggering_actor }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           NEEDS_JSON: ${{ toJson(needs) }}
         run: |
@@ -307,32 +314,71 @@ jobs:
           fi
 
           python3 - <<'PY'
-          import html, json, os, urllib.request
+          import html, json, os, urllib.error, urllib.request
 
           token = os.environ["TELEGRAM_BOT_TOKEN"]
           chat_id = os.environ["TELEGRAM_CHAT_ID"]
           thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
           needs = json.loads(os.environ.get("NEEDS_JSON", "{}"))
-          failed_jobs = [k for k, v in needs.items() if v.get("result") == "failure"]
-          failed_str = ", ".join(failed_jobs) if failed_jobs else "unknown"
-          short_sha = os.environ.get("SHORT_SHA", "")[:7]
-          commit_subject = (os.environ.get("COMMIT_MSG", "") or "").splitlines()[0] if os.environ.get("COMMIT_MSG") else ""
-          run_id = os.environ.get("RUN_ID", "").strip()
+          failed_jobs = [job_id for job_id, job in needs.items() if job.get("result") == "failure"]
+          short_sha = os.environ["COMMIT_SHA"][:7]
+          ref = os.environ["REF_NAME"]
+          commit_subject = os.environ.get("COMMIT_MSG", "").partition("\n")[0]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
           run_url = os.environ["RUN_URL"]
+          jobs_url = (
+              f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}"
+              f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
+          )
+          jobs_request = urllib.request.Request(
+              jobs_url,
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {os.environ['ACTIONS_TOKEN']}",
+              },
+          )
+          failures = []
+          try:
+              with urllib.request.urlopen(jobs_request, timeout=10) as response:
+                  jobs = json.load(response)["jobs"]
+              for job in jobs:
+                  if job["conclusion"] != "failure":
+                      continue
+                  job_url = f"{run_url}/job/{int(job['id'])}"
+                  job_name = html.escape(job["name"][:80])
+                  failed_steps = [step for step in job["steps"] if step["conclusion"] == "failure"]
+                  if not failed_steps:
+                      failures.append(f'• <a href="{html.escape(job_url)}">{job_name}</a>')
+                      continue
+                  for step in failed_steps:
+                      step_url = f"{job_url}#step:{int(step['number'])}:1"
+                      step_name = html.escape(step["name"][:80])
+                      failures.append(f'• <a href="{html.escape(step_url)}">{job_name} / {step_name}</a>')
+          except (OSError, ValueError, KeyError, TypeError) as exc:
+              print(f"::warning::Could not load CI job details ({type(exc).__name__})")
+              failures = []
 
-          commit_line = f"<code>{html.escape(short_sha)}</code>"
+          if not failures:
+              failures = [f"• {html.escape(job_id)}" for job_id in failed_jobs]
+          if len(failures) > 8:
+              failures = failures[:8] + [f"• Còn {len(failures) - 8} mục trong GitHub Actions"]
+          failure_lines = "\n".join(failures)
+
+          if os.environ["GITHUB_EVENT_NAME"] == "push" and ref == os.environ["DEFAULT_BRANCH"]:
+              header = "❌ <b>CI thất bại · Deploy chưa chạy</b>"
+          else:
+              header = "❌ <b>CI thất bại</b>"
+
+          commit_line = f"<code>{html.escape(ref[:80])}</code> · <code>{html.escape(short_sha)}</code>"
           if commit_subject:
               commit_line += f" — {html.escape(commit_subject[:120])}"
 
           text = (
-              "❌ <b>CI GATE — LỖI BUILD / TEST</b>\n\n"
-              f"📌 <b>Commit</b>\n"
+              f"{header}\n"
               f"{commit_line}\n\n"
-              f"💥 <b>Job lỗi</b>\n"
-              f"<code>{html.escape(failed_str)}</code>\n\n"
-              f"👤 <b>Người push</b>\n"
-              f"<code>{html.escape(os.environ['ACTOR'])}</code>\n\n"
-              f"🔗 <a href=\"{html.escape(run_url)}\">Mở log trên GitHub Actions</a>"
+              f"{failure_lines}\n\n"
+              f"👤 {html.escape(os.environ['ACTOR'][:80])} · Lượt {html.escape(attempt)}"
           )
 
           payload = {
@@ -347,6 +393,12 @@ jobs:
                               "text": "🔧 Fix bằng Antigravity",
                               "callback_data": f"fix_run:{run_id}:ci",
                           },
+                          {
+                              "text": "🔧 Fix bằng Codex",
+                              "callback_data": f"fix_run:{run_id}:ci:codex",
+                          },
+                      ],
+                      [
                           {
                               "text": "📄 Xem Log",
                               "url": run_url,
@@ -366,6 +418,10 @@ jobs:
           try:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   print(f"[TELEGRAM] CI failure alert sent (HTTP {resp.status})")
-          except Exception as exc:
-              print(f"[WARN] Failed to send Telegram CI failure alert: {exc}")
+          except urllib.error.HTTPError as exc:
+              print(f"::warning::Telegram CI failure alert rejected (HTTP {exc.code})")
+              raise SystemExit(1)
+          except OSError as exc:
+              print(f"::warning::Could not send Telegram CI failure alert ({type(exc).__name__})")
+              raise SystemExit(1)
           PY

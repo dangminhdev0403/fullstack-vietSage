@@ -12,6 +12,7 @@
 
 ## Engineering Rules
 
+- Follow the shared [Type Safety and Review workflow](../../docs/RULES.md#type-safety-and-review).
 - Analyze root cause before changing code.
 - Propose and execute one optimal direction.
 - Keep controllers thin; controllers handle transport only.
