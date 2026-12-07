@@ -36,7 +36,12 @@ import {
   runCodexRepair,
   verifiedFailure,
 } from "./telegram-ci-repair.mjs";
-import { canPublishRepair, parseRepairAction, repairActions } from "./telegram-repair-actions.mjs";
+import {
+  canPublishRepair,
+  formatRepairReportHtml,
+  parseRepairAction,
+  repairActions,
+} from "./telegram-repair-actions.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -448,7 +453,7 @@ function buildAntigravityTask(repair) {
     title: `Check/Fix ${workflowLabel} Run #${runId}`,
     promptText: [
       repairPrompt(repair, GITHUB_REPO),
-      `Send the final Vietnamese status as plain text with: node "${SCRIPT_PATH}" --repair-report ${repair.id} ${repair.version} "<status>". This is the only authorized external report for this task.`,
+      `CRITICAL: Do NOT call --notify, --chat-reply, or --fix-done. Never write report temp files inside the worktree. Write your plain-text Vietnamese report (using the sections above) to a temp file in the OS temp folder (or pipe via stdin \`-\`) and send it ONLY via: node "${SCRIPT_PATH}" --repair-report ${repair.id} ${repair.version} --file "<temp_report_path>". That command renders the Telegram mobile card and attaches the state-based action buttons automatically.`,
     ].join("\n"),
   };
 }
@@ -1012,10 +1017,33 @@ async function finishRepair(id, version, message) {
   const session = loadRepair(id);
   if (!session || session.status !== "running" || session.version !== version) return false;
   const state = await repairGitState(session).catch(() => null);
-  const next = changeRepair(session, "unverified", {
-    dirty: state ? !state.clean : false, verifiedSha: null, lastReport: message.slice(0, 3000),
+  let status = "unverified";
+  let dirty = state ? !state.clean : false;
+  let ahead = state ? state.ahead : false;
+  let bannerHtml = "🔎 <b>Chưa xác nhận CI local cho commit sẽ push.</b>";
+
+  if (state && state.clean && !state.ahead) {
+    status = "resolved";
+    dirty = false;
+    ahead = false;
+    bannerHtml = "✅ <b>Không phát sinh thay đổi cục bộ cần push</b> (nhánh đích có thể đã có bản sửa hoặc đang chờ bước ngoài).";
+  } else if (state && !state.clean) {
+    bannerHtml = "🛠 <b>Đã sửa cục bộ (chưa commit)</b> — bấm <i>Commit cục bộ &amp; kiểm tra</i> để chạy Local CI.";
+  } else if (state && state.clean && state.ahead) {
+    bannerHtml = `🔎 <b>Đã có commit cục bộ (<code>${escapeHtml(state.sha.slice(0, 7))}</code>)</b> — cần chạy Local CI trước khi push.`;
+  }
+
+  const next = changeRepair(session, status, {
+    dirty,
+    ahead,
+    verifiedSha: null,
+    lastReport: message.slice(0, 3200),
   });
-  await sendRepairCard(next, `🔎 Chưa xác nhận CI local cho commit sẽ push.\n\n${next.lastReport}`);
+  const html = formatRepairReportHtml(next, bannerHtml, next.lastReport);
+  await sendTelegramHtml(html, {
+    ...(next.threadId ? { message_thread_id: Number(next.threadId) } : {}),
+    reply_markup: repairActions(next, GITHUB_REPO),
+  });
   return true;
 }
 
@@ -1065,8 +1093,12 @@ async function processRepairAction(session, action, userId) {
     await sendRepairCard(session, [`Worktree: ${session.workspace}`, stats, state.changes].filter(Boolean).join("\n\n"));
     return;
   }
-  if (["running", "published"].includes(session.status) || (session.status === "paused" && action !== "continue")) {
-    throw new Error("Thao tác này không phù hợp với trạng thái hiện tại.");
+  if (["running", "published"].includes(session.status) ||
+      (session.status === "paused" && action !== "continue") ||
+      (session.status === "resolved" && !["continue", "diff"].includes(action))) {
+    throw new Error(session.status === "resolved"
+      ? "Phiên này chưa có thay đổi cục bộ cần kiểm tra hoặc push."
+      : "Thao tác này không phù hợp với trạng thái hiện tại.");
   }
   if (action === "pause") {
     await sendRepairCard(changeRepair(session, "paused", { verifiedSha: null }), "⏸ Đã tạm dừng. Bản sửa được giữ trong worktree.");
@@ -1107,12 +1139,16 @@ async function processRepairAction(session, action, userId) {
     await runGit(["push", "origin", `${state.sha}:refs/heads/${state.branch}`], 30 * 60_000);
     const published = changeRepair(session, "published");
     let result;
+    let prUrl = null;
     try {
-      result = await queueProtectedMerge(published, state.sha);
+      const queued = await queueProtectedMerge(published, state.sha);
+      result = queued.message;
+      prUrl = queued.prUrl || null;
     } catch {
       result = "Chưa đăng ký được auto-merge. Bạn có thể kiểm tra PR bằng nút bên dưới.";
     }
-    await sendRepairCard(published, `✅ Đã push ${state.branch}.\n${result}`);
+    const finalPublished = prUrl ? (saveRepair({ ...published, prUrl }), { ...published, prUrl }) : published;
+    await sendRepairCard(finalPublished, `✅ Đã push ${state.branch}.\n${result}`);
     return;
   }
 
@@ -1150,7 +1186,7 @@ async function processRepairAction(session, action, userId) {
 
 async function queueProtectedMerge(session, sha) {
   if (session.branch !== "master" || !/^fix\/telegram-run-/.test(session.fixBranch)) {
-    return "Bạn có thể mở PR từ nút bên dưới.";
+    return { message: "Bạn có thể mở PR từ nút bên dưới.", prUrl: null };
   }
   const gh = (args) => repairCommand(session, "gh", args, 30000);
   const api = (resource) => gh(["api", `repos/${GITHUB_REPO}${resource}`]).then(JSON.parse);
@@ -1160,7 +1196,7 @@ async function queueProtectedMerge(session, sha) {
         rule.parameters?.strict_required_status_checks_policy &&
         rule.parameters.required_status_checks?.some((check) =>
           check.context === "CI Required" && check.integration_id === 15368))) {
-    return "GitHub chưa bắt buộc CI Required cho master. Bạn có thể mở PR từ nút bên dưới.";
+    return { message: "GitHub chưa bắt buộc CI Required cho master. Bạn có thể mở PR từ nút bên dưới.", prUrl: null };
   }
   const pr = await gh(["pr", "list", "-R", GITHUB_REPO, "--state", "open", "--head", session.fixBranch,
     "--base", "master", "--json", "url,headRefOid,isCrossRepository,autoMergeRequest"]).then(JSON.parse);
@@ -1177,7 +1213,7 @@ async function queueProtectedMerge(session, sha) {
   if (!existing?.autoMergeRequest) {
     await gh(["pr", "merge", url, "-R", GITHUB_REPO, "--auto", "--squash", "--match-head-commit", sha]);
   }
-  return `GitHub đã nhận yêu cầu auto-merge theo CI Required. PR: ${url}`;
+  return { message: `GitHub đã nhận yêu cầu auto-merge theo CI Required. PR: ${url}`, prUrl: url };
 }
 
 async function dispatchRepair({ runId, kind, runner, requestedBy, threadId }) {
@@ -1317,7 +1353,16 @@ if (args[0] === "--repair-report") {
   if (!BOT_TOKEN || !ALLOWED_CHAT_ID || !/^[1-9]\d{0,8}$/.test(version || "") || report.length === 0) {
     process.exit(2);
   }
-  process.exit(await finishRepair(id, Number(version), report.join(" ")) ? 0 : 1);
+  let reportText = "";
+  if (report[0] === "--file" && report[1]) {
+    reportText = fs.readFileSync(report[1], "utf8").trim();
+  } else if (report.length === 1 && report[0] === "-") {
+    reportText = fs.readFileSync(0, "utf8").trim();
+  } else {
+    reportText = report.join(" ").replace(/\\n/g, "\n").trim();
+  }
+  if (!reportText) process.exit(2);
+  process.exit(await finishRepair(id, Number(version), reportText) ? 0 : 1);
 }
 
 if (

@@ -67,6 +67,8 @@ test("a verified failure is bound to the repo, workflow, ref, SHA and current at
   assert.match(prompt, /already authorizes local edits and tests/);
   assert.match(prompt, /Do not commit, push, open a PR, deploy/);
   assert.match(prompt, /path to a separate worktree/);
+  assert.match(prompt, /Kết luận:/);
+  assert.match(prompt, /contextual action buttons/);
 });
 
 test("isolated repair uses the current upstream base and leaves the dirty checkout intact", async () => {
