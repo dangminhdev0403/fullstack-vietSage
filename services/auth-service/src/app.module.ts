@@ -26,6 +26,7 @@ import { MarketplaceModule } from "./modules/marketplace/marketplace.module";
 import { KbttModule } from "./modules/kbtt/kbtt.module";
 import { LocalMateModule } from "./modules/localmate/localmate.module";
 import { ChannelManagerModule } from "./modules/channel-manager/channel-manager.module";
+import { DirectBookingModule } from "./modules/direct-booking/direct-booking.module";
 import { HousekeepingModule } from "./modules/housekeeping/housekeeping.module";
 import { StayCheckInEventsModule } from "./shared/events";
 import {
@@ -61,6 +62,7 @@ import { TelegramMarketplaceBridgeService } from "./modules/marketplace/marketpl
     KbttModule,
     LocalMateModule,
     ChannelManagerModule,
+    DirectBookingModule,
     HousekeepingModule,
   ],
   controllers: [TelegramWebhookController],

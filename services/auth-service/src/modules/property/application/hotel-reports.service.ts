@@ -518,7 +518,7 @@ const groupAttribution = {
 } as const;
 const marketReservationSelect = {
   group: groupAttribution,
-  reservationCode: true, groupCode: true, sourceCategory: true, bookingOwnerUserId: true,
+  reservationCode: true, groupCode: true, bookingChannel: true, sourceCategory: true, bookingOwnerUserId: true,
   sourcePartner: { select: { id: true, name: true } },
 } as const;
 
@@ -711,6 +711,7 @@ export class HotelReportsService {
               id: true,
               reservationCode: true,
               groupCode: true,
+              bookingChannel: true,
               status: true,
               guestCount: true,
               createdByUserId: true,
@@ -939,6 +940,7 @@ export class HotelReportsService {
                   id: true,
                   reservationCode: true,
                   groupCode: true,
+                  bookingChannel: true,
                   guestDisplayName: true,
                   status: true,
                   plannedCheckInAt: true,

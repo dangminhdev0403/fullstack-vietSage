@@ -7,7 +7,12 @@ import { ChannexHubTab } from "@/features/channel-manager/components/channex-hub
 import { ChannexPropertyConfigCard } from "@/features/channel-manager/components/channex-property-config-card";
 import { OtaBookingsTab } from "@/features/channel-manager/components/ota-bookings-tab";
 import { VietSageBookingTab } from "@/features/channel-manager/components/vietsage-booking-tab";
-import { useAdminChannelManagerOverview } from "@/features/channel-manager/admin/hooks/use-admin-channel-manager-overview";
+import {
+  useAdminChannelManagerOverview,
+  useAdminDirectBookingOverview,
+  useToggleAdminDirectBookingPublish,
+} from "@/features/channel-manager/admin/hooks/use-admin-channel-manager-overview";
+import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import {
   FRIENDLY_STATE_LABELS,
   PRIMARY_ISSUE_LABELS,
@@ -20,6 +25,7 @@ import {
 import type {
   AdminChannelOverviewItem,
   AdminChannelOverviewState,
+  AdminDirectBookingPublishFilter,
 } from "@/features/channel-manager/admin/types/admin-channel-manager.types";
 
 interface AdminChannelManagerClientProps {
@@ -71,9 +77,56 @@ export function AdminChannelManagerClient({
   const [page, setPage] = useState(1);
   const limit = 25;
 
+  const [dbPublishFilter, setDbPublishFilter] =
+    useState<AdminDirectBookingPublishFilter>("ALL");
+
   // Selected hotel for drill-down view
   const [selectedHotel, setSelectedHotel] = useState<AdminChannelOverviewItem | null>(null);
   const [drillDownTab, setDrillDownTab] = useState<DrillDownTab>("OVERVIEW");
+
+  const directBookingQuery = useMemo(
+    () => ({
+      q: searchTerm.trim() ? searchTerm.trim() : undefined,
+      published: dbPublishFilter,
+      page: 1,
+      limit: 25,
+    }),
+    [searchTerm, dbPublishFilter],
+  );
+
+  const {
+    summary: dbSummary,
+    items: dbItems,
+    isLoading: isDbLoading,
+  } = useAdminDirectBookingOverview({
+    query: directBookingQuery,
+    enabled: !selectedHotel,
+  });
+
+  const { togglePublish, isToggling: isTogglingPublish } =
+    useToggleAdminDirectBookingPublish();
+
+  const handleToggleHotelPublish = async (
+    hotelId: string,
+    hotelName: string,
+    currentPublished: boolean,
+  ) => {
+    try {
+      await togglePublish(hotelId, !currentPublished);
+      await showSuccessAlert(
+        "Cập nhật thành công",
+        !currentPublished
+          ? `Đã mở bán Web Đặt Phòng cho ${hotelName}.`
+          : `Đã tạm ngưng Web Đặt Phòng cho ${hotelName}.`,
+      );
+    } catch (err) {
+      await showErrorAlert(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật trạng thái Web Đặt Phòng.",
+      );
+    }
+  };
 
   // Query overview data via query-resource
   const queryPayload = useMemo(() => {
@@ -468,6 +521,9 @@ export function AdminChannelManagerClient({
                 hotelName={selectedHotel.hotelName}
                 hotelCode={selectedHotel.hotelCode}
                 tenantName={formatTenantName(selectedHotel.tenantName)}
+                roleScope="admin"
+                canManage={canManage}
+                baseRoutePrefix="/admin/hotels"
               />
             </section>
           )}
@@ -972,6 +1028,188 @@ export function AdminChannelManagerClient({
                 </button>
               </div>
             )}
+          </div>
+        )}
+      </section>
+
+      {/* DIRECT BOOKING FLEET OVERVIEW */}
+      <section
+        aria-label="Tổng quan Web Đặt Phòng trực tiếp"
+        className="rounded-2xl border border-[#e8dfd1] bg-white p-6 shadow-xs space-y-5"
+      >
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-[#17201b] text-balance">
+              Quản lý Web Đặt Phòng (VietSage Booking)
+            </h2>
+            <p className="mt-1 text-xs text-[#69726b] text-pretty">
+              Theo dõi trạng thái mở bán trực tuyến, số hạng phòng niêm yết và doanh thu đặt phòng trực tiếp trong 30 ngày.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "ALL", label: "Tất cả" },
+                { id: "PUBLISHED", label: "Đang mở bán" },
+                { id: "UNPUBLISHED", label: "Chưa mở bán" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setDbPublishFilter(f.id)}
+                className={`min-h-9 rounded-xl border px-3.5 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                  dbPublishFilter === f.id
+                    ? "border-[#24473d] bg-[#24473d] text-white"
+                    : "border-[#e8dfd1] bg-[#fbf8f2] text-[#4a554e] hover:bg-[#f2ebe0]"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] p-3.5">
+            <span className="block text-xs font-semibold text-[#69726b]">
+              Đang mở bán
+            </span>
+            <span className="mt-1 block text-xl font-bold text-emerald-800 tabular-nums">
+              {dbSummary?.publishedHotels ?? 0} / {dbSummary?.totalHotels ?? 0}
+            </span>
+          </div>
+          <div className="rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] p-3.5">
+            <span className="block text-xs font-semibold text-[#69726b]">
+              Tự động gán phòng
+            </span>
+            <span className="mt-1 block text-xl font-bold text-[#24473d] tabular-nums">
+              {dbSummary?.autoAssignHotels ?? 0} khách sạn
+            </span>
+          </div>
+          <div className="rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] p-3.5">
+            <span className="block text-xs font-semibold text-[#69726b]">
+              Đơn trực tiếp (30 ngày)
+            </span>
+            <span className="mt-1 block text-xl font-bold text-[#17201b] tabular-nums">
+              {dbSummary?.totalDirectBookings30d ?? 0} đơn
+            </span>
+          </div>
+          <div className="rounded-xl border border-[#e8dfd1] bg-[#fbf8f2] p-3.5">
+            <span className="block text-xs font-semibold text-[#69726b]">
+              Doanh thu 30 ngày
+            </span>
+            <span className="mt-1 block text-xl font-bold text-[#7d603a] tabular-nums">
+              {Math.round(dbSummary?.directRevenue30d ?? 0).toLocaleString("vi-VN")} ₫
+            </span>
+          </div>
+        </div>
+
+        {isDbLoading ? (
+          <div className="py-8 text-center text-sm text-[#69726b]">
+            Đang tải danh sách Web Đặt Phòng...
+          </div>
+        ) : dbItems.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#d8cbb6] bg-[#fbf8f2] p-6 text-center text-sm text-[#69726b]">
+            Không có khách sạn nào phù hợp bộ lọc Web Đặt Phòng.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-[#e8dfd1]">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="bg-[#fbf8f2] text-xs font-bold uppercase tracking-wider text-[#4a554e]">
+                <tr className="border-b border-[#e8dfd1]">
+                  <th className="px-4 py-3 whitespace-nowrap">Khách sạn</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Hạng phòng mở bán</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Đơn 30 ngày</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Trạng thái mở bán</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#efe8dc]">
+                {dbItems.map((row) => (
+                  <tr key={row.hotelId} className="hover:bg-[#fcfaf7] transition-colors">
+                    <td className="px-4 py-3 font-semibold text-[#17201b]">
+                      {row.hotelName}
+                    </td>
+                    <td className="px-4 py-3 text-[#4a554e] whitespace-nowrap">
+                      {row.listedRoomTypesCount} / {row.totalRoomTypesCount} hạng
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-[#17201b] whitespace-nowrap">
+                      {row.directBookingsCount30d} đơn
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {canManage ? (
+                        <button
+                          type="button"
+                          disabled={isTogglingPublish}
+                          onClick={() =>
+                            void handleToggleHotelPublish(
+                              row.hotelId,
+                              row.hotelName,
+                              row.isPublished,
+                            )
+                          }
+                          className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                            row.isPublished
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                              : "border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              row.isPublished ? "bg-emerald-600" : "bg-slate-400"
+                            }`}
+                          />
+                          {row.isPublished ? "Đang mở bán" : "Chưa mở bán"}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                            row.isPublished
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              : "border-slate-200 bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {row.isPublished ? "Đang mở bán" : "Chưa mở bán"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const overviewMatch = items.find(
+                            (it) => it.hotelId === row.hotelId,
+                          );
+                          handleOpenHotel(
+                            overviewMatch ?? {
+                              hotelId: row.hotelId,
+                              hotelCode: row.hotelCode,
+                              hotelName: row.hotelName,
+                              tenantId: row.tenantId,
+                              tenantName: row.tenantName,
+                              state: "ACTIVE",
+                              propertyConfigured: false,
+                              mappedRoomTypes: 0,
+                              mappedRatePlans: 0,
+                              pendingReconciliations: 0,
+                              lastSyncAt: null,
+                              lastSyncStatus: null,
+                              primaryIssueCode: null,
+                            },
+                            "VIETSAGE_BOOKING",
+                          );
+                        }}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#d8cbb6] bg-white px-3 py-1.5 text-xs font-bold text-[#24473d] hover:bg-[#fbf8f2] transition whitespace-nowrap cursor-pointer"
+                      >
+                        <VsIcon name="storefront" className="text-sm" />
+                        <span>Cấu hình</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>

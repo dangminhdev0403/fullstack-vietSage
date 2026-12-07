@@ -15,6 +15,7 @@ import {
 } from "@/libs/swal";
 
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import type {
   BillingPage,
   FolioItem,
@@ -1608,9 +1609,18 @@ export function StaffBillingWorkspaceClient({
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <p className="font-extrabold text-sm text-[var(--primary)] truncate">
-                          {displayGuest(folio)}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-extrabold text-sm text-[var(--primary)] truncate">
+                            {displayGuest(folio)}
+                          </p>
+                          <BookingSourceBadge
+                            bookingChannel={
+                              folio.bookingChannel ??
+                              folio.stay?.bookingChannel ??
+                              folio.stay?.reservation?.bookingChannel
+                            }
+                          />
+                        </div>
                         <p className="text-xs text-[var(--on-surface-variant)] truncate font-mono font-bold">
                           {folio.folioNumber ?? folio.id}
                         </p>

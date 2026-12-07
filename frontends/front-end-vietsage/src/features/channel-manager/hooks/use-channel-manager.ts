@@ -8,7 +8,10 @@ import type {
   AvailabilityUpdateItem,
   BulkUpdatePayload,
   ChannexChannelUpdateInput,
+  DirectBookingOrdersQuery,
   RestrictionUpdateItem,
+  UpdateDirectBookingConfigInput,
+  UpdateDirectBookingRoomTypeInput,
 } from "../types/channel-manager.types";
 
 export interface UseInventoryGridOptions {
@@ -334,5 +337,161 @@ export function useChannexChannelDetail(
     isSyncing: sync.isPending,
     deleteChannel: () => remove.mutateAsync({ channelId: channelId! }),
     isDeleting: remove.isPending,
+  };
+}
+
+export function useDirectBookingConfig(options: {
+  hotelId: string | null | undefined;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.directBookingConfig.options(),
+    [boundResource],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  return {
+    data: query.data ?? null,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+export function useUpdateDirectBookingConfig(options: {
+  hotelId: string;
+  roleScope?: "owner" | "admin";
+}) {
+  const { hotelId, roleScope = "owner" } = options;
+  const queryClient = useQueryClient();
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId, roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const mutation = useMutation({
+    ...boundResource.mutations.updateDirectBookingConfig.options(),
+    onSuccess: async () => {
+      await boundResource.invalidate(queryClient);
+    },
+  });
+
+  return {
+    updateConfig: (payload: UpdateDirectBookingConfigInput) =>
+      mutation.mutateAsync(payload),
+    isUpdating: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useDirectBookingRoomTypes(options: {
+  hotelId: string | null | undefined;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.directBookingRoomTypes.options(),
+    [boundResource],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  return {
+    roomTypes: query.data ?? [],
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+export function useUpdateDirectBookingRoomType(options: {
+  hotelId: string;
+  roleScope?: "owner" | "admin";
+}) {
+  const { hotelId, roleScope = "owner" } = options;
+  const queryClient = useQueryClient();
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId, roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const mutation = useMutation({
+    ...boundResource.mutations.updateDirectBookingRoomType.options(),
+    onSuccess: async () => {
+      await boundResource.invalidate(queryClient);
+    },
+  });
+
+  return {
+    updateRoomType: (
+      roomTypeId: string,
+      payload: UpdateDirectBookingRoomTypeInput,
+    ) => mutation.mutateAsync({ roomTypeId, payload }),
+    isUpdating: mutation.isPending,
+    error: mutation.error,
+  };
+}
+
+export function useDirectBookingOrders(options: {
+  hotelId: string | null | undefined;
+  query?: DirectBookingOrdersQuery;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, query: filter = {}, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.directBookingBookings.options(filter),
+    [boundResource, filter],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  return {
+    ordersPage: query.data ?? null,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
   };
 }

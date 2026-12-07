@@ -8,6 +8,7 @@ import { assertCanAccessHotelOps, canUseHotelId, requireHotelOpsServerTokens } f
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 import { loadServerWorkspaceContext } from "@/libs/server-workspace-context";
 import { InvoiceActions } from "./invoice-actions";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 
 type PageProps = { params: Promise<{ hotelId: string; invoiceId: string }> };
 export const dynamic = "force-dynamic";
@@ -58,9 +59,16 @@ export default async function StaffInvoicePage({ params }: PageProps) {
           <div>
             <p className="text-xs font-black uppercase tracking-[0.14em] text-emerald-700">HÓA ĐƠN KHÁCH SẠN VIETSAGE</p>
             <h2 className="mt-2 text-3xl font-black">{invoice.invoiceNumber}</h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Phòng {stay.roomNumber ?? "-"} · {stay.guestName ?? "Khách lưu trú"}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="text-sm text-slate-600">
+                Phòng {stay.roomNumber ?? "-"} · {stay.guestName ?? "Khách lưu trú"}
+              </p>
+              <BookingSourceBadge
+                bookingChannel={
+                  stay.bookingChannel ?? stay.reservation?.bookingChannel
+                }
+              />
+            </div>
           </div>
           <div className="rounded-lg bg-slate-100 px-4 py-3">
             <p className="text-xs font-bold text-slate-500">Trạng thái</p>

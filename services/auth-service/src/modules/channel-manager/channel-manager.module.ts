@@ -1,4 +1,5 @@
-import { Module } from "@nestjs/common";
+import { Module, OnModuleInit, Optional } from "@nestjs/common";
+import { ChannexAriSyncTrigger } from "../../shared/events";
 import { PrismaModule } from "../../prisma/prisma.module";
 import { PropertyModule } from "../property/property.module";
 import { ChannelManagerController } from "./controllers/channel-manager.controller";
@@ -54,4 +55,19 @@ import { IcalService } from "./services/ical.service";
     ChannexMappingReadinessService,
   ],
 })
-export class ChannelManagerModule {}
+export class ChannelManagerModule implements OnModuleInit {
+  constructor(
+    private readonly channexAriSyncService: ChannexAriSyncService,
+    @Optional() private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
+  ) {}
+
+  onModuleInit(): void {
+    this.channexAriSyncTrigger?.registerHandler((hotelId, startDate, endDate) =>
+      this.channexAriSyncService.pushAri(hotelId, {
+        availabilityOnly: true,
+        startDate,
+        endDate,
+      }),
+    );
+  }
+}

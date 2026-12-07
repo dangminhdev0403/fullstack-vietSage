@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-table";
 import { HttpError } from "@/core/http/http-error";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { useUpsertRevenueTarget } from "@/features/hotel-reports/hooks/use-revenue-book";
 import {
@@ -2983,9 +2984,12 @@ function SourceRevenuePanel({ reports }: { reports: HotelReportsData }) {
           />
         ),
         cell: ({ row }) => (
-          <span className="font-bold text-slate-900 whitespace-nowrap dark:text-white">
-            {row.original.sourceName}
-          </span>
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            <span className="font-bold text-slate-900 dark:text-white">
+              {row.original.sourceName}
+            </span>
+            <BookingSourceBadge bookingChannel={row.original.sourceKey} />
+          </div>
         ),
       },
       {

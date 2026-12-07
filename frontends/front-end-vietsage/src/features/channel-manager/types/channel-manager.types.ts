@@ -420,3 +420,132 @@ export interface ChannexChannelUpdateInput {
     settings: Record<string, ChannexSettingValue>;
   }>;
 }
+
+export type DirectBookingPaymentMode = "PAY_AT_HOTEL" | "ONLINE_FULL";
+
+export interface HotelConfirmationTemplate {
+  id?: string;
+  hotelId?: string;
+  title: string;
+  subtitle: string | null;
+  contactInfo: string | null;
+  checkInPolicy: string | null;
+  checkOutPolicy: string | null;
+  paymentTerms: string | null;
+  footerNotes: string | null;
+  showLogo: boolean;
+  showPriceBreakdown: boolean;
+}
+
+export interface DirectBookingConfig {
+  id?: string;
+  hotelId: string;
+  isPublished: boolean;
+  slug: string;
+  displayName: string;
+  city: string;
+  address: string;
+  description: string | null;
+  starRating: number;
+  thumbnailUrl: string | null;
+  galleryImages: string[];
+  hotlinePhone: string | null;
+  cancellationPolicy: string | null;
+  autoAssignRoom: boolean;
+  paymentMode: DirectBookingPaymentMode;
+  maxRoomsPerBooking: number;
+}
+
+export interface DirectBookingConfigResponse {
+  config: DirectBookingConfig;
+  confirmationTemplate: HotelConfirmationTemplate;
+  publicBookingUrl: string;
+  stripeEnabled: boolean;
+}
+
+export interface UpdateDirectBookingConfigInput {
+  isPublished?: boolean;
+  slug?: string;
+  displayName?: string;
+  city?: string;
+  address?: string;
+  description?: string | null;
+  starRating?: number;
+  thumbnailUrl?: string | null;
+  galleryImages?: string[];
+  hotlinePhone?: string | null;
+  cancellationPolicy?: string | null;
+  autoAssignRoom?: boolean;
+  paymentMode?: DirectBookingPaymentMode;
+  maxRoomsPerBooking?: number;
+  confirmationTemplate?: Partial<HotelConfirmationTemplate>;
+}
+
+export interface DirectBookingRoomTypeItem {
+  id: string;
+  hotelId?: string;
+  name: string;
+  code?: string | null;
+  normalizedKey?: string;
+  basePrice: number | null;
+  maxOccupancy: number;
+  physicalRoomsCount: number;
+  isListedOnline: boolean;
+  description: string | null;
+  areaSqm: number | null;
+  bedType: string | null;
+  bedCount: number | null;
+  hasSeaView: boolean;
+  amenities: string[];
+  images: string[];
+}
+
+export interface UpdateDirectBookingRoomTypeInput {
+  isListedOnline?: boolean;
+  description?: string | null;
+  areaSqm?: number | null;
+  bedType?: string | null;
+  bedCount?: number | null;
+  hasSeaView?: boolean;
+  amenities?: string[];
+  images?: string[];
+}
+
+export interface DirectBookingOrderItem {
+  id: string;
+  bookingCode: string;
+  groupCode: string | null;
+  status: string;
+  guestName: string;
+  guestPhone: string | null;
+  guestEmail: string | null;
+  roomType: string | null;
+  roomNumber: string | null;
+  checkInDate: string;
+  checkOutDate: string;
+  nights?: number;
+  totalAmount: number;
+  currency?: string;
+  createdAt: string;
+}
+
+export interface DirectBookingOrdersQuery {
+  status?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface DirectBookingOrdersPage {
+  items: DirectBookingOrderItem[];
+  total: number;
+  page: number;
+  limit: number;
+  summary?: {
+    totalBookings?: number;
+    confirmedCount?: number;
+    checkedInCount?: number;
+    cancelledCount?: number;
+    totalRevenue?: number;
+  };
+}

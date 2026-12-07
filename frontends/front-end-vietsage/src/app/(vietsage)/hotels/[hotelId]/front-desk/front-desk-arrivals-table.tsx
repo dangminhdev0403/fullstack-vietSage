@@ -10,6 +10,7 @@ import {
 
 import { FrontDeskArrivalDetailPanel } from "@/features/hotel-ops/components/front-desk-arrival-detail-panel";
 import type { HotelArrival } from "@/features/hotel-ops/types/hotel-ops-contract";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { getArrivalStatusDisplay } from "@/features/hotel-ops/utils/hotel-ops-display";
 
 export type FrontDeskArrivalsTableProps = {
@@ -68,13 +69,16 @@ export function FrontDeskArrivalsTable({
           const arrival = row.original;
           return (
             <div>
-              <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
-                onClick={(event) => {
-                  lastFocusedTriggerRef.current = event.currentTarget;
-                  setSelectedArrival(arrival);
-                }}>
-                {arrival.guestDisplayName}
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+                  onClick={(event) => {
+                    lastFocusedTriggerRef.current = event.currentTarget;
+                    setSelectedArrival(arrival);
+                  }}>
+                  {arrival.guestDisplayName}
+                </button>
+                <BookingSourceBadge bookingChannel={arrival.bookingChannel} />
+              </div>
               <span className="block text-sm text-slate-600 sm:hidden">{formatDateTime(arrival.plannedCheckInAt)}</span>
             </div>
           );

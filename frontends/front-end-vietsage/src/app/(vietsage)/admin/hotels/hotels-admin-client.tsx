@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AdminDirectoryPager } from "../_components/admin-directory-pager";
 import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import {
@@ -18,6 +19,10 @@ import { HotelFeaturesSection } from "@/features/admin/components/hotel-features
 import type { Hotel, TenantOwner, TenantSummary } from "@/features/admin/types/admin-contract";
 import { useAdminGoogleSheetConfig } from "@/features/hotel-ops/queries/use-google-sheet-config";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
+import {
+  useAdminDirectBookingOverview,
+  useToggleAdminDirectBookingPublish,
+} from "@/features/channel-manager/admin/hooks/use-admin-channel-manager-overview";
 
 import { VsIcon } from "../../_components/vs-icon";
 
@@ -385,6 +390,45 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
     }
   }
 
+  const { items: directBookingItems } = useAdminDirectBookingOverview({
+    query: { limit: 100 },
+  });
+  const { togglePublish, isToggling: isTogglingDirectBooking } =
+    useToggleAdminDirectBookingPublish();
+
+  const directBookingByHotelId = useMemo(() => {
+    const map = new Map<string, { isPublished: boolean; slug: string | null }>();
+    for (const item of directBookingItems) {
+      map.set(item.hotelId, {
+        isPublished: item.isPublished,
+        slug: item.slug,
+      });
+    }
+    return map;
+  }, [directBookingItems]);
+
+  const handleToggleDirectBooking = async (
+    hotelId: string,
+    hotelName: string,
+    currentPublished: boolean,
+  ) => {
+    try {
+      await togglePublish(hotelId, !currentPublished);
+      await showSuccessAlert(
+        "Cập nhật thành công",
+        !currentPublished
+          ? `Đã mở bán Web Đặt Phòng cho ${hotelName}.`
+          : `Đã tạm ngưng Web Đặt Phòng cho ${hotelName}.`,
+      );
+    } catch (err) {
+      await showErrorAlert(
+        err instanceof Error
+          ? err.message
+          : "Không thể cập nhật trạng thái Web Đặt Phòng.",
+      );
+    }
+  };
+
   return (
     <div className="space-y-6">
       {!hasTenantOptions ? (
@@ -422,8 +466,9 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
         <table className="w-full table-fixed text-left text-sm">
           <thead className="border-b bg-[var(--surface-container-low)]">
             <tr>
-              <th scope="col" className="w-[70%] px-3 py-3 sm:w-auto">Khách sạn</th>
+              <th scope="col" className="w-[50%] px-3 py-3 sm:w-auto">Khách sạn</th>
               <th scope="col" className="hidden px-3 py-3 sm:table-cell">Tổ chức</th>
+              <th scope="col" className="px-3 py-3">Web Đặt Phòng</th>
               <th scope="col" className="px-3 py-3">Trạng thái</th>
             </tr>
           </thead>
@@ -432,6 +477,8 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
               const organization = hotel.tenant
                 ? formatTenantDisplayName(hotel.tenant.name, hotel.tenant.code)
                 : tenantLabel(hotel.tenantId, tenantOptions);
+              const dbStatus = directBookingByHotelId.get(hotel.id);
+              const isPublished = Boolean(dbStatus?.isPublished);
               return (
                 <tr key={hotel.id}>
                   <td className="px-3 py-2">
@@ -441,11 +488,56 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                     <p className="break-words text-sm text-[var(--on-surface-variant)]">{hotel.code}{hotel.code ? <span className="sm:hidden"> · </span> : null}<span className="sm:hidden">{organization}</span></p>
                   </td>
                   <td className="hidden break-words px-3 py-2 sm:table-cell">{organization}</td>
-                  <td className="px-3 py-2 font-semibold">{(hotel.status ?? "ACTIVE") === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canManageFeatures ? (
+                        <button
+                          type="button"
+                          disabled={isTogglingDirectBooking}
+                          onClick={() =>
+                            void handleToggleDirectBooking(
+                              hotel.id,
+                              hotel.name,
+                              isPublished,
+                            )
+                          }
+                          className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold transition whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                            isPublished
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                              : "border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isPublished ? "bg-emerald-600" : "bg-slate-400"
+                            }`}
+                          />
+                          {isPublished ? "Đang mở bán" : "Chưa mở bán"}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                            isPublished
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                              : "border-slate-200 bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {isPublished ? "Đang mở bán" : "Chưa mở bán"}
+                        </span>
+                      )}
+                      <Link
+                        href="/admin/channel-manager"
+                        className="text-xs font-semibold text-[#24473d] hover:underline whitespace-nowrap"
+                      >
+                        Quản lý
+                      </Link>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 font-semibold whitespace-nowrap">{(hotel.status ?? "ACTIVE") === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"}</td>
                 </tr>
               );
             })}
-            {initialHotels.length === 0 && <tr><td colSpan={3} className="p-8 text-center">Chưa có khách sạn phù hợp.</td></tr>}
+            {initialHotels.length === 0 && <tr><td colSpan={4} className="p-8 text-center">Chưa có khách sạn phù hợp.</td></tr>}
           </tbody>
         </table>
         <AdminDirectoryPager path="/admin/hotels" page={page} limit={limit} total={total} search={search} />

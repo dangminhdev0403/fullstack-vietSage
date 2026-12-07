@@ -95,6 +95,7 @@ export type FolioListItem = FolioSummary & {
     reservation?: {
       nightlyRateSnapshot?: MoneyValue | null;
       baseNightlyRateSnapshot?: MoneyValue | null;
+      bookingChannel?: string | null;
       groupId?: string | null;
       groupCode?: string | null;
       group?: { groupCode: string; leadGuestName?: string | null } | null;
@@ -103,6 +104,7 @@ export type FolioListItem = FolioSummary & {
     guestNameSnapshot?: string | null;
     status?: string | null;
     reservationCode?: string | null;
+    bookingChannel?: string | null;
     guestDisplayName?: string | null;
     checkedInAt?: string | null;
     checkedOutAt?: string | null;
@@ -118,6 +120,7 @@ export type FolioListItem = FolioSummary & {
     roomNumber?: string | null;
   } | null;
   bookingCode?: string | null;
+  bookingChannel?: string | null;
   stayDates?: { checkIn: string | null; checkOut: string | null } | null;
   debtor?: {
     debtorName: string;
@@ -189,6 +192,8 @@ export type InvoiceDetail = {
     roomNumber: string | null;
     checkInAt: string | null;
     checkOutAt: string | null;
+    bookingChannel?: string | null;
+    reservation?: { bookingChannel?: string | null } | null;
   };
   items: Array<{
     id: string;

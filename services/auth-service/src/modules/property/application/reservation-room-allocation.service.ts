@@ -460,6 +460,53 @@ export class ReservationRoomAllocationService {
       throw new ConflictException("NO_AVAILABLE_ROOM");
     }
 
+    if (canBatchPrefetch && blockedRoomIds !== null) {
+      const freePhysicalRooms = matchingRooms.length - blockedRoomIds.size;
+      const unassignedRows = await tx.reservation.findMany({
+        where: {
+          hotelId,
+          roomId: null,
+          status: { in: ["CONFIRMED", "ARRIVAL_READY"] },
+          ...(input.excludedReservationId ? { id: { not: input.excludedReservationId } } : {}),
+          plannedCheckInAt: { lt: checkOutAt },
+          plannedCheckOutAt: { gt: checkInAt },
+        },
+        select: {
+          id: true,
+          roomTypeId: true,
+          roomTypeSnapshot: true,
+        },
+      });
+      const targetId = resolvedRoomType?.id ?? criteria.targetId;
+      const targetName = resolvedRoomType?.name ?? criteria.targetName;
+      const targetNorm =
+        resolvedRoomType?.normalizedKey ?? (targetName ? this.normalizeKey(targetName) : undefined);
+      const criteriaIdNorm = criteria.targetId ? this.normalizeKey(criteria.targetId) : undefined;
+      const unassignedConfirmedCount = unassignedRows.filter((row) => {
+        if (!targetId && !targetName) {
+          return true;
+        }
+        if (targetId && row.roomTypeId === targetId) {
+          return true;
+        }
+        const snapNorm = row.roomTypeSnapshot ? this.normalizeKey(row.roomTypeSnapshot) : null;
+        if (!snapNorm) {
+          return false;
+        }
+        if (targetNorm && snapNorm === targetNorm) {
+          return true;
+        }
+        if (criteriaIdNorm && snapNorm === criteriaIdNorm) {
+          return true;
+        }
+        return false;
+      }).length;
+
+      if (freePhysicalRooms - unassignedConfirmedCount < 1) {
+        throw new ConflictException("NO_AVAILABLE_ROOM");
+      }
+    }
+
     return this.formatAllocatedRoom(selectedRoom);
   }
 

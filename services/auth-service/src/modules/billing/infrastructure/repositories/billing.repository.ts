@@ -44,6 +44,7 @@ export const folioListSelect = {
         select: {
           id: true,
           reservationCode: true,
+          bookingChannel: true,
           groupId: true,
           groupCode: true,
           group: { select: { groupCode: true, leadGuestName: true } },
@@ -125,6 +126,7 @@ export const folioDetailInclude = {
         select: {
           id: true,
           reservationCode: true,
+          bookingChannel: true,
           sourceCategory: true,
           sourcePartner: { select: { id: true, name: true, code: true } },
           nightlyRateSnapshot: true,
@@ -348,6 +350,7 @@ export class BillingRepository {
             reservation: {
               select: {
                 id: true,
+                bookingChannel: true,
                 groupId: true,
                 nightlyRateSnapshot: true,
                 baseNightlyRateSnapshot: true,

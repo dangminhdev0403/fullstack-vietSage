@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import type { HotelArrival, UpdateReservationInput } from "@/features/hotel-ops/types/hotel-ops-contract";
@@ -65,6 +66,7 @@ export type EditReservationModalProps = {
     expectedUpdatedAt?: string | null;
     status?: string | null;
     channel?: string | null;
+    bookingChannel?: string | null;
     source?: string | null;
     sourcePartnerName?: string | null;
     groupCode?: string | null;
@@ -1261,7 +1263,8 @@ export function EditReservationModal({
                     #{reservation.reservationCode}
                   </span>
                 )}
-                {reservation.channel && (
+                <BookingSourceBadge bookingChannel={reservation.bookingChannel} />
+                {reservation.channel && reservation.bookingChannel !== "VIETSAGE_BOOKING" && (
                   <span className="text-xs font-bold bg-indigo-50 text-indigo-900 border border-indigo-200 px-2 py-0.5 rounded-md whitespace-nowrap">
                     {reservation.channel}
                   </span>

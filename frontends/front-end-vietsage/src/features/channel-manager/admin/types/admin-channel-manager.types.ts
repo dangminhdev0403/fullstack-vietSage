@@ -52,3 +52,48 @@ export interface AdminChannelOverviewResponse {
   limit: number;
   total: number;
 }
+
+export type AdminDirectBookingPublishFilter =
+  | "ALL"
+  | "PUBLISHED"
+  | "UNPUBLISHED";
+
+export interface AdminDirectBookingOverviewQuery {
+  q?: string;
+  published?: AdminDirectBookingPublishFilter;
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminDirectBookingOverviewSummary {
+  totalHotels: number;
+  publishedHotels: number;
+  autoAssignHotels: number;
+  totalDirectBookings30d: number;
+  directRevenue30d: number;
+}
+
+export interface AdminDirectBookingOverviewItem {
+  hotelId: string;
+  hotelCode: string;
+  hotelName: string;
+  tenantId: string;
+  tenantName: string;
+  hotelStatus: string;
+  hasConfig: boolean;
+  isPublished: boolean;
+  slug: string | null;
+  autoAssignRoom: boolean;
+  listedRoomTypesCount: number;
+  totalRoomTypesCount: number;
+  directBookingsCount30d: number;
+  directRevenue30d: number;
+}
+
+export interface AdminDirectBookingOverviewResponse {
+  summary: AdminDirectBookingOverviewSummary;
+  items: AdminDirectBookingOverviewItem[];
+  page: number;
+  limit: number;
+  total: number;
+}

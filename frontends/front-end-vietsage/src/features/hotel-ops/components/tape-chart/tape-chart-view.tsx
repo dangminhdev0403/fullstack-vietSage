@@ -25,6 +25,7 @@ import {
 } from "@tanstack/react-table";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import {
   escapeHtml,
   formatAdjustReservationDatesConfirmHtml,
@@ -211,6 +212,14 @@ function getChannelBadge(channel?: string | null): {
   label: string;
 } {
   const key = (channel || "trực tiếp").trim().toLowerCase();
+  if (key === "vietsage_booking" || key === "vietsage booking") {
+    return {
+      bg: "bg-[#f5ebe0]",
+      text: "text-[#473318]",
+      border: "border-[#e4c497]",
+      label: "VietSage Booking",
+    };
+  }
   if (key.includes("booking")) return CHANNEL_BADGES["booking.com"];
   if (key.includes("agoda")) return CHANNEL_BADGES["agoda"];
   if (key.includes("airbnb")) return CHANNEL_BADGES["airbnb"];
@@ -1237,10 +1246,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
 
           const channelKey = (b.channel || b.source || "trực tiếp").toLowerCase().trim();
           const isDirect =
-            channelKey === "trực tiếp" ||
-            channelKey === "direct" ||
-            channelKey === "direct booking";
-          const channelBadge = getChannelBadge(b.channel || b.source);
+            b.bookingChannel !== "VIETSAGE_BOOKING" &&
+            (channelKey === "trực tiếp" ||
+              channelKey === "direct" ||
+              channelKey === "direct booking");
+          const channelBadge = getChannelBadge(b.bookingChannel || b.channel || b.source);
 
           const isRoomBlock = b.kind === "ROOM_BLOCK";
           const isOverdue = !isRoomBlock && b.status === "OVERDUE";
@@ -1830,7 +1840,11 @@ const BookingDetailPanel = memo(function BookingDetailPanel({
           )}
           <div className="flex justify-between items-center gap-2">
             <span className="text-slate-500 font-medium">Kênh đặt:</span>
-            <span className="font-semibold text-slate-700 uppercase">{block.channel || block.source || "Trực tiếp"}</span>
+            {block.bookingChannel === "VIETSAGE_BOOKING" ? (
+              <BookingSourceBadge bookingChannel={block.bookingChannel} />
+            ) : (
+              <span className="font-semibold text-slate-700 uppercase">{block.channel || block.source || "Trực tiếp"}</span>
+            )}
           </div>
         </div>
 
@@ -2423,6 +2437,7 @@ export function TapeChartView({
         source: raw.source ?? null,
         channel,
         channelName: raw.channelName || raw.channel || null,
+        bookingChannel: raw.bookingChannel || null,
         sourceCategory: raw.sourceCategory || null,
         sourcePartnerId: raw.sourcePartnerId || null,
         sourcePartnerName: raw.sourcePartnerName || null,
@@ -5835,6 +5850,7 @@ export function TapeChartView({
               expectedUpdatedAt: selectedBlock.expectedUpdatedAt,
               status: selectedBlock.status,
               channel: selectedBlock.channel,
+              bookingChannel: selectedBlock.bookingChannel,
               source: selectedBlock.source,
               sourcePartnerName: selectedBlock.sourcePartnerName,
               groupCode: selectedBlock.groupCode,

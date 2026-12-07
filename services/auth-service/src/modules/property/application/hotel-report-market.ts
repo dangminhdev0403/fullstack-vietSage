@@ -10,7 +10,10 @@ type Attribution = {
   bookingOwnerUserId?: string | null;
 };
 type MarketBooking = Attribution & {
-  reservationCode?: string; groupCode?: string | null; group?: Attribution | null;
+  reservationCode?: string;
+  groupCode?: string | null;
+  bookingChannel?: string | null;
+  group?: Attribution | null;
 };
 export type MarketEvent = {
   booking?: MarketBooking | null; room?: MarketRoom | null; roomType?: string | null;
@@ -29,6 +32,9 @@ function channel(booking?: MarketBooking | null): { key: string; label: string; 
   const category = booking?.sourceCategory ?? booking?.group?.sourceCategory;
   const partner = booking?.sourcePartner ?? booking?.group?.sourcePartner;
   const labels = { DIRECT: "Đặt trực tiếp", OTA: "Kênh OTA", TA: "Đại lý du lịch", CORPORATE: "Doanh nghiệp", OTHER: "Nguồn khác" };
+  if (booking?.bookingChannel === "VIETSAGE_BOOKING") {
+    return { key: "VIETSAGE_BOOKING", label: "VietSage Booking", type: "DIRECT" };
+  }
   if (category) {
     const type = category === "TRAVEL_AGENCY" ? "TA" : category;
     const supported = type in labels ? type as keyof typeof labels : "OTHER";

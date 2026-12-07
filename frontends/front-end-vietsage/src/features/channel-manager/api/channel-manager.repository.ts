@@ -34,6 +34,12 @@ import type {
   CancelSimulatedBookingResult,
   ChannexPropertyConfig,
   ConfigureChannexPropertyResult,
+  DirectBookingConfigResponse,
+  UpdateDirectBookingConfigInput,
+  DirectBookingRoomTypeItem,
+  UpdateDirectBookingRoomTypeInput,
+  DirectBookingOrdersQuery,
+  DirectBookingOrdersPage,
 } from "../types/channel-manager.types";
 
 export type ChannelManagerRoleScope = "owner" | "admin";
@@ -575,5 +581,80 @@ export const channelManagerRepository = {
       method: "GET",
     });
     return mapSimulatedBookings(response.data);
+  },
+
+  async getDirectBookingConfig(
+    hotelId: string,
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<DirectBookingConfigResponse> {
+    const response =
+      await requestInternalApiEnvelope<DirectBookingConfigResponse>(
+        `${basePath(hotelId, scope)}/direct-booking/config`,
+        { method: "GET", signal },
+      );
+    return response.data;
+  },
+
+  async updateDirectBookingConfig(
+    hotelId: string,
+    payload: UpdateDirectBookingConfigInput,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<DirectBookingConfigResponse> {
+    const response =
+      await requestInternalApiEnvelope<DirectBookingConfigResponse>(
+        `${basePath(hotelId, scope)}/direct-booking/config`,
+        { method: "PUT", body: payload },
+      );
+    return response.data;
+  },
+
+  async getDirectBookingRoomTypes(
+    hotelId: string,
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<DirectBookingRoomTypeItem[]> {
+    const response = await requestInternalApiEnvelope<
+      DirectBookingRoomTypeItem[] | { items: DirectBookingRoomTypeItem[] }
+    >(`${basePath(hotelId, scope)}/direct-booking/room-types`, {
+      method: "GET",
+      signal,
+    });
+    return Array.isArray(response.data)
+      ? response.data
+      : (response.data?.items ?? []);
+  },
+
+  async updateDirectBookingRoomType(
+    hotelId: string,
+    roomTypeId: string,
+    payload: UpdateDirectBookingRoomTypeInput,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<DirectBookingRoomTypeItem> {
+    const response =
+      await requestInternalApiEnvelope<DirectBookingRoomTypeItem>(
+        `${basePath(hotelId, scope)}/direct-booking/room-types/${encodeURIComponent(roomTypeId)}`,
+        { method: "PATCH", body: payload },
+      );
+    return response.data;
+  },
+
+  async getDirectBookingOrders(
+    hotelId: string,
+    input: DirectBookingOrdersQuery = {},
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<DirectBookingOrdersPage> {
+    const query = new URLSearchParams();
+    if (input.page) query.set("page", String(input.page));
+    if (input.limit) query.set("limit", String(input.limit));
+    if (input.q) query.set("q", input.q);
+    if (input.status) query.set("status", input.status);
+    const qs = query.toString();
+    const response = await requestInternalApiEnvelope<DirectBookingOrdersPage>(
+      `${basePath(hotelId, scope)}/direct-booking/bookings${qs ? `?${qs}` : ""}`,
+      { method: "GET", signal },
+    );
+    return response.data;
   },
 };

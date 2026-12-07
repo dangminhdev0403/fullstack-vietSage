@@ -1,4 +1,8 @@
-export type ChannelManagerTabId = "BOOKINGS" | "ARI" | "CHANNELS";
+export type ChannelManagerTabId =
+  | "BOOKINGS"
+  | "ARI"
+  | "CHANNELS"
+  | "VIETSAGE_BOOKING";
 
 export interface ChannelManagerAccess {
   readonly canViewBookings: boolean;
@@ -86,6 +90,9 @@ export function resolveChannelManagerAccess(
   }
   if (canViewChannels) {
     visibleTabs.push("CHANNELS");
+  }
+  if (canViewChannels || canViewInventory || canViewBookings) {
+    visibleTabs.push("VIETSAGE_BOOKING");
   }
 
   return Object.freeze({

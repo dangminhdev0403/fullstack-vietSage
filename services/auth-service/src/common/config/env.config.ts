@@ -76,6 +76,7 @@ const ConfigSchema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_CHECKOUT_RETURN_BASE_URL: z.string().optional(),
+  DIRECT_BOOKING_STRIPE_ENABLED: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof ConfigSchema>;
@@ -152,6 +153,10 @@ export interface StripeConfig {
   checkoutReturnBaseUrl: string | null;
 }
 
+export interface DirectBookingConfig {
+  stripeEnabled: boolean;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -167,6 +172,7 @@ export interface AppConfig {
   requestRealtime: RequestRealtimeConfig;
   localMate: LocalMateConfig;
   stripe: StripeConfig;
+  directBooking: DirectBookingConfig;
   rateLimits: {
     login: RateLimitConfig;
     refresh: RateLimitConfig;
@@ -539,6 +545,13 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       secretKey: stripeSecretKey,
       webhookSecret: stripeWebhookSecret,
       checkoutReturnBaseUrl: stripeCheckoutReturnBaseUrl,
+    },
+    directBooking: {
+      stripeEnabled: parseBooleanEnv(
+        validated.DIRECT_BOOKING_STRIPE_ENABLED,
+        false,
+        "DIRECT_BOOKING_STRIPE_ENABLED",
+      ),
     },
     rateLimits: {
       login: {

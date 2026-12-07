@@ -2416,6 +2416,7 @@ export class ReservationsRepository {
           reservation: {
             select: {
               groupCode: true,
+              bookingChannel: true,
               nightlyRateSnapshot: true,
               baseNightlyRateSnapshot: true,
               chargeLines: {
@@ -2541,6 +2542,7 @@ export class ReservationsRepository {
       source: string;
       channel: string;
       channelName: string | null;
+      bookingChannel: string | null;
       sourceCategory: string | null;
       sourcePartnerId: string | null;
       sourcePartnerName: string | null;
@@ -2598,7 +2600,10 @@ export class ReservationsRepository {
 
         let channelName = "Trực tiếp";
         let channelCode = "DIRECT";
-        if (r.sourcePartner?.name) {
+        if (r.bookingChannel === "VIETSAGE_BOOKING") {
+          channelName = "VietSage Booking";
+          channelCode = "VIETSAGE_BOOKING";
+        } else if (r.sourcePartner?.name) {
           channelName = r.sourcePartner.name;
           channelCode =
             channelCategory === "CORPORATE"
@@ -2643,6 +2648,7 @@ export class ReservationsRepository {
           source: channelCode,
           channel: channelName,
           channelName,
+          bookingChannel: r.bookingChannel ?? null,
           sourceCategory: channelCategory,
           sourcePartnerId: r.sourcePartnerId ?? null,
           sourcePartnerName: r.sourcePartner?.name ?? null,
@@ -2763,6 +2769,7 @@ export class ReservationsRepository {
         source: isOta ? "OTA" : "DIRECT",
         channel: channelName,
         channelName,
+        bookingChannel: (s as any).reservation?.bookingChannel ?? null,
         sourceCategory: null,
         sourcePartnerId: null,
         sourcePartnerName: null,
@@ -2821,6 +2828,7 @@ export class ReservationsRepository {
         source: "BLOCK",
         channel: "Nội bộ",
         channelName: "Nội bộ",
+        bookingChannel: null,
         sourceCategory: null,
         sourcePartnerId: null,
         sourcePartnerName: null,

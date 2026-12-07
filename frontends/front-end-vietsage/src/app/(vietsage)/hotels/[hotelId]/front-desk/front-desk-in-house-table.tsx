@@ -12,6 +12,7 @@ import {
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { FrontDeskRoomDetailPanel } from "@/features/hotel-ops/components/front-desk-room-detail-panel";
 import type { HotelRoomSummary } from "@/features/hotel-ops/types/hotel-ops-contract";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { InHouseBcaControls, InHouseBcaStatus, useInHouseBca } from "@/features/kbtt/components/in-house-bca-status";
 import type { KbttDeclarationListItem } from "@/features/kbtt/types/kbtt-contract";
 
@@ -63,11 +64,14 @@ function GuestCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   const room = row.original;
   const meta = table.options.meta as FrontDeskInHouseTableMeta | undefined;
   return (
-    <button type="button"
-      className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
-      onClick={(event) => meta?.onOpenRoom(room, event.currentTarget)}>
-      {room.activeStay?.guestDisplayName || "Khách lưu trú"}
-    </button>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button"
+        className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+        onClick={(event) => meta?.onOpenRoom(room, event.currentTarget)}>
+        {room.activeStay?.guestDisplayName || "Khách lưu trú"}
+      </button>
+      <BookingSourceBadge bookingChannel={room.activeStay?.bookingChannel} />
+    </div>
   );
 }
 

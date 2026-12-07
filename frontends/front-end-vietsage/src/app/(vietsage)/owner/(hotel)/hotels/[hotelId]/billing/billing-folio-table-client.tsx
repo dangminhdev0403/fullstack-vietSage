@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { showConfirmDialog } from "@/libs/swal";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { FOLIO_STATUSES, type BillingPage, type FolioListItem, type FolioStatus } from "@/features/billing/types/billing-contract";
 import { formatDateTime, formatMoney } from "@/features/billing/utils/money";
 import { VIETNAM_TIME_ZONE } from "@/libs/vietnam-temporal";
@@ -218,8 +219,15 @@ export function BillingFolioTableClient({
                     </td>
                     <td className="hidden px-5 py-3 align-middle sm:table-cell">
                       <div className="font-semibold">Phòng {folio.room?.roomNumber ?? "—"}</div>
-                      <div className="text-sm text-slate-600 dark:text-slate-400">
-                        {folio.stay?.guestDisplayName ?? folio.stay?.guestNameSnapshot ?? "Khách lưu trú"}
+                      <div className="flex flex-wrap items-center gap-1.5 text-sm text-slate-600 dark:text-slate-400">
+                        <span>{folio.stay?.guestDisplayName ?? folio.stay?.guestNameSnapshot ?? "Khách lưu trú"}</span>
+                        <BookingSourceBadge
+                          bookingChannel={
+                            folio.bookingChannel ??
+                            folio.stay?.bookingChannel ??
+                            folio.stay?.reservation?.bookingChannel
+                          }
+                        />
                       </div>
                     </td>
                     <td className="px-4 py-4 text-center align-middle">
