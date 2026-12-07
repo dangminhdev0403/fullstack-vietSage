@@ -123,6 +123,33 @@ test("allows checkout when the folio summary already includes the estimated room
     false,
   );
   assert.equal(
+    isFolioMissingRoomCharge({
+      items: [],
+      folioTotal: 300_000,
+      expectedRoomCharge: 500_000,
+      hasEstimatedRoomCharge: true,
+    }),
+    false,
+  );
+  assert.equal(
+    isFolioMissingRoomCharge({
+      items: [],
+      folioTotal: 0,
+      expectedRoomCharge: 500_000,
+      hasEstimatedRoomCharge: true,
+    }),
+    false,
+  );
+  assert.equal(
+    isFolioMissingRoomCharge({
+      items: [],
+      folioTotal: 300_000,
+      expectedRoomCharge: 500_000,
+      hasInvoice: true,
+    }),
+    false,
+  );
+  assert.equal(
     isFolioMissingRoomCharge({ items: [], folioTotal: 0, expectedRoomCharge: 1_000_000 }),
     true,
   );

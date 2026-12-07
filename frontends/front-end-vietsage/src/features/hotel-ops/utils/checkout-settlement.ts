@@ -4,7 +4,12 @@ export function isFolioMissingRoomCharge(input: {
   items: ReadonlyArray<{ itemType?: string | null }>;
   folioTotal: number;
   expectedRoomCharge: number;
+  hasEstimatedRoomCharge?: boolean;
+  hasInvoice?: boolean;
 }): boolean {
+  if (input.hasInvoice || input.hasEstimatedRoomCharge) {
+    return false;
+  }
   if (input.items.some((item) => item.itemType === "ROOM_CHARGE" || item.itemType === "ROOM_NIGHT")) {
     return false;
   }

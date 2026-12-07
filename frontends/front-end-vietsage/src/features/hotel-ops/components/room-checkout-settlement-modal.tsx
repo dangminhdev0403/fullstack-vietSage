@@ -309,25 +309,58 @@ function CheckoutSettlementForm({
   const folioMissingRoomCharge = useMemo(() => {
     const items = effectiveFolioContext?.items ?? [];
     if (isFolioLoading || isFolioError) return false;
-    const roomRate = Number(
+    const authoritativeRate =
+      effectiveFolioContext?.summary?.estimatedRoomCharge?.nightlyRate ??
+      effectiveFolioContext?.folio?.stay?.nightlyRateSnapshot ??
       stay.nightlyRateSnapshot ??
-        room.effectivePrice ??
-        room.price ??
-        room.basePrice ??
-        room.roomType?.basePrice ??
-        0,
-    );
+      room.effectivePrice ??
+      room.price ??
+      room.basePrice ??
+      room.roomType?.basePrice ??
+      0;
+    const roomRate = Number(authoritativeRate);
     const isHourlyStay = stay.billingMode === "HOURLY";
     const start = new Date(stay.checkedInAt || stay.plannedCheckInAt || "");
     const end = new Date(stay.plannedCheckOutAt || "");
+    const calendarDayDiff =
+      Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
+        ? (() => {
+            const fmt = new Intl.DateTimeFormat("en-CA", {
+              timeZone: "Asia/Ho_Chi_Minh",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+            });
+            const startYmd = fmt.format(start);
+            const endYmd = fmt.format(end);
+            const diffDays = Math.round(
+              (Date.parse(`${endYmd}T00:00:00Z`) - Date.parse(`${startYmd}T00:00:00Z`)) / 86_400_000,
+            );
+            return Math.max(1, diffDays);
+          })()
+        : 1;
     const nights = isHourlyStay
       ? 1
-      : Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
-        ? Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 86_400_000))
-        : 1;
+      : (effectiveFolioContext?.summary?.estimatedRoomCharge?.nights ?? calendarDayDiff);
     const expectedRoomCharge = Number.isFinite(roomRate) && roomRate > 0 ? roomRate * nights : 0;
-    return isFolioMissingRoomCharge({ items, folioTotal: baseFolioTotal, expectedRoomCharge });
-  }, [baseFolioTotal, effectiveFolioContext?.items, isFolioError, isFolioLoading, room, stay]);
+    return isFolioMissingRoomCharge({
+      items,
+      folioTotal: baseFolioTotal,
+      expectedRoomCharge,
+      hasEstimatedRoomCharge: effectiveFolioContext?.summary?.estimatedRoomCharge != null,
+      hasInvoice: Boolean(currentInvoice),
+    });
+  }, [
+    baseFolioTotal,
+    currentInvoice,
+    effectiveFolioContext?.folio?.stay?.nightlyRateSnapshot,
+    effectiveFolioContext?.items,
+    effectiveFolioContext?.summary?.estimatedRoomCharge,
+    isFolioError,
+    isFolioLoading,
+    room,
+    stay,
+  ]);
 
   const isCheckoutBlocked =
     isFolioLoading ||
@@ -371,10 +404,20 @@ function CheckoutSettlementForm({
     if (roomItem && Number.isFinite(Number(roomItem.totalSnapshot))) {
       return Number(roomItem.totalSnapshot);
     }
-    const snapshotRate = Number(stay.nightlyRateSnapshot ?? 0);
+    const estimatedSubtotal = Number(effectiveFolioContext?.summary?.estimatedRoomCharge?.subtotal);
+    if (Number.isFinite(estimatedSubtotal) && estimatedSubtotal > 0) return estimatedSubtotal;
+    const snapshotRate = Number(
+      effectiveFolioContext?.folio?.stay?.nightlyRateSnapshot ?? stay.nightlyRateSnapshot ?? 0,
+    );
     if (Number.isFinite(snapshotRate) && snapshotRate > 0) return snapshotRate;
     return Math.max(0, baseFolioTotal);
-  }, [baseFolioTotal, effectiveFolioContext?.items, stay.nightlyRateSnapshot]);
+  }, [
+    baseFolioTotal,
+    effectiveFolioContext?.folio?.stay?.nightlyRateSnapshot,
+    effectiveFolioContext?.items,
+    effectiveFolioContext?.summary?.estimatedRoomCharge?.subtotal,
+    stay.nightlyRateSnapshot,
+  ]);
 
   const hourlyUnitRef = useMemo(
     () => suggestHourlyUnitRate(baseHourlyRoomCharge, hourlyAnalysis.plannedHours),
@@ -484,6 +527,20 @@ function CheckoutSettlementForm({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  async function markRoomReadyAfterCheckout() {
+    const { items } = await staffRoomsRepository.list(hotelId, {
+      q: room.roomNumber ?? undefined,
+      limit: 100,
+    });
+    let currentRoom = items.find((item) => item.id === room.id);
+    if (!currentRoom) {
+      const allPage = await staffRoomsRepository.listAll(hotelId);
+      currentRoom = allPage.items.find((item) => item.id === room.id);
+    }
+    if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
+    await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
+  }
 
   // Handler for Option 1: Thu nốt tiền / Trả lại khách / Khách không trả tiền & Trả phòng
   async function handleSettlePaymentAndCheckout() {
@@ -638,12 +695,7 @@ function CheckoutSettlementForm({
               amount: remainingDue,
               notes: unpaidNote.trim() || "Khách không trả tiền khi trả phòng",
             }),
-          markRoomReady: async () => {
-            const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
-            const currentRoom = items.find((item) => item.id === room.id);
-            if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
-            await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
-          },
+          markRoomReady: markRoomReadyAfterCheckout,
         });
         submittingRef.current = false;
         setIsSubmitting(false);
@@ -714,12 +766,7 @@ function CheckoutSettlementForm({
                     ? { effectiveCheckOutAt: checkoutTimingPayload.effectiveCheckOutAt }
                     : {}),
                 }),
-          markRoomReady: async () => {
-            const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
-            const currentRoom = items.find((item) => item.id === room.id);
-            if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
-            await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
-          },
+          markRoomReady: markRoomReadyAfterCheckout,
         });
         submittingRef.current = false;
         setIsSubmitting(false);
@@ -788,12 +835,7 @@ function CheckoutSettlementForm({
               ? { effectiveCheckOutAt: checkoutTimingPayload.effectiveCheckOutAt }
               : {}),
           }),
-        markRoomReady: async () => {
-          const { items } = await staffRoomsRepository.list(hotelId, { q: room.roomNumber ?? undefined, limit: 100 });
-          const currentRoom = items.find((item) => item.id === room.id);
-          if (!currentRoom?.updatedAt) throw new Error("CHECKOUT_ROOM_VERSION_UNAVAILABLE");
-          await staffRoomsRepository.markRoomReady(hotelId, room.id, currentRoom.updatedAt);
-        },
+        markRoomReady: markRoomReadyAfterCheckout,
       });
       submittingRef.current = false;
       setIsSubmitting(false);

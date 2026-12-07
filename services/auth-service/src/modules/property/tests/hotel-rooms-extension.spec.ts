@@ -7,7 +7,7 @@ process.env.JWT_ACCESS_TTL ??= "15m";
 process.env.JWT_REFRESH_TTL ??= "30d";
 
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
-import { FolioItemType, GuestStayStatus, Prisma, RoomBlockKind } from "@prisma/client";
+import { FolioItemType, GuestStayStatus, InvoiceStatus, Prisma, RoomBlockKind } from "@prisma/client";
 
 function fixture() {
   const departure = new Date("2099-11-07T05:00:00Z");
@@ -402,5 +402,135 @@ describe("stay extension transaction", () => {
       repository.updateStay("hotel", "stay-closed-1", { nightlyRateSnapshot: 500000 }),
     ).rejects.toThrow("Không thể đổi giá lượt lưu trú đã kết thúc");
     expect(tx.guestStay.update).not.toHaveBeenCalled();
+  });
+
+  it("keeps unpaid ISSUED invoice in sync when updating nightlyRateSnapshot on CHECKOUT_PENDING stay", async () => {
+    const stay = {
+      id: "stay-pending-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.CHECKOUT_PENDING,
+      billingMode: "NIGHTLY",
+      checkedOutAt: null,
+      plannedCheckInAt: new Date("2099-11-01T07:00:00Z"),
+      plannedCheckOutAt: new Date("2099-11-02T05:00:00Z"),
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const roomChargeItem = {
+      id: "fi-room-2",
+      itemType: FolioItemType.ROOM_CHARGE,
+      quantity: 1,
+      unitPriceSnapshot: new Prisma.Decimal(500000),
+      subtotalSnapshot: new Prisma.Decimal(500000),
+      taxAmountSnapshot: new Prisma.Decimal(0),
+      discountAmountSnapshot: new Prisma.Decimal(0),
+      totalSnapshot: new Prisma.Decimal(500000),
+      billingSourceSnapshot: { billingMode: "NIGHTLY", nightlyRate: "500000", nights: 1 },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-pending-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue(stay),
+        update: jest.fn().mockResolvedValue({
+          ...stay,
+          nightlyRateSnapshot: new Prisma.Decimal(350000),
+          occupants: [],
+        }),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      folio: {
+        findMany: jest.fn().mockResolvedValue([{ id: "folio-2", currency: "VND" }]),
+        update: jest.fn().mockResolvedValue({ id: "folio-2" }),
+      },
+      invoice: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "inv-2",
+          status: InvoiceStatus.ISSUED,
+          paidAmount: new Prisma.Decimal(0),
+          totalAmount: new Prisma.Decimal(500000),
+          balanceAmount: new Prisma.Decimal(500000),
+        }),
+        update: jest.fn().mockResolvedValue({ id: "inv-2" }),
+      },
+      folioItem: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([roomChargeItem])
+          .mockResolvedValueOnce([
+            {
+              ...roomChargeItem,
+              unitPriceSnapshot: new Prisma.Decimal(350000),
+              subtotalSnapshot: new Prisma.Decimal(350000),
+              totalSnapshot: new Prisma.Decimal(350000),
+            },
+          ]),
+        update: jest.fn().mockResolvedValue({ id: "fi-room-2" }),
+      },
+      domainEvent: { create: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await repository.updateStay("hotel", "stay-pending-1", { nightlyRateSnapshot: 350000 });
+
+    expect(tx.invoice.update).toHaveBeenCalledWith({
+      where: { id: "inv-2" },
+      data: {
+        subtotalAmount: new Prisma.Decimal(350000),
+        taxAmount: new Prisma.Decimal(0),
+        discountAmount: new Prisma.Decimal(0),
+        totalAmount: new Prisma.Decimal(350000),
+        balanceAmount: new Prisma.Decimal(350000),
+      },
+    });
+  });
+
+  it("rejects updating nightlyRateSnapshot when active invoice already has payments", async () => {
+    const stay = {
+      id: "stay-paid-1",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.CHECKOUT_PENDING,
+      billingMode: "NIGHTLY",
+      checkedOutAt: null,
+      plannedCheckInAt: new Date("2099-11-01T07:00:00Z"),
+      plannedCheckOutAt: new Date("2099-11-02T05:00:00Z"),
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-paid-1" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValue(stay),
+        update: jest.fn().mockResolvedValue({ ...stay, occupants: [] }),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+      folio: {
+        findMany: jest.fn().mockResolvedValue([{ id: "folio-3", currency: "VND" }]),
+        update: jest.fn(),
+      },
+      invoice: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "inv-3",
+          status: InvoiceStatus.ISSUED,
+          paidAmount: new Prisma.Decimal(200000),
+          totalAmount: new Prisma.Decimal(500000),
+          balanceAmount: new Prisma.Decimal(300000),
+        }),
+        update: jest.fn(),
+      },
+      folioItem: { findMany: jest.fn(), update: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-paid-1", { nightlyRateSnapshot: 350000 }),
+    ).rejects.toThrow("Không thể đổi đơn giá khi hóa đơn đã ghi nhận thanh toán");
+    expect(tx.folioItem.update).not.toHaveBeenCalled();
+    expect(tx.invoice.update).not.toHaveBeenCalled();
   });
 });
