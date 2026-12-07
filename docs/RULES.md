@@ -1,10 +1,10 @@
-# VietSage Documentation Rules
+# VietSage Project Rules
 
-This file is the single place for documentation governance across frontend, backend, shared contracts, and root cross-system docs.
+This file defines documentation governance and shared engineering rules across the VietSage workspaces.
 
 ## Scope
 
-Applies to markdown files under:
+Documentation governance applies to markdown files under:
 
 - `docs/`
 - `services/docs/`
@@ -32,6 +32,16 @@ README files may remain at package/folder roots only when they are entry points 
   4. task-specific guide in the same `docs/` folder
   5. selected `.hermes/plans/<timestamp>-<slug>.md` when the task is complex
 - Keep API contract and runtime behavior aligned; update docs when behavior changes.
+
+## Type Safety and Review
+
+This workflow applies to hand-written TypeScript in the core API, PMS, booking storefront, and their tests. Change generated types through their owning schema or generator.
+
+1. **Identify the source of truth.** Trace the producer, contract and consumers of the changed data. Reuse or infer the type from its owner, such as a Zod schema, generated OpenAPI contract or Prisma query. Apply the same principle to fixtures and mocks.
+2. **Represent genuine uncertainty.** Use `unknown` when the shape is unverified, including data arriving from APIs, providers, webhooks and JSON. Opaque data may stay `unknown`. Validate or narrow the fields before interpreting them. Use explicit `any` only when the shape genuinely cannot be established and a required operation or dependency interface cannot be expressed accurately with `unknown`, narrowing or an existing type. Keep it local, explain why it is needed and validate or narrow its result before it reaches typed business logic. If ESLint requires an exception for that use, limit it to the relevant line and rule and include the reason.
+3. **Create and upgrade types from evidence.** Define a type when an existing type cannot express a shape supported by the schema, producer or verified runtime behavior. Model the fields, optionality and variants the contract guarantees. A verified subset can have a precise type while the remaining data stays opaque. Derive consumer types from the owning contract and map between layers when their contracts differ. Upgrade a type within the task when evidence shows a more accurate, stable or simpler representation. Verify the affected consumers and supported cases. For an intentional contract change, update the owner and consumers together through the existing contract workflow.
+4. **Review the data flow before approval.** Check that types match their source, that `any` stays within its justified scope and that assertions such as `as unknown as T` are supported by evidence. Runtime validation is required where application logic relies on fields from untrusted data. Use `@ts-expect-error` with a reason for a single-line compiler exception or an intentional negative type test. Track removal of temporary tooling bypasses with an owner and issue. Reject new `@ts-ignore`, `@ts-nocheck` and file-wide lint suppressions for type-safety rules. When types, boundaries or bypasses change, run the affected workspace's typecheck and scoped ESLint without `--fix`, following the [project validation policy](../.agents/rules/zero-waste-validation.md). Record the results. When validation behavior changes, verify handling of malformed or missing data.
+5. **Manage existing debt by flow.** Prioritize contract boundaries and types involved in tenant access, money, reservation state and provider data. Track legacy issues separately when they fall outside the current change. When automating this review, compare diagnostics with the PR base and verify that justified cases are handled before enabling a blocking check for new violations.
 
 ## Plan lifecycle
 
