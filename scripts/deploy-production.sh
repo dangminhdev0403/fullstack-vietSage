@@ -274,9 +274,14 @@ echo "Services arg : ${DEPLOY_SERVICES}"
 
 # 1. Verify tracked working tree is clean (secrets/** and .release* are untracked/gitignored).
 CURRENT_STEP="git-clean-check"
-if ! git diff --quiet || ! git diff --cached --quiet; then
+TRACKED_CHANGES="$(git status --porcelain --untracked-files=no)"
+if [ -n "$TRACKED_CHANGES" ]; then
   echo "[ABORT] VPS working tree has uncommitted changes to tracked files. Clean them before automated deploy." >&2
-  git status --short --untracked-files=no >&2
+  printf '%s\n' "$TRACKED_CHANGES" >&2
+  emit_marker "FAILED_STEP" "$CURRENT_STEP"
+  emit_marker "PREV_COMMIT" "$PREV_COMMIT"
+  emit_marker "MIGRATIONS_APPLIED" "$MIGRATIONS_APPLIED"
+  emit_marker "DEPLOY_RESULT" "PRECHECK_BLOCKED"
   exit 1
 fi
 
