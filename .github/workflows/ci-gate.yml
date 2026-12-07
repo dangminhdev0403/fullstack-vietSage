@@ -99,13 +99,13 @@ jobs:
       - name: Lint
         env:
           NODE_OPTIONS: "--max-old-space-size=4096"
-        run: npx eslint "{src,apps,libs,test}/**/*.ts"
+        run: npx eslint --concurrency 2 "{src,apps,libs,test}/**/*.ts"
 
       - name: Build
         run: npm run build
 
       - name: Test
-        run: npm test -- --runInBand
+        run: npm test -- --maxWorkers=2
 
       - name: E2E test
         run: npm run test:e2e -- --runInBand
