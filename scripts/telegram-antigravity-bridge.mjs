@@ -32,6 +32,7 @@ const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
 const DEFAULT_ENV_FILE = path.join(ROOT_DIR, "secrets", "telegram-bridge.env");
 const SESSION_FILE = path.join(ROOT_DIR, "secrets", ".antigravity-session.json");
 const QUEUE_FILE = path.join(ROOT_DIR, "secrets", ".pending-fix-queue.json");
+const CHAT_HISTORY_FILE = path.join(ROOT_DIR, "secrets", ".telegram-chat-history.json");
 const PID_FILE = path.join(os.tmpdir(), "vietsage-telegram-bridge.pid.json");
 
 function loadDotEnv(filePath) {
@@ -87,6 +88,8 @@ const ANTIGRAVITY_EXE = (
 ).trim();
 
 const BOT_COMMANDS = [
+  { command: "ask", description: "Chat trực tiếp với Antigravity (/ask <yêu cầu>)" },
+  { command: "new", description: "Bắt đầu phiên chat mới (xóa ngữ cảnh cũ)" },
   { command: "menu", description: "Bảng điều khiển nhanh (nút bấm 1 chạm)" },
   { command: "health", description: "Kiểm tra sức khỏe VPS, Docker, RAM & Disk" },
   { command: "logs", description: "Xem log gần đây (auth / frontend / nginx / mrz)" },
@@ -240,7 +243,56 @@ async function registerBotMenu() {
   }
 }
 
-function buildAntigravityTask({ runId, kind, requestedBy }) {
+function appendChatHistory(role, text) {
+  const clean = String(text || "")
+    .replace(/<[^>]+>/g, "")
+    .trim()
+    .slice(0, 600);
+  if (!clean) return;
+  const history = readJsonSafe(CHAT_HISTORY_FILE) || [];
+  history.push({ role, text: clean, ts: new Date().toISOString() });
+  writeJsonSafe(CHAT_HISTORY_FILE, history.slice(-6));
+}
+
+function clearChatHistory() {
+  try {
+    if (fs.existsSync(CHAT_HISTORY_FILE)) fs.unlinkSync(CHAT_HISTORY_FILE);
+  } catch {
+    // ignore
+  }
+}
+
+function formatRecentHistory() {
+  const history = readJsonSafe(CHAT_HISTORY_FILE) || [];
+  if (history.length === 0) return "";
+  return history
+    .map((h) => `[${h.role === "user" ? "User" : "Antigravity"}]: ${h.text}`)
+    .join("\n");
+}
+
+function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext }) {
+  if (kind === "chat") {
+    const historyBlock = formatRecentHistory();
+    const lines = [
+      `CODE MODE. Remote Telegram prompt from ${requestedBy} (${GITHUB_REPO}).`,
+    ];
+    if (historyBlock) {
+      lines.push(`Recent Telegram context:\n${historyBlock}`);
+    }
+    if (replyContext) {
+      lines.push(`Replied message: ${replyContext.slice(0, 400)}`);
+    }
+    lines.push(
+      `User request: ${userPrompt}`,
+      `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. Reply in Vietnamese and send your final concise HTML answer to Telegram via:`,
+      `node scripts/telegram-antigravity-bridge.mjs --notify "<Vietnamese HTML reply>"`
+    );
+    return {
+      title: `Telegram: ${String(userPrompt || "Chat").slice(0, 48)}`,
+      promptText: lines.join("\n"),
+    };
+  }
+
   if (kind === "audit") {
     return {
       title: "Remote Super Audit (Telegram)",
@@ -389,9 +441,11 @@ async function dispatchToAntigravity(item) {
   const label =
     item.kind === "audit"
       ? "Mode Siêu Rà Soát"
-      : `Run #${item.runId} (${item.kind})`;
+      : item.kind === "chat"
+        ? `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`
+        : `Run #${item.runId} (${item.kind})`;
   const runUrl =
-    item.kind === "audit" || item.runId === "test"
+    item.kind === "audit" || item.kind === "chat" || item.runId === "test"
       ? null
       : `https://github.com/${GITHUB_REPO}/actions/runs/${item.runId}`;
 
@@ -730,6 +784,7 @@ if (args[0] === "--notify") {
     process.exit(2);
   }
   await sendTelegramHtml(msg);
+  appendChatHistory("assistant", msg);
   console.log("[TELEGRAM] Notification sent.");
   process.exit(0);
 }
@@ -923,18 +978,57 @@ async function handleCallbackQuery(cq) {
 
 async function handleMessage(msg) {
   const text = String(msg?.text || "").trim();
-  if (!text.startsWith("/")) return;
+  if (!text) return;
 
   const chatId = String(msg.chat?.id ?? "");
   const userId = String(msg.from?.id ?? "");
   if (!isAuthorized(chatId, userId)) return;
 
   const userName = formatUser(msg.from);
+
+  // Direct reply to any bot message -> continue chatting with Antigravity without needing /ask
+  if (!text.startsWith("/")) {
+    const replied = msg.reply_to_message;
+    if (replied?.from?.is_bot) {
+      const replyContext = String(replied.text || replied.caption || "").trim();
+      appendChatHistory("user", text);
+      await dispatchToAntigravity({
+        runId: String(Date.now()),
+        kind: "chat",
+        requestedBy: userName,
+        userPrompt: text,
+        replyContext,
+      });
+    }
+    return;
+  }
+
   const [rawCmd, ...rest] = text.split(/\s+/);
   const cmd = rawCmd.toLowerCase().replace(/@[a-z0-9_]+$/i, "");
   const arg = rest.join(" ").trim();
 
   switch (cmd) {
+    case "/ask":
+      if (!arg) {
+        await sendTelegramHtml(
+          "💬 Dùng: <code>/ask &lt;yêu cầu của bạn&gt;</code>\nHoặc <b>Reply trực tiếp</b> vào bất kỳ tin nhắn nào của bot để chat tiếp."
+        );
+        return;
+      }
+      appendChatHistory("user", arg);
+      await dispatchToAntigravity({
+        runId: String(Date.now()),
+        kind: "chat",
+        requestedBy: userName,
+        userPrompt: arg,
+      });
+      break;
+    case "/new":
+      clearChatHistory();
+      await sendTelegramHtml(
+        "✨ Đã xóa ngữ cảnh cũ — bắt đầu phiên chat Telegram mới tinh! Dùng <code>/ask &lt;yêu cầu&gt;</code> hoặc reply tin nhắn này để chat với Antigravity."
+      );
+      break;
     case "/menu":
     case "/help":
     case "/start":
