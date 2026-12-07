@@ -14,10 +14,9 @@ import { MEDIA_STORAGE_PORT } from "./infrastructure/storage/media-storage.port"
   imports: [PrismaModule, PropertyModule, ChannelManagerModule],
   controllers: [PublicBookingController, DirectBookingManagementController],
   providers: [
-    LocalDiskMediaStorageService,
     {
       provide: MEDIA_STORAGE_PORT,
-      useExisting: LocalDiskMediaStorageService,
+      useFactory: () => new LocalDiskMediaStorageService(),
     },
     DirectBookingPublicService,
     DirectBookingManagementService,
