@@ -4129,4 +4129,23 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
     ).rejects.toThrow(ConflictException);
     expect(txMismatch.folioItem.create).not.toHaveBeenCalled();
   });
+
+  it("BillingRepository.listFolios orders OPEN folios first before CHECKOUT_PENDING and CLOSED", async () => {
+    const count = jest.fn().mockResolvedValue(0);
+    const findMany = jest.fn().mockResolvedValue([]);
+    const repository = new BillingRepository({ folio: { count, findMany } } as never);
+
+    await repository.listFolios({
+      hotelId: "hotel-1",
+      includeSummary: false,
+      skip: 0,
+      take: 25,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      }),
+    );
+  });
 });

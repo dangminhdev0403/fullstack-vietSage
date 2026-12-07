@@ -242,7 +242,7 @@ export class BillingRepository {
       this.prisma.folio.findMany({
         where,
         select: folioListSelect,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }, { id: "desc" }],
         skip: input.skip,
         take: input.take,
       }),

@@ -73,6 +73,18 @@ function canSettleGroupFolio(folio: FolioListItem): boolean {
   return folio.status === "OPEN" || folio.status === "CHECKOUT_PENDING";
 }
 
+function getFolioStatusSortRank(status?: string | null): number {
+  if (status === "OPEN") return 0;
+  if (status === "CHECKOUT_PENDING") return 1;
+  if (status === "CLOSED") return 2;
+  if (status === "VOID") return 3;
+  return 4;
+}
+
+function sortFoliosOpenFirst<T extends { status?: string | null }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => getFolioStatusSortRank(a.status) - getFolioStatusSortRank(b.status));
+}
+
 function isFolioItemVoided(item: FolioItem): boolean {
   return (
     Boolean(item.voidedAt) ||
@@ -261,7 +273,10 @@ export function StaffBillingWorkspaceClient({
   targetFolio,
   canManage,
 }: Props) {
-  const folios = foliosPage.items;
+  const folios = useMemo(
+    () => sortFoliosOpenFirst(foliosPage.items),
+    [foliosPage.items],
+  );
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -278,8 +293,10 @@ export function StaffBillingWorkspaceClient({
   const hasFolioTarget = Boolean(queryFolioId || queryStayId || queryRoomId || queryRoomNumber);
   const folioTargetKey = [queryFolioId, queryStayId, queryRoomId, queryRoomNumber].join("|");
 
-  // Chế độ thanh toán: Phòng lẻ (SINGLE) hoặc Theo đoàn / Đa phòng (GROUP)
-  const [checkoutMode, setCheckoutMode] = useState<"SINGLE" | "GROUP">(hasFolioTarget ? "SINGLE" : "GROUP");
+  // Chế độ thanh toán: Khách lẻ (SINGLE) mặc định, hoặc Theo đoàn (GROUP) khi mở trực tiếp theo groupCode
+  const [checkoutMode, setCheckoutMode] = useState<"SINGLE" | "GROUP">(
+    queryGroupCode && !hasFolioTarget ? "GROUP" : "SINGLE",
+  );
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
     queryGroupCode ? `code:${queryGroupCode}` : null,
   );
@@ -672,26 +689,36 @@ export function StaffBillingWorkspaceClient({
   }, []);
 
   const billingGroups = useMemo(() => {
-    const groups = new Map<string, { id: string; groupCode: string; leadGuestName: string }>();
+    const groups = new Map<
+      string,
+      { id: string; groupCode: string; leadGuestName: string; statusRank: number }
+    >();
     for (const folio of folios) {
       const reservation = folio.stay?.reservation;
       const groupCode = reservation?.group?.groupCode ?? reservation?.groupCode;
       if (!groupCode) continue;
       const key = reservation?.groupId ? `id:${reservation.groupId}` : `code:${groupCode}`;
-      if (!groups.has(key)) {
+      const rank = getFolioStatusSortRank(folio.status);
+      const existing = groups.get(key);
+      if (!existing) {
         groups.set(key, {
           id: key,
           groupCode,
           leadGuestName: reservation?.group?.leadGuestName ?? displayGuest(folio),
+          statusRank: rank,
         });
+      } else if (rank < existing.statusRank) {
+        existing.statusRank = rank;
       }
     }
-    return [...groups.values()];
+    return [...groups.values()]
+      .sort((a, b) => a.statusRank - b.statusRank)
+      .map(({ id, groupCode, leadGuestName }) => ({ id, groupCode, leadGuestName }));
   }, [folios]);
 
   const activeGroup = useMemo((): BillingGroup | null => {
     if (!selectedGroupId || !groupQuery.data?.length) return null;
-    const rows = groupQuery.data;
+    const rows = sortFoliosOpenFirst(groupQuery.data);
     const first = rows[0];
     const reservation = first.stay?.reservation;
     const roomChargeTotal = rows.reduce((sum, folio) => sum + getFolioRoomCharge(folio), 0);
@@ -1437,11 +1464,11 @@ export function StaffBillingWorkspaceClient({
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[300px_1fr] 2xl:grid-cols-[320px_1fr_340px] items-start">
+    <div className="grid gap-4 xl:grid-cols-[312px_1fr] 2xl:grid-cols-[332px_1fr_340px] items-start">
       {/* CỘT 1: HÀNG ĐỢI FOLIO & CHỌN PHÒNG / ĐOÀN */}
       <aside className="xl:sticky xl:top-20 flex max-h-[calc(100vh-6.5rem)] flex-col min-h-0 overflow-hidden rounded-2xl border border-[var(--outline-variant)] bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-        <div className="space-y-3 border-b border-[var(--outline-variant)] bg-[var(--surface-container-lowest,#fdfbf7)] p-4 shrink-0">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 border-b border-[var(--outline-variant)] bg-[var(--surface-container-lowest,#fdfbf7)] px-2.5 py-3 shrink-0">
+          <div className="flex items-center justify-between px-0.5">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--secondary)]">
                 HÀNG ĐỢI THANH TOÁN
@@ -1464,7 +1491,7 @@ export function StaffBillingWorkspaceClient({
           {/* Shortcut to Cash Movements / Sổ thu chi */}
           <Link
             href={`/hotels/${encodeURIComponent(hotelId)}/billing?tab=cashbook`}
-            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer"
+            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer"
           >
             <div className="flex items-center gap-2">
               <VsIcon name="account_balance_wallet" className="text-sm text-emerald-700" />
@@ -1473,25 +1500,8 @@ export function StaffBillingWorkspaceClient({
             <VsIcon name="chevron_right" className="text-sm text-slate-400" />
           </Link>
 
-          {/* Mode Switcher Toggle: Theo đoàn vs Phòng lẻ */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[var(--surface-container-low,#f4efe6)] border border-[var(--outline-variant)]/60 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                setCheckoutMode("GROUP");
-                if (!selectedGroupId && billingGroups.length > 0) {
-                  selectGroup(billingGroups[0]);
-                }
-              }}
-              className={`py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                checkoutMode === "GROUP"
-                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
-                  : "text-[var(--on-surface-variant)] hover:text-[var(--primary)]"
-              }`}
-            >
-              <VsIcon name="groups" className="text-sm" />
-              <span>Theo đoàn</span>
-            </button>
+          {/* Mode Switcher Toggle: Khách lẻ vs Theo đoàn */}
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--outline-variant)]/60 bg-[var(--surface-container-low,#f4efe6)] p-0.5 text-sm font-bold">
             <button
               type="button"
               onClick={() => {
@@ -1500,19 +1510,36 @@ export function StaffBillingWorkspaceClient({
                   setSelectedFolioId(folios[0].id);
                 }
               }}
-              className={`py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`min-h-11 rounded-lg px-2 py-2.5 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 checkoutMode === "SINGLE"
-                  ? "bg-white text-[var(--primary)] shadow-xs font-black"
-                  : "text-[var(--on-surface-variant)] hover:text-[var(--primary)]"
+                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
+                  : "text-[var(--on-surface-variant)] hover:bg-white/60 hover:text-[var(--primary)]"
               }`}
             >
-              <VsIcon name="hotel" className="text-sm" />
-              <span>Phòng lẻ</span>
+              <VsIcon name="person" className="text-base shrink-0" />
+              <span>Khách lẻ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCheckoutMode("GROUP");
+                if (!selectedGroupId && billingGroups.length > 0) {
+                  selectGroup(billingGroups[0]);
+                }
+              }}
+              className={`min-h-11 rounded-lg px-2 py-2.5 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                checkoutMode === "GROUP"
+                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
+                  : "text-[var(--on-surface-variant)] hover:bg-white/60 hover:text-[var(--primary)]"
+              }`}
+            >
+              <VsIcon name="groups" className="text-base shrink-0" />
+              <span>Theo đoàn</span>
             </button>
           </div>
 
           <form
-            className="flex gap-2"
+            className="flex gap-1.5"
             key={search}
             onSubmit={(event) => {
               event.preventDefault();
@@ -1527,7 +1554,7 @@ export function StaffBillingWorkspaceClient({
               defaultValue={search}
               maxLength={120}
               placeholder="Số phòng, mã đoàn, tên khách"
-              className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-base"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-2.5 text-base"
             />
             <button type="submit" className="min-h-11 rounded-xl bg-primary px-3 font-semibold text-on-primary">Tìm</button>
           </form>
@@ -1582,7 +1609,7 @@ export function StaffBillingWorkspaceClient({
                   type="button"
                   aria-pressed={selectedGroupId === group.id}
                   onClick={() => selectGroup(group)}
-                  className="w-full px-3 py-2.5 text-left text-base font-semibold hover:bg-amber-50 aria-pressed:bg-amber-100"
+                  className="w-full px-2.5 py-2.5 text-left text-base font-semibold hover:bg-amber-50 aria-pressed:bg-amber-100"
                 >
                   {group.leadGuestName}
                   <span className="block text-sm font-normal text-slate-600">{group.groupCode}</span>
@@ -1606,7 +1633,7 @@ export function StaffBillingWorkspaceClient({
                     key={folio.id}
                     type="button"
                     onClick={() => selectSoloFolio(folio)}
-                    className={`w-full p-3.5 text-left transition-all cursor-pointer ${
+                    className={`w-full px-2.5 py-3 text-left transition-all cursor-pointer ${
                       isSingleSelected
                         ? "bg-primary-fixed border-l-4 border-l-primary"
                         : "hover:bg-[var(--surface-container-low)]"

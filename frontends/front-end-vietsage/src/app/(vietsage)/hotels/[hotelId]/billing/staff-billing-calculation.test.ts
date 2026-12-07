@@ -217,4 +217,24 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
       "issueInvoiceAndCollect must clear the retained payment attempt after payment succeeds",
     );
   });
+
+  await t.test("StaffBillingWorkspaceClient defaults to Khách lẻ on the left and sorts OPEN folios first for both customer types", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const code = fs.readFileSync(clientFile, "utf-8");
+
+    assert.ok(
+      code.includes('queryGroupCode && !hasFolioTarget ? "GROUP" : "SINGLE"'),
+      "Default checkoutMode must activate Khách lẻ (SINGLE) unless groupCode is explicitly targeted",
+    );
+
+    const singleTabIdx = code.indexOf("<span>Khách lẻ</span>");
+    const groupTabIdx = code.indexOf("<span>Theo đoàn</span>");
+    assert.ok(singleTabIdx > -1 && groupTabIdx > -1 && singleTabIdx < groupTabIdx, "Khách lẻ tab must appear to the left of Theo đoàn");
+
+    assert.ok(code.includes("sortFoliosOpenFirst(foliosPage.items)"), "Solo folio list must sort OPEN folios first");
+    assert.ok(code.includes("sortFoliosOpenFirst(groupQuery.data)"), "Group room list must sort OPEN folios first");
+    assert.ok(code.includes("a.statusRank - b.statusRank"), "Group queue must sort groups with OPEN folios first");
+  });
 });
