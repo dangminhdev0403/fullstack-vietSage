@@ -1157,23 +1157,13 @@ export class BillingService {
     )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
     await this.ensureFolioExists(hotelId, folioId, scope);
     const isReceivableCheckout = options?.forReceivable === true;
-    const effectiveAdjustments = isReceivableCheckout ? undefined : options?.adjustments;
+    const effectiveAdjustments = options?.adjustments;
     const effectiveIsEarlyDeparture = isReceivableCheckout ? false : options?.isEarlyDeparture;
     const effectiveHourlyCheckoutMode = isReceivableCheckout
       ? options?.hourlyCheckoutMode
         ? "ON_TIME"
         : undefined
       : options?.hourlyCheckoutMode;
-    if (isReceivableCheckout && options?.adjustments && options.adjustments.length > 0) {
-      this.logger?.warn?.({
-        event: "CHECKOUT_ISSUE_INVOICE_IGNORED_ADJUSTMENTS_FOR_RECEIVABLE",
-        hotelId,
-        folioId,
-        actorUserId,
-        ignoredAdjustmentCount: options.adjustments.length,
-        timestamp: new Date().toISOString(),
-      });
-    }
     this.logger?.log?.({
       event: "CHECKOUT_ISSUE_INVOICE_REQUESTED",
       hotelId,

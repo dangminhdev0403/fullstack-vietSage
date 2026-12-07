@@ -200,6 +200,8 @@ function createWorkspaceHarness(options: {
     require: fakeRequire,
     URLSearchParams,
     FormData: MockFormData,
+    setTimeout,
+    clearTimeout,
   });
 
   const Component = mod.exports.StaffBillingWorkspaceClient as (props: Record<string, unknown>) => React.ReactElement;
@@ -303,12 +305,38 @@ test("Owner checkout filter, search, pagination, cashbook, and invoice actions p
     "/owner/hotels/hotel-1/checkout?folioStatus=OPEN&folioPage=3",
   );
 
-  // Search form submit stays on /owner/hotels/hotel-1/checkout
-  const form = findNodes(tree, (el) => el.type === "form")[0];
+  // Search is realtime without a separate "Tìm" submit button
+  const submitSearchButtons = findNodes(
+    tree,
+    (el) => el.type === "button" && getText(el).trim() === "Tìm",
+  );
+  assert.equal(submitSearchButtons.length, 0);
+
+  const searchInput = findNodes(
+    tree,
+    (el) => el.type === "input" && el.props["aria-label"] === "Tìm hóa đơn lưu trú",
+  )[0];
+  assert.ok(searchInput);
+  (searchInput.props.onChange as (event: { target: { value: string } }) => void)({
+    target: { value: "102" },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(
+    harness.replaceCalls.at(-1)?.url,
+    "/owner/hotels/hotel-1/checkout?folioStatus=OPEN&folioQuery=102",
+  );
+
+  // Re-render and submit / clear preserves /owner/hotels/hotel-1/checkout
+  const nextTree = harness.render({
+    items: sampleFolios,
+    total: 60,
+    page: 2,
+    limit: 25,
+  });
+  const form = findNodes(nextTree, (el) => el.type === "form")[0];
   assert.ok(form);
   (form.props.onSubmit as (event: unknown) => void)({
     preventDefault() {},
-    currentTarget: { folioQuery: { value: "102" } },
   });
   assert.equal(
     harness.replaceCalls.at(-1)?.url,

@@ -272,13 +272,7 @@ function CheckoutSettlementForm({
     return baseFolioTotal + reconciledServiceTotal;
   }, [baseFolioTotal, currentInvoice, reconciledServiceTotal]);
 
-  const baseRemainingDue = checkoutRemainingBalance({
-    invoice: currentInvoice,
-    total: folioTotal,
-    deposits: paidDepositsTotal,
-  });
-  const effectiveIsGuestUnpaid = isGuestUnpaid && baseRemainingDue > 0;
-  const isPriceAdjustmentLocked = Boolean(currentInvoice) || effectiveIsGuestUnpaid;
+  const isPriceAdjustmentLocked = Boolean(currentInvoice);
 
   const surchargeParsed = useMemo(
     () =>
@@ -296,11 +290,9 @@ function CheckoutSettlementForm({
   );
   const adjustedFolioTotal = useMemo(() => {
     if (currentInvoice?.totalAmount != null) return Number(currentInvoice.totalAmount);
-    if (effectiveIsGuestUnpaid) return folioTotal;
     return Math.max(0, folioTotal + surchargeParsed.amount - discountParsed.amount);
   }, [
     currentInvoice,
-    effectiveIsGuestUnpaid,
     folioTotal,
     surchargeParsed.amount,
     discountParsed.amount,
@@ -490,24 +482,13 @@ function CheckoutSettlementForm({
     setPaymentAmount(undefined);
     setRefundAmount(undefined);
     setIsGuestUnpaid(checked);
-    if (checked) {
-      setSurchargeInput("");
-      setSurchargeNote("");
-      setDiscountInput("");
-      setDiscountNote("");
-      if (hourlyDelta !== 0 || hourlyMode !== "ON_TIME" || hourlyAdjustAmountInput) {
-        setHourlyMode("ON_TIME");
-        setHourlyDelta(0);
-        setHourlyAdjustAmountInput("");
-        hourlyAppliedKindRef.current = null;
-      }
-    }
   }
 
   // Remaining balance & excess deposit refund due
   const remainingDue = checkoutRemainingBalance({
     invoice: currentInvoice, total: adjustedFolioTotal, deposits: paidDepositsTotal,
   });
+  const effectiveIsGuestUnpaid = isGuestUnpaid && remainingDue > 0;
   const refundDue = checkoutRefundDue({
     invoice: currentInvoice, total: adjustedFolioTotal, deposits: paidDepositsTotal,
   });
@@ -623,7 +604,7 @@ function CheckoutSettlementForm({
       amount: number;
       quantity?: number;
     }> = [];
-    if (!currentInvoice && !effectiveIsGuestUnpaid) {
+    if (!currentInvoice) {
       if (surchargeParsed.amount > 0) {
         const noteText = surchargeNote.trim();
         const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${noteText}`;
@@ -683,7 +664,7 @@ function CheckoutSettlementForm({
               effectiveFolioContext.folio!.id,
               remainingDue,
               reconciliations,
-              undefined,
+              adjustments.length > 0 ? adjustments : undefined,
               {
                 ...checkoutTimingPayload,
                 forReceivable: true,
@@ -1402,11 +1383,6 @@ function CheckoutSettlementForm({
               {/* Phụ thu & Giảm giá (chỉ áp dụng trước khi xuất hóa đơn) */}
               {!currentInvoice ? (
                 <div className="space-y-3 border-t border-[#d4af37]/25 pt-3">
-                  {effectiveIsGuestUnpaid ? (
-                    <p className="rounded-xl border border-amber-400/40 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 text-pretty">
-                      Đã khóa phụ thu và giảm giá khi ghi nhận công nợ để giữ nguyên số tiền gốc.
-                    </p>
-                  ) : null}
                   {/* Phụ thu */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
@@ -1418,7 +1394,6 @@ function CheckoutSettlementForm({
                         inputMode="numeric"
                         value={surchargeInput}
                         onChange={(e) => {
-                          if (effectiveIsGuestUnpaid) return;
                           const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1429,7 +1404,7 @@ function CheckoutSettlementForm({
                           }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
@@ -1438,15 +1413,14 @@ function CheckoutSettlementForm({
                       value={surchargeNote}
                       onChange={(e) => setSurchargeNote(e.target.value)}
                       placeholder="Lý do phụ thu..."
-                      disabled={isSubmitting || effectiveIsGuestUnpaid}
+                      disabled={isSubmitting}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1459,9 +1433,8 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1474,9 +1447,8 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1489,9 +1461,8 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1516,7 +1487,6 @@ function CheckoutSettlementForm({
                         inputMode="numeric"
                         value={discountInput}
                         onChange={(e) => {
-                          if (effectiveIsGuestUnpaid) return;
                           const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1527,7 +1497,7 @@ function CheckoutSettlementForm({
                           }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
@@ -1536,15 +1506,14 @@ function CheckoutSettlementForm({
                       value={discountNote}
                       onChange={(e) => setDiscountNote(e.target.value)}
                       placeholder="Lý do giảm giá..."
-                      disabled={isSubmitting || effectiveIsGuestUnpaid}
+                      disabled={isSubmitting}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1557,9 +1526,8 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1572,9 +1540,8 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting || effectiveIsGuestUnpaid}
+                        disabled={isSubmitting}
                         onClick={() => {
-                          if (effectiveIsGuestUnpaid) return;
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
                           setRefundAmount(undefined);
@@ -1674,18 +1641,16 @@ function CheckoutSettlementForm({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {baseRemainingDue > 0 ? (
-                      <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
-                        <input
-                          type="checkbox"
-                          checked={effectiveIsGuestUnpaid}
-                          onChange={(e) => handleToggleGuestUnpaid(e.target.checked)}
-                          disabled={isSubmitting}
-                          className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
-                        />
-                        <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
-                      </label>
-                    ) : null}
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                      <input
+                        type="checkbox"
+                        checked={effectiveIsGuestUnpaid}
+                        onChange={(e) => handleToggleGuestUnpaid(e.target.checked)}
+                        disabled={isSubmitting}
+                        className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                      />
+                      <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                    </label>
 
                     {effectiveIsGuestUnpaid ? (
                       <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">

@@ -281,4 +281,36 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
       "StaffBillingPage must resolve owner checkout workspacePath and invoiceBasePath",
     );
   });
+
+  await t.test("Unpaid debt checkout preserves surcharge/discount adjustments in both StaffBillingWorkspaceClient and RoomCheckoutSettlementModal", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const modalFile = resolveRepoFile(
+      "src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
+    );
+    const clientCode = fs.readFileSync(clientFile, "utf-8");
+    const modalCode = fs.readFileSync(modalFile, "utf-8");
+
+    assert.ok(
+      !clientCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
+      "StaffBillingWorkspaceClient must not lock surcharge/discount when unpaid debt is checked",
+    );
+    assert.ok(
+      !clientCode.includes("effectiveIsGuestUnpaid ? { amount: 0"),
+      "StaffBillingWorkspaceClient must not zero out surchargeParsed/discountParsed in unpaid mode",
+    );
+    assert.ok(
+      !modalCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
+      "RoomCheckoutSettlementModal must not lock surcharge/discount when unpaid debt is checked",
+    );
+    assert.ok(
+      !modalCode.includes("if (!currentInvoice && !effectiveIsGuestUnpaid)"),
+      "RoomCheckoutSettlementModal must build adjustments even when effectiveIsGuestUnpaid is true",
+    );
+    assert.ok(
+      modalCode.includes("adjustments.length > 0 ? adjustments : undefined"),
+      "RoomCheckoutSettlementModal must pass adjustments to issueCheckoutInvoice for receivable checkout",
+    );
+  });
 });

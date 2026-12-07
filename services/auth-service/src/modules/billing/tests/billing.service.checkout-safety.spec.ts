@@ -3987,7 +3987,7 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
     ).rejects.toThrow("Thời gian trả phòng không được lớn hơn thời điểm hiện tại");
   });
 
-  it("issueInvoice ignores checkout adjustments and early-departure/adjusted overrides when forReceivable is true", async () => {
+  it("issueInvoice applies checkout adjustments while keeping early-departure/adjusted overrides on-time when forReceivable is true", async () => {
     const now = new Date("2026-12-06T12:00:00.000Z");
     const checkedInAt = new Date("2026-12-05T14:00:00.000Z");
     const plannedCheckOutAt = new Date("2026-12-07T12:00:00.000Z");
@@ -4000,51 +4000,82 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
       totalSnapshot: new Prisma.Decimal(4_400_000),
       currency: "VND",
     };
+    const surchargeItem = {
+      id: "item-surcharge-1",
+      itemType: FolioItemType.MANUAL_CHARGE,
+      subtotalSnapshot: new Prisma.Decimal(50_000),
+      taxAmountSnapshot: new Prisma.Decimal(0),
+      discountAmountSnapshot: new Prisma.Decimal(0),
+      totalSnapshot: new Prisma.Decimal(50_000),
+      currency: "VND",
+    };
+    const discountItem = {
+      id: "item-discount-1",
+      itemType: FolioItemType.DISCOUNT,
+      subtotalSnapshot: new Prisma.Decimal(0),
+      taxAmountSnapshot: new Prisma.Decimal(0),
+      discountAmountSnapshot: new Prisma.Decimal(660_000),
+      totalSnapshot: new Prisma.Decimal(660_000),
+      currency: "VND",
+    };
 
-    const createTx = () => ({
-      ...checkoutHousekeepingTx(),
-      $queryRawUnsafe: jest.fn().mockResolvedValue([]),
-      folio: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: "folio-1",
-          hotelId: "hotel-1",
-          stayId: "stay-1",
-          roomId: "room-1",
-          folioNumber: "FOL-1",
-          status: FolioStatus.OPEN,
-          currency: "VND",
-          openedAt: checkedInAt,
-          hotel: { id: "hotel-1", name: "Test Hotel" },
-          room: { id: "room-1", roomNumber: "302", price: new Prisma.Decimal(2_200_000) },
-          stay: {
-            id: "stay-1",
-            billingMode: "NIGHTLY",
-            nightlyRateSnapshot: new Prisma.Decimal(2_200_000),
-            plannedCheckInAt: checkedInAt,
-            checkedInAt,
-            plannedCheckOutAt,
-          },
-        }),
-        update: jest.fn().mockResolvedValue({}),
-      },
-      invoice: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockImplementation(async ({ data }: any) => ({
-          id: "inv-rec-1",
-          ...data,
-        })),
-      },
-      folioItem: {
-        findFirst: jest.fn().mockResolvedValue(baseItem),
-        findMany: jest.fn().mockResolvedValue([baseItem]),
-        create: jest.fn().mockResolvedValue({ id: "unexpected-adjustment" }),
-        update: jest.fn().mockResolvedValue(baseItem),
-      },
-      guestRequest: { findMany: jest.fn().mockResolvedValue([]) },
-      guestStay: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      bookingPayment: { findMany: jest.fn().mockResolvedValue([]) },
-      bookingPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
-    });
+    const createTx = () => {
+      const createdAdjustments: Array<typeof surchargeItem | typeof discountItem> = [];
+      return {
+        ...checkoutHousekeepingTx(),
+        $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+        folio: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: "folio-1",
+            hotelId: "hotel-1",
+            stayId: "stay-1",
+            roomId: "room-1",
+            folioNumber: "FOL-1",
+            status: FolioStatus.OPEN,
+            currency: "VND",
+            openedAt: checkedInAt,
+            hotel: { id: "hotel-1", name: "Test Hotel" },
+            room: { id: "room-1", roomNumber: "302", price: new Prisma.Decimal(2_200_000) },
+            stay: {
+              id: "stay-1",
+              billingMode: "NIGHTLY",
+              nightlyRateSnapshot: new Prisma.Decimal(2_200_000),
+              plannedCheckInAt: checkedInAt,
+              checkedInAt,
+              plannedCheckOutAt,
+            },
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        invoice: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockImplementation(async ({ data }: any) => ({
+            id: "inv-rec-1",
+            ...data,
+          })),
+        },
+        folioItem: {
+          findFirst: jest.fn().mockImplementation(async ({ where }: any) => {
+            if (where?.itemType === FolioItemType.ROOM_CHARGE) return baseItem;
+            return null;
+          }),
+          findMany: jest
+            .fn()
+            .mockImplementation(async () => [baseItem, ...createdAdjustments]),
+          create: jest.fn().mockImplementation(async ({ data }: any) => {
+            const item =
+              data.itemType === FolioItemType.DISCOUNT ? discountItem : surchargeItem;
+            createdAdjustments.push(item);
+            return item;
+          }),
+          update: jest.fn().mockResolvedValue(baseItem),
+        },
+        guestRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        guestStay: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        bookingPayment: { findMany: jest.fn().mockResolvedValue([]) },
+        bookingPaymentAllocation: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+    };
 
     const tx = createTx();
     const prisma = {
@@ -4076,17 +4107,17 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
       forReceivable: true,
       isEarlyDeparture: true,
       hourlyCheckoutMode: "ADJUSTED",
-      expectedBalanceAmount: 4_400_000,
+      expectedBalanceAmount: 3_790_000,
       adjustments: [
         {
-          clientRequestId: "surcharge-tampered",
+          clientRequestId: "surcharge-rec-1",
           itemType: "MANUAL_CHARGE",
           name: "Phụ thu nhận phòng sớm",
           amount: 50_000,
           quantity: 1,
         },
         {
-          clientRequestId: "discount-tampered",
+          clientRequestId: "discount-rec-1",
           itemType: "DISCOUNT",
           name: "Giảm giá 15%",
           amount: 660_000,
@@ -4095,7 +4126,7 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
       ],
     });
 
-    expect(tx.folioItem.create).not.toHaveBeenCalled();
+    expect(tx.folioItem.create).toHaveBeenCalledTimes(2);
     expect(tx.folioItem.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -4104,10 +4135,10 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
         }),
       }),
     );
-    expect(invoice.totalAmount).toEqual(new Prisma.Decimal(4_400_000));
-    expect(invoice.balanceAmount).toEqual(new Prisma.Decimal(4_400_000));
+    expect(invoice.totalAmount).toEqual(new Prisma.Decimal(3_790_000));
+    expect(invoice.balanceAmount).toEqual(new Prisma.Decimal(3_790_000));
 
-    // Tampered client expecting the discounted balance (3,790,000) must fail closed
+    // Client expecting the unadjusted balance (4,400,000) when adjustments apply must fail closed
     const txMismatch = createTx();
     prisma.$transaction = jest.fn((callback: (client: any) => Promise<unknown>) =>
       callback(txMismatch),
@@ -4115,10 +4146,10 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
     await expect(
       service.issueInvoice("staff-1", "frontdesk-role", "hotel-1", "folio-1", {
         forReceivable: true,
-        expectedBalanceAmount: 3_790_000,
+        expectedBalanceAmount: 4_400_000,
         adjustments: [
           {
-            clientRequestId: "discount-tampered-2",
+            clientRequestId: "discount-rec-2",
             itemType: "DISCOUNT",
             name: "Giảm giá 15%",
             amount: 610_000,
@@ -4127,7 +4158,6 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
         ],
       }),
     ).rejects.toThrow(ConflictException);
-    expect(txMismatch.folioItem.create).not.toHaveBeenCalled();
   });
 
   it("BillingRepository.listFolios orders OPEN folios first before CHECKOUT_PENDING and CLOSED", async () => {
