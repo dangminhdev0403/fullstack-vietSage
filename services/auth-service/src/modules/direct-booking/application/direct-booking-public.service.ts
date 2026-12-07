@@ -47,7 +47,10 @@ import {
   normalizeRoomTypeKey,
   resolveCanonicalPhoneForStorage,
 } from "./direct-booking-config.helper";
-import { MEDIA_STORAGE_PORT, type MediaStoragePort } from "../infrastructure/storage/media-storage.port";
+import {
+  MEDIA_STORAGE_PORT,
+  type MediaStoragePort,
+} from "../infrastructure/storage/media-storage.port";
 
 const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
   RoomStatus.MAINTENANCE,
@@ -348,7 +351,9 @@ export class DirectBookingPublicService {
       }
 
       const galleryImages = Array.isArray(cfg.galleryImages)
-        ? cfg.galleryImages.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        ? cfg.galleryImages.filter(
+            (item): item is string => typeof item === "string" && item.trim().length > 0,
+          )
         : [];
 
       rawItems.push({
@@ -427,11 +432,7 @@ export class DirectBookingPublicService {
     }
 
     const [template, roomTypes, unlinkedCounts] = await Promise.all([
-      ensureHotelConfirmationTemplate(
-        this.prisma,
-        config.hotelId,
-        config.hotel.name,
-      ),
+      ensureHotelConfirmationTemplate(this.prisma, config.hotelId, config.hotel.name),
       this.prisma.roomType.findMany({
         where: {
           hotelId: config.hotelId,
@@ -459,9 +460,9 @@ export class DirectBookingPublicService {
     const today = todayYmd(VIETNAM_TIME_ZONE);
     const hasValidDateRange = Boolean(
       query.checkInDate &&
-        query.checkOutDate &&
-        query.checkOutDate > query.checkInDate &&
-        query.checkInDate >= today,
+      query.checkOutDate &&
+      query.checkOutDate > query.checkInDate &&
+      query.checkInDate >= today,
     );
     const stayNights = hasValidDateRange
       ? listYmdRange(query.checkInDate!, addDaysYmd(query.checkOutDate!, -1))
@@ -499,9 +500,7 @@ export class DirectBookingPublicService {
           const checkInDay = stayDays[0];
           const checkOutDay = dayMap.get(query.checkOutDate!);
 
-          const rates = stayDays
-            .map((d) => d.rate)
-            .filter((r): r is number => r !== null && r > 0);
+          const rates = stayDays.map((d) => d.rate).filter((r): r is number => r !== null && r > 0);
           if (rates.length > 0) {
             nightlyPriceFrom = Math.min(...rates);
           }
@@ -703,7 +702,9 @@ export class DirectBookingPublicService {
       config.hotelId,
       dto.checkInDate,
       dto.checkOutDate,
-      requestedItems.length === 1 ? roomTypeById.get(requestedItems[0].roomTypeId)?.name : undefined,
+      requestedItems.length === 1
+        ? roomTypeById.get(requestedItems[0].roomTypeId)?.name
+        : undefined,
     );
 
     const itemQuotes: EvaluatedRoomItemQuote[] = [];
@@ -1435,7 +1436,8 @@ export class DirectBookingPublicService {
         items: [
           {
             ...item,
-            isNearestUpcoming: ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
+            isNearestUpcoming:
+              ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
           },
         ],
       };

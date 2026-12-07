@@ -28,7 +28,10 @@ import {
   extractHotelMediaKeyFromUrl,
   MAX_MEDIA_FILE_BYTES,
 } from "../infrastructure/storage/local-disk-media-storage.service";
-import { MEDIA_STORAGE_PORT, type MediaStoragePort } from "../infrastructure/storage/media-storage.port";
+import {
+  MEDIA_STORAGE_PORT,
+  type MediaStoragePort,
+} from "../infrastructure/storage/media-storage.port";
 import {
   ensureDirectBookingConfig,
   ensureHotelConfirmationTemplate,

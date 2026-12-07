@@ -126,7 +126,9 @@ export class LocalDiskMediaStorageService implements MediaStoragePort {
       }
     }
     const resolved = path.resolve(this.rootDir, ...parts);
-    const rootWithSep = this.rootDir.endsWith(path.sep) ? this.rootDir : `${this.rootDir}${path.sep}`;
+    const rootWithSep = this.rootDir.endsWith(path.sep)
+      ? this.rootDir
+      : `${this.rootDir}${path.sep}`;
     if (!resolved.startsWith(rootWithSep)) {
       throw new BadRequestException("INVALID_MEDIA_PATH");
     }

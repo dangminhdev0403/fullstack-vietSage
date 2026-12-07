@@ -41,7 +41,7 @@ function getText(node: unknown): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(getText).join("");
   if (React.isValidElement(node)) {
-    const props = node.props as Record<string, unknown>;
+    const props = (node as React.ReactElement<Record<string, unknown>>).props;
     return getText(props.children);
   }
   return "";

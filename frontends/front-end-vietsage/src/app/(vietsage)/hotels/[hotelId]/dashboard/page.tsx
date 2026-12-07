@@ -41,8 +41,8 @@ function attentionRoute(
 
 export default async function StaffHotelDashboardPage({
   params,
-  baseRoutePrefix = "/hotels",
-}: PageProps & { baseRoutePrefix?: string }) {
+}: PageProps) {
+  const baseRoutePrefix = "/hotels";
   const { hotelId } = await Promise.resolve(params);
   const callbackUrl = `${baseRoutePrefix}/${hotelId}/dashboard` as `/${string}`;
   const session = await auth();

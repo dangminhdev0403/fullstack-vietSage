@@ -830,11 +830,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
         ]),
       },
       room: {
-        findMany: jest.fn().mockResolvedValue([
-          { type: "Đôi" },
-          { type: "Đôi" },
-          { type: "Đôi" },
-        ]),
+        findMany: jest.fn().mockResolvedValue([{ type: "Đôi" }, { type: "Đôi" }, { type: "Đôi" }]),
       },
     };
 
@@ -857,7 +853,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
           findUnique: jest.fn().mockResolvedValue({ id: "hotel-1" }),
         },
         roomType: {
-          findFirst: jest.fn().mockResolvedValue({ id: "rt-1", normalizedKey: "deluxe", images: [] }),
+          findFirst: jest
+            .fn()
+            .mockResolvedValue({ id: "rt-1", normalizedKey: "deluxe", images: [] }),
         },
       };
       const mgmt = new DirectBookingManagementService(prisma, storage);
@@ -893,9 +891,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
         }),
       ).rejects.toThrow(BadRequestException);
 
-      await expect(
-        mgmt.deleteHotelMedia("other-hotel", { url: heroUpload.url }),
-      ).rejects.toThrow(BadRequestException);
+      await expect(mgmt.deleteHotelMedia("other-hotel", { url: heroUpload.url })).rejects.toThrow(
+        BadRequestException,
+      );
 
       await mgmt.deleteHotelMedia("hotel-1", { url: heroUpload.url });
       await expect(storage.readImage(heroKey!)).resolves.toBeNull();
