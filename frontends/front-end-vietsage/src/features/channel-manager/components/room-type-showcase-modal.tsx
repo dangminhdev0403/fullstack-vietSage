@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
@@ -51,17 +51,20 @@ export function RoomTypeShowcaseModal({
   const [amenitiesText, setAmenitiesText] = useState("");
   const [images, setImages] = useState<string[]>([]);
 
-  useEffect(() => {
-    if (!roomType) return;
-    setIsListedOnline(roomType.isListedOnline);
-    setHasSeaView(Boolean(roomType.hasSeaView));
-    setAreaSqm(roomType.areaSqm != null ? String(roomType.areaSqm) : "");
-    setBedType(roomType.bedType ?? "");
-    setBedCount(roomType.bedCount != null ? String(roomType.bedCount) : "1");
-    setDescription(roomType.description ?? "");
-    setAmenitiesText((roomType.amenities ?? []).join(", "));
-    setImages(Array.isArray(roomType.images) ? roomType.images : []);
-  }, [roomType]);
+  const [syncedRoomType, setSyncedRoomType] = useState<DirectBookingRoomTypeItem | null>(null);
+  if (roomType !== syncedRoomType) {
+    setSyncedRoomType(roomType);
+    if (roomType) {
+      setIsListedOnline(roomType.isListedOnline);
+      setHasSeaView(Boolean(roomType.hasSeaView));
+      setAreaSqm(roomType.areaSqm != null ? String(roomType.areaSqm) : "");
+      setBedType(roomType.bedType ?? "");
+      setBedCount(roomType.bedCount != null ? String(roomType.bedCount) : "1");
+      setDescription(roomType.description ?? "");
+      setAmenitiesText((roomType.amenities ?? []).join(", "));
+      setImages(Array.isArray(roomType.images) ? roomType.images : []);
+    }
+  }
 
   if (!roomType) return null;
 
