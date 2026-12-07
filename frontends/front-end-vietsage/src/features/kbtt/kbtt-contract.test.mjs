@@ -443,11 +443,37 @@ test("KBTT status contracts stay aligned and locked API states reject writes", (
     source.indexOf("export const kbttVietnameseDraftDataSchema"),
   );
   assert.ok(statusSource.includes("assertKbttDeclarationMutable"));
+  const frontendRequire = createRequire(import.meta.url);
   const backendRequire = createRequire(schemaUrl);
+  const safeRequire = (pkg) => {
+    try {
+      return backendRequire(pkg);
+    } catch {
+      return frontendRequire(pkg);
+    }
+  };
+  let ConflictExceptionCtor;
+  try {
+    ConflictExceptionCtor = safeRequire("@nestjs/common").ConflictException;
+  } catch {
+    ConflictExceptionCtor = class ConflictException extends Error {
+      #response;
+      constructor(response) {
+        super(typeof response === "object" && response?.message ? response.message : "Conflict");
+        this.#response = response;
+      }
+      getStatus() {
+        return 409;
+      }
+      getResponse() {
+        return this.#response;
+      }
+    };
+  }
   const backend = new Function("z", "ConflictException",
     stripTypeScriptTypes(statusSource).replaceAll("export ", "") +
     "\nreturn { kbttDeclarationStatusSchema, kbttDerivedStatusSchema, assertKbttDeclarationMutable };",
-  )(backendRequire("zod").z, backendRequire("@nestjs/common").ConflictException);
+  )(safeRequire("zod").z, ConflictExceptionCtor);
 
   assert.deepEqual(kbttDeclarationStatusSchema.options, [
     "DRAFT", "READY", "SUBMITTED", "FAILED", "UNKNOWN", "CANCELLED",
