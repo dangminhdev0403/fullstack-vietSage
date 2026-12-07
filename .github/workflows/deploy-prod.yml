@@ -98,6 +98,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Notify Telegram (Deploy started)
+        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -109,7 +110,6 @@ jobs:
           SERVICES: ${{ steps.meta.outputs.services }}
           COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
           RUN_URL: ${{ steps.meta.outputs.run_url }}
-          RUN_ID: ${{ github.run_id }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping start notification."
@@ -117,16 +117,11 @@ jobs:
           fi
 
           python3 - <<'PY'
-          import html, json, os, urllib.request
+          import html, json, os, urllib.error, urllib.request
 
           token = os.environ["TELEGRAM_BOT_TOKEN"]
           chat_id = os.environ["TELEGRAM_CHAT_ID"]
           thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
-
-          error_tail = (os.environ.get("ERROR_TAIL", "") or "").strip()
-          if error_tail and not (job_status == "success" and result == "SUCCESS"):
-              snippet = error_tail[-600:]
-              extra += f"\n• Chi tiết lỗi:\n<pre>{html.escape(snippet)}</pre>"
 
           text = (
               "🚀 <b>VietSage Production Deploy — Bắt đầu</b>\n"
@@ -145,23 +140,6 @@ jobs:
           }
           if thread_id:
               payload["message_thread_id"] = int(thread_id)
-          if not (job_status == "success" and result == "SUCCESS"):
-              run_id = os.environ.get("RUN_ID", "").strip()
-              if run_id:
-                  payload["reply_markup"] = {
-                      "inline_keyboard": [
-                          [
-                              {
-                                  "text": "🔧 Fix bằng Antigravity",
-                                  "callback_data": f"fix_run:{run_id}:deploy",
-                              },
-                              {
-                                  "text": "📄 Xem Log",
-                                  "url": os.environ["RUN_URL"],
-                              },
-                          ]
-                      ]
-                  }
 
           req = urllib.request.Request(
               f"https://api.telegram.org/bot{token}/sendMessage",
@@ -171,8 +149,12 @@ jobs:
           try:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   print(f"[TELEGRAM] Start notification sent (HTTP {resp.status})")
-          except Exception as exc:
-              print(f"[WARN] Failed to send Telegram start notification: {exc}")
+          except urllib.error.HTTPError as exc:
+              print(f"::warning::Telegram start notification rejected (HTTP {exc.code})")
+              raise SystemExit(1)
+          except OSError as exc:
+              print(f"::warning::Could not send Telegram start notification ({type(exc).__name__})")
+              raise SystemExit(1)
           PY
 
       - name: Configure SSH and deploy on VPS
@@ -195,6 +177,10 @@ jobs:
           for var in VPS_HOST VPS_USER VPS_SSH_KEY VPS_APP_DIR; do
             if [ -z "${!var:-}" ]; then
               echo "[ERROR] Missing required GitHub Secret: ${var}" >&2
+              {
+                echo "deploy_result=PRECHECK_BLOCKED"
+                echo "failed_step=ssh-configuration"
+              } >> "$GITHUB_OUTPUT"
               exit 1
             fi
           done
@@ -253,23 +239,20 @@ jobs:
           DEPLOY_RESULT="$(extract_marker DEPLOY_RESULT)"
           FAILED_STEP="$(extract_marker FAILED_STEP)"
           PREV_COMMIT="$(extract_marker PREV_COMMIT)"
+          TARGET_COMMIT="$(extract_marker TARGET_COMMIT)"
           BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"
           MIGRATIONS_APPLIED="$(extract_marker MIGRATIONS_APPLIED)"
-
-          ERROR_TAIL=""
-          if [ "$SSH_EXIT" -ne 0 ] && [ -f "$LOG_FILE" ]; then
-            ERROR_TAIL="$(grep -Ev '^(DEPLOY_RESULT|FAILED_STEP|PREV_COMMIT|BUILT_SERVICES|MIGRATIONS_APPLIED|TARGET_COMMIT)=' "$LOG_FILE" | tail -n 10 | cut -c1-140 || true)"
+          if [[ ! "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            TARGET_COMMIT=""
           fi
 
           {
             echo "deploy_result=${DEPLOY_RESULT:-UNKNOWN}"
             echo "failed_step=${FAILED_STEP:-none}"
             echo "prev_commit=${PREV_COMMIT:0:7}"
+            echo "target_commit=${TARGET_COMMIT:0:7}"
             echo "built_services=${BUILT_SERVICES:-unknown}"
             echo "migrations_applied=${MIGRATIONS_APPLIED:-false}"
-            echo "error_tail<<EOF_ERR"
-            printf '%s\n' "${ERROR_TAIL}"
-            echo "EOF_ERR"
           } >> "$GITHUB_OUTPUT"
 
           rm -f "$HOME/.ssh/deploy_key"
@@ -277,6 +260,7 @@ jobs:
 
       - name: Notify Telegram (Deploy result)
         if: always()
+        continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -287,14 +271,11 @@ jobs:
           PREV_COMMIT: ${{ steps.vps_deploy.outputs.prev_commit }}
           BUILT_SERVICES: ${{ steps.vps_deploy.outputs.built_services }}
           MIGRATIONS_APPLIED: ${{ steps.vps_deploy.outputs.migrations_applied }}
-          ERROR_TAIL: ${{ steps.vps_deploy.outputs.error_tail }}
-          REPO_NAME: ${{ github.repository }}
-          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
-          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
-          ACTOR: ${{ steps.meta.outputs.actor }}
+          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch || github.ref_name }}
+          DISPLAY_REF: ${{ steps.vps_deploy.outputs.target_commit || steps.meta.outputs.target_sha }}
+          ACTOR: ${{ steps.meta.outputs.actor || github.actor }}
           COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
-          RUN_URL: ${{ steps.meta.outputs.run_url }}
-          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping result notification."
@@ -302,22 +283,32 @@ jobs:
           fi
 
           python3 - <<'PY'
-          import html, json, os, urllib.request
+          import html, json, os, urllib.error, urllib.request
 
           token = os.environ["TELEGRAM_BOT_TOKEN"]
           chat_id = os.environ["TELEGRAM_CHAT_ID"]
           thread_id = os.environ.get("TELEGRAM_THREAD_ID", "").strip()
 
           job_status = os.environ.get("JOB_STATUS", "failure")
-          result = os.environ.get("DEPLOY_RESULT", "UNKNOWN")
-          failed_step = os.environ.get("FAILED_STEP", "none")
+          result = os.environ.get("DEPLOY_RESULT") or "UNKNOWN"
+          failed_step = os.environ.get("FAILED_STEP") or "none"
           prev_commit = os.environ.get("PREV_COMMIT", "")
           built_services = os.environ.get("BUILT_SERVICES", "unknown")
           migrations_applied = os.environ.get("MIGRATIONS_APPLIED", "false")
 
-          if job_status == "success" and result == "SUCCESS":
+          if job_status == "cancelled":
+              header = "⏹️ <b>Deploy production đã bị hủy</b>"
+              extra = "• Xem GitHub Actions để xác định deploy dừng ở đâu."
+          elif job_status == "success" and result == "SUCCESS":
               header = "✅ <b>VietSage Production Deploy — THÀNH CÔNG</b>"
               extra = f"• Services đã build: <code>{html.escape(built_services)}</code>"
+          elif result == "PRECHECK_BLOCKED":
+              header = "🛑 <b>Deploy production chưa bắt đầu</b>"
+              reason = {
+                  "git-clean-check": "Checkout trên VPS có thay đổi chưa commit.",
+                  "ssh-configuration": "Thiếu cấu hình SSH trong GitHub Actions.",
+              }.get(failed_step, "Kiểm tra trước khi deploy không đạt.")
+              extra = f"• {reason}"
           elif result == "ROLLED_BACK":
               header = "⚠️ <b>VietSage Production Deploy — LỖI (ĐÃ TỰ ĐỘNG ROLLBACK)</b>"
               extra = (
@@ -337,21 +328,23 @@ jobs:
               extra = "• Đang có một tiến trình deploy khác chạy trên VPS."
           else:
               header = "❌ <b>VietSage Production Deploy — THẤT BẠI</b>"
-              extra = f"• Trạng thái: <code>{html.escape(result)}</code> (step: <code>{html.escape(failed_step)}</code>)"
+              if failed_step == "none":
+                  extra = "• GitHub Actions chưa nhận được bước lỗi từ VPS. Xem log lần chạy."
+              else:
+                  extra = f"• Lỗi ở bước <code>{html.escape(failed_step)}</code>."
 
-          error_tail = (os.environ.get("ERROR_TAIL", "") or "").strip()
-          if error_tail and not (job_status == "success" and result == "SUCCESS"):
-              snippet = error_tail[-700:]
-              extra += f"\n\n<blockquote expandable><b>🪵 Chi tiết lỗi</b>\n\n{html.escape(snippet)}</blockquote>"
-
+          branch = os.environ["DEPLOY_BRANCH"]
+          target = os.environ["DISPLAY_REF"]
+          ref_line = f"<code>{html.escape(branch[:80])}</code>"
+          if target and target != branch:
+              ref_line += f" · <code>{html.escape(target[:80])}</code>"
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
           text = (
-              f"{header}\n\n"
-              f"📌 <b>Commit</b>\n"
-              f"<code>{html.escape(os.environ['SHORT_SHA'])}</code> ({html.escape(os.environ['DEPLOY_BRANCH'])})\n"
+              f"{header}\n"
+              f"{ref_line}\n"
               f"{html.escape(os.environ['COMMIT_SUBJECT'][:100])}\n\n"
-              f"👤 <b>Người chạy</b>\n"
-              f"<code>{html.escape(os.environ['ACTOR'])}</code>\n\n"
               f"{extra}\n\n"
+              f"👤 {html.escape(os.environ['ACTOR'])} · Lượt {html.escape(attempt)}\n"
               f"🔗 <a href=\"{html.escape(os.environ['RUN_URL'])}\">Mở log trên GitHub Actions</a>"
           )
 
@@ -363,23 +356,22 @@ jobs:
           }
           if thread_id:
               payload["message_thread_id"] = int(thread_id)
-          if not (job_status == "success" and result == "SUCCESS"):
-              run_id = os.environ.get("RUN_ID", "").strip()
-              if run_id:
-                  payload["reply_markup"] = {
-                      "inline_keyboard": [
-                          [
-                              {
-                                  "text": "🔧 Fix bằng Antigravity",
-                                  "callback_data": f"fix_run:{run_id}:deploy",
-                              },
-                              {
-                                  "text": "📄 Xem Log",
-                                  "url": os.environ["RUN_URL"],
-                              },
-                          ]
+          if job_status == "failure" and result != "LOCKED":
+              run_id = os.environ["GITHUB_RUN_ID"]
+              payload["reply_markup"] = {
+                  "inline_keyboard": [
+                      [
+                          {
+                              "text": "🔧 Fix bằng Antigravity",
+                              "callback_data": f"fix_run:{run_id}:deploy",
+                          },
+                          {
+                              "text": "🔧 Fix bằng Codex",
+                              "callback_data": f"fix_run:{run_id}:deploy:codex",
+                          },
                       ]
-                  }
+                  ]
+              }
 
           req = urllib.request.Request(
               f"https://api.telegram.org/bot{token}/sendMessage",
@@ -389,6 +381,10 @@ jobs:
           try:
               with urllib.request.urlopen(req, timeout=15) as resp:
                   print(f"[TELEGRAM] Result notification sent (HTTP {resp.status})")
-          except Exception as exc:
-              print(f"[WARN] Failed to send Telegram result notification: {exc}")
+          except urllib.error.HTTPError as exc:
+              print(f"::warning::Telegram deploy result rejected (HTTP {exc.code})")
+              raise SystemExit(1)
+          except OSError as exc:
+              print(f"::warning::Could not send Telegram deploy result ({type(exc).__name__})")
+              raise SystemExit(1)
           PY
