@@ -109,6 +109,7 @@ jobs:
           SERVICES: ${{ steps.meta.outputs.services }}
           COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
           RUN_URL: ${{ steps.meta.outputs.run_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping start notification."
@@ -139,6 +140,23 @@ jobs:
           }
           if thread_id:
               payload["message_thread_id"] = int(thread_id)
+          if not (job_status == "success" and result == "SUCCESS"):
+              run_id = os.environ.get("RUN_ID", "").strip()
+              if run_id:
+                  payload["reply_markup"] = {
+                      "inline_keyboard": [
+                          [
+                              {
+                                  "text": "🔧 Fix bằng Antigravity",
+                                  "callback_data": f"fix_run:{run_id}:deploy",
+                              },
+                              {
+                                  "text": "📄 Xem Log",
+                                  "url": os.environ["RUN_URL"],
+                              },
+                          ]
+                      ]
+                  }
 
           req = urllib.request.Request(
               f"https://api.telegram.org/bot{token}/sendMessage",
@@ -262,6 +280,7 @@ jobs:
           ACTOR: ${{ steps.meta.outputs.actor }}
           COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
           RUN_URL: ${{ steps.meta.outputs.run_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "[WARN] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured; skipping result notification."
@@ -323,6 +342,23 @@ jobs:
           }
           if thread_id:
               payload["message_thread_id"] = int(thread_id)
+          if not (job_status == "success" and result == "SUCCESS"):
+              run_id = os.environ.get("RUN_ID", "").strip()
+              if run_id:
+                  payload["reply_markup"] = {
+                      "inline_keyboard": [
+                          [
+                              {
+                                  "text": "🔧 Fix bằng Antigravity",
+                                  "callback_data": f"fix_run:{run_id}:deploy",
+                              },
+                              {
+                                  "text": "📄 Xem Log",
+                                  "url": os.environ["RUN_URL"],
+                              },
+                          ]
+                      ]
+                  }
 
           req = urllib.request.Request(
               f"https://api.telegram.org/bot{token}/sendMessage",
