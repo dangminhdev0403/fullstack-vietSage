@@ -15,6 +15,7 @@ import {
   hashOpaqueToken,
 } from "../../../common/security/token-hash.util";
 import {
+  ChannexAriSyncTrigger,
   STAY_CHECK_IN_EVENT_PUBLISHER,
   type StayCheckInEventPublisher,
 } from "../../../shared/events";
@@ -85,6 +86,8 @@ export class ReservationsService {
     @Optional()
     @Inject("RESERVATION_ROOM_ALLOCATION_SERVICE")
     private readonly roomAllocationService?: any,
+    @Optional()
+    private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {}
 
   private async emitRoomStatusUpdated(input: {
@@ -611,6 +614,11 @@ export class ReservationsService {
         fallbackStatus: RoomStatus.AVAILABLE,
         previousStatus: RoomStatus.RESERVED,
       });
+    }
+    if (reservation!.bookingChannel === "VIETSAGE_BOOKING") {
+      const startDate = toYmd(reservation!.plannedCheckInAt, VIETNAM_TIME_ZONE);
+      const endDate = addDaysYmd(toYmd(reservation!.plannedCheckOutAt, VIETNAM_TIME_ZONE), -1);
+      this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, startDate, endDate);
     }
     return cancelled;
   }

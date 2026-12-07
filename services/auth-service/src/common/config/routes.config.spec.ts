@@ -96,4 +96,19 @@ describe("public route configuration", () => {
       true,
     );
   });
+
+  it("allows public direct booking storefront routes without JWT and keeps management routes private", () => {
+    expect(publicMatcher.isPublic("/api/v1/public/booking/hotels")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/public/booking/hotels/grand-saigon")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/public/booking/quote")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/public/booking/reservations")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/public/booking/lookup")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/public/booking/VSB-12345/cancel")).toBe(true);
+    expect(publicMatcher.isPublic("/api/v1/channel-manager/hotels/h1/direct-booking/config")).toBe(
+      false,
+    );
+    expect(publicMatcher.isPublic("/api/v1/channel-manager/admin/direct-booking/overview")).toBe(
+      false,
+    );
+  });
 });

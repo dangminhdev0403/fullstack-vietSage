@@ -61,6 +61,28 @@ services:
       timeout: 5s
       retries: 12
 
+  booking-web:
+    build:
+      context: ./frontends/booking-web
+      dockerfile: Dockerfile
+    container_name: vietsage-booking-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOSTNAME: 0.0.0.0
+      INTERNAL_API_BASE_URL: http://auth-service:8080
+    ports:
+      - "3001:3001"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
   n8n:
     image: n8nio/n8n:2.40.7
     container_name: n8n-vietsage

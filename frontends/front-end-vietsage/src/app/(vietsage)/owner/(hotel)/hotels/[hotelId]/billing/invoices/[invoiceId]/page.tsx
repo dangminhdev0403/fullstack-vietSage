@@ -8,6 +8,7 @@ import { formatDateTime, formatMoney } from "@/features/billing/utils/money";
 import { createAuthorizedApiExecutor } from "@/libs/server-api-auth";
 
 import { InvoicePrintButton } from "./invoice-print-button";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 
 
 type PageProps = {
@@ -76,9 +77,16 @@ function InvoiceDetailView({ detail }: { detail: InvoiceDetail }) {
             <h1 className="mt-2 text-[30px] font-black leading-none tracking-[-0.02em] text-slate-950 text-balance">
               {invoice.invoiceNumber}
             </h1>
-            <p className="mt-2 text-base font-semibold text-slate-600 text-pretty">
-              Phòng {stay.roomNumber ?? "-"} · {stay.guestName ?? "Khách lưu trú"}
-            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="text-base font-semibold text-slate-600 text-pretty">
+                Phòng {stay.roomNumber ?? "-"} · {stay.guestName ?? "Khách lưu trú"}
+              </p>
+              <BookingSourceBadge
+                bookingChannel={
+                  stay.bookingChannel ?? stay.reservation?.bookingChannel
+                }
+              />
+            </div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left sm:min-w-44 sm:text-right print:bg-white">
             <p className="text-sm font-black uppercase tracking-[0.12em] text-slate-500">Trạng thái hóa đơn</p>

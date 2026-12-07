@@ -31,8 +31,8 @@ describe("resolveChannelManagerAccess", () => {
     assert.equal(access.canManageInventory, false);
     assert.equal(access.canViewChannels, false);
     assert.equal(access.canManageChannels, false);
-    // Front desk receives only BOOKINGS tab
-    assert.deepEqual(access.visibleTabs, ["BOOKINGS"]);
+    // Front desk receives BOOKINGS and VIETSAGE_BOOKING tabs
+    assert.deepEqual(access.visibleTabs, ["BOOKINGS", "VIETSAGE_BOOKING"]);
   });
 
   it("resolves owner read-only capabilities with zero mutation affordances", () => {
@@ -52,7 +52,12 @@ describe("resolveChannelManagerAccess", () => {
     assert.equal(access.canManageInventory, false);
     assert.equal(access.canManageChannels, false);
     // Authorized tabs for read-only owner
-    assert.deepEqual(access.visibleTabs, ["BOOKINGS", "ARI", "CHANNELS"]);
+    assert.deepEqual(access.visibleTabs, [
+      "BOOKINGS",
+      "ARI",
+      "CHANNELS",
+      "VIETSAGE_BOOKING",
+    ]);
   });
 
   it("resolves owner manage capabilities with full mutation affordances", () => {
@@ -74,7 +79,12 @@ describe("resolveChannelManagerAccess", () => {
     assert.equal(access.canManageInventory, true);
     assert.equal(access.canViewChannels, true);
     assert.equal(access.canManageChannels, true);
-    assert.deepEqual(access.visibleTabs, ["BOOKINGS", "ARI", "CHANNELS"]);
+    assert.deepEqual(access.visibleTabs, [
+      "BOOKINGS",
+      "ARI",
+      "CHANNELS",
+      "VIETSAGE_BOOKING",
+    ]);
   });
 
   it("fails closed on empty permissions", () => {
@@ -131,6 +141,11 @@ describe("resolveChannelManagerAccess", () => {
     assert.equal(adminSurfaceAccess.canManageInventory, true);
     assert.equal(adminSurfaceAccess.canViewChannels, true);
     assert.equal(adminSurfaceAccess.canManageChannels, true);
-    assert.deepEqual(adminSurfaceAccess.visibleTabs, ["BOOKINGS", "ARI", "CHANNELS"]);
+    assert.deepEqual(adminSurfaceAccess.visibleTabs, [
+      "BOOKINGS",
+      "ARI",
+      "CHANNELS",
+      "VIETSAGE_BOOKING",
+    ]);
   });
 });

@@ -12,6 +12,7 @@ import { AriPushCard } from "../components/ari-push-card";
 import { InventoryGrid } from "../components/inventory-grid";
 import { OtaBookingsTab } from "../components/ota-bookings-tab";
 import { ChannexHubTab } from "../components/channex-hub-tab";
+import { VietSageBookingTab } from "../components/vietsage-booking-tab";
 import {
   resolveChannelManagerAccess,
   type ChannelManagerTabId,
@@ -46,6 +47,10 @@ const TAB_CONFIG: Record<
   CHANNELS: {
     label: "Kênh bán & Ánh xạ OTA",
     icon: "hub",
+  },
+  VIETSAGE_BOOKING: {
+    label: "Web Đặt Phòng (VietSage Booking)",
+    icon: "storefront",
   },
 };
 
@@ -200,7 +205,7 @@ function ChannelManagerContent({
         <nav
           role="tablist"
           aria-label="Channel Manager Sections"
-          className="flex gap-2 overflow-x-auto border-b border-[#e5ddcd] pb-px md:hidden"
+          className="flex gap-2 overflow-x-auto border-b border-[#e5ddcd] pb-px"
         >
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -292,6 +297,17 @@ function ChannelManagerContent({
             canManage={access.canManageChannels}
           />
         )}
+
+        {activeTab === "VIETSAGE_BOOKING" &&
+          visibleTabs.includes("VIETSAGE_BOOKING") && (
+            <VietSageBookingTab
+              hotelId={hotelId}
+              hotelName={currentDisplayName}
+              roleScope={roleScope}
+              canManage={access.canManageChannels}
+              baseRoutePrefix={baseRoutePrefix}
+            />
+          )}
       </div>
     </div>
   );

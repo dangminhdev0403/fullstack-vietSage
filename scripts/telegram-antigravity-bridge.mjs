@@ -131,6 +131,50 @@ const QUICK_MENU_KEYBOARD = {
   ],
 };
 
+const POST_FIX_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: "🔍 Xem file đã sửa", callback_data: "post_fix:diff" },
+      { text: "🚀 Duyệt & Push master", callback_data: "post_fix:push_ask" },
+    ],
+    [
+      { text: "🧪 Kiểm tra lại", callback_data: "post_fix:verify" },
+      { text: "↩️ Hoàn tác sửa", callback_data: "post_fix:revert_ask" },
+    ],
+    [
+      {
+        text: "✏️ Nhập yêu cầu khác (Type another)",
+        callback_data: "post_fix:custom",
+      },
+    ],
+  ],
+};
+
+const CHAT_FOOTER_KEYBOARD = {
+  inline_keyboard: [
+    [
+      {
+        text: "✏️ Trả lời tiếp (Type another)",
+        callback_data: "post_fix:custom",
+      },
+      { text: "🎛 Menu", callback_data: "ops:menu" },
+    ],
+  ],
+};
+
+async function reactEyes(chatId, messageId) {
+  if (!chatId || !messageId) return;
+  try {
+    await telegramApi("setMessageReaction", {
+      chat_id: chatId,
+      message_id: messageId,
+      reaction: [{ type: "emoji", emoji: "👀" }],
+    });
+  } catch {
+    // Ignore if reactions are disabled in chat
+  }
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replaceAll("&", "&amp;")
@@ -283,6 +327,9 @@ function formatRecentHistory() {
     .join("\n");
 }
 
+const MOBILE_FORMAT_RULE =
+  `Telegram Mobile HTML format (STRICT — optimized for narrow phone screens): NO horizontal divider lines (no ━━━). Put each section as a bold emoji label on its own line, value on the next line, separated by 1 blank line (e.g. "✅ <b>TITLE</b>\\n\\n🎯 <b>Nguyên nhân</b>\\n1 short sentence\\n\\n🛠 <b>Đã sửa</b>\\nN files — chưa push\\n\\n🧪 <b>Kiểm tra</b>\\nFE PASS • BE PASS"). Put all long file lists, logs, or caveats inside <blockquote expandable><b>📂 Chi tiết</b>\\n...</blockquote> with blank lines between sub-groups.`;
+
 function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext, threadId }) {
   const threadFlag = threadId ? ` --thread ${threadId}` : "";
 
@@ -299,8 +346,8 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
     }
     lines.push(
       `User request: ${userPrompt}`,
-      `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. Reply in Vietnamese and send your final concise HTML answer to Telegram via:`,
-      `node scripts/telegram-antigravity-bridge.mjs --chat-reply${threadFlag} "<Vietnamese HTML reply>"`
+      `Rules: Keep edits scoped; do NOT git push or deploy unless explicitly requested above. ${MOBILE_FORMAT_RULE}`,
+      `Send final Vietnamese HTML reply via: node scripts/telegram-antigravity-bridge.mjs --chat-reply${threadFlag} "<HTML>"`
     );
     return {
       title: `Telegram: ${String(userPrompt || "Chat").slice(0, 48)}`,
@@ -315,8 +362,9 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
         `CODE MODE (Read-Only Deep Audit). Remote super-audit requested via Telegram (${requestedBy}) for ${GITHUB_REPO}.`,
         `1. Inspect VPS containers, RAM/Disk, and recent errors via: ssh -o BatchMode=yes ${VPS_SSH_ALIAS} "cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml ps && free -h && df -h / && docker compose -f docker-compose.prod.yml logs --no-color --since=6h --tail=80 auth-service frontend nginx"`,
         `2. Inspect recent GitHub Actions runs via: gh run list -R ${GITHUB_REPO} --limit 5`,
-        `3. Identify any errors, warnings, restart loops, or resource risks (read-only; do NOT modify production or git push).`,
-        `4. Reply in Vietnamese and send a concise HTML report to Telegram: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<short Vietnamese HTML report>"`,
+        `3. Identify anomalies, errors, or resource risks (read-only; do NOT modify production or git push).`,
+        `4. ${MOBILE_FORMAT_RULE}`,
+        `5. Send Vietnamese HTML report via: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<HTML>"`,
       ].join("\n"),
     };
   }
@@ -338,7 +386,8 @@ function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyConte
       `1. Inspect: gh run view ${runId} -R ${GITHUB_REPO} --log-failed`,
       `2. Fix root cause locally and run scoped verification.`,
       `3. Do NOT git push or deploy.`,
-      `4. Reply in Vietnamese and notify Telegram: node scripts/telegram-antigravity-bridge.mjs --notify${threadFlag} "<short Vietnamese HTML summary: root cause, files changed, verify result>"`,
+      `4. ${MOBILE_FORMAT_RULE}`,
+      `5. Send Vietnamese HTML report via: node scripts/telegram-antigravity-bridge.mjs --fix-done${threadFlag} "<HTML>"`,
     ].join("\n"),
   };
 }
@@ -537,24 +586,44 @@ async function handleOpsMenu() {
 async function handleOpsHealth() {
   const remote = [
     `cd ${VPS_APP_DIR}`,
-    `echo "=== CONTAINERS ==="`,
-    `docker compose -f docker-compose.prod.yml ps --format "table {{.Service}}\t{{.Status}}"`,
-    `echo "=== RESOURCES ==="`,
-    `free -h | awk 'NR==1 || NR==2 {print}'`,
-    `df -h / | awk 'NR==2 {print "Disk /: "$3"/"$2" ("$5" used, "$4" free)"}'`,
-    `uptime`,
+    `MEM=$(free -h | awk 'NR==2 {print $3"/"$2" (trống "$7")"}')`,
+    `DISK=$(df -h / | awk 'NR==2 {print $3"/"$2" ("$5", trống "$4")"}')`,
+    `UP=$(uptime -p 2>/dev/null || uptime)`,
+    `echo "MEM=$MEM"`,
+    `echo "DISK=$DISK"`,
+    `echo "UP=$UP"`,
+    `echo "---PS---"`,
+    `docker compose -f docker-compose.prod.yml ps --format "{{.Service}}: {{.Status}}"`,
   ].join(" && ");
 
   const res = await runVpsCommand(remote, 15000);
   if (!res.ok) {
     await sendTelegramHtml(
-      `❌ <b>Health Check VPS thất bại</b>\n<pre>${escapeHtml((res.stderr || res.stdout).slice(-1200))}</pre>`
+      `❌ <b>Health Check VPS thất bại</b>\n━━━━━━━━━━━━━━\n<blockquote expandable>${escapeHtml((res.stderr || res.stdout).slice(-1200))}</blockquote>`
     );
     return;
   }
 
+  const [metaPart, psPart = ""] = res.stdout.split("---PS---");
+  const getVal = (k) =>
+    (metaPart.match(new RegExp(`^${k}=(.*)$`, "m"))?.[1] || "n/a").trim();
+  const psLines = psPart
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((l) => (/healthy|running|up/i.test(l) ? `🟢 ${l}` : `🔴 ${l}`));
+
+  const unhealthy = psLines.filter((l) => l.startsWith("🔴")).length;
+  const headerIcon = unhealthy === 0 ? "🩺" : "⚠️";
+
   await sendTelegramHtml(
-    `🩺 <b>VietSage VPS Health Check</b>\n<pre>${escapeHtml(res.stdout.slice(0, 3400))}</pre>`,
+    `${headerIcon} <b>VPS HEALTH CHECK</b>\n\n` +
+      `🖥 <b>Tài nguyên</b>\n` +
+      `RAM: <code>${escapeHtml(getVal("MEM"))}</code>\n` +
+      `Disk /: <code>${escapeHtml(getVal("DISK"))}</code>\n\n` +
+      `📦 <b>Containers</b>\n` +
+      `${unhealthy === 0 ? `✅ Tất cả ổn (${psLines.length}/${psLines.length})` : `🔴 ${unhealthy} lỗi / ${psLines.length}`}\n\n` +
+      `<blockquote expandable><b>Chi tiết containers</b>\n\n${escapeHtml(psLines.join("\n"))}\n\n⏱ ${escapeHtml(getVal("UP"))}</blockquote>`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -624,9 +693,12 @@ async function handleOpsLogs(serviceArg) {
     `cd ${VPS_APP_DIR} && docker compose -f docker-compose.prod.yml logs --no-color --tail=30 ${service}`,
     15000
   );
-  const output = (res.stdout || res.stderr || "(trống)").slice(-3200);
+  const output = (res.stdout || res.stderr || "(trống)").slice(-3000);
+  const lineCount = output.split(/\r?\n/).filter(Boolean).length;
   await sendTelegramHtml(
-    `📜 <b>Logs gần nhất: <code>${escapeHtml(service)}</code> (30 dòng)</b>\n<pre>${escapeHtml(output)}</pre>`,
+    `📜 <b>LOGS — <code>${escapeHtml(service)}</code></b>\n\n` +
+      `Hiển thị <b>${lineCount} dòng</b> gần nhất (chạm khung dưới để mở).\n\n` +
+      `<blockquote expandable>${escapeHtml(output)}</blockquote>`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -803,12 +875,16 @@ if (args[0] === "--ensure-running") {
   process.exit(0);
 }
 
-if (args[0] === "--notify" || args[0] === "--chat-reply") {
+if (
+  args[0] === "--notify" ||
+  args[0] === "--chat-reply" ||
+  args[0] === "--fix-done"
+) {
   if (!BOT_TOKEN || !ALLOWED_CHAT_ID) {
     console.error("[ERROR] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_ALLOWED_CHAT_ID");
     process.exit(1);
   }
-  const saveToChatHistory = args[0] === "--chat-reply";
+  const mode = args[0];
   let restArgs = args.slice(1);
   const extra = {};
   if (restArgs[0] === "--thread" && restArgs[1]) {
@@ -817,11 +893,16 @@ if (args[0] === "--notify" || args[0] === "--chat-reply") {
   }
   const msg = restArgs.join(" ").replace(/\\n/g, "\n");
   if (!msg) {
-    console.error("Usage: node scripts/telegram-antigravity-bridge.mjs --notify|--chat-reply [--thread <id>] '<HTML text>'");
+    console.error("Usage: node scripts/telegram-antigravity-bridge.mjs --notify|--chat-reply|--fix-done [--thread <id>] '<HTML text>'");
     process.exit(2);
   }
+  if (mode === "--fix-done") {
+    extra.reply_markup = POST_FIX_KEYBOARD;
+  } else if (mode === "--chat-reply") {
+    extra.reply_markup = CHAT_FOOTER_KEYBOARD;
+  }
   await sendTelegramHtml(msg, extra);
-  if (saveToChatHistory) {
+  if (mode === "--chat-reply") {
     appendChatHistory("assistant", msg);
   }
   console.log("[TELEGRAM] Notification sent.");
@@ -1039,6 +1120,189 @@ async function handleCallbackQuery(cq) {
   }
 
   const threadId = cq.message?.message_thread_id || null;
+  const threadExtra = threadId ? { message_thread_id: Number(threadId) } : {};
+
+  // Post-Fix action buttons
+  if (data === "post_fix:diff") {
+    if (checkCooldown("post_fix:diff", 4000) > 0) {
+      await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return;
+    }
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🔍 Đang kiểm tra git status & diff...",
+    });
+    const [st, df] = await Promise.all([
+      execCmd("git", ["status", "--short"], 10000),
+      execCmd("git", ["diff", "--stat"], 10000),
+    ]);
+    const stLines = (st.stdout || "").split(/\r?\n/).filter(Boolean);
+    const body = [
+      "--- git status --short ---",
+      (st.stdout || "(clean)").slice(0, 1400),
+      "",
+      "--- git diff --stat ---",
+      (df.stdout || "(no tracked diff)").slice(0, 1400),
+    ].join("\n");
+    await sendTelegramHtml(
+      `🔍 <b>THAY ĐỔI Ở LOCAL</b>\n\n` +
+        `Tổng cộng <b>${stLines.length} mục</b> (chạm khung dưới để xem chi tiết).\n\n` +
+        `<blockquote expandable>${escapeHtml(body)}</blockquote>`,
+      { ...threadExtra, reply_markup: POST_FIX_KEYBOARD }
+    );
+    return;
+  }
+
+  if (data === "post_fix:push_ask") {
+    await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+    await sendTelegramHtml(
+      "🚀 <b>Xác nhận Commit &amp; Push lên <code>master</code>?</b>\n" +
+        "• Antigravity sẽ chỉ commit các file fix hợp lệ (không commit secrets/file rác) rồi push lên <code>master</code> để kích hoạt CI/CD.",
+      {
+        ...threadExtra,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: "✅ Xác nhận Push master",
+                callback_data: "post_fix:push_confirm",
+              },
+              { text: "❌ Hủy", callback_data: "post_fix:cancel" },
+            ],
+          ],
+        },
+      }
+    );
+    return;
+  }
+
+  if (data === "post_fix:push_confirm") {
+    if (checkCooldown("post_fix:push_confirm", 30_000) > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "⏳ Lệnh Push đã được gửi rồi!",
+      });
+      return;
+    }
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🚀 Đã giao Antigravity commit & push lên master!",
+    });
+    await markButtonAsSent(cq, data, "⏳ Đang commit & push...");
+    await dispatchToAntigravity(
+      {
+        runId: String(Date.now()),
+        kind: "chat",
+        requestedBy: userName,
+        userPrompt:
+          "Review the current local fix changes in git status, stage only the valid fix files (never secrets or unrelated untracked junk), commit with a concise message, push to origin master, and report the pushed commit SHA to Telegram.",
+        threadId,
+      },
+      { quietAck: true }
+    );
+    return;
+  }
+
+  if (data === "post_fix:verify") {
+    if (checkCooldown("post_fix:verify", 30_000) > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "⏳ Lệnh kiểm tra lại đã gửi rồi!",
+      });
+      return;
+    }
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "🧪 Đang chạy kiểm tra lại...",
+    });
+    await markButtonAsSent(cq, data, "⏳ Đang kiểm tra lại...");
+    await dispatchToAntigravity(
+      {
+        runId: String(Date.now()),
+        kind: "chat",
+        requestedBy: userName,
+        userPrompt:
+          "Re-run scoped verification for the current modified files in git status and report pass/fail results concisely to Telegram. Do NOT git push.",
+        threadId,
+      },
+      { quietAck: true }
+    );
+    return;
+  }
+
+  if (data === "post_fix:revert_ask") {
+    await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+    await sendTelegramHtml(
+      "⚠️ <b>Xác nhận hoàn tác các thay đổi đang sửa ở local?</b>",
+      {
+        ...threadExtra,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: "⚠️ Xác nhận hoàn tác",
+                callback_data: "post_fix:revert_confirm",
+              },
+              { text: "❌ Hủy", callback_data: "post_fix:cancel" },
+            ],
+          ],
+        },
+      }
+    );
+    return;
+  }
+
+  if (data === "post_fix:revert_confirm") {
+    if (checkCooldown("post_fix:revert_confirm", 30_000) > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "⏳ Đang hoàn tác rồi!",
+      });
+      return;
+    }
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "↩️ Đã giao Antigravity hoàn tác các thay đổi fix...",
+    });
+    await markButtonAsSent(cq, data, "⏳ Đang hoàn tác...");
+    await dispatchToAntigravity(
+      {
+        runId: String(Date.now()),
+        kind: "chat",
+        requestedBy: userName,
+        userPrompt:
+          "Safely revert the recent fix edits in tracked files (do NOT delete untracked user files or secrets) and report git status to Telegram.",
+        threadId,
+      },
+      { quietAck: true }
+    );
+    return;
+  }
+
+  if (data === "post_fix:cancel") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "Đã hủy.",
+    });
+    await markButtonAsSent(cq, data, "Đã hủy");
+    return;
+  }
+
+  if (data === "post_fix:custom") {
+    await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+    await sendTelegramHtml(
+      "✏️ <b>Nhập yêu cầu của bạn cho Antigravity</b> (trả lời trực tiếp tin nhắn này):",
+      {
+        ...threadExtra,
+        reply_markup: {
+          force_reply: true,
+          selective: true,
+          input_field_placeholder: "Nhập yêu cầu cho Antigravity...",
+        },
+      }
+    );
+    return;
+  }
 
   if (data === "ops:fix_latest") {
     const waitSec = checkCooldown("ops:fix_latest", 30_000);
@@ -1128,6 +1392,7 @@ async function handleMessage(msg) {
     const replied = msg.reply_to_message;
     if (replied?.from?.is_bot) {
       if (checkCooldown(`chat:${userId}`, 3000) > 0) return;
+      await reactEyes(chatId, msg.message_id);
       const replyContext = String(replied.text || replied.caption || "").trim();
       appendChatHistory("user", text);
       await dispatchToAntigravity({
@@ -1155,6 +1420,7 @@ async function handleMessage(msg) {
         );
         return;
       }
+      await reactEyes(chatId, msg.message_id);
       appendChatHistory("user", arg);
       await dispatchToAntigravity({
         runId: String(Date.now()),

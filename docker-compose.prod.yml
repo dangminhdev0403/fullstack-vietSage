@@ -276,6 +276,45 @@ services:
       - ocr
       - automation
 
+  booking-web:
+    image: "${BOOKING_WEB_IMAGE:-vietsage-booking-web:prod}"
+    build:
+      context: ./frontends/booking-web
+      dockerfile: Dockerfile
+    container_name: vietsage-booking-web
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 128
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOSTNAME: 0.0.0.0
+      INTERNAL_API_BASE_URL: http://auth-service:8080
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - edge
+
   nginx:
     image: nginxinc/nginx-unprivileged:1.28-alpine
     container_name: vietsage-nginx
@@ -308,6 +347,8 @@ services:
       auth-service:
         condition: service_healthy
       frontend:
+        condition: service_healthy
+      booking-web:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health >/dev/null || exit 1"]

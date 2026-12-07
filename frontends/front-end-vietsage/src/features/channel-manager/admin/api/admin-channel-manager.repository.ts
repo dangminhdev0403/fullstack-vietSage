@@ -5,6 +5,8 @@ import type {
   AdminChannelOverviewResponse,
   AdminChannelOverviewState,
   AdminChannelOverviewSummary,
+  AdminDirectBookingOverviewQuery,
+  AdminDirectBookingOverviewResponse,
 } from "../types/admin-channel-manager.types";
 
 export type {
@@ -282,5 +284,47 @@ export const adminChannelManagerRepository = {
       signal,
     });
     return mapAdminChannelOverviewResponse(response.data);
+  },
+
+  async getDirectBookingOverview(
+    query?: AdminDirectBookingOverviewQuery,
+    signal?: AbortSignal,
+  ): Promise<AdminDirectBookingOverviewResponse> {
+    const params = new URLSearchParams();
+    if (query?.q?.trim()) params.set("q", query.q.trim());
+    if (query?.published && query.published !== "ALL") {
+      params.set("published", query.published);
+    }
+    if (query?.page) params.set("page", String(query.page));
+    if (query?.limit) params.set("limit", String(query.limit));
+    const qs = params.toString();
+    const path = `/api/admin/channel-manager/direct-booking/overview${qs ? `?${qs}` : ""}`;
+
+    const { requestInternalApiEnvelope } = await import(
+      "@/core/http/internal-api-client"
+    );
+    const response =
+      await requestInternalApiEnvelope<AdminDirectBookingOverviewResponse>(
+        path,
+        { method: "GET", signal },
+      );
+    return response.data;
+  },
+
+  async toggleDirectBookingPublish(
+    hotelId: string,
+    isPublished: boolean,
+  ): Promise<{ hotelId: string; isPublished: boolean }> {
+    const { requestInternalApiEnvelope } = await import(
+      "@/core/http/internal-api-client"
+    );
+    const response = await requestInternalApiEnvelope<{
+      hotelId: string;
+      isPublished: boolean;
+    }>(
+      `/api/admin/channel-manager/direct-booking/hotels/${encodeURIComponent(hotelId)}/publish`,
+      { method: "PATCH", body: { isPublished } },
+    );
+    return response.data;
   },
 };

@@ -42,6 +42,7 @@ export const PUBLIC_REGEX: RegExp[] = [
   /^\/public\/localmate\/(?:proposals(?:\/[^/]+\/select)?|candidates\/[^/]+|orders(?:\/[^/]+(?:\/payment-session|\/conversation(?:\/messages)?)?)?)$/,
   /^\/api\/v1\/channel-manager\/ical\/[^/]+(?:\.ics)?$/,
   /^\/(?:api\/v1\/)?channel-manager\/direct-booking(?:\/.*)?$/,
+  /^\/api\/v1\/public\/booking(?:\/.*)?$/,
   /^\/camera-live\/station\/sessions\/[^/]+\/answer$/,
 ];
 

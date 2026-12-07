@@ -34,6 +34,12 @@ import type {
   CancelSimulatedBookingResult,
   ChannexPropertyConfig,
   ConfigureChannexPropertyResult,
+  DirectBookingConfigResponse,
+  UpdateDirectBookingConfigInput,
+  DirectBookingRoomTypeItem,
+  UpdateDirectBookingRoomTypeInput,
+  DirectBookingOrdersQuery,
+  DirectBookingOrdersPage,
 } from "../types/channel-manager.types";
 
 export type ChannelManagerScope = {
@@ -108,6 +114,56 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         channelManagerRepository.getPendingChannexModifications(
           scope.hotelId,
           scope.roleScope,
+        ),
+    }),
+    directBookingConfig: defineQuery({
+      inputKey: () => [],
+      queryFn: ({
+        scope,
+        signal,
+      }: ResourceQueryContext<ChannelManagerScope, void>): Promise<
+        DirectBookingConfigResponse
+      > =>
+        channelManagerRepository.getDirectBookingConfig(
+          scope.hotelId,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    directBookingRoomTypes: defineQuery({
+      inputKey: () => [],
+      queryFn: ({
+        scope,
+        signal,
+      }: ResourceQueryContext<ChannelManagerScope, void>): Promise<
+        DirectBookingRoomTypeItem[]
+      > =>
+        channelManagerRepository.getDirectBookingRoomTypes(
+          scope.hotelId,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    directBookingBookings: defineQuery({
+      inputKey: (input: DirectBookingOrdersQuery) => [
+        input.page ?? 1,
+        input.limit ?? 10,
+        input.q ?? "",
+        input.status ?? "",
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        DirectBookingOrdersQuery
+      >): Promise<DirectBookingOrdersPage> =>
+        channelManagerRepository.getDirectBookingOrders(
+          scope.hotelId,
+          input,
+          scope.roleScope,
+          signal,
         ),
     }),
     channexChannelCatalog: defineQuery({
@@ -509,6 +565,37 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         { type: "query", operation: "channexConfig" },
         { type: "query", operation: "channexMappings" },
       ],
+    }),
+    updateDirectBookingConfig: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        UpdateDirectBookingConfigInput
+      >): Promise<DirectBookingConfigResponse> =>
+        channelManagerRepository.updateDirectBookingConfig(
+          scope.hotelId,
+          variables,
+          scope.roleScope,
+        ),
+      invalidates: [{ type: "query", operation: "directBookingConfig" }],
+    }),
+    updateDirectBookingRoomType: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        { roomTypeId: string; payload: UpdateDirectBookingRoomTypeInput }
+      >): Promise<DirectBookingRoomTypeItem> =>
+        channelManagerRepository.updateDirectBookingRoomType(
+          scope.hotelId,
+          variables.roomTypeId,
+          variables.payload,
+          scope.roleScope,
+        ),
+      invalidates: [{ type: "query", operation: "directBookingRoomTypes" }],
     }),
   },
 });

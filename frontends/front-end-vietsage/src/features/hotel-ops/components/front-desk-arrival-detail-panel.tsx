@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
@@ -952,9 +953,12 @@ export function FrontDeskArrivalDetailPanel({
                     </div>
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
                       <span className="text-sm font-semibold text-slate-600">Mã đặt phòng:</span>
-                      <span className="font-mono font-bold text-slate-800 bg-slate-200 px-2.5 py-0.5 rounded text-sm">
-                        #{activeArrival.reservationCode}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <BookingSourceBadge bookingChannel={activeArrival.bookingChannel} />
+                        <span className="font-mono font-bold text-slate-800 bg-slate-200 px-2.5 py-0.5 rounded text-sm">
+                          #{activeArrival.reservationCode}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-semibold text-slate-600">Đoàn / Ghi chú:</span>
