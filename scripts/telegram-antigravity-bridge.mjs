@@ -328,7 +328,7 @@ function formatRecentHistory() {
 }
 
 const MOBILE_FORMAT_RULE =
-  `Telegram Mobile HTML format: Put a short scannable Vietnamese summary first (max 5 short lines: bold header, ━━━ divider, 🎯 Nguyên nhân/Kết quả, 🛠 Đã sửa, 🧪 Verify). Put any long file lists, logs, or caveats inside <blockquote expandable>...</blockquote> (valid Telegram HTML). Keep total message concise.`;
+  `Telegram Mobile HTML format (STRICT — optimized for narrow phone screens): NO horizontal divider lines (no ━━━). Put each section as a bold emoji label on its own line, value on the next line, separated by 1 blank line (e.g. "✅ <b>TITLE</b>\\n\\n🎯 <b>Nguyên nhân</b>\\n1 short sentence\\n\\n🛠 <b>Đã sửa</b>\\nN files — chưa push\\n\\n🧪 <b>Kiểm tra</b>\\nFE PASS • BE PASS"). Put all long file lists, logs, or caveats inside <blockquote expandable><b>📂 Chi tiết</b>\\n...</blockquote> with blank lines between sub-groups.`;
 
 function buildAntigravityTask({ runId, kind, requestedBy, userPrompt, replyContext, threadId }) {
   const threadFlag = threadId ? ` --thread ${threadId}` : "";
@@ -617,12 +617,13 @@ async function handleOpsHealth() {
   const headerIcon = unhealthy === 0 ? "🩺" : "⚠️";
 
   await sendTelegramHtml(
-    `${headerIcon} <b>VPS HEALTH CHECK</b>\n` +
-      `━━━━━━━━━━━━━━\n` +
-      `<b>• RAM:</b> <code>${escapeHtml(getVal("MEM"))}</code>\n` +
-      `<b>• Disk /:</b> <code>${escapeHtml(getVal("DISK"))}</code>\n` +
-      `<b>• Containers:</b> ${unhealthy === 0 ? `✅ Tất cả ổn (${psLines.length})` : `🔴 ${unhealthy} lỗi / ${psLines.length}`}\n\n` +
-      `<blockquote expandable><b>📦 Chi tiết containers (chạm để mở)</b>\n${escapeHtml(psLines.join("\n"))}\n⏱ ${escapeHtml(getVal("UP"))}</blockquote>`,
+    `${headerIcon} <b>VPS HEALTH CHECK</b>\n\n` +
+      `🖥 <b>Tài nguyên</b>\n` +
+      `RAM: <code>${escapeHtml(getVal("MEM"))}</code>\n` +
+      `Disk /: <code>${escapeHtml(getVal("DISK"))}</code>\n\n` +
+      `📦 <b>Containers</b>\n` +
+      `${unhealthy === 0 ? `✅ Tất cả ổn (${psLines.length}/${psLines.length})` : `🔴 ${unhealthy} lỗi / ${psLines.length}`}\n\n` +
+      `<blockquote expandable><b>Chi tiết containers</b>\n\n${escapeHtml(psLines.join("\n"))}\n\n⏱ ${escapeHtml(getVal("UP"))}</blockquote>`,
     {
       reply_markup: {
         inline_keyboard: [
@@ -695,9 +696,8 @@ async function handleOpsLogs(serviceArg) {
   const output = (res.stdout || res.stderr || "(trống)").slice(-3000);
   const lineCount = output.split(/\r?\n/).filter(Boolean).length;
   await sendTelegramHtml(
-    `📜 <b>LOGS: <code>${escapeHtml(service)}</code></b>\n` +
-      `━━━━━━━━━━━━━━\n` +
-      `• Hiển thị <b>${lineCount} dòng</b> gần nhất (chạm khung dưới để mở rộng):\n\n` +
+    `📜 <b>LOGS — <code>${escapeHtml(service)}</code></b>\n\n` +
+      `Hiển thị <b>${lineCount} dòng</b> gần nhất (chạm khung dưới để mở).\n\n` +
       `<blockquote expandable>${escapeHtml(output)}</blockquote>`,
     {
       reply_markup: {
@@ -1145,8 +1145,8 @@ async function handleCallbackQuery(cq) {
       (df.stdout || "(no tracked diff)").slice(0, 1400),
     ].join("\n");
     await sendTelegramHtml(
-      `🔍 <b>THAY ĐỔI Ở LOCAL (${stLines.length} mục)</b>\n` +
-        `━━━━━━━━━━━━━━\n` +
+      `🔍 <b>THAY ĐỔI Ở LOCAL</b>\n\n` +
+        `Tổng cộng <b>${stLines.length} mục</b> (chạm khung dưới để xem chi tiết).\n\n` +
         `<blockquote expandable>${escapeHtml(body)}</blockquote>`,
       { ...threadExtra, reply_markup: POST_FIX_KEYBOARD }
     );

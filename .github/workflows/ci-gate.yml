@@ -286,12 +286,14 @@ jobs:
               commit_line += f" — {html.escape(commit_subject[:120])}"
 
           text = (
-              "❌ <b>CI GATE — LỖI BUILD / TEST</b>\n"
-              "━━━━━━━━━━━━━━\n"
-              f"• <b>Commit:</b> {commit_line}\n"
-              f"• <b>Job lỗi:</b> <code>{html.escape(failed_str)}</code>\n"
-              f"• <b>Người push:</b> <code>{html.escape(os.environ['ACTOR'])}</code>\n"
-              f"• <b>Logs:</b> <a href=\"{html.escape(run_url)}\">Mở GitHub Actions</a>"
+              "❌ <b>CI GATE — LỖI BUILD / TEST</b>\n\n"
+              f"📌 <b>Commit</b>\n"
+              f"{commit_line}\n\n"
+              f"💥 <b>Job lỗi</b>\n"
+              f"<code>{html.escape(failed_str)}</code>\n\n"
+              f"👤 <b>Người push</b>\n"
+              f"<code>{html.escape(os.environ['ACTOR'])}</code>\n\n"
+              f"🔗 <a href=\"{html.escape(run_url)}\">Mở log trên GitHub Actions</a>"
           )
 
           payload = {
