@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { SwalVietSage, showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
@@ -44,9 +45,11 @@ export type FrontDeskRoomDetailPanelProps = {
   canManageStays?: boolean;
   canCheckOutStay?: boolean;
   canCheckInStay?: boolean;
+  canCancelReservation?: boolean;
   onOpenQrPreview?: (room: HotelRoomSummary) => void;
   onExtendStay?: (room: HotelRoomSummary) => void;
   onCheckInReservation?: (reservationId: string, arrival?: unknown) => Promise<void>;
+  onCancelReservationComplete?: () => void | Promise<void>;
   onOpenFutureReservation?: (room: HotelRoomSummary) => void;
   onCreateRoomBlock?: (room: HotelRoomSummary) => void;
   onReleaseRoomBlock?: (room: HotelRoomSummary, block: HotelRoomBlock) => void;
@@ -380,9 +383,11 @@ export function FrontDeskRoomDetailPanel({
   canManageStays = false,
   canCheckOutStay = false,
   canCheckInStay = false,
+  canCancelReservation = false,
   onOpenQrPreview,
   onExtendStay,
   onCheckInReservation,
+  onCancelReservationComplete,
   onOpenFutureReservation,
   onCreateRoomBlock,
   onReleaseRoomBlock,
@@ -401,6 +406,7 @@ export function FrontDeskRoomDetailPanel({
   const [serviceSearch, setServiceSearch] = useState("");
   const [showActiveRequests, setShowActiveRequests] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const [isCancellingReservation, setIsCancellingReservation] = useState(false);
   const [nowTimestamp] = useState(() => Date.now());
   const queryClient = useQueryClient();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -715,6 +721,7 @@ export function FrontDeskRoomDetailPanel({
     if (!isOpen) return;
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (SwalVietSage.isVisible()) return;
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -815,6 +822,18 @@ export function FrontDeskRoomDetailPanel({
     setIsCheckoutSettlementOpen(true);
   }
 
+  const reservationStatusUc = (reservation?.status || "").trim().toUpperCase();
+  const isReservationCancellable = Boolean(
+    canCancelReservation &&
+      isReservedMode &&
+      reservation?.id &&
+      (!reservationStatusUc ||
+        reservationStatusUc === "CONFIRMED" ||
+        reservationStatusUc === "ARRIVAL_READY" ||
+        reservationStatusUc === "RESERVED" ||
+        reservationStatusUc === "PENDING"),
+  );
+
   async function handleExecuteCheckIn() {
     if (!reservation?.id || !onCheckInReservation) return;
     setIsCheckingIn(true);
@@ -823,6 +842,29 @@ export function FrontDeskRoomDetailPanel({
       onClose();
     } finally {
       setIsCheckingIn(false);
+    }
+  }
+
+  async function handleCancelReservedRoomBooking() {
+    if (!reservation?.id || !isReservationCancellable || isCancellingReservation) return;
+    setIsCancellingReservation(true);
+    try {
+      const cancelled = await promptAndCancelReservation({
+        hotelId,
+        reservationId: reservation.id,
+        guestName: reservation.guestDisplayName,
+        reservationCode: reservation.reservationCode,
+        roomNumber: roomNumberDisplay,
+        defaultReasonKind: "GUEST_CANCELLED",
+        queryClient,
+        onAfterCancel: onCancelReservationComplete,
+      });
+      if (cancelled) {
+        setLocalReservation(null);
+        onClose();
+      }
+    } finally {
+      setIsCancellingReservation(false);
     }
   }
 
@@ -1814,10 +1856,22 @@ export function FrontDeskRoomDetailPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+                  {isReservationCancellable ? (
+                    <button
+                      type="button"
+                      disabled={isCheckingIn || isCancellingReservation}
+                      onClick={() => void handleCancelReservedRoomBooking()}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 disabled:opacity-50 px-4 py-2 text-rose-700 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="cancel" className="text-base text-rose-600 shrink-0" />
+                      <span>{isCancellingReservation ? "Đang hủy..." : "Hủy đặt phòng"}</span>
+                    </button>
+                  ) : null}
                   <button
                     type="button"
+                    disabled={isCheckingIn || isCancellingReservation}
                     onClick={() => setIsEditModalOpen(true)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-4 py-2 text-amber-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 px-4 py-2 text-amber-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <VsIcon name="edit" className="text-base text-amber-700 shrink-0" />
                     <span>Sửa thông tin</span>
@@ -1825,7 +1879,7 @@ export function FrontDeskRoomDetailPanel({
                   {canCheckInStay && onCheckInReservation ? (
                     <button
                       type="button"
-                      disabled={isCheckingIn}
+                      disabled={isCheckingIn || isCancellingReservation}
                       onClick={() => void handleExecuteCheckIn()}
                       className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-5 py-2 text-white font-black text-sm shadow-md transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
                     >
@@ -1976,6 +2030,13 @@ export function FrontDeskRoomDetailPanel({
               setLocalReservation(updated);
               setIsEditModalOpen(false);
               await onCheckInReservation?.(updated.id, updated);
+              onClose();
+            }}
+            canCancelReservation={canCancelReservation}
+            onCancelled={async () => {
+              setLocalReservation(null);
+              setIsEditModalOpen(false);
+              await onCancelReservationComplete?.();
               onClose();
             }}
             onViewDetails={() => setIsEditModalOpen(false)}

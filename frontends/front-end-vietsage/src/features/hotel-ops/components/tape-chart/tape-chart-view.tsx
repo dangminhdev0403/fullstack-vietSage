@@ -122,6 +122,7 @@ export interface TapeChartViewProps {
   roleScope?: "owner" | "tenant" | "staff";
   canCheckInStay?: boolean;
   canManageRooms?: boolean;
+  canCancelReservation?: boolean;
   onOpenGroupCheckIn?: (groupCode: string) => void;
   onOpenCheckIn?: (room: HotelRoomSummary | RoomPlanRoom, initialDate?: string) => void;
   onCheckInReservation?: (
@@ -1956,6 +1957,7 @@ export function TapeChartView({
   roleScope,
   canCheckInStay = true,
   canManageRooms = true,
+  canCancelReservation = false,
   onOpenGroupCheckIn,
   onOpenCheckIn,
   onCheckInReservation,
@@ -5924,6 +5926,13 @@ export function TapeChartView({
             }}
             canCheckOut={!isReadOnly && Boolean(selectedBlock.guestStayId && onCheckOutStay)}
             onCheckOut={handleDrawerCheckOut}
+            canCancelReservation={!isReadOnly && canCancelReservation}
+            onCancelled={async () => {
+              setSelectedBlock(null);
+              await invalidateHotelRealtimeQueries(queryClient, hotelId);
+              void refetchPlan();
+              onRefresh?.();
+            }}
             onOpenGroupOperations={onOpenGroupCheckIn}
             onSelectReservation={(nextRes) => {
               const matchedBlock = allBlocks.find(

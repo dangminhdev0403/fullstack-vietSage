@@ -98,6 +98,14 @@ export const issueInvoiceBodySchema = z
     isEarlyDeparture: z.boolean().optional(),
     expectedBalanceAmount: z.number().finite().nonnegative().optional(),
     adjustments: z.array(invoiceAdjustmentSchema).optional(),
+    effectiveCheckOutAt: z
+      .preprocess(
+        (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+        z.coerce.date({ message: "Thời gian trả phòng không hợp lệ" }).optional(),
+      )
+      .optional(),
+    hourlyCheckoutMode: z.enum(["ON_TIME", "ADJUSTED"]).optional(),
+    forReceivable: z.boolean().optional(),
   })
   .strict();
 

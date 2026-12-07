@@ -1845,6 +1845,15 @@ export function FrontDeskArrivalDetailPanel({
             !isArchived &&
             activeArrival.status !== "CHECKED_IN",
         )}
+        canCancelReservation={Boolean(
+          canAssignRoom &&
+            !hasActiveStay &&
+            (activeArrival.status === "CONFIRMED" || activeArrival.status === "ARRIVAL_READY"),
+        )}
+        onCancelled={() => {
+          setIsEditModalOpen(false);
+          onClose();
+        }}
         onCheckIn={(updated) => {
           setLocalArrival(updated);
           setIsEditModalOpen(false);

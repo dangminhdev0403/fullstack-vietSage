@@ -4664,6 +4664,15 @@ paths:
                 plannedCheckOutAt:
                   type: string
                   format: date-time
+                billingMode:
+                  type: string
+                  enum:
+                    - NIGHTLY
+                    - HOURLY
+                hourlyDurationHours:
+                  type: number
+                  minimum: 1
+                  maximum: 72
                 nightlyRateSnapshot:
                   type: number
                   minimum: 0
@@ -6593,6 +6602,24 @@ paths:
   /hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/void:
     post:
       operationId: HotelInventoryLedgerController_voidTransaction
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: txId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a23
+  /hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/restore:
+    post:
+      operationId: HotelInventoryLedgerController_restoreTransaction
       parameters:
         - name: hotelId
           required: true
@@ -10094,6 +10121,21 @@ paths:
                       quantity:
                         type: integer
                         default: 1
+                effectiveCheckOutAt:
+                  type: string
+                  format: date-time
+                  description: Thời điểm trả phòng thực tế/chốt tính tiền (tùy chọn cho phòng theo
+                    giờ)
+                hourlyCheckoutMode:
+                  type: string
+                  enum:
+                    - ON_TIME
+                    - ADJUSTED
+                  description: Chế độ chốt trả phòng theo giờ (đúng giờ hoặc đã điều chỉnh)
+                forReceivable:
+                  type: boolean
+                  description: Đánh dấu phát hành hóa đơn để ghi nhận công nợ (bỏ qua phụ thu/giảm
+                    giá phát sinh khi checkout)
       responses:
         "200":
           description: Invoice đã phát hành
@@ -15179,6 +15221,45 @@ paths:
         "503": *a72
       security: *a73
       summary: List active occupants and local background delivery status
+      tags: *a74
+  /hotels/{hotelId}/kbtt/declarations/export-excel/preview:
+    get:
+      operationId: KbttController_previewExportExcel
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+        "401": *a69
+        "403": *a70
+        "422": *a71
+        "503": *a72
+      security: *a73
+      summary: Preview valid and invalid KBTT declarations for manual BCA Excel export
+      tags: *a74
+  /hotels/{hotelId}/kbtt/declarations/export-excel/download:
+    get:
+      operationId: KbttController_downloadExportExcel
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+        "401": *a69
+        "403": *a70
+        "422": *a71
+        "503": *a72
+      security: *a73
+      summary: Download BCA-ready .xlsx file containing only valid VietSage
+        declarations (VN TBLT or Foreign KBTT)
       tags: *a74
   /hotels/{hotelId}/kbtt/declarations/{occupantId}:
     get:

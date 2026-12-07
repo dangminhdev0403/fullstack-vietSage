@@ -14,6 +14,9 @@ export type IssueInvoiceInput = {
   isEarlyDeparture?: boolean;
   expectedBalanceAmount?: number;
   adjustments?: IssueInvoiceAdjustment[];
+  effectiveCheckOutAt?: string;
+  hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
+  forReceivable?: boolean;
 };
 
 export type BillingServiceOptions = {

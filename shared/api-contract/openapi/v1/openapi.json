@@ -6786,6 +6786,18 @@
                     "type": "string",
                     "format": "date-time"
                   },
+                  "billingMode": {
+                    "type": "string",
+                    "enum": [
+                      "NIGHTLY",
+                      "HOURLY"
+                    ]
+                  },
+                  "hourlyDurationHours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 72
+                  },
                   "nightlyRateSnapshot": {
                     "type": "number",
                     "minimum": 0
@@ -9663,6 +9675,37 @@
     "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/void": {
       "post": {
         "operationId": "HotelInventoryLedgerController_voidTransaction",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "txId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/inventory-ledger/transactions/{txId}/restore": {
+      "post": {
+        "operationId": "HotelInventoryLedgerController_restoreTransaction",
         "parameters": [
           {
             "name": "hotelId",
@@ -15075,6 +15118,23 @@
                         }
                       }
                     }
+                  },
+                  "effectiveCheckOutAt": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Thời điểm trả phòng thực tế/chốt tính tiền (tùy chọn cho phòng theo giờ)"
+                  },
+                  "hourlyCheckoutMode": {
+                    "type": "string",
+                    "enum": [
+                      "ON_TIME",
+                      "ADJUSTED"
+                    ],
+                    "description": "Chế độ chốt trả phòng theo giờ (đúng giờ hoặc đã điều chỉnh)"
+                  },
+                  "forReceivable": {
+                    "type": "boolean",
+                    "description": "Đánh dấu phát hành hóa đơn để ghi nhận công nợ (bỏ qua phụ thu/giảm giá phát sinh khi checkout)"
                   }
                 }
               }
@@ -23252,6 +23312,88 @@
           }
         ],
         "summary": "List active occupants and local background delivery status",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/declarations/export-excel/preview": {
+      "get": {
+        "operationId": "KbttController_previewExportExcel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview valid and invalid KBTT declarations for manual BCA Excel export",
+        "tags": [
+          "hotel-kbtt"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/kbtt/declarations/export-excel/download": {
+      "get": {
+        "operationId": "KbttController_downloadExportExcel",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Hotel scope or business permission denied"
+          },
+          "422": {
+            "description": "KBTT_AUTH_FAILED; sanitized provider authentication failure"
+          },
+          "503": {
+            "description": "KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download BCA-ready .xlsx file containing only valid VietSage declarations (VN TBLT or Foreign KBTT)",
         "tags": [
           "hotel-kbtt"
         ]

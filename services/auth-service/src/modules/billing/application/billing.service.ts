@@ -31,7 +31,6 @@ import {
   Prisma,
   ReceivableDebtorType,
   ReceivableStatus,
-  RoomQRCodeStatus,
   RoomStatus,
 } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
@@ -1145,6 +1144,9 @@ export class BillingService {
         amount: number;
         quantity?: number;
       }>;
+      effectiveCheckOutAt?: Date;
+      hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
+      forReceivable?: boolean;
     },
   ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
@@ -1154,11 +1156,30 @@ export class BillingService {
       hotelId,
     )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
     await this.ensureFolioExists(hotelId, folioId, scope);
+    const isReceivableCheckout = options?.forReceivable === true;
+    const effectiveAdjustments = isReceivableCheckout ? undefined : options?.adjustments;
+    const effectiveIsEarlyDeparture = isReceivableCheckout ? false : options?.isEarlyDeparture;
+    const effectiveHourlyCheckoutMode = isReceivableCheckout
+      ? options?.hourlyCheckoutMode
+        ? "ON_TIME"
+        : undefined
+      : options?.hourlyCheckoutMode;
+    if (isReceivableCheckout && options?.adjustments && options.adjustments.length > 0) {
+      this.logger?.warn?.({
+        event: "CHECKOUT_ISSUE_INVOICE_IGNORED_ADJUSTMENTS_FOR_RECEIVABLE",
+        hotelId,
+        folioId,
+        actorUserId,
+        ignoredAdjustmentCount: options.adjustments.length,
+        timestamp: new Date().toISOString(),
+      });
+    }
     this.logger?.log?.({
       event: "CHECKOUT_ISSUE_INVOICE_REQUESTED",
       hotelId,
       folioId,
       actorUserId,
+      ...(isReceivableCheckout ? { forReceivable: true } : {}),
       timestamp: new Date().toISOString(),
     });
     await this.validateFolioForCheckout(hotelId, folioId);
@@ -1167,11 +1188,11 @@ export class BillingService {
       where: { hotelId, folioId },
     });
     if (existingBeforeValidation && options?.expectedBalanceAmount === undefined) {
-      if (options?.adjustments && options.adjustments.length > 0) {
+      if (effectiveAdjustments && effectiveAdjustments.length > 0) {
         const existingItems = await this.prisma.folioItem.findMany({
           where: { hotelId, folioId, voidedAt: null },
         });
-        this.assertAdjustmentsMatchExisting(options.adjustments, existingItems);
+        this.assertAdjustmentsMatchExisting(effectiveAdjustments, existingItems);
       }
       await this.prisma.folio.updateMany({
         where: { id: folioId, hotelId, status: FolioStatus.OPEN },
@@ -1228,11 +1249,11 @@ export class BillingService {
           ) {
             throw new ConflictException("CHECKOUT_BALANCE_CHANGED");
           }
-          if (options?.adjustments && options.adjustments.length > 0) {
+          if (effectiveAdjustments && effectiveAdjustments.length > 0) {
             const existingItems = await tx.folioItem.findMany({
               where: { hotelId, folioId, voidedAt: null },
             });
-            this.assertAdjustmentsMatchExisting(options.adjustments, existingItems);
+            this.assertAdjustmentsMatchExisting(effectiveAdjustments, existingItems);
           }
           if (folio.status === FolioStatus.OPEN) {
             await tx.folio.update({
@@ -1282,19 +1303,50 @@ export class BillingService {
           options?.reconciliations,
         );
 
-        if (options?.adjustments && options.adjustments.length > 0) {
+        if (effectiveAdjustments && effectiveAdjustments.length > 0) {
           await this.processInvoiceAdjustments(
             tx,
             hotelId,
             folio,
             actorUserId,
-            options.adjustments,
+            effectiveAdjustments,
           );
+        }
+
+        const issueNow = new Date();
+        let resolvedEffectiveCheckOutAt: Date | undefined;
+        if (options?.effectiveCheckOutAt !== undefined) {
+          const candidate =
+            options.effectiveCheckOutAt instanceof Date
+              ? options.effectiveCheckOutAt
+              : new Date(options.effectiveCheckOutAt);
+          if (!Number.isFinite(candidate.getTime())) {
+            throw new BadRequestException("Thời gian trả phòng không hợp lệ");
+          }
+          const stayStartRaw = folio.stay?.checkedInAt ?? folio.stay?.plannedCheckInAt;
+          const stayStart = stayStartRaw ? new Date(stayStartRaw) : null;
+          if (
+            stayStart &&
+            Number.isFinite(stayStart.getTime()) &&
+            candidate.getTime() <= stayStart.getTime()
+          ) {
+            throw new BadRequestException("Thời gian trả phòng phải sau thời gian nhận phòng");
+          }
+          if (candidate.getTime() > issueNow.getTime() + 5 * 60 * 1000) {
+            throw new BadRequestException(
+              "Thời gian trả phòng không được lớn hơn thời điểm hiện tại",
+            );
+          }
+          resolvedEffectiveCheckOutAt = candidate;
         }
 
         const invoiceNumber = await this.codesService.generateEntityCode("INVOICE", tx);
 
-        await this.ensureRoomChargeFolioItem(tx, folio, actorUserId, options);
+        await this.ensureRoomChargeFolioItem(tx, folio, actorUserId, {
+          isEarlyDeparture: effectiveIsEarlyDeparture,
+          effectiveCheckOutAt: resolvedEffectiveCheckOutAt,
+          hourlyCheckoutMode: effectiveHourlyCheckoutMode,
+        });
         const folioItems = await tx.folioItem.findMany({
           where: { hotelId, folioId, voidedAt: null },
           orderBy: [{ postedAt: "asc" }, { id: "asc" }],
@@ -1331,7 +1383,7 @@ export class BillingService {
           throw new BadRequestException("DISCOUNT_MAKES_TOTAL_NEGATIVE");
         }
         const snapshot = {
-          issuedAt: new Date().toISOString(),
+          issuedAt: issueNow.toISOString(),
           hotel: folio.hotel,
           stay: folio.stay,
           room: folio.room,
@@ -1343,6 +1395,15 @@ export class BillingService {
           },
           items: folioItems,
           totals,
+          ...(resolvedEffectiveCheckOutAt || effectiveHourlyCheckoutMode
+            ? {
+                checkoutTiming: {
+                  effectiveCheckOutAt: resolvedEffectiveCheckOutAt?.toISOString() ?? null,
+                  hourlyCheckoutMode: effectiveHourlyCheckoutMode ?? null,
+                  recordedAt: issueNow.toISOString(),
+                },
+              }
+            : {}),
         };
 
         const invoice = await tx.invoice.create({
@@ -2714,6 +2775,46 @@ export class BillingService {
     return fields.some((field) => field.includes("providerEventId"));
   }
 
+  private resolveInvoiceCheckoutTiming(
+    invoice:
+      | {
+          invoiceSnapshotJson?: unknown;
+          stay?: {
+            checkedInAt?: Date | string | null;
+            plannedCheckInAt?: Date | string | null;
+          } | null;
+        }
+      | null
+      | undefined,
+    now: Date,
+    fallbackStayStart?: Date | string | null,
+  ): { checkedOutAt: Date; hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED" } {
+    const snapshot = parseSnapshot(invoice?.invoiceSnapshotJson);
+    const checkoutTiming = parseSnapshot(snapshot?.checkoutTiming);
+    const rawMode = checkoutTiming?.hourlyCheckoutMode;
+    const hourlyCheckoutMode =
+      rawMode === "ON_TIME" || rawMode === "ADJUSTED" ? rawMode : undefined;
+
+    const rawEffective = checkoutTiming?.effectiveCheckOutAt;
+    if (typeof rawEffective === "string" && rawEffective.trim()) {
+      const parsed = new Date(rawEffective);
+      if (Number.isFinite(parsed.getTime()) && parsed.getTime() <= now.getTime() + 5 * 60 * 1000) {
+        const stayStartRaw =
+          invoice?.stay?.checkedInAt ?? invoice?.stay?.plannedCheckInAt ?? fallbackStayStart;
+        const stayStart = stayStartRaw ? new Date(stayStartRaw) : null;
+        if (
+          !stayStart ||
+          !Number.isFinite(stayStart.getTime()) ||
+          parsed.getTime() > stayStart.getTime()
+        ) {
+          return { checkedOutAt: parsed, hourlyCheckoutMode };
+        }
+      }
+    }
+
+    return { checkedOutAt: now, hourlyCheckoutMode };
+  }
+
   private async closeStayWithEvent(
     tx: Prisma.TransactionClient,
     input: {
@@ -2721,6 +2822,8 @@ export class BillingService {
       stayId: string;
       roomId: string;
       checkedOutAt: Date;
+      recordedAt?: Date;
+      hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
       actorUserId?: string;
     },
   ) {
@@ -2757,37 +2860,48 @@ export class BillingService {
         aggregateId: input.stayId,
         hotelId: input.hotelId,
         tenantId: hotel.tenantId,
-        occurredAt: input.checkedOutAt,
+        occurredAt: input.recordedAt ?? input.checkedOutAt,
         payload: {
           version: 1,
           stayId: input.stayId,
           roomId: input.roomId,
           checkedOutAt: input.checkedOutAt.toISOString(),
+          ...(input.recordedAt ? { recordedAt: input.recordedAt.toISOString() } : {}),
+          ...(input.hourlyCheckoutMode ? { hourlyCheckoutMode: input.hourlyCheckoutMode } : {}),
           ...(input.actorUserId ? { actorUserId: input.actorUserId } : {}),
           closureReason: "CHECKOUT",
         },
         status: DomainEventStatus.PENDING,
       },
     });
+    return { tenantId: hotel.tenantId };
   }
 
   private async closeCheckoutEntities(
     tx: Prisma.TransactionClient,
     hotelId: string,
-    invoice: { folioId: string; stayId: string; stay: { roomId: string } },
+    invoice: {
+      folioId: string;
+      stayId: string;
+      invoiceSnapshotJson?: unknown;
+      stay: { roomId: string; checkedInAt?: Date | string | null };
+    },
     createdHousekeepingTasks: HousekeepingTaskPayload[],
     actorUserId?: string,
   ) {
+    const now = new Date();
     await tx.folio.update({
       where: { id: invoice.folioId },
-      data: { status: FolioStatus.CLOSED, closedAt: new Date() },
+      data: { status: FolioStatus.CLOSED, closedAt: now },
     });
-    const checkedOutAt = new Date();
+    const resolvedTiming = this.resolveInvoiceCheckoutTiming(invoice, now);
     await this.closeStayWithEvent(tx, {
       hotelId,
       stayId: invoice.stayId,
       roomId: invoice.stay.roomId,
-      checkedOutAt,
+      checkedOutAt: resolvedTiming.checkedOutAt,
+      recordedAt: now,
+      hourlyCheckoutMode: resolvedTiming.hourlyCheckoutMode,
       actorUserId,
     });
     await tx.guestSession.updateMany({
@@ -3428,7 +3542,11 @@ export class BillingService {
       include: { room: true; stay: true; hotel: { select: { id: true; name: true } } };
     }>,
     actorUserId: string,
-    options?: { isEarlyDeparture?: boolean },
+    options?: {
+      isEarlyDeparture?: boolean;
+      effectiveCheckOutAt?: Date;
+      hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
+    },
   ) {
     if (folio.status !== FolioStatus.OPEN) {
       throw new ConflictException("ROOM_CHARGE_RECALCULATION_REQUIRES_OPEN_FOLIO");
@@ -3544,6 +3662,12 @@ export class BillingService {
           totalDifference: est.rateComparison?.totalDifference ?? null,
           chargeStart: chargeStart.toISOString(),
           chargeEnd: chargeEnd.toISOString(),
+          ...(options?.effectiveCheckOutAt
+            ? { effectiveCheckOutAt: options.effectiveCheckOutAt.toISOString() }
+            : {}),
+          ...(options?.hourlyCheckoutMode
+            ? { hourlyCheckoutMode: options.hourlyCheckoutMode }
+            : {}),
           nights,
           isEarlyDeparture: Boolean(options?.isEarlyDeparture),
         }),
@@ -5044,11 +5168,18 @@ export class BillingService {
           data: { status: FolioStatus.CLOSED, closedAt: now },
         });
 
-        await this.closeStayWithEvent(tx, {
+        const resolvedTiming = this.resolveInvoiceCheckoutTiming(
+          invoice,
+          now,
+          stay.checkedInAt ?? stay.plannedCheckInAt,
+        );
+        const closedStay = await this.closeStayWithEvent(tx, {
           hotelId,
           stayId: stay.id,
           roomId: stay.roomId,
-          checkedOutAt: now,
+          checkedOutAt: resolvedTiming.checkedOutAt,
+          recordedAt: now,
+          hourlyCheckoutMode: resolvedTiming.hourlyCheckoutMode,
           actorUserId,
         });
 
@@ -5062,18 +5193,7 @@ export class BillingService {
           data: { status: GuestSessionStatus.CLOSED, closedAt: now },
         });
 
-        await (tx as any).roomQRCode?.updateMany?.({
-          where: {
-            hotelId,
-            currentStayId: stayId,
-            status: RoomQRCodeStatus.ACTIVE,
-          },
-          data: {
-            status: RoomQRCodeStatus.INACTIVE,
-            validTo: now,
-          },
-        });
-
+        // Room QR status is preserved across checkout; GuestOS access is revoked by closing stay & sessions.
         if (stay.roomId) {
           const roomTransition = await tx.room.updateMany({
             where: {
@@ -5097,11 +5217,11 @@ export class BillingService {
           }
         }
 
-        if ((tx as any).auditLog?.create) {
-          await (tx as any).auditLog.create({
+        if (typeof tx.auditLog?.create === "function") {
+          await tx.auditLog.create({
             data: {
               actorId: actorUserId,
-              tenantId: (hotel as any)?.tenantId ?? (stay as any).hotel?.tenantId ?? hotelId,
+              tenantId: hotel?.tenantId ?? closedStay?.tenantId ?? hotelId,
               action: "STAY_TRANSFERRED_TO_RECEIVABLE",
               entityType: "HotelReceivable",
               entityId: receivable.id,

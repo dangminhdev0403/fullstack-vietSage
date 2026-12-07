@@ -388,3 +388,15 @@ Production deployments can run automatically via `.github/workflows/deploy-prod.
 | `TELEGRAM_THREAD_ID` | No | Optional topic ID when posting to a Telegram forum group |
 
 Optional safety gate: configure a **Required reviewer** on the `production` GitHub Environment if you want a manual approval click before each rollout.
+
+### Repair a failed run from Telegram
+
+Use **Fix bằng Antigravity** or **Fix bằng Codex** on a failure alert. The same actions are available as `/fix [run_id]` and `/fixcodex [run_id]`. In a group, the operator's Telegram ID must be listed in `TELEGRAM_ALLOWED_USER_IDS` in the local bridge environment. The bridge verifies the failed run and attempt through GitHub and creates a separate local branch and worktree from the current upstream branch.
+
+Both buttons request **Siêu rà soát + CODE MODE**. The agent diagnoses the failure, applies any needed local code fix and runs the relevant checks immediately. The report identifies the worktree for reviewing the changes. GitHub publishing and production operations require separate authorization. The ordinary `/audit` command stays read-only.
+
+Codex runs through the signed-in local CLI (`codex` on PATH or `CODEX_EXE` in the bridge environment). Antigravity uses the existing local IDE session and queue. The Windows bridge needs to reload the local scripts when this flow is updated. GitHub sends the updated buttons on new alerts after the workflows are published.
+
+New repair reports include actions for that run, attempt, and worktree. Use **Tiếp tục sửa** to return to the same worktree, **Xem thay đổi** to see the diff summary, or **Tạm dừng** to keep the repair for later. **Commit cục bộ & kiểm tra** creates a commit from the isolated worktree and checks it with Local CI. If the worktree already has a clean repair commit, use **Chạy CI local**.
+
+When the three Local CI jobs pass on the exact repair commit, **Duyệt push nhánh sửa** shows the commit and branch. The operator who opened that confirmation can push the repair branch with **Xác nhận push**. After publishing, Telegram links to GitHub's PR form.
