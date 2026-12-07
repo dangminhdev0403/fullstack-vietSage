@@ -10,6 +10,7 @@ import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type { Hotel } from "@/features/admin/types/admin-contract";
 import { HotelHeroMediaCard } from "@/features/channel-manager/components/hotel-hero-media-card";
+import { useDirectBookingConfig } from "@/features/channel-manager/hooks/use-channel-manager";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
 
 type OwnerHotelDetailClientProps = {
@@ -61,6 +62,15 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
   });
   const [location, setLocation] = useState<LocationValue>(() => locationFromHotel(hotel));
   const [isSaving, setIsSaving] = useState(false);
+  const [avatarLoadErrorSrc, setAvatarLoadErrorSrc] = useState<string | null>(null);
+  const { data: bookingConfigData } = useDirectBookingConfig({
+    hotelId: hotel.id,
+    roleScope: "owner",
+  });
+  const hotelAvatarUrl =
+    bookingConfigData?.config.thumbnailUrl?.trim() ||
+    bookingConfigData?.config.galleryImages?.find((u) => typeof u === "string" && u.trim())?.trim() ||
+    null;
 
   const [operationalResetCount, setOperationalResetCount] = useState<number>(() => {
     const bs =
@@ -244,8 +254,18 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       <div className="relative overflow-hidden rounded-2xl bg-white p-4 sm:p-6 text-slate-800 shadow-xs border border-emerald-900/10">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-100/70 text-2xl font-black text-amber-900 shadow-xs border border-amber-300/60">
-              🏨
+            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-amber-100/70 text-2xl font-black text-amber-900 shadow-xs border border-amber-300/60">
+              {hotelAvatarUrl && avatarLoadErrorSrc !== hotelAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={hotelAvatarUrl}
+                  alt={hotel.name}
+                  onError={() => setAvatarLoadErrorSrc(hotelAvatarUrl)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                "🏨"
+              )}
             </div>
             <div className="space-y-1 min-w-0 flex-1">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/80 whitespace-nowrap">
