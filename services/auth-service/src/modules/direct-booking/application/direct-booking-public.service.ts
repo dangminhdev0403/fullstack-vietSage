@@ -26,6 +26,7 @@ import {
   todayYmd,
 } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
+import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
 import {
   AriCoreService,
   ChannexAriSyncService,
@@ -1230,6 +1231,40 @@ export class DirectBookingPublicService {
         dto.checkInDate,
         addDaysYmd(dto.checkOutDate, -1),
       );
+
+      try {
+        const primaryReservation = txResult.reservations[0];
+        const roomNumbers = txResult.reservations
+          .map((r) => r.room?.roomNumber)
+          .filter((n): n is string => Boolean(n));
+        const roomTypeSummary = evaluated.itemQuotes
+          .map((q) => (q.roomsCount > 1 ? `${q.roomsCount} × ${q.roomType.name}` : q.roomType.name))
+          .join(", ");
+        const totalAmount = txResult.reservations.reduce(
+          (sum, r) =>
+            sum + r.chargeLines.reduce((lineSum, cl) => lineSum + Number(cl.totalSnapshot), 0),
+          0,
+        );
+
+        RequestRealtimeEmitter.emitChannelBookingCreated({
+          hotelId: evaluated.config.hotelId,
+          bookingId: primaryReservation?.id ?? bookingCodeBase,
+          reservationId: primaryReservation?.id,
+          otaName: "VietSage Booking",
+          reservationCode: groupCode ?? primaryReservation?.reservationCode ?? bookingCodeBase,
+          guestName: dto.guestName,
+          roomNumber: roomNumbers.length > 0 ? roomNumbers.join(", ") : null,
+          roomType: roomTypeSummary || evaluated.roomType.name,
+          checkInDate: dto.checkInDate,
+          checkOutDate: dto.checkOutDate,
+          amount: totalAmount,
+          currency: "VND",
+        });
+      } catch (emitErr) {
+        this.logger.warn(
+          `[DirectBooking] Failed to emit realtime booking created event: ${String(emitErr)}`,
+        );
+      }
     }
 
     const template = await ensureHotelConfirmationTemplate(
@@ -1534,6 +1569,20 @@ export class DirectBookingPublicService {
     const startDate = toYmd(primary.plannedCheckInAt, VIETNAM_TIME_ZONE);
     const endDate = addDaysYmd(toYmd(primary.plannedCheckOutAt, VIETNAM_TIME_ZONE), -1);
     this.triggerChannexAvailabilitySync(primary.hotelId, startDate, endDate);
+
+    try {
+      RequestRealtimeEmitter.emitChannelBookingCancelled({
+        hotelId: primary.hotelId,
+        bookingId: primary.id,
+        reservationId: primary.id,
+        otaName: "VietSage Booking",
+        reservationCode: primary.groupCode ?? primary.reservationCode ?? code,
+      });
+    } catch (emitErr) {
+      this.logger.warn(
+        `[DirectBooking] Failed to emit realtime booking cancelled event: ${String(emitErr)}`,
+      );
+    }
 
     return {
       bookingCode: code,

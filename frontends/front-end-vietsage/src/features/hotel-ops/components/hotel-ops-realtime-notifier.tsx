@@ -284,10 +284,12 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const ota = raw?.otaName || "OTA";
         const guest = raw?.guestName || "Khách hàng";
         const otaLower = ota.toLowerCase();
+        const isVietSageBooking = ota === "VietSage Booking";
         const isDirect =
-          otaLower.includes("direct") ||
-          otaLower.includes("vietsage") ||
-          otaLower.includes("booking engine");
+          !isVietSageBooking &&
+          (otaLower.includes("direct") ||
+            otaLower.includes("vietsage") ||
+            otaLower.includes("booking engine"));
 
         let amountText = "";
         if (raw?.amount) {
@@ -314,6 +316,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         });
 
         void invalidateHotelRealtimeQueries(targetQueryClient, hotelId);
+        router.refresh();
       },
       onChannelBookingCancelled: (event: unknown) => {
         const raw = event as {
