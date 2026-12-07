@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_PATH = ROOT / "docker-compose.prod.yml"
-APP_SERVICES = ("auth-service", "open-mrz", "frontend", "booking-web")
+APP_SERVICES = ("auth-service", "open-mrz", "frontend")
 
 
 def service_block(compose: str, service: str) -> str:

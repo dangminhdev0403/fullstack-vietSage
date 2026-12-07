@@ -12,7 +12,7 @@ on:
         required: false
         default: "master"
       services:
-        description: "Services to rebuild (auto | all | auth-service frontend booking-web | booking-web | frontend | auth-service | open-mrz)"
+        description: "Services to rebuild (auto | all | auth-service frontend | frontend | auth-service | open-mrz)"
         required: false
         default: "auto"
       build_mode:

@@ -35,6 +35,86 @@ const nextAuthCookiePrefixes = [
   "__Host-authjs.",
 ] as const;
 const REFRESH_SESSION_EARLY_MS = 2_000;
+const BOOKING_INTERNAL_PREFIX = "/booking-site";
+const DEFAULT_BOOKING_HOSTS = new Set<string>([
+  "booking.vietsage.com",
+  "booking.vietsage.localhost",
+  "booking.localhost",
+]);
+
+function getBookingStorefrontHosts(): Set<string> {
+  const extra = process.env.BOOKING_STOREFRONT_HOSTS;
+  if (!extra) return DEFAULT_BOOKING_HOSTS;
+  const merged = new Set(DEFAULT_BOOKING_HOSTS);
+  for (const raw of extra.split(",")) {
+    const normalized = raw.trim().toLowerCase().replace(/:\d+$/, "");
+    if (normalized) merged.add(normalized);
+  }
+  return merged;
+}
+
+function extractRequestHostname(request: NextRequest): string {
+  const rawHost =
+    request.headers.get("x-forwarded-host")?.split(",", 1)[0]?.trim() ||
+    request.headers.get("host")?.split(",", 1)[0]?.trim() ||
+    request.nextUrl.hostname;
+  return rawHost.toLowerCase().replace(/:\d+$/, "");
+}
+
+function isBookingStorefrontHost(hostname: string): boolean {
+  return getBookingStorefrontHosts().has(hostname);
+}
+
+function isBookingStorefrontPublicPath(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    matchesPrefix(pathname, "/hotels") ||
+    matchesPrefix(pathname, "/properties") ||
+    pathname === "/booking/lookup" ||
+    pathname === "/booking/confirmation"
+  );
+}
+
+function handleBookingStorefrontRequest(
+  request: NextRequest,
+  rawPathname: string,
+): NextResponse {
+  let decodedPath = rawPathname;
+  try {
+    decodedPath = decodeURIComponent(rawPathname);
+  } catch {
+    decodedPath = rawPathname;
+  }
+
+  const trimmedPath = decodedPath.trim();
+  if (decodedPath !== trimmedPath) {
+    const cleanUrl = request.nextUrl.clone();
+    cleanUrl.pathname = trimmedPath || "/";
+    return NextResponse.redirect(cleanUrl);
+  }
+
+  const pathname = trimmedPath || "/";
+
+  // Normalize direct hits on internal prefix back to clean subdomain URLs.
+  if (matchesPrefix(pathname, BOOKING_INTERNAL_PREFIX)) {
+    const stripped = pathname.slice(BOOKING_INTERNAL_PREFIX.length) || "/";
+    const cleanUrl = request.nextUrl.clone();
+    cleanUrl.pathname = stripped;
+    return NextResponse.redirect(cleanUrl, 308);
+  }
+
+  if (isBookingStorefrontPublicPath(pathname)) {
+    const rewriteUrl = request.nextUrl.clone();
+    rewriteUrl.pathname =
+      pathname === "/"
+        ? BOOKING_INTERNAL_PREFIX
+        : `${BOOKING_INTERNAL_PREFIX}${pathname}`;
+    return NextResponse.rewrite(rewriteUrl);
+  }
+
+  // Block PMS/internal/auth routes from being served on the public booking subdomain.
+  return new NextResponse("Not Found", { status: 404 });
+}
 
 function matchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -288,6 +368,17 @@ const authenticatedProxy = auth((request) => {
 
 export async function proxy(...args: Parameters<typeof authenticatedProxy>) {
   const request = args[0];
+  const hostname = extractRequestHostname(request);
+  const rawPathname = request.nextUrl.pathname;
+
+  if (isBookingStorefrontHost(hostname)) {
+    return handleBookingStorefrontRequest(request, rawPathname);
+  }
+
+  if (matchesPrefix(rawPathname, BOOKING_INTERNAL_PREFIX)) {
+    return new NextResponse("Not Found", { status: 404 });
+  }
+
   const response = await authenticatedProxy(...args);
   if (!response) return response;
 

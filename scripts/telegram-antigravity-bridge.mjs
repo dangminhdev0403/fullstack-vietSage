@@ -984,7 +984,7 @@ async function repairCommand(session, file, args, timeout) {
   if (!result.ok) {
     const error = new Error(`${path.basename(file)} · mã ${result.code || "lỗi"}`);
     error.failedSteps = result.stderr.split(/\r?\n/)
-      .filter((line) => /^Local CI failed step (auth-service|frontend|booking-web): /.test(line))
+      .filter((line) => /^Local CI failed step (auth-service|frontend): /.test(line))
       .slice(0, 5).map((line) => line.slice(0, 180));
     throw error;
   }
@@ -1166,7 +1166,7 @@ async function processRepairAction(session, action, userId) {
     }
     const launcher = path.join(os.homedir(), ".local", "share", "local-ci-preflight", "run.mjs");
     await repairCommand(session, process.execPath, [
-      launcher, ".github/workflows/ci-gate.yml", "auth-service", "frontend", "booking-web",
+      launcher, ".github/workflows/ci-gate.yml", "auth-service", "frontend",
     ], 30 * 60_000);
     const result = await repairGitState(session);
     if (!result.clean || result.sha !== candidate.sha || result.branch !== candidate.branch) {

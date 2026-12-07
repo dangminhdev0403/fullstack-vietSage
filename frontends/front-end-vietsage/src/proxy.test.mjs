@@ -21,6 +21,7 @@ const authStub = stub(`
     return final;
   };
 `);
+const srcRootUrl = new URL("./", import.meta.url);
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL === proxyUrl) {
@@ -31,6 +32,24 @@ registerHooks({
       }
       if (specifier.endsWith("/runtime-console")) {
         return { url: stub("export const runtimeConsole = {info() {}};"), shortCircuit: true };
+      }
+    }
+    if (specifier.startsWith("@/")) {
+      const target = new URL(specifier.slice(2), srcRootUrl).href;
+      try {
+        return nextResolve(target, context);
+      } catch {
+        return nextResolve(`${target}.ts`, context);
+      }
+    }
+    if (
+      (specifier.startsWith("./") || specifier.startsWith("../")) &&
+      !/\.[a-z0-9]+$/i.test(specifier)
+    ) {
+      try {
+        return nextResolve(specifier, context);
+      } catch {
+        return nextResolve(`${specifier}.ts`, context);
       }
     }
     return nextResolve(specifier, context);
@@ -108,4 +127,58 @@ test("expired access token with refresh authority still uses the refresh gate", 
   const response = await request("/owner/dashboard", session({ accessTokenExpiresAt: Date.now() - 1 }));
   assert.equal(new URL(response.headers.get("location")).pathname, "/api/auth/refresh-session");
   assert.equal(new NextResponse(null, response).cookies.get(fixture.rollingCookie)?.value, "rolled-old-session");
+});
+
+async function bookingRequest(path, host = "booking.vietsage.com", authSession = session()) {
+  fixture.session = authSession;
+  const req = new NextRequest(`https://${host}${path}`, {
+    headers: {
+      cookie: `${fixture.rollingCookie}=old-session`,
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": host,
+    },
+  });
+  return proxy(req, {});
+}
+
+test("booking subdomain rewrites storefront routes internally without invoking Auth.js", async () => {
+  for (const [input, expectedPath] of [
+    ["/", "/booking-site"],
+    ["/hotels?city=Da+Nang", "/booking-site/hotels"],
+    ["/hotels/a21-hotel", "/booking-site/hotels/a21-hotel"],
+    ["/properties/123", "/booking-site/properties/123"],
+    ["/booking/lookup?code=VS-1", "/booking-site/booking/lookup"],
+    ["/booking/confirmation?code=VS-1", "/booking-site/booking/confirmation"],
+  ]) {
+    const response = await bookingRequest(input);
+    assert.equal(response.status, 200);
+    const rewriteTarget = response.headers.get("x-middleware-rewrite");
+    assert.ok(rewriteTarget, `expected rewrite header for ${input}`);
+    const parsed = new URL(rewriteTarget);
+    assert.equal(parsed.pathname, expectedPath);
+    assert.equal(response.headers.getSetCookie().length, 0, "booking subdomain must remain stateless");
+  }
+});
+
+test("booking subdomain works on booking.localhost with port and redirects internal prefix", async () => {
+  const localResp = await bookingRequest("/hotels", "booking.localhost:3000");
+  assert.equal(new URL(localResp.headers.get("x-middleware-rewrite")).pathname, "/booking-site/hotels");
+
+  const prefixResp = await bookingRequest("/booking-site/hotels?city=Hanoi");
+  assert.equal(prefixResp.status, 308);
+  const location = new URL(prefixResp.headers.get("location"));
+  assert.equal(location.pathname, "/hotels");
+  assert.equal(location.searchParams.get("city"), "Hanoi");
+});
+
+test("booking subdomain blocks PMS/auth routes and main host hides internal booking-site prefix", async () => {
+  for (const pmsPath of ["/owner/dashboard", "/admin", "/dangnhap", "/login", "/api/auth/scanner/account/authorize"]) {
+    const response = await bookingRequest(pmsPath);
+    assert.equal(response.status, 404, `expected 404 on booking subdomain for ${pmsPath}`);
+  }
+
+  for (const internalPath of ["/booking-site", "/booking-site/hotels"]) {
+    const response = await request(internalPath, session());
+    assert.equal(response.status, 404, `expected 404 on main host for ${internalPath}`);
+  }
 });
