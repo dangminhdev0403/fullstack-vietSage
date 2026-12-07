@@ -7,6 +7,7 @@ This repo ships a production Docker Compose stack with Nginx as the only public 
 - `www.vietsage.com/` -> temporary launch-hold page served by Nginx
 - `www.vietsage.com/preview` -> current landing page proxied to `frontend:3000`
 - `stay.vietsage.com` -> dashboard/frontend on `frontend:3000`
+- `booking.vietsage.com` -> stateless public storefront on `booking-web:3001`, with `/api/v1/public/booking/*` proxied directly to `auth-service:8080`
 - `vietsage.com/api/*` -> frontend BFF on `frontend:3000` (which reaches `auth-service:8080`); `/socket.io/` -> `auth-service:8080`
 
 The current codebase contains one Next.js frontend app with dashboard routes inside it, so `stay.vietsage.com` points to the same local frontend port. If the dashboard becomes a separate process later, change the `stay.vietsage.com` `proxy_pass` in `deploy/nginx/vietsage.conf` to that dashboard port.
@@ -48,7 +49,7 @@ docker compose -f docker-compose.yml up -d --build
 ```bash
 docker compose -f docker-compose.prod.yml config
 python scripts/verify-production-migration.py
-bash scripts/build-production-images.sh auth-service open-mrz frontend
+bash scripts/build-production-images.sh auth-service open-mrz frontend booking-web
 docker compose -f docker-compose.prod.yml run --rm migrate
 docker compose -f docker-compose.prod.yml run --rm seed
 docker compose -f docker-compose.prod.yml up -d postgres auth-service open-mrz n8n
@@ -88,7 +89,7 @@ Open the imported inactive workflow through the SSH tunnel, reselect all three p
 ```bash
 docker compose -f docker-compose.prod.yml exec n8n \
   n8n publish:workflow --id=aeDgPC3ojuxfWbrY
-docker compose -f docker-compose.prod.yml up -d frontend nginx
+docker compose -f docker-compose.prod.yml up -d frontend booking-web nginx
 ```
 
 Do not enable the production frontend until `POST /webhook/vietsage-localmate-knowledge` passes the authenticated smoke test; otherwise the BFF starts healthy but guest chat returns upstream errors.
@@ -112,6 +113,7 @@ Check container readiness without publishing application ports. `/health` is pro
 docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml exec auth-service node -e "fetch('http://127.0.0.1:8080/health/ready',{signal:AbortSignal.timeout(3000)}).then(async r=>{console.log(r.status, await r.text());process.exit(r.ok?0:1)}).catch(()=>process.exit(1))"
 docker compose -f docker-compose.prod.yml exec frontend node -e "fetch('http://127.0.0.1:3000/icon.png').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+docker compose -f docker-compose.prod.yml exec booking-web node -e "fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 docker compose -f docker-compose.prod.yml exec n8n wget -qO- http://127.0.0.1:5678/healthz/readiness
 bash scripts/check-n8n-health.sh
 docker compose -f docker-compose.prod.yml ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'
@@ -128,8 +130,15 @@ python scripts/verify-production-topology.py
 Production Compose includes `nginxinc/nginx-unprivileged:1.28-alpine` as the only published HTTP/HTTPS service. Host ports `80/443` map to unprivileged container ports `8080/8443`. It mounts the selected Docker Nginx config, waits for healthy frontend/backend containers, and routes by Docker service DNS:
 
 - `frontend:3000` for the frontend, `/api/*` BFF, and Auth.js;
-- `auth-service:8080` for Socket.IO (and direct backend services);
+- `booking-web:3001` for the `booking.vietsage.com` public storefront (`INTERNAL_API_BASE_URL=http://auth-service:8080`);
+- `auth-service:8080` for Socket.IO, `/api/v1/public/booking/*`, and direct backend services;
 - `postgres` remains available only to the backend network.
+
+### Direct Booking (`booking.vietsage.com`) VPS Cutover Checklist
+
+1. **TLS Certificate SAN (`docker-vietsage-tls.conf`):** `booking.vietsage.com` shares `/etc/letsencrypt/live/vietsage.com/fullchain.pem`. Before switching VPS Nginx to `docker-vietsage-tls.conf`, ensure `booking.vietsage.com` is included in that certificate's SAN list (or keep Cloudflare SSL terminating in front of host Nginx).
+2. **Default Payment Mode:** `DIRECT_BOOKING_STRIPE_ENABLED` defaults to `false` in `auth-service` (pay-at-hotel confirmation without pre-payment/deposit).
+3. **Retire Legacy `VietSage-Booking` Stack:** Stop and remove the legacy `booking-backend`, `booking-frontend`, and `booking-postgres` containers and remove `/etc/nginx/sites-enabled/booking.vietsage.com` once `booking.vietsage.com` is served by `fullstack-vietSage` Nginx (`docker-vietsage.conf` / `docker-vietsage-tls.conf`).
 
 Development uses slashless `/socket.io` only through the same-origin Next proxy to avoid its trailing-slash redirect. Production keeps `/socket.io/` routed directly to Nest by Nginx. Next-only production Socket.IO proxying is unsupported; configure `NEXT_PUBLIC_REALTIME_URL` with a browser-reachable backend origin or provide direct upstream Socket.IO routing.
 

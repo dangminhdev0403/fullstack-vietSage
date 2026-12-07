@@ -145,6 +145,11 @@ check_service_health() {
         node -e "fetch('http://127.0.0.1:3000/icon.png',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
         >/dev/null 2>&1
       ;;
+    booking-web)
+      docker compose -f "$COMPOSE_FILE" exec -T booking-web \
+        node -e "fetch('http://127.0.0.1:3001/',{signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+        >/dev/null 2>&1
+      ;;
     nginx)
       docker compose -f "$COMPOSE_FILE" exec -T nginx \
         wget -qO- http://127.0.0.1:8080/nginx-health >/dev/null 2>&1
@@ -164,7 +169,7 @@ wait_for_health() {
   local timeout="$1"
   local start_ts
   start_ts="$(date +%s)"
-  local services=("auth-service" "frontend" "nginx")
+  local services=("auth-service" "frontend" "booking-web" "nginx")
 
   if docker compose -f "$COMPOSE_FILE" ps --status running --services 2>/dev/null | grep -qx "open-mrz"; then
     services+=("open-mrz")
@@ -237,7 +242,7 @@ perform_rollback() {
 
   if [ "$CONTAINERS_TOUCHED" -eq 1 ]; then
     echo "[ROLLBACK] Recreating application containers from previous commit-SHA images (--no-deps)..."
-    if ! docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate auth-service open-mrz frontend nginx; then
+    if ! docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate auth-service open-mrz frontend booking-web nginx; then
       echo "[ROLLBACK] Failed to restart rollback containers." >&2
       rb_ok=0
     elif ! wait_for_health 90; then
@@ -292,7 +297,7 @@ emit_marker "TARGET_COMMIT" "$TARGET_SHA"
 # 3. Determine services to build before moving HEAD.
 CURRENT_STEP="resolve-services"
 if [ "$DEPLOY_SERVICES" = "all" ]; then
-  BUILT_SERVICES=("auth-service" "open-mrz" "frontend")
+  BUILT_SERVICES=("auth-service" "open-mrz" "frontend" "booking-web")
 elif [ "$DEPLOY_SERVICES" = "auto" ]; then
   if [ "$PREV_COMMIT" = "$TARGET_SHA" ]; then
     echo "[INFO] VPS is already at target commit ${TARGET_SHA}; skipping image rebuild."
@@ -300,6 +305,7 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     CHANGED_FILES="$(git diff --name-only "$PREV_COMMIT" "$TARGET_SHA" || true)"
     NEED_AUTH=0
     NEED_FRONTEND=0
+    NEED_BOOKING_WEB=0
     NEED_MRZ=0
 
     if echo "$CHANGED_FILES" | grep -Eq '^(services/auth-service/|shared/api-contract/|docker-compose\.prod\.yml)'; then
@@ -308,6 +314,9 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     if echo "$CHANGED_FILES" | grep -Eq '^(frontends/front-end-vietsage/|shared/api-contract/|docker-compose\.prod\.yml)'; then
       NEED_FRONTEND=1
     fi
+    if echo "$CHANGED_FILES" | grep -Eq '^(frontends/booking-web/|docker-compose\.prod\.yml)'; then
+      NEED_BOOKING_WEB=1
+    fi
     if echo "$CHANGED_FILES" | grep -Eq '^(tools/open-mrz/|docker-compose\.prod\.yml)'; then
       NEED_MRZ=1
     fi
@@ -315,6 +324,7 @@ elif [ "$DEPLOY_SERVICES" = "auto" ]; then
     if [ "$NEED_AUTH" -eq 1 ]; then BUILT_SERVICES+=("auth-service"); fi
     if [ "$NEED_MRZ" -eq 1 ]; then BUILT_SERVICES+=("open-mrz"); fi
     if [ "$NEED_FRONTEND" -eq 1 ]; then BUILT_SERVICES+=("frontend"); fi
+    if [ "$NEED_BOOKING_WEB" -eq 1 ]; then BUILT_SERVICES+=("booking-web"); fi
 
     if [ "${#BUILT_SERVICES[@]}" -eq 0 ]; then
       echo "[INFO] No app container paths changed; skipping image rebuild and verifying live stack."
@@ -356,6 +366,10 @@ if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
         upsert_env_var .env FRONTEND_IMAGE "vietsage-frontend:${TARGET_SHA}"
         [ -f .release-images.env ] && upsert_env_var .release-images.env FRONTEND_IMAGE "vietsage-frontend:${TARGET_SHA}"
         ;;
+      booking-web)
+        upsert_env_var .env BOOKING_WEB_IMAGE "vietsage-booking-web:${TARGET_SHA}"
+        [ -f .release-images.env ] && upsert_env_var .release-images.env BOOKING_WEB_IMAGE "vietsage-booking-web:${TARGET_SHA}"
+        ;;
       open-mrz)
         upsert_env_var .env OPEN_MRZ_IMAGE "vietsage-open-mrz:${TARGET_SHA}"
         [ -f .release-images.env ] && upsert_env_var .release-images.env OPEN_MRZ_IMAGE "vietsage-open-mrz:${TARGET_SHA}"
@@ -379,7 +393,7 @@ if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
   CURRENT_STEP="compose-up"
   CONTAINERS_TOUCHED=1
   docker compose -f "$COMPOSE_FILE" up -d --no-build postgres auth-service open-mrz n8n
-  docker compose -f "$COMPOSE_FILE" up -d --no-build frontend nginx
+  docker compose -f "$COMPOSE_FILE" up -d --no-build frontend booking-web nginx
 fi
 
 # 10. Post-deploy health verification.

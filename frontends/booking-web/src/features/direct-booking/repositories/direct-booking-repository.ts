@@ -90,15 +90,71 @@ function buildHotelsQueryString(query?: PublicHotelsQuery): string {
   return qs ? `?${qs}` : "";
 }
 
+interface RawPublicHotelItem {
+  id?: string;
+  hotelId?: string;
+  slug: string;
+  displayName?: string;
+  name?: string;
+  city?: string | null;
+  address?: string | null;
+  description?: string | null;
+  starRating?: number | null;
+  thumbnailUrl?: string | null;
+  galleryImages?: string[];
+  minNightlyRate?: number | null;
+  currency?: string;
+  listedRoomTypesCount?: number;
+  roomTypesCount?: number;
+}
+
+interface RawPublicHotelsListResponse {
+  items?: RawPublicHotelItem[];
+  total: number;
+  page: number;
+  limit: number;
+  cities?: string[];
+}
+
+interface RawPublicHotelDetailResponse extends Omit<PublicHotelDetailResponse, "hotel"> {
+  hotel?: RawPublicHotelItem & {
+    hotlinePhone?: string | null;
+    cancellationPolicy?: string | null;
+    autoAssignRoom?: boolean;
+    maxRoomsPerBooking?: number;
+  };
+}
+
 export const directBookingRepository = {
-  listHotels(query?: PublicHotelsQuery, signal?: AbortSignal): Promise<PublicHotelsListResponse> {
-    return requestJson<PublicHotelsListResponse>(
+  async listHotels(query?: PublicHotelsQuery, signal?: AbortSignal): Promise<PublicHotelsListResponse> {
+    const raw = await requestJson<RawPublicHotelsListResponse>(
       `/api/v1/public/booking/hotels${buildHotelsQueryString(query)}`,
       { method: "GET", signal },
     );
+    const rawItems = Array.isArray(raw?.items) ? raw.items : [];
+    return {
+      total: raw?.total ?? rawItems.length,
+      page: raw?.page ?? 1,
+      limit: raw?.limit ?? 12,
+      items: rawItems.map((item) => ({
+        id: item.id ?? item.hotelId ?? item.slug,
+        slug: item.slug,
+        displayName: item.displayName ?? item.name ?? "Khách sạn VietSage",
+        city: item.city ?? "",
+        address: item.address ?? "",
+        description: item.description ?? null,
+        starRating: Number(item.starRating ?? 4),
+        thumbnailUrl: item.thumbnailUrl ?? null,
+        galleryImages: Array.isArray(item.galleryImages) ? item.galleryImages : [],
+        minNightlyRate: item.minNightlyRate ?? null,
+        currency: item.currency ?? "VND",
+        listedRoomTypesCount: item.listedRoomTypesCount ?? item.roomTypesCount,
+      })),
+      cities: Array.isArray(raw?.cities) ? raw.cities : [],
+    };
   },
 
-  getHotelDetail(
+  async getHotelDetail(
     slug: string,
     params?: { checkInDate?: string; checkOutDate?: string; guests?: number },
     signal?: AbortSignal,
@@ -108,10 +164,30 @@ export const directBookingRepository = {
     if (params?.checkOutDate) search.set("checkOutDate", params.checkOutDate);
     if (params?.guests) search.set("guests", String(params.guests));
     const qs = search.toString();
-    return requestJson<PublicHotelDetailResponse>(
+    const raw = await requestJson<RawPublicHotelDetailResponse>(
       `/api/v1/public/booking/hotels/${encodeURIComponent(slug)}${qs ? `?${qs}` : ""}`,
       { method: "GET", signal },
     );
+    const rawHotel = raw?.hotel ?? { slug };
+    return {
+      ...raw,
+      hotel: {
+        id: rawHotel.id ?? rawHotel.hotelId ?? slug,
+        slug: rawHotel.slug ?? slug,
+        displayName: rawHotel.displayName ?? rawHotel.name ?? "Khách sạn VietSage",
+        city: rawHotel.city ?? "",
+        address: rawHotel.address ?? "",
+        description: rawHotel.description ?? null,
+        starRating: Number(rawHotel.starRating ?? 4),
+        thumbnailUrl: rawHotel.thumbnailUrl ?? null,
+        galleryImages: Array.isArray(rawHotel.galleryImages) ? rawHotel.galleryImages : [],
+        hotlinePhone: rawHotel.hotlinePhone ?? null,
+        cancellationPolicy: rawHotel.cancellationPolicy ?? null,
+        autoAssignRoom: Boolean(rawHotel.autoAssignRoom),
+      },
+      roomTypes: Array.isArray(raw?.roomTypes) ? raw.roomTypes : [],
+      maxRoomsPerBooking: raw?.maxRoomsPerBooking ?? rawHotel?.maxRoomsPerBooking ?? 3,
+    };
   },
 
   quoteStay(payload: PublicQuoteRequest, signal?: AbortSignal): Promise<PublicQuoteResponse> {

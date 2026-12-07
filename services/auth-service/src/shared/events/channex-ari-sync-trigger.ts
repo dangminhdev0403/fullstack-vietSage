@@ -4,7 +4,7 @@ export type ChannexAriSyncHandler = (
   hotelId: string,
   startDate: string,
   endDate: string,
-) => Promise<unknown> | unknown;
+) => unknown;
 
 @Injectable()
 export class ChannexAriSyncTrigger {

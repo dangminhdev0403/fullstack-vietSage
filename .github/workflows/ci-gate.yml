@@ -5,6 +5,7 @@ on:
     paths:
       - "services/auth-service/**"
       - "frontends/front-end-vietsage/**"
+      - "frontends/booking-web/**"
       - "shared/api-contract/**"
       - "tools/open-mrz/**"
       - "docker-compose*.yml"
@@ -24,6 +25,7 @@ on:
     paths:
       - "services/auth-service/**"
       - "frontends/front-end-vietsage/**"
+      - "frontends/booking-web/**"
       - "shared/api-contract/**"
       - "tools/open-mrz/**"
       - "docker-compose*.yml"
@@ -166,6 +168,40 @@ jobs:
       - name: Build
         run: pnpm run build
 
+  booking-web:
+    name: Storefront booking-web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontends/booking-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontends/booking-web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
+      - name: Build
+        run: pnpm run build
+
   qa-capture:
     name: Windows QA capture self-test
     runs-on: windows-latest
@@ -242,6 +278,7 @@ jobs:
     needs:
       - auth-service
       - frontend
+      - booking-web
       - qa-capture
       - localmate-workflows
       - api-contract

@@ -160,7 +160,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
     }
   };
 
-  if (isLoading) {
+  if (isLoading && !data) {
     return (
       <div className="flex min-h-screen flex-col bg-background">
         <StorefrontHeader />

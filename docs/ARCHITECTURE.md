@@ -5,7 +5,8 @@
 VietSage currently runs as a **modular monolith**:
 
 ```txt
-frontends/front-end-vietsage/        # Next.js frontend
+frontends/front-end-vietsage/        # Next.js PMS, Owner, Staff & Admin portal
+frontends/booking-web/               # Stateless Next.js public storefront (booking.vietsage.com)
 services/auth-service/              # current deployed core API (NestJS)
 shared/api-contract/                # exported OpenAPI/shared contract package
 ```
@@ -37,6 +38,8 @@ No API gateway, message broker, distributed cache, or database-per-service split
 | Billing | `src/modules/billing` (`api`, `application`, `domain`, `infrastructure`, `tests`) | Folios, folio items, invoices, payments, checkout rules | Uses property access, should not depend on property persistence internals. |
 | Emergency | `src/modules/emergency` (`api`, `application`, `domain`, `infrastructure`, `tests`); HTTP route still uses `/emergency/guest/calls` for compatibility | Emergency locations, incidents, call lifecycle, notifications | Consumes guest-session context through the Guest Operations public port; repository internals are private. |
 | Notifications | `src/modules/notifications`; webhook route uses `/integrations/telegram/webhook`; staff route config still uses `/hotels/:hotelId/notification-routes*` for compatibility | Notification routing, provider delivery callbacks, delivery tracking | Telegram is the first provider adapter; webhook secrets are validated by header, not URL path. |
+| Direct Booking | `src/modules/direct-booking`; public storefront routes `/api/v1/public/booking/*`; management routes `/api/v1/direct-booking/*` | Public hotel showcase config, ARI-backed quotes, pay-at-hotel reservations, per-night `ReservationChargeLine` snapshots, self-service lookup/cancel | Runs inside core API with service-ready boundary; Stripe checkout is disabled by default (`DIRECT_BOOKING_STRIPE_ENABLED=false`). |
+| Channel Manager | `src/modules/channel-manager` | External OTA sync (Channex, iCal), ARI grid, room mappings | External provider boundary; receives stock updates from Direct Booking reservations/cancellations. |
 | Platform/Common | `common`, `shared`, `prisma`, `codes`, `health` | Infrastructure, validation, logging, OpenAPI, code generation, health | Cross-cutting; keep generic and small. |
 
 See `DOMAIN_MAP.md` for ownership details.

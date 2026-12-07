@@ -120,6 +120,7 @@ export function usePublicHotelDetail(input: HotelDetailInput) {
   return useQuery({
     ...boundPublicResource.queries.hotelDetail.options(input),
     enabled: Boolean(input.slug),
+    placeholderData: (previousData) => previousData,
   });
 }
 

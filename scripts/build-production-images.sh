@@ -64,7 +64,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "${#TARGETS[@]}" -eq 0 ]; then
-  TARGETS=("auth-service" "frontend")
+  TARGETS=("auth-service" "frontend" "booking-web")
 fi
 
 case "$BUILD_MODE" in
