@@ -393,7 +393,8 @@ if [ "${#BUILT_SERVICES[@]}" -gt 0 ]; then
   CURRENT_STEP="compose-up"
   CONTAINERS_TOUCHED=1
   docker compose -f "$COMPOSE_FILE" up -d --no-build postgres auth-service open-mrz n8n
-  docker compose -f "$COMPOSE_FILE" up -d --no-build frontend booking-web nginx
+  docker compose -f "$COMPOSE_FILE" up -d --no-build frontend booking-web
+  docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate nginx
 fi
 
 # 10. Post-deploy health verification.
