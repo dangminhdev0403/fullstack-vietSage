@@ -868,7 +868,43 @@ writeJsonSafe(PID_FILE, {
 saveLiveSessionFromEnv();
 
 const recentTriggers = new Map();
+const inFlightOps = new Set();
 const DEDUPE_MS = 10 * 60 * 1000;
+
+function checkCooldown(key, windowMs) {
+  const now = Date.now();
+  const prev = recentTriggers.get(key);
+  if (prev && now - prev < windowMs) {
+    return Math.ceil((windowMs - (now - prev)) / 1000);
+  }
+  recentTriggers.set(key, now);
+  return 0;
+}
+
+async function markButtonAsSent(cq, targetCallbackData, sentLabel) {
+  const chatId = cq.message?.chat?.id;
+  const messageId = cq.message?.message_id;
+  const oldRows = cq.message?.reply_markup?.inline_keyboard;
+  if (!chatId || !messageId || !Array.isArray(oldRows)) return;
+
+  const newRows = oldRows.map((row) =>
+    row.map((btn) =>
+      btn.callback_data === targetCallbackData
+        ? { text: sentLabel, callback_data: "noop:processing" }
+        : btn
+    )
+  );
+
+  try {
+    await telegramApi("editMessageReplyMarkup", {
+      chat_id: chatId,
+      message_id: messageId,
+      reply_markup: { inline_keyboard: newRows },
+    });
+  } catch {
+    // Ignore if message is too old or markup unchanged
+  }
+}
 
 function isAuthorized(chatId, userId) {
   if (String(chatId) !== ALLOWED_CHAT_ID) return false;
@@ -901,60 +937,114 @@ async function handleCallbackQuery(cq) {
     return;
   }
 
-  // Direct ops buttons
+  if (data === "noop:processing") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: cq.id,
+      text: "⏳ Lệnh này đã gửi sang Antigravity rồi, vui lòng chờ kết quả!",
+      show_alert: false,
+    });
+    return;
+  }
+
+  // Direct ops buttons (with in-flight lock + 5s cooldown to prevent spam clicks)
   if (data === "ops:menu") {
+    if (checkCooldown("ops:menu", 3000)) {
+      await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+      return;
+    }
     await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
     await handleOpsMenu();
     return;
   }
-  if (data === "ops:health") {
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: "🩺 Đang kiểm tra sức khỏe VPS...",
-    });
-    await handleOpsHealth();
+  if (
+    data === "ops:health" ||
+    data === "ops:status" ||
+    data === "ops:runs" ||
+    data.startsWith("ops:logs:")
+  ) {
+    if (inFlightOps.has(data)) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: "⏳ Đang tải dữ liệu, vui lòng chờ...",
+      });
+      return;
+    }
+    const waitSec = checkCooldown(data, 5000);
+    if (waitSec > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: `⏳ Vừa kiểm tra xong, chờ ${waitSec}s rồi bấm lại nhé.`,
+      });
+      return;
+    }
+
+    inFlightOps.add(data);
+    try {
+      if (data === "ops:health") {
+        await telegramApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "🩺 Đang kiểm tra sức khỏe VPS...",
+        });
+        await handleOpsHealth();
+      } else if (data === "ops:status") {
+        await telegramApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "📊 Đang lấy trạng thái hệ thống...",
+        });
+        await handleOpsStatus();
+      } else if (data === "ops:runs") {
+        await telegramApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: "🔁 Đang tải danh sách CI/CD...",
+        });
+        await handleOpsRuns();
+      } else {
+        const svc = data.slice("ops:logs:".length);
+        await telegramApi("answerCallbackQuery", {
+          callback_query_id: cq.id,
+          text: `📜 Đang lấy log ${svc}...`,
+        });
+        await handleOpsLogs(svc);
+      }
+    } finally {
+      inFlightOps.delete(data);
+    }
     return;
   }
-  if (data === "ops:status") {
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: "📊 Đang lấy trạng thái hệ thống...",
-    });
-    await handleOpsStatus();
-    return;
-  }
-  if (data.startsWith("ops:logs:")) {
-    const svc = data.slice("ops:logs:".length);
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: `📜 Đang lấy log ${svc}...`,
-    });
-    await handleOpsLogs(svc);
-    return;
-  }
-  if (data === "ops:runs") {
-    await telegramApi("answerCallbackQuery", {
-      callback_query_id: cq.id,
-      text: "🔁 Đang tải danh sách CI/CD...",
-    });
-    await handleOpsRuns();
-    return;
-  }
+
   const threadId = cq.message?.message_thread_id || null;
 
   if (data === "ops:fix_latest") {
+    const waitSec = checkCooldown("ops:fix_latest", 30_000);
+    if (waitSec > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: `⏳ Đã gửi lệnh Fix gần đây, chờ ${waitSec}s nhé.`,
+      });
+      return;
+    }
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
       text: "🔧 Đang tìm run lỗi gần nhất...",
     });
+    await markButtonAsSent(cq, data, "⏳ Đã gửi Fix...");
     await handleFixCommand("", userName, threadId, true);
     return;
   }
   if (data === "ops:audit") {
+    const waitSec = checkCooldown("ops:audit", 60_000);
+    if (waitSec > 0) {
+      await telegramApi("answerCallbackQuery", {
+        callback_query_id: cq.id,
+        text: `⏳ Mode Siêu Rà Soát vừa chạy, chờ ${waitSec}s nhé.`,
+      });
+      return;
+    }
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
-      text: "🔎 Đã kích hoạt Mode Siêu Rà Soát — đang kiểm tra...",
+      text: "🔎 Đã gửi Mode Siêu Rà Soát sang Antigravity!",
     });
+    await markButtonAsSent(cq, data, "⏳ Đang chạy Siêu Rà Soát...");
     await dispatchToAntigravity(
       {
         runId: String(Date.now()),
@@ -973,24 +1063,22 @@ async function handleCallbackQuery(cq) {
 
   const [, runId, kind = "deploy"] = match;
   const dedupeKey = `${kind}:${runId}`;
-  const now = Date.now();
-  const prevTs = recentTriggers.get(dedupeKey);
   const windowMs = runId === "test" ? 15_000 : DEDUPE_MS;
-  if (prevTs && now - prevTs < windowMs) {
+  if (checkCooldown(dedupeKey, windowMs) > 0) {
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
-      text: "⏳ Lệnh sửa cho run này đang được Antigravity xử lý rồi.",
+      text: "⏳ Lệnh sửa cho run này đã gửi sang Antigravity rồi!",
       show_alert: false,
     });
     return;
   }
-  recentTriggers.set(dedupeKey, now);
 
   await telegramApi("answerCallbackQuery", {
     callback_query_id: cq.id,
-    text: `🤖 Đã giao Antigravity sửa #${runId} (chạy độc lập, không ảnh hưởng chat).`,
+    text: `🤖 Đã giao Antigravity sửa #${runId} (chờ báo cáo kết quả).`,
     show_alert: false,
   });
+  await markButtonAsSent(cq, data, "✅ Đã gửi Antigravity (đang sửa...)");
 
   await dispatchToAntigravity(
     { runId, kind, requestedBy: userName, threadId },
@@ -1013,6 +1101,7 @@ async function handleMessage(msg) {
   if (!text.startsWith("/")) {
     const replied = msg.reply_to_message;
     if (replied?.from?.is_bot) {
+      if (checkCooldown(`chat:${userId}`, 3000) > 0) return;
       const replyContext = String(replied.text || replied.caption || "").trim();
       appendChatHistory("user", text);
       await dispatchToAntigravity({
