@@ -453,7 +453,7 @@ function sheetXml(
       paymentDate, hasPayment ? cash : null, bankTime, hasPayment ? bank : null,
       hasPayment ? paid : null, hasPayment ? other : null, refund > 0 ? refund : null, activity.closing,
       activity.priorDebtCollected, activity.carryForwardBalance,
-      entry.declarationStatus ? declarationLabels[entry.declarationStatus] ?? "Chưa xác định" : null, notes,
+      entry.declarationStatus === "SUBMITTED" ? "x" : null, notes,
     ]);
     if (revenue) {
       dayRevenue.roomRevenue = addMoney(dayRevenue.roomRevenue, roomRev);

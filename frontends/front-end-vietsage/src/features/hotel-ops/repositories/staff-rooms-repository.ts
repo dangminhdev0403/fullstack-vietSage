@@ -262,6 +262,7 @@ export const staffRoomsRepository = {
       description?: string;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     }>,
     checkoutTiming?: {
       effectiveCheckOutAt?: string;

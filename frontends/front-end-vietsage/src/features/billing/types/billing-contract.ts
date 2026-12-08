@@ -158,6 +158,7 @@ export type IssueInvoiceAdjustment = {
   description?: string;
   amount: number;
   quantity?: number;
+  reportCategory?: "ROOM" | "OTHER";
 };
 
 export type Invoice = {
