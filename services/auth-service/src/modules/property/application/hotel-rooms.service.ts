@@ -89,6 +89,14 @@ const MANUAL_ROOM_STATUS_TRANSITIONS: Partial<Record<RoomStatus, ReadonlySet<Roo
   ]),
 };
 
+// Only orphaned OCCUPIED rooms (no active in-house stay) may be reset manually.
+const ORPHANED_OCCUPIED_MANUAL_TRANSITIONS: ReadonlySet<RoomStatus> = new Set([
+  RoomStatus.AVAILABLE,
+  RoomStatus.PROCESSING,
+  RoomStatus.MAINTENANCE,
+  RoomStatus.BLOCKED,
+]);
+
 @Injectable()
 export class HotelRoomsService {
   private readonly eventPublisher: GuestRequestEventPublisher;
@@ -983,7 +991,13 @@ export class HotelRoomsService {
       }
     }
 
-    if (!MANUAL_ROOM_STATUS_TRANSITIONS[currentRoom.status]?.has(dto.status)) {
+    const isOrphanedOccupied =
+      currentRoom.status === RoomStatus.OCCUPIED && currentRoom.guestStays.length === 0;
+    const allowedTransitions = isOrphanedOccupied
+      ? ORPHANED_OCCUPIED_MANUAL_TRANSITIONS
+      : MANUAL_ROOM_STATUS_TRANSITIONS[currentRoom.status];
+
+    if (!allowedTransitions?.has(dto.status)) {
       throw new ConflictException(
         dto.status === RoomStatus.AVAILABLE && currentRoom.status === RoomStatus.PROCESSING
           ? "Phòng CHỜ DỌN chỉ được chuyển sang TRỐNG bằng thao tác xác nhận đã dọn xong."

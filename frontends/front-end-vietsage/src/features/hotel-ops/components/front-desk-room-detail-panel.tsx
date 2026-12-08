@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import { SwalVietSage, showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { SwalVietSage, showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
@@ -407,6 +407,7 @@ export function FrontDeskRoomDetailPanel({
   const [showActiveRequests, setShowActiveRequests] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [isCancellingReservation, setIsCancellingReservation] = useState(false);
+  const [isResolvingConflict, setIsResolvingConflict] = useState(false);
   const [nowTimestamp] = useState(() => Date.now());
   const queryClient = useQueryClient();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -644,6 +645,7 @@ export function FrontDeskRoomDetailPanel({
       ...(savedStayOverride.updatedAt ? { updatedAt: savedStayOverride.updatedAt } : {}),
     };
   }, [stay, savedStayOverride]);
+  const isOccupiedWithoutStay = Boolean(isOccupiedMode && !effectiveStay);
   const displayedNightlyRate =
     savedStayOverride?.nightlyRateSnapshot ??
     effectiveNightlyRate ??
@@ -842,6 +844,42 @@ export function FrontDeskRoomDetailPanel({
     setIsCheckoutSettlementOpen(true);
   }
 
+  async function handleResolveOrphanedOccupiedStatus(
+    targetStatus: "PROCESSING" | "AVAILABLE",
+  ) {
+    if (!room?.id || isResolvingConflict) return;
+    const targetLabel = targetStatus === "PROCESSING" ? "Chờ dọn" : "Trống";
+    const confirmation = await showConfirmDialog({
+      icon: "question",
+      title: `Chuyển phòng ${roomNumberDisplay} về ${targetLabel}?`,
+      text: "Phòng đang ở trạng thái Đang ở nhưng không có lượt lưu trú hiệu lực.",
+      confirmText: `Chuyển về ${targetLabel}`,
+      cancelText: "Hủy",
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setIsResolvingConflict(true);
+    try {
+      await staffRoomsRepository.updateRoomStatus(hotelId, room.id, {
+        status: targetStatus,
+        expectedUpdatedAt: room.updatedAt,
+      });
+      await invalidateHotelRealtimeQueries(queryClient, hotelId);
+      onClose();
+      await showSuccessAlert(
+        `Đã chuyển phòng ${roomNumberDisplay} về ${targetLabel}`,
+        "Trạng thái phòng đã được đồng bộ lại.",
+      );
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể cập nhật trạng thái phòng",
+        formatFriendlyHotelOpsError(error),
+      );
+    } finally {
+      setIsResolvingConflict(false);
+    }
+  }
+
   const reservationStatusUc = (reservation?.status || "").trim().toUpperCase();
   const isReservationCancellable = Boolean(
     canCancelReservation &&
@@ -996,8 +1034,11 @@ export function FrontDeskRoomDetailPanel({
           {roomStatusModel.conflict.hasConflict && (
             <div className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-950 font-medium shadow-2xs">
               <VsIcon name="warning" className="text-base text-amber-600 shrink-0" />
-              <span>
-                <strong>{roomStatusModel.conflict.label}:</strong> Vui lòng rà soát giữa dữ liệu vật lý buồng phòng và lịch đặt trước khi phân bổ khách.
+              <span className="text-pretty">
+                <strong>{roomStatusModel.conflict.label}:</strong>{" "}
+                {isOccupiedWithoutStay
+                  ? "Phòng đang ở trạng thái Đang ở nhưng không có lượt lưu trú hiệu lực. Vui lòng chuyển phòng về Chờ dọn hoặc Trống để tiếp tục vận hành."
+                  : "Vui lòng rà soát giữa dữ liệu vật lý buồng phòng và lịch đặt trước khi phân bổ khách."}
               </span>
             </div>
           )}
@@ -1815,7 +1856,7 @@ export function FrontDeskRoomDetailPanel({
             {isOccupiedMode && (
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  {!isFutureDate && onOpenQrPreview && (
+                  {!isFutureDate && onOpenQrPreview && effectiveStay && (
                     <button
                       type="button"
                       onClick={() => onOpenQrPreview(room)}
@@ -1825,7 +1866,7 @@ export function FrontDeskRoomDetailPanel({
                       <span>Xem QR GuestOS</span>
                     </button>
                   )}
-                  {canManageStays && onExtendStay && (
+                  {canManageStays && onExtendStay && effectiveStay && (
                     <button
                       type="button"
                       onClick={() => onExtendStay(room)}
@@ -1835,6 +1876,30 @@ export function FrontDeskRoomDetailPanel({
                       <span>Gia hạn lưu trú</span>
                     </button>
                   )}
+                  {isOccupiedWithoutStay &&
+                    !isFutureDate &&
+                    (canManageStays || canCheckOutStay) && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isResolvingConflict}
+                          onClick={() => void handleResolveOrphanedOccupiedStatus("PROCESSING")}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 px-3.5 py-2 text-amber-950 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <VsIcon name="cleaning_services" className="text-lg text-amber-700 shrink-0" />
+                          <span>Chuyển về Chờ dọn</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isResolvingConflict}
+                          onClick={() => void handleResolveOrphanedOccupiedStatus("AVAILABLE")}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-4 py-2 text-white font-bold text-sm shadow-xs transition cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <VsIcon name="check_circle" className="text-lg shrink-0" />
+                          <span>Đặt lại phòng Trống</span>
+                        </button>
+                      </>
+                    )}
                 </div>
 
                 <div className="flex flex-wrap items-center sm:justify-end gap-2.5">
@@ -1852,16 +1917,19 @@ export function FrontDeskRoomDetailPanel({
                       <span>Đặt trước ngày khác</span>
                     </button>
                   )}
-                  {!isFutureDate && canViewBilling && (canCheckoutBilling || canCheckOutStay) && (
-                    <button
-                      type="button"
-                      onClick={() => setIsCheckoutSettlementOpen(true)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00003c] via-[#091540] to-[#172554] hover:from-[#0a0f30] hover:to-[#1e3a8a] px-5 py-2 text-white font-black text-sm shadow-md shadow-blue-950/20 border border-blue-900/50 transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <VsIcon name="receipt_long" className="text-lg text-amber-300 shrink-0" />
-                      <span>Rà soát trả phòng & thanh toán</span>
-                    </button>
-                  )}
+                  {!isFutureDate &&
+                    canViewBilling &&
+                    (canCheckoutBilling || canCheckOutStay) &&
+                    effectiveStay && (
+                      <button
+                        type="button"
+                        onClick={() => setIsCheckoutSettlementOpen(true)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00003c] via-[#091540] to-[#172554] hover:from-[#0a0f30] hover:to-[#1e3a8a] px-5 py-2 text-white font-black text-sm shadow-md shadow-blue-950/20 border border-blue-900/50 transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <VsIcon name="receipt_long" className="text-lg text-amber-300 shrink-0" />
+                        <span>Rà soát trả phòng & thanh toán</span>
+                      </button>
+                    )}
                 </div>
               </div>
             )}

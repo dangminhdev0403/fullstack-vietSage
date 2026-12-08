@@ -548,7 +548,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           <dl className="mt-3 grid grid-cols-3 gap-4 border-t border-slate-200 pt-3 text-sm">
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-600">
-                Tổng phát sinh trong kỳ
+                Tổng doanh thu
               </dt>
               <dd className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
                 {money(book.summary.revenueTotal, currency)}
@@ -556,7 +556,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             </div>
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-600">
-                Đã thu trong kỳ
+                Tổng thanh toán
               </dt>
               <dd className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
                 {money(book.summary.collectedTotal, currency)}
@@ -564,7 +564,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             </div>
             <div>
               <dt className="text-xs font-semibold uppercase text-slate-600">
-                Số dư cuối kỳ
+                Còn nợ
               </dt>
               <dd className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">
                 {money(book.summary.closingBalance, currency)}
@@ -788,27 +788,24 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       )}
       {book && !query.isError && (
         <>
-          {/* Executive Stat Summary (Compact DL) */}
           <dl
-            aria-label="Tổng hợp sổ doanh thu toàn kỳ"
-            className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200/90 bg-white shadow-xs sm:grid-cols-3 sm:divide-y-0 sm:divide-x print:hidden"
+            aria-label="Tổng hợp sổ doanh thu"
+            className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-slate-200/90 bg-slate-200/80 shadow-xs sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr print:hidden"
           >
-            {/* Stat 1: Doanh thu phát sinh */}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
-              <dt className="text-sm font-medium text-slate-600">
-                Phát sinh toàn kỳ
+            <div className="bg-white px-3.5 py-2.5">
+              <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                Tổng doanh thu
               </dt>
-              <dd className="text-lg font-bold tracking-tight text-slate-900 tabular-nums sm:mt-0.5 sm:text-xl">
+              <dd className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 tabular-nums">
                 {money(book.summary.revenueTotal, currency)}
               </dd>
             </div>
 
-            {/* Stat 2: Đã thu trong kỳ */}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
-              <dt className="text-sm font-medium text-slate-600">
-                Đã thu toàn kỳ
+            <div className="bg-white px-3.5 py-2.5">
+              <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                Tổng thanh toán
               </dt>
-              <dd className="text-lg font-bold tracking-tight text-emerald-700 tabular-nums sm:mt-0.5 sm:text-xl">
+              <dd className="mt-0.5 text-lg font-bold tracking-tight text-emerald-700 tabular-nums">
                 <span>{money(book.summary.collectedTotal, currency)}</span>
                 {(book.summary.refundTotal ?? 0) > 0 && (
                   <span className="block text-xs font-normal text-sky-700">
@@ -818,16 +815,46 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
               </dd>
             </div>
 
-            {/* Stat 3: Số dư cuối kỳ */}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 px-3 py-2 sm:block sm:py-1">
-              <dt className="text-sm font-medium text-slate-600">
-                Số dư công nợ cuối kỳ
+            <div className="bg-white px-3.5 py-2.5">
+              <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                Tiền mặt
+              </dt>
+              <dd className="mt-0.5 text-lg font-bold tracking-tight text-emerald-800 tabular-nums">
+                {money(book.summary.cashTotal, currency)}
+              </dd>
+            </div>
+
+            <div className="bg-white px-3.5 py-2.5">
+              <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                Chuyển khoản
+              </dt>
+              <dd className="mt-0.5 text-lg font-bold tracking-tight text-sky-800 tabular-nums">
+                {money(book.summary.bankTransferTotal, currency)}
+              </dd>
+            </div>
+
+            {book.summary.otherCollectedTotal > 0 && (
+              <div className="bg-white px-3.5 py-2.5">
+                <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                  Thanh toán khác
+                </dt>
+                <dd className="mt-0.5 text-lg font-bold tracking-tight text-slate-900 tabular-nums">
+                  {money(book.summary.otherCollectedTotal, currency)}
+                </dd>
+              </div>
+            )}
+
+            <div className="bg-white px-3.5 py-2.5">
+              <dt className="text-sm font-medium text-slate-600 whitespace-nowrap">
+                Còn nợ
               </dt>
               <dd
-                className={`text-lg font-bold tracking-tight tabular-nums sm:mt-0.5 sm:text-xl ${
-                  book.summary.closingBalance < 0
+                className={`mt-0.5 text-lg font-bold tracking-tight tabular-nums ${
+                  book.summary.closingBalance > 0
                     ? "text-amber-800"
-                    : "text-slate-900"
+                    : book.summary.closingBalance < 0
+                      ? "text-sky-800"
+                      : "text-slate-900"
                 }`}
               >
                 <span>{money(book.summary.closingBalance, currency)}</span>
@@ -869,75 +896,6 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             onUpdateNote={handleUpdateNote}
             onUpdateDescription={handleUpdateDescription}
           />
-          <dl
-            aria-label="Cơ cấu phương thức thu tiền"
-            className="grid grid-cols-1 divide-y divide-slate-200 rounded-xl border border-slate-200/90 bg-white shadow-xs sm:grid-cols-3 sm:divide-y-0 sm:divide-x dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900 print:hidden"
-          >
-            {[
-              {
-                key: "cash",
-                label: "Tiền mặt",
-                amount: book.summary.cashTotal,
-                icon: "payments",
-                badgeClass:
-                  "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
-                amountClass: "text-emerald-800 dark:text-emerald-300",
-              },
-              {
-                key: "bank",
-                label: "Chuyển khoản",
-                amount: book.summary.bankTransferTotal,
-                icon: "account_balance",
-                badgeClass:
-                  "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
-                amountClass: "text-sky-800 dark:text-sky-300",
-              },
-              {
-                key: "other",
-                label: "Thẻ / Khác",
-                amount: book.summary.otherCollectedTotal,
-                icon: "credit_card",
-                badgeClass:
-                  "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
-                amountClass: "text-slate-900 dark:text-white",
-              },
-            ].map((item) => {
-              const totalCollected = book.summary.collectedTotal;
-              const pct =
-                totalCollected > 0
-                  ? Math.round((item.amount / totalCollected) * 1000) / 10
-                  : null;
-              return (
-                <div
-                  key={item.key}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.badgeClass}`}
-                    >
-                      <VsIcon name={item.icon} className="text-lg" />
-                    </span>
-                    <div>
-                      <dt className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                        {item.label}
-                      </dt>
-                      <dd
-                        className={`text-base font-bold tabular-nums ${item.amountClass}`}
-                      >
-                        {money(item.amount, currency)}
-                      </dd>
-                    </div>
-                  </div>
-                  {pct !== null && (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700 whitespace-nowrap dark:bg-slate-800 dark:text-slate-300">
-                      {pct.toLocaleString("vi-VN")}%
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </dl>
         </>
       )}
       {book && selected && !editor && (

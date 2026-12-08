@@ -71,7 +71,7 @@ function TopBarRightControls({
 
   if (rightMode === "icons") {
     return (
-      <div className="flex items-center gap-2 text-[#5f6b63]">
+      <div className="flex shrink-0 items-center gap-2 text-[#5f6b63]">
         <Link
           href="/g/language"
           aria-label="Change language"
@@ -161,9 +161,9 @@ export function VsTopBar({
 
   return (
     <header
-      className={`fixed top-0 z-40 flex h-16 w-full items-center justify-between border-b border-[#dfe3e1] bg-white px-4 shadow-[0_1px_2px_rgba(23,32,27,0.04)] md:px-8 ${headerClassName ?? ""}`}
+      className={`fixed top-0 z-40 flex h-16 w-full items-center justify-between gap-2 border-b border-[#dfe3e1] bg-white px-4 shadow-[0_1px_2px_rgba(23,32,27,0.04)] md:px-8 ${headerClassName ?? ""}`}
     >
-      <div className="flex items-center gap-3 md:gap-4">
+      <div className="flex min-w-0 items-center gap-3 md:gap-4">
         <TopBarLeftControl
           showLeftControl={showLeftControl}
           shouldUseButton={shouldUseButton}

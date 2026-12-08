@@ -27,27 +27,25 @@ export function VsBottomNav({ active }: VsBottomNavProps) {
   return (
     <nav
       aria-label="Guest navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 rounded-t-xl border-t border-outline-variant/60 bg-surface-container-lowest/95 px-4 shadow-[0_-12px_36px_rgba(31,61,53,0.1)] backdrop-blur-xl md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-50 rounded-t-xl border-t border-outline-variant/60 bg-surface-container-lowest/95 px-2 shadow-[0_-12px_36px_rgba(31,61,53,0.1)] backdrop-blur-xl sm:px-4 md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul
-        className="mx-auto flex h-20 max-w-[390px] items-center justify-around"
-      >
+      <ul className="mx-auto grid h-[72px] max-w-[420px] grid-cols-4 items-stretch gap-1 py-1.5">
         {navItems.map((item) => {
           const isActive = item.key === active;
 
           return (
-            <li key={item.key} className="flex-1">
+            <li key={item.key} className="min-w-0">
               <Link
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
-                className={`relative mx-auto flex min-h-11 w-full max-w-24 flex-col items-center justify-center rounded-xl px-2 py-1.5 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b18b26] ${
+                className={`relative flex h-full min-h-11 w-full flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b18b26] ${
                   isActive
                     ? "bg-primary-fixed text-on-primary-fixed"
                     : "text-on-surface-variant hover:bg-primary-fixed/60 hover:text-primary"
                 }`}
               >
-                <span className="relative">
+                <span className="relative shrink-0">
                   <VsIcon name={item.icon} className="text-[22px]" />
                   {item.key === "messages" && unreadCount > 0 && !isActive ? (
                     <span
@@ -58,7 +56,7 @@ export function VsBottomNav({ active }: VsBottomNavProps) {
                     </span>
                   ) : null}
                 </span>
-                {t(item.labelKey)}
+                <span className="max-w-full truncate leading-tight">{t(item.labelKey)}</span>
               </Link>
             </li>
           );
