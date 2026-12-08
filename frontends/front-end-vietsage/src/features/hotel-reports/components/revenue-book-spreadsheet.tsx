@@ -438,7 +438,6 @@ export function RevenueBookSpreadsheet({
     1 +
     (visibleColumns.otherPayment ? 1 : 0) +
     1 +
-    1 +
     (showPriorDebt ? 1 : 0) +
     (showDeferredOut ? 1 : 0) +
     (visibleColumns.declaration ? 1 : 0) +
@@ -712,10 +711,10 @@ export function RevenueBookSpreadsheet({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs">
+      <div className="max-h-[calc(100dvh-8.5rem)] min-h-[320px] overflow-auto rounded-2xl border border-slate-300 bg-white shadow-xs print:max-h-none print:min-h-0 print:overflow-visible">
         <table className="w-full min-w-[1200px] border-collapse text-xs text-left">
           {/* Header 4 Tiers */}
-          <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800 shadow-xs">
+          <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800 shadow-xs print:static print:shadow-none">
             {/* Tier 1 */}
             <tr className="border-b border-slate-300 font-semibold text-center divide-x divide-slate-300">
               <th rowSpan={4} className="px-2 py-2 w-12 bg-slate-100 text-center">
@@ -758,13 +757,6 @@ export function RevenueBookSpreadsheet({
                   Thanh toán khác
                 </th>
               )}
-              <th
-                rowSpan={4}
-                title="Tổng số tiền khách sạn đã hoàn/trả lại cho khách"
-                className="px-2 py-2 w-24 bg-sky-50 text-sky-950 font-bold"
-              >
-                KS trả lại
-              </th>
               <th
                 rowSpan={4}
                 title="Còn nợ = Doanh thu trong kỳ − Đã thu trong kỳ + Điều chỉnh cọc. Số âm là khách trả trước hoặc dư đặt cọc."
@@ -895,7 +887,7 @@ export function RevenueBookSpreadsheet({
                   Phân bổ đặt cọc / cấn trừ công nợ:
                 </td>
                 <td
-                  colSpan={visibleColumns.otherPayment ? 3 : 2}
+                  colSpan={visibleColumns.otherPayment ? 2 : 1}
                   className="px-2 py-1 text-right tabular-nums"
                 >
                   —
@@ -1137,11 +1129,6 @@ export function RevenueBookSpreadsheet({
                             </td>
                           )}
 
-                          {/* KS trả lại (Read-only system value) */}
-                          <td className="px-2 py-2 text-right tabular-nums font-semibold text-sky-800 bg-sky-50/30">
-                            {amounts.refund > 0 ? money(amounts.refund, currency) : "—"}
-                          </td>
-
                           {/* Còn nợ (Click dòng nợ để tất toán hoặc chuyển sang tháng sau) */}
                           <td
                             title={
@@ -1319,9 +1306,6 @@ export function RevenueBookSpreadsheet({
                             {money(sub.otherPayment, currency)}
                           </td>
                         )}
-                        <td className="px-2 py-1.5 text-right tabular-nums font-extrabold text-sky-900">
-                          {money(sub.refund, currency)}
-                        </td>
                         <td
                           className={`px-2 py-1.5 text-right tabular-nums font-extrabold ${
                             sub.hasClosing && sub.closingBalance < 0
@@ -1361,8 +1345,10 @@ export function RevenueBookSpreadsheet({
                 );
               })
             )}
+          </tbody>
 
-            {/* Grand Total Row (TỔNG KỲ hoặc TỔNG TÌM KIẾM) */}
+          {/* Grand Total Row (TỔNG KỲ hoặc TỔNG TÌM KIẾM) */}
+          <tfoot className="sticky bottom-0 z-20 bg-slate-200 shadow-[0_-2px_6px_-1px_rgba(15,23,42,0.1)] print:static print:shadow-none">
             <tr className="bg-slate-200 font-bold border-t-2 border-slate-400 text-slate-950 divide-x divide-slate-300 text-sm">
               <td
                 colSpan={3 + (visibleColumns.docNumber ? 1 : 0) + 1}
@@ -1417,9 +1403,6 @@ export function RevenueBookSpreadsheet({
                   {money(grandTotals.otherPaidTotal, currency)}
                 </td>
               )}
-              <td className="px-2 py-2.5 text-right tabular-nums font-black text-sky-900">
-                {money(grandTotals.refundTotal, currency)}
-              </td>
               <td
                 className={`px-2 py-2.5 text-right tabular-nums font-black ${
                   grandTotals.closingBalance < 0
@@ -1448,7 +1431,7 @@ export function RevenueBookSpreadsheet({
                 {book.currency}
               </td>
             </tr>
-          </tbody>
+          </tfoot>
         </table>
       </div>
     </div>
