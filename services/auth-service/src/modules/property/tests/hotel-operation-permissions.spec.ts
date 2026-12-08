@@ -370,6 +370,33 @@ describe("Hotel operation permissions and command boundary enforcement", () => {
       expect(repository.updateRoomInHotel).not.toHaveBeenCalled();
     });
 
+    it("allows resetting an orphaned OCCUPIED room without active stays to PROCESSING or AVAILABLE", async () => {
+      const repository = createMockRepository({
+        status: RoomStatus.OCCUPIED,
+        guestStays: [],
+      });
+      const service = createService(repository);
+
+      const result = await service.updateRoomStatus(
+        "user-frontdesk",
+        "role-frontdesk",
+        "hotel-1",
+        "room-1",
+        {
+          status: RoomStatus.PROCESSING,
+          expectedUpdatedAt: new Date("2026-10-15T00:00:00.000Z"),
+        },
+      );
+
+      expect(result.status).toBe(RoomStatus.PROCESSING);
+      expect(repository.updateRoomInHotel).toHaveBeenCalledWith(
+        "hotel-1",
+        "room-1",
+        { status: RoomStatus.PROCESSING },
+        { status: RoomStatus.OCCUPIED, updatedAt: new Date("2026-10-15T00:00:00.000Z") },
+      );
+    });
+
     it("refuses to block a room that has an active guest stay", async () => {
       const repository = createMockRepository({
         guestStays: [{ id: "stay-1", status: "ACTIVE" }],
