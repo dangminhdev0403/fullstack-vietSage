@@ -385,12 +385,12 @@ function getEffectiveRoomStatus(
 }
 
 function roomStatusLabel(status: RoomStatusFilter): string {
-  if (status === "overdue") return "QUÁ HẠN TRẢ PHÒNG";
+  if (status === "overdue") return "QUÁ HẠN";
   if (status === "available") return "TRỐNG";
   if (status === "reserved") return "ĐÃ ĐẶT TRƯỚC";
   if (status === "occupied") return "ĐANG Ở";
   if (status === "processing") return "CHỜ DỌN";
-  if (status === "maintenance" || status === "blocked") return "ĐÃ KHÓA";
+  if (status === "maintenance" || status === "blocked") return "KHÓA PHÒNG";
   return "TẤT CẢ";
 }
 
@@ -402,9 +402,9 @@ function roomStatusBadgeClass(status: RoomStatusFilter): string {
   if (status === "reserved")
     return `${base} bg-violet-700 text-white border-violet-800`;
   if (status === "occupied")
-    return `${base} bg-sky-700 text-white border-sky-800`;
+    return `${base} bg-blue-700 text-white border-blue-800`;
   if (status === "processing")
-    return `${base} bg-yellow-700 text-white border-yellow-800`;
+    return `${base} bg-amber-700 text-white border-amber-800`;
   if (status === "maintenance" || status === "blocked")
     return `${base} bg-slate-700 text-white border-slate-800`;
   return `${base} bg-emerald-700 text-white border-emerald-800`;
@@ -416,9 +416,9 @@ function roomCardClass(status: RoomStatusFilter): string {
   if (status === "reserved")
     return "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/90 via-violet-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15 transition-all cursor-pointer";
   if (status === "occupied")
-    return "border-2 border-sky-400 hover:border-sky-500 bg-gradient-to-b from-sky-100/90 via-sky-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-sky-500/15 transition-all cursor-pointer";
+    return "border-2 border-blue-400 hover:border-blue-500 bg-gradient-to-b from-blue-100/90 via-blue-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-blue-500/15 transition-all cursor-pointer";
   if (status === "processing")
-    return "border-2 border-yellow-500 hover:border-yellow-600 bg-gradient-to-b from-yellow-100/90 via-yellow-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-yellow-500/15 transition-all cursor-pointer";
+    return "border-2 border-amber-500 hover:border-amber-600 bg-gradient-to-b from-amber-100/90 via-amber-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-amber-500/15 transition-all cursor-pointer";
   if (status === "maintenance" || status === "blocked")
     return "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md transition-all cursor-pointer";
   return "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
@@ -428,9 +428,9 @@ function renderRoomAmbientGlow(status: RoomStatusFilter | "occupied_long") {
   let barClass = "bg-emerald-600";
   if (status === "overdue") barClass = "bg-rose-600";
   else if (status === "reserved") barClass = "bg-violet-600";
-  else if (status === "occupied") barClass = "bg-sky-600";
-  else if (status === "occupied_long") barClass = "bg-cyan-700";
-  else if (status === "processing") barClass = "bg-yellow-500";
+  else if (status === "occupied") barClass = "bg-blue-600";
+  else if (status === "occupied_long") barClass = "bg-violet-600";
+  else if (status === "processing") barClass = "bg-amber-500";
   else if (status === "maintenance" || status === "blocked") barClass = "bg-slate-600";
 
   return (
@@ -4507,9 +4507,10 @@ export function StaffRoomsClient({
     }
   }
 
-  const { todayArrivalByRoomId, upcomingArrivalByRoomId } = useMemo(() => {
+  const { todayArrivalByRoomId, upcomingArrivalByRoomId, overdueArrivalByRoomId } = useMemo(() => {
     const todayMap = new Map<string, HotelArrival>();
     const upcomingMap = new Map<string, HotelArrival>();
+    const overdueMap = new Map<string, HotelArrival>();
 
     const sorted = [...arrivalsList].sort(
       (a, b) =>
@@ -4518,9 +4519,21 @@ export function StaffRoomsClient({
     );
 
     const activeTargetDate = businessDate || todayYmd;
+    const nowMs = Date.now();
 
     for (const arr of sorted) {
-      if (!arr.roomId || arr.status === "CHECKED_IN") continue;
+      if (
+        !arr.roomId ||
+        arr.status === "CHECKED_IN" ||
+        arr.status === "CANCELLED" ||
+        arr.status === "NO_SHOW"
+      ) {
+        continue;
+      }
+      const checkInMs = new Date(arr.plannedCheckInAt).getTime();
+      if (!Number.isNaN(checkInMs) && checkInMs < nowMs && !overdueMap.has(arr.roomId)) {
+        overdueMap.set(arr.roomId, arr);
+      }
       const checkInYmd = toVietnamYmd(arr.plannedCheckInAt) || "";
       const checkOutYmd = toVietnamYmd(arr.plannedCheckOutAt) || "";
 
@@ -4545,6 +4558,7 @@ export function StaffRoomsClient({
     return {
       todayArrivalByRoomId: todayMap,
       upcomingArrivalByRoomId: upcomingMap,
+      overdueArrivalByRoomId: overdueMap,
     };
   }, [arrivalsList, businessDate, todayYmd]);
 
@@ -5984,7 +5998,7 @@ export function StaffRoomsClient({
       .trim();
   }
 
-  function getRoomCardState(room: HotelRoomSummary, compact = false) {
+  function getRoomCardState(room: HotelRoomSummary) {
     const rawEffectiveStatus = getEffectiveRoomStatus(room, isFutureDate);
     const effectiveStatus: RoomStatusFilter = rawEffectiveStatus;
     const physicalStatus = getRoomStatus(room);
@@ -6005,8 +6019,10 @@ export function StaffRoomsClient({
     const isOutToday = hasActiveStay && stayCheckOutYmd === targetYmd;
 
     const todayArrival = todayArrivalByRoomId.get(room.id);
+    const overdueArrival = isFutureDate ? undefined : overdueArrivalByRoomId.get(room.id);
     const arrivalCheckInYmd =
       toVietnamDateString(todayArrival?.plannedCheckInAt) ||
+      toVietnamDateString(overdueArrival?.plannedCheckInAt) ||
       toVietnamDateString(resDetails?.plannedCheckInAt) ||
       toVietnamDateString(incomingOta?.checkInDate) ||
       toVietnamDateString(room.upcomingReservation?.plannedCheckInAt);
@@ -6020,6 +6036,7 @@ export function StaffRoomsClient({
     );
 
     const incomingGuestName =
+      overdueArrival?.guestDisplayName ||
       todayArrival?.guestDisplayName ||
       resDetails?.guestDisplayName ||
       incomingOta?.guestName ||
@@ -6028,17 +6045,46 @@ export function StaffRoomsClient({
         : null);
 
     const incomingCheckInAt =
+      overdueArrival?.plannedCheckInAt ||
       todayArrival?.plannedCheckInAt ||
       resDetails?.plannedCheckInAt ||
       incomingOta?.checkInDate ||
       room.upcomingReservation?.plannedCheckInAt;
 
     const incomingGroupCode =
+      overdueArrival?.groupCode ||
       todayArrival?.groupCode ||
       resDetails?.arrival?.groupCode ||
       room.projectedReservation?.groupCode ||
       room.upcomingReservation?.groupCode ||
       null;
+
+    const bookingStatus = (
+      overdueArrival?.status ||
+      room.projectedReservation?.status ||
+      todayArrival?.status ||
+      resDetails?.status ||
+      ""
+    ).toUpperCase();
+    const bookingCheckInAt =
+      overdueArrival?.plannedCheckInAt ||
+      room.projectedReservation?.plannedCheckInAt ||
+      todayArrival?.plannedCheckInAt ||
+      (resDetails?.isReservedToday ? resDetails.plannedCheckInAt : null) ||
+      null;
+    const bookingCheckInMs = bookingCheckInAt
+      ? new Date(bookingCheckInAt).getTime()
+      : Number.NaN;
+    const isOverdueBooking = Boolean(
+      !isFutureDate &&
+        !hasActiveStay &&
+        bookingCheckInAt &&
+        !Number.isNaN(bookingCheckInMs) &&
+        bookingCheckInMs < Date.now() &&
+        (!bookingStatus ||
+          bookingStatus === "CONFIRMED" ||
+          bookingStatus === "ARRIVAL_READY"),
+    );
 
     // Phân loại trạng thái lưu trú vận hành theo yêu cầu của lễ tân
     const stayCheckInYmd = toVietnamDateString(
@@ -6059,63 +6105,56 @@ export function StaffRoomsClient({
         : 0;
 
     let stateCategory:
-      | "turnaround"
-      | "departing_today"
-      | "arriving_today"
-      | "occupied"
-      | "occupied_new"
-      | "occupied_long"
-      | "overdue"
       | "available"
+      | "occupied"
+      | "occupied_long"
       | "processing"
       | "blocked"
-      | "maintenance";
+      | "overdue_checkout"
+      | "overdue_booking";
 
     if (isOverdue) {
-      stateCategory = "overdue";
-    } else if (hasActiveStay && isOutToday && isInToday) {
-      stateCategory = "turnaround";
-    } else if (hasActiveStay && isOutToday) {
-      stateCategory = "departing_today";
-    } else if (hasActiveStay || (compact && effectiveStatus === "occupied")) {
-      if (stayCheckInYmd && stayCheckInYmd === targetYmd) {
-        stateCategory = "occupied_new";
-      } else if (stayCheckInYmd && stayCheckInYmd < targetYmd) {
-        stateCategory = "occupied_long";
-      } else {
-        stateCategory = "occupied";
-      }
-    } else if (physicalStatus === "blocked" || physicalStatus === "maintenance") {
-      stateCategory = physicalStatus;
-    } else if (physicalStatus === "processing" && !isFutureDate) {
-      stateCategory = "processing";
-    } else if (isInToday || effectiveStatus === "reserved") {
-      stateCategory = "arriving_today";
-    } else if (effectiveStatus === "processing") {
-      stateCategory = "processing";
-    } else if (effectiveStatus === "blocked") {
+      stateCategory = "overdue_checkout";
+    } else if (hasActiveStay || effectiveStatus === "occupied") {
+      stateCategory =
+        stayCheckInYmd && stayCheckInYmd < targetYmd
+          ? "occupied_long"
+          : "occupied";
+    } else if (
+      physicalStatus === "blocked" ||
+      physicalStatus === "maintenance" ||
+      effectiveStatus === "blocked" ||
+      effectiveStatus === "maintenance"
+    ) {
       stateCategory = "blocked";
-    } else if (effectiveStatus === "maintenance") {
-      stateCategory = "maintenance";
+    } else if (
+      (physicalStatus === "processing" && !isFutureDate) ||
+      effectiveStatus === "processing"
+    ) {
+      stateCategory = "processing";
+    } else if (isOverdueBooking) {
+      stateCategory = "overdue_booking";
     } else {
       stateCategory = "available";
     }
 
     return {
-      effectiveStatus, physicalStatus, stay, isOverdue, isInToday, todayArrival,
-      arrivalCheckInYmd, targetYmd, incomingOta, resDetails, incomingGuestName,
-      incomingCheckInAt, incomingGroupCode, stateCategory, stayDays,
+      effectiveStatus, physicalStatus, stay, isOverdue, isOverdueBooking, isOutToday, isInToday,
+      todayArrival, overdueArrival, arrivalCheckInYmd, targetYmd, incomingOta, resDetails,
+      incomingGuestName, incomingCheckInAt, bookingCheckInAt, incomingGroupCode, stateCategory,
+      stayDays,
     };
   }
 
   function renderRoomCard(room: HotelRoomSummary) {
     const {
-      effectiveStatus, physicalStatus, stay, isOverdue, isInToday, todayArrival,
+      effectiveStatus, physicalStatus, stay, isOverdue, isInToday, todayArrival, overdueArrival,
       arrivalCheckInYmd, targetYmd, incomingOta, resDetails, incomingGuestName,
       incomingCheckInAt, incomingGroupCode, stateCategory, stayDays,
     } = getRoomCardState(room);
     const isVip = /suite|vip|premium|penthouse/i.test(room.type ?? "");
     const incomingPhone =
+      overdueArrival?.guestPhone ||
       todayArrival?.guestPhone ||
       resDetails?.guestPhone ||
       (arrivalCheckInYmd === targetYmd
@@ -6125,6 +6164,7 @@ export function StaffRoomsClient({
       null;
 
     const incomingCheckOutAt =
+      overdueArrival?.plannedCheckOutAt ||
       todayArrival?.plannedCheckOutAt ||
       resDetails?.plannedCheckOutAt ||
       incomingOta?.checkOutDate ||
@@ -6144,31 +6184,19 @@ export function StaffRoomsClient({
         : null;
 
     let cardClass = "";
-    if (stateCategory === "turnaround") {
-      cardClass =
-        "border-2 border-orange-500 hover:border-orange-600 bg-gradient-to-b from-orange-100/90 via-amber-50/70 to-violet-100/60 text-slate-950 shadow-xs hover:shadow-md hover:shadow-orange-500/15";
-    } else if (stateCategory === "departing_today") {
-      cardClass =
-        "border-2 border-amber-400 hover:border-amber-500 bg-gradient-to-b from-amber-100/90 via-amber-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-amber-500/15";
-    } else if (stateCategory === "arriving_today") {
+    if (stateCategory === "occupied_long") {
       cardClass =
         "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/90 via-violet-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15";
-    } else if (stateCategory === "occupied_new") {
-      cardClass =
-        "border-2 border-sky-400 hover:border-sky-500 bg-gradient-to-b from-sky-100/90 via-sky-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-sky-500/15";
-    } else if (stateCategory === "occupied_long") {
-      cardClass =
-        "border-2 border-cyan-600 hover:border-cyan-700 bg-gradient-to-b from-cyan-200/60 via-cyan-50/75 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-cyan-600/15";
     } else if (stateCategory === "occupied") {
       cardClass =
         "border-2 border-blue-400 hover:border-blue-500 bg-gradient-to-b from-blue-100/90 via-blue-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-blue-500/15";
-    } else if (stateCategory === "overdue") {
+    } else if (stateCategory === "overdue_checkout" || stateCategory === "overdue_booking") {
       cardClass =
         "border-2 border-rose-500 hover:border-rose-600 bg-gradient-to-b from-rose-100/90 via-rose-50/70 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-rose-500/15";
     } else if (stateCategory === "processing") {
       cardClass =
-        "border-2 border-yellow-500 hover:border-yellow-600 bg-gradient-to-b from-yellow-100/90 via-yellow-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-yellow-500/15";
-    } else if (stateCategory === "blocked" || stateCategory === "maintenance") {
+        "border-2 border-amber-500 hover:border-amber-600 bg-gradient-to-b from-amber-100/90 via-amber-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-amber-500/15";
+    } else if (stateCategory === "blocked") {
       cardClass =
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
     } else {
@@ -6182,24 +6210,17 @@ export function StaffRoomsClient({
         ? `${rawRoomType} · ${room.maxOccupancy} khách`
         : rawRoomType;
     const ambientStatus: RoomStatusFilter | "occupied_long" =
-      stateCategory === "overdue"
+      stateCategory === "overdue_checkout" || stateCategory === "overdue_booking"
         ? "overdue"
-        : stateCategory === "arriving_today"
-          ? "reserved"
-          : stateCategory === "departing_today" ||
-              stateCategory === "turnaround" ||
-              stateCategory === "processing"
-            ? "processing"
-            : stateCategory === "occupied_long"
-              ? "occupied_long"
-              : stateCategory === "occupied" ||
-                  stateCategory === "occupied_new"
-                ? "occupied"
-                : stateCategory === "blocked"
-                  ? "blocked"
-                  : stateCategory === "maintenance"
-                    ? "maintenance"
-                    : "available";
+        : stateCategory === "processing"
+          ? "processing"
+          : stateCategory === "occupied_long"
+            ? "occupied_long"
+            : stateCategory === "occupied"
+              ? "occupied"
+              : stateCategory === "blocked"
+                ? "blocked"
+                : "available";
 
     const stayGuestName =
       cleanGuestDisplayName(stay?.guestDisplayName) || "Khách lưu trú";
@@ -6238,64 +6259,43 @@ export function StaffRoomsClient({
 
             {/* Top-Right: Status Pill Badge */}
             <div className="shrink-0">
-              {stateCategory === "turnaround" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-700 text-white border border-orange-800 px-2.5 py-0.5 text-xs font-bold shadow-2xs whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-amber-200" />
-                  <span>Khách out &amp; in</span>
-                </div>
-              ) : stateCategory === "departing_today" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-700 text-white border border-amber-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-amber-200" />
-                  <span>{isFutureDate ? "Dự kiến trả phòng" : "Khách out hôm nay"}</span>
-                </div>
-              ) : stateCategory === "arriving_today" ? (
+              {stateCategory === "occupied_long" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <span className="size-2 rounded-full bg-violet-200" />
-                  <span>
-                    {isFutureDate
-                      ? arrivalCheckInYmd === targetYmd
-                        ? "Dự kiến nhận phòng"
-                        : "Đã đặt trước"
-                      : "Khách in hôm nay"}
-                  </span>
-                </div>
-              ) : stateCategory === "occupied_new" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-700 text-white border border-sky-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-sky-200" />
-                  <span>Khách mới ở</span>
-                </div>
-              ) : stateCategory === "occupied_long" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-800 text-white border border-cyan-900 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-cyan-200" />
                   <span>Ở trên 1 ngày ({stayDays + 1}N)</span>
                 </div>
               ) : stateCategory === "occupied" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 text-white border border-blue-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <span className="size-2 rounded-full bg-blue-200" />
-                  <span>Có khách đang ở</span>
+                  <span>Đang ở</span>
                 </div>
-              ) : stateCategory === "overdue" ? (
+              ) : stateCategory === "overdue_checkout" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-700 text-white border border-rose-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon name="warning" className="text-xs text-rose-100 shrink-0" />
                   <span>Quá hạn trả phòng</span>
                 </div>
+              ) : stateCategory === "overdue_booking" ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-700 text-white border border-rose-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <VsIcon name="warning" className="text-xs text-rose-100 shrink-0" />
+                  <span>Quá hạn đặt phòng</span>
+                </div>
               ) : stateCategory === "processing" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-yellow-700 text-white border border-yellow-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-700 text-white border border-amber-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon
                     name="cleaning_services"
-                    className="text-xs text-yellow-100 shrink-0"
+                    className="text-xs text-amber-100 shrink-0"
                   />
-                  <span>Chờ dọn buồng</span>
+                  <span>Chờ dọn</span>
                 </div>
-              ) : stateCategory === "blocked" || stateCategory === "maintenance" ? (
+              ) : stateCategory === "blocked" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-700 text-white border border-slate-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon name="lock" className="text-xs text-slate-200 shrink-0" />
-                  <span>Đã khóa phòng</span>
+                  <span>Khóa phòng</span>
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 text-white border border-emerald-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <span className="size-2 rounded-full bg-emerald-200" />
-                  <span>Sẵn sàng đón khách</span>
+                  <span>Trống</span>
                 </div>
               )}
             </div>
@@ -6318,58 +6318,19 @@ export function StaffRoomsClient({
 
         {/* Middle Body: Guest Info & Check-in / Check-out Dates */}
         <div className="relative z-10 my-auto flex flex-col justify-center">
-          {stateCategory === "turnaround" ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 px-2.5 py-1.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-amber-950 truncate min-w-0 flex-1">
-                    <VsIcon
-                      name="logout"
-                      className="text-xs text-amber-600 shrink-0"
-                    />
-                    <span className="truncate text-sm">
-                      {cleanGuestDisplayName(stay?.guestDisplayName) || "Khách đang ở"}
-                    </span>
-                  </div>
-                  <span className="text-amber-900 font-bold tabular-nums whitespace-nowrap shrink-0 text-xs bg-amber-100/90 px-1.5 py-0.5 rounded">
-                    Out: {formatTimeOnly(stay?.plannedCheckOutAt) || "12:00"}
-                  </span>
-                </div>
-              </div>
-              <div className="rounded-xl bg-purple-50/90 border border-purple-200/80 px-2.5 py-1.5">
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-purple-950 truncate min-w-0 flex-1">
-                    <VsIcon
-                      name="login"
-                      className="text-xs text-purple-600 shrink-0"
-                    />
-                    <span className="truncate text-sm">
-                      {arrivingGuestName}
-                    </span>
-                  </div>
-                  <span className="text-purple-900 font-bold tabular-nums whitespace-nowrap shrink-0 text-xs bg-purple-100/90 px-1.5 py-0.5 rounded">
-                    In: {formatTimeOnly(incomingCheckInAt) || "14:00"}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : stateCategory === "departing_today" ||
-            stateCategory === "occupied" ||
-            stateCategory === "occupied_new" ||
+          {stateCategory === "occupied" ||
             stateCategory === "occupied_long" ||
-            stateCategory === "overdue" ? (
+            stateCategory === "overdue_checkout" ? (
             <div className="flex flex-col gap-2">
               <div className="flex items-center gap-1.5 text-slate-900 min-w-0">
                 <VsIcon
                   name="person"
                   className={`text-base shrink-0 ${
-                    stateCategory === "overdue"
+                    stateCategory === "overdue_checkout"
                       ? "text-rose-600"
-                      : stateCategory === "departing_today"
-                        ? "text-amber-600"
-                        : stateCategory === "occupied_long"
-                          ? "text-cyan-700"
-                          : "text-sky-600"
+                      : stateCategory === "occupied_long"
+                        ? "text-violet-700"
+                        : "text-blue-600"
                   }`}
                 />
                 <span
@@ -6386,13 +6347,11 @@ export function StaffRoomsClient({
               )}
               <div
                 className={`grid grid-cols-2 gap-2 rounded-xl border p-2.5 ${
-                  stateCategory === "overdue"
+                  stateCategory === "overdue_checkout"
                     ? "bg-white/85 border-rose-200/80"
-                    : stateCategory === "departing_today"
-                      ? "bg-white/85 border-amber-200/80"
-                      : stateCategory === "occupied_long"
-                        ? "bg-white/85 border-cyan-200/80"
-                        : "bg-slate-50/90 border-slate-200/90"
+                    : stateCategory === "occupied_long"
+                      ? "bg-white/85 border-violet-200/80"
+                      : "bg-slate-50/90 border-slate-200/90"
                 }`}
               >
                 <div>
@@ -6409,11 +6368,9 @@ export function StaffRoomsClient({
                   </span>
                   <span
                     className={`mt-1 inline-block text-sm font-bold tabular-nums whitespace-nowrap ${
-                      stateCategory === "departing_today"
-                        ? "text-amber-950 bg-amber-100 border border-amber-200 px-1.5 py-0.5 rounded-md"
-                        : stateCategory === "overdue"
-                          ? "text-rose-900 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-md"
-                          : "border border-transparent py-0.5 text-slate-900"
+                      stateCategory === "overdue_checkout"
+                        ? "text-rose-900 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-md"
+                        : "border border-transparent py-0.5 text-slate-900"
                     }`}
                   >
                     {formatDateTime(stay?.plannedCheckOutAt)}
@@ -6421,51 +6378,34 @@ export function StaffRoomsClient({
                 </div>
               </div>
             </div>
-          ) : stateCategory === "arriving_today" ? (
+          ) : stateCategory === "overdue_booking" ? (
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 min-w-0">
-                <div className="flex items-center gap-1.5 text-purple-950 min-w-0 flex-1">
-                  <VsIcon
-                    name="person"
-                    className="text-base text-purple-600 shrink-0"
-                  />
-                  <span
-                    title={arrivingGuestName}
-                    className="truncate text-sm font-bold text-slate-950"
-                  >
-                    {arrivingGuestName}
-                  </span>
-                </div>
-                {(incomingGroupCode || incomingSource) && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    {incomingGroupCode && (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-purple-900 bg-purple-100 border border-purple-300 px-2 py-0.5 rounded-md whitespace-nowrap">
-                        <VsIcon name="groups" className="text-xs text-purple-700 shrink-0" />
-                        <span>Khách đoàn</span>
-                      </span>
-                    )}
-                    {incomingSource && (
-                      <span className="text-xs font-bold text-purple-800 whitespace-nowrap bg-purple-100/90 border border-purple-200/80 px-1.5 py-0.5 rounded-md shrink-0">
-                        {incomingSource}
-                      </span>
-                    )}
-                  </div>
-                )}
+              <div className="flex items-center gap-1.5 text-slate-900 min-w-0">
+                <VsIcon
+                  name="person"
+                  className="text-base shrink-0 text-rose-600"
+                />
+                <span
+                  title={arrivingGuestName}
+                  className="truncate text-sm font-bold text-slate-950"
+                >
+                  {arrivingGuestName}
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 rounded-xl bg-purple-50/80 border border-purple-200/80 p-2.5">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border bg-white/85 border-rose-200/80 p-2.5">
                 <div>
-                  <span className="text-xs font-semibold text-purple-800 block">
+                  <span className="text-xs font-semibold text-slate-600 block">
                     Dự kiến đến
                   </span>
-                  <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
+                  <span className="mt-1 inline-block text-sm font-bold tabular-nums whitespace-nowrap text-rose-900 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-md">
                     {formatDateTime(incomingCheckInAt)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-xs font-semibold text-purple-800 block">
+                  <span className="text-xs font-semibold text-slate-600 block">
                     Dự kiến trả
                   </span>
-                  <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
+                  <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-slate-900 whitespace-nowrap">
                     {formatDateTime(incomingCheckOutAt)}
                   </span>
                 </div>
@@ -6473,7 +6413,57 @@ export function StaffRoomsClient({
             </div>
           ) : stateCategory === "available" ? (
             <div className="flex flex-col justify-center">
-              {room.upcomingReservation ? (
+              {isInToday && incomingCheckInAt ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 text-slate-900 min-w-0 flex-1">
+                      <VsIcon
+                        name="person"
+                        className="text-base text-emerald-700 shrink-0"
+                      />
+                      <span
+                        title={arrivingGuestName}
+                        className="truncate text-sm font-bold text-slate-950"
+                      >
+                        {arrivingGuestName}
+                      </span>
+                    </div>
+                    {(incomingGroupCode || incomingSource) && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {incomingGroupCode && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-900 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                            <VsIcon name="groups" className="text-xs text-emerald-700 shrink-0" />
+                            <span>Khách đoàn</span>
+                          </span>
+                        )}
+                        {incomingSource && (
+                          <span className="text-xs font-bold text-emerald-800 whitespace-nowrap bg-emerald-100/90 border border-emerald-200/80 px-1.5 py-0.5 rounded-md shrink-0">
+                            {incomingSource}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 p-2.5">
+                    <div>
+                      <span className="text-xs font-semibold text-emerald-800 block">
+                        Dự kiến đến
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
+                        {formatDateTime(incomingCheckInAt)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold text-emerald-800 block">
+                        Dự kiến trả
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
+                        {formatDateTime(incomingCheckOutAt)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : room.upcomingReservation ? (
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-1.5 text-purple-900 font-bold truncate min-w-0">
                     <VsIcon
@@ -6627,7 +6617,43 @@ export function StaffRoomsClient({
               </div>
             )
           ) : stateCategory === "available" ? (
-            isFutureDate ? (
+            isInToday || effectiveStatus === "reserved" ? (
+              isFutureDate ? (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openRoomContextPanel(room, e.currentTarget);
+                  }}
+                  className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                >
+                  <VsIcon name="event_note" className="text-base shrink-0" />
+                  <span>Xem / Sửa đặt trước</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (incomingGroupCode) {
+                      openGroupCheckIn(incomingGroupCode);
+                    } else if (incomingOta && canManageStays) {
+                      void handleOtaFastCheckIn(incomingOta, room);
+                    } else if (resDetails?.arrival) {
+                      handleCheckInArrival(resDetails.arrival);
+                    } else if (resDetails) {
+                      handleCheckInReservationGeneric(room, resDetails);
+                    } else {
+                      openRoomContextPanel(room, e.currentTarget);
+                    }
+                  }}
+                  className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                >
+                  <VsIcon name={incomingGroupCode ? "groups" : "login"} className="text-base shrink-0" />
+                  <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
+                </button>
+              )
+            ) : isFutureDate ? (
               canManageRooms ? (
                 <div className="flex items-center gap-2">
                   <button
@@ -6688,106 +6714,12 @@ export function StaffRoomsClient({
                   }}
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event" className="text-base shrink-0" />
+                  <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
                   <span>Đặt trước</span>
                 </button>
               </div>
             )
-          ) : stateCategory === "turnaround" ? (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openRoomContextPanel(room, e.currentTarget);
-                }}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-              >
-                <VsIcon name="logout" className="text-base shrink-0" />
-                <span>Trả phòng</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (incomingGroupCode) {
-                    openGroupCheckIn(incomingGroupCode);
-                  } else if (resDetails?.arrival) {
-                    handleCheckInArrival(resDetails.arrival);
-                  } else {
-                    openRoomContextPanel(room, e.currentTarget);
-                  }
-                }}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-              >
-                <VsIcon name={incomingGroupCode ? "groups" : "login"} className="text-base shrink-0" />
-                <span>{incomingGroupCode ? "Check-in đoàn" : "Nhận phòng"}</span>
-              </button>
-            </div>
-          ) : stateCategory === "departing_today" ? (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openRoomContextPanel(room, e.currentTarget);
-                }}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-              >
-                <VsIcon name="logout" className="text-base shrink-0" />
-                <span className="truncate">Trả phòng</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openFutureReservationModal(room);
-                }}
-                className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-                title="Tạo lịch đặt trước phòng này cho ngày khác"
-              >
-                <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
-                <span>Đặt trước</span>
-              </button>
-            </div>
-          ) : stateCategory === "arriving_today" ? (
-            isFutureDate ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openRoomContextPanel(room, e.currentTarget);
-                }}
-                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-              >
-                <VsIcon name="event_note" className="text-base shrink-0" />
-                <span>Xem / Sửa đặt trước</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (incomingGroupCode) {
-                    openGroupCheckIn(incomingGroupCode);
-                  } else if (incomingOta && canManageStays) {
-                    void handleOtaFastCheckIn(incomingOta, room);
-                  } else if (resDetails?.arrival) {
-                    handleCheckInArrival(resDetails.arrival);
-                  } else if (resDetails) {
-                    handleCheckInReservationGeneric(room, resDetails);
-                  } else {
-                    openRoomContextPanel(room, e.currentTarget);
-                  }
-                }}
-                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
-              >
-                <VsIcon name={incomingGroupCode ? "groups" : "login"} className="text-base shrink-0" />
-                <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
-              </button>
-            )
           ) : stateCategory === "occupied" ||
-            stateCategory === "occupied_new" ||
             stateCategory === "occupied_long" ? (
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -6798,8 +6730,8 @@ export function StaffRoomsClient({
                 }}
                 className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap ${
                   stateCategory === "occupied_long"
-                    ? "bg-cyan-800 hover:bg-cyan-900"
-                    : "bg-sky-700 hover:bg-sky-800"
+                    ? "bg-violet-700 hover:bg-violet-800"
+                    : "bg-blue-700 hover:bg-blue-800"
                 }`}
               >
                 <VsIcon name="info" className="text-base shrink-0" />
@@ -6818,7 +6750,7 @@ export function StaffRoomsClient({
                 <span>Đặt trước</span>
               </button>
             </div>
-          ) : stateCategory === "overdue" ? (
+          ) : stateCategory === "overdue_checkout" || stateCategory === "overdue_booking" ? (
             <button
               type="button"
               onClick={(e) => {
@@ -6828,7 +6760,11 @@ export function StaffRoomsClient({
               className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
             >
               <VsIcon name="warning" className="text-base shrink-0" />
-              <span>Xử lý trả phòng quá hạn</span>
+              <span>
+                {stateCategory === "overdue_booking"
+                  ? "Xử lý đặt phòng quá hạn"
+                  : "Xử lý trả phòng quá hạn"}
+              </span>
             </button>
           ) : stateCategory === "processing" ? (
             <div className="grid grid-cols-2 gap-2">
@@ -6931,10 +6867,9 @@ export function StaffRoomsClient({
 
   function renderCompactRoomCard(room: HotelRoomSummary) {
     const {
-      effectiveStatus, stay, isInToday, incomingOta, resDetails, incomingCheckInAt,
-      incomingGroupCode, stateCategory, targetYmd, incomingGuestName, stayDays,
-      arrivalCheckInYmd,
-    } = getRoomCardState(room, true);
+      effectiveStatus, stay, isOutToday, isInToday, incomingOta, resDetails, incomingCheckInAt,
+      bookingCheckInAt, stateCategory, targetYmd, incomingGuestName, stayDays,
+    } = getRoomCardState(room);
     const roomNumber = getRoomNumber(room);
     const clock = (value: string | null | undefined, includeDate = false) => {
       const date = toVietnamDateString(value);
@@ -6942,71 +6877,52 @@ export function StaffRoomsClient({
         ? formatDateTime(value)
         : formatTimeOnly(value);
     };
-    const departure = clock(stay?.plannedCheckOutAt, stateCategory === "overdue");
+    const departure = clock(stay?.plannedCheckOutAt, stateCategory === "overdue_checkout");
     const arrival = clock(incomingCheckInAt);
+    const overdueBookingTime = clock(bookingCheckInAt || incomingCheckInAt, true);
     const nextArrival = clock(room.upcomingReservation?.plannedCheckInAt);
     const stayStartText = clock(stay?.checkedInAt ?? stay?.plannedCheckInAt, true);
+    const turnaroundTiming =
+      isOutToday && isInToday
+        ? [departure && `Trả ${departure}`, arrival && `Nhận ${arrival}`].filter(Boolean).join(" · ")
+        : undefined;
     const status: Record<typeof stateCategory, [string, string, string, string?]> = {
       available: [
-        "Sẵn sàng",
+        "Trống",
         "border-emerald-500 bg-white text-emerald-950 hover:border-emerald-600 hover:bg-emerald-50/40",
         "bg-emerald-700 text-white border-emerald-800",
-        nextArrival ? `Đặt ${nextArrival}` : undefined,
-      ],
-      occupied_new: [
-        "Mới ở",
-        "border-sky-400 bg-sky-100/90 text-sky-950 hover:border-sky-500 hover:bg-sky-100",
-        "bg-sky-700 text-white border-sky-800",
-        stayStartText ? `Vào ${stayStartText}` : undefined,
-      ],
-      occupied_long: [
-        `Ở > 1 ngày (${stayDays + 1}N)`,
-        "border-cyan-600 bg-cyan-200/55 text-cyan-950 hover:border-cyan-700 hover:bg-cyan-200/75",
-        "bg-cyan-800 text-white border-cyan-900",
-        stayStartText ? `Từ ${stayStartText}` : undefined,
+        isInToday && arrival
+          ? `Đặt ${arrival}`
+          : nextArrival
+            ? `Đặt ${nextArrival}`
+            : undefined,
       ],
       occupied: [
         "Đang ở",
         "border-blue-400 bg-blue-100/90 text-blue-950 hover:border-blue-500 hover:bg-blue-100",
         "bg-blue-700 text-white border-blue-800",
-        departure ? `Trả ${departure}` : undefined,
+        turnaroundTiming ||
+          (departure ? `Trả ${departure}` : stayStartText ? `Vào ${stayStartText}` : undefined),
       ],
-      overdue: [
-        "Quá hạn",
-        "border-rose-500 bg-rose-100/90 text-rose-950 hover:border-rose-600 hover:bg-rose-200/70",
-        "bg-rose-700 text-white border-rose-800",
-        departure,
-      ],
-      departing_today: [
-        isFutureDate ? "Dự kiến trả" : "Trả hôm nay",
-        "border-amber-400 bg-amber-100/90 text-amber-950 hover:border-amber-500 hover:bg-amber-100",
-        "bg-amber-700 text-white border-amber-800",
-        departure,
-      ],
-      arriving_today: [
-        isFutureDate
-          ? arrivalCheckInYmd === targetYmd
-            ? "Dự kiến nhận"
-            : "Đã đặt trước"
-          : "Nhận hôm nay",
+      occupied_long: [
+        "Ở trên 1 ngày",
         "border-violet-400 bg-violet-100/90 text-violet-950 hover:border-violet-500 hover:bg-violet-100",
         "bg-violet-700 text-white border-violet-800",
-        arrival,
-      ],
-      turnaround: [
-        "Trả và nhận",
-        "border-orange-500 bg-orange-100/90 text-orange-950 hover:border-orange-600 hover:bg-orange-100",
-        "bg-orange-700 text-white border-orange-800",
-        [departure && `Trả ${departure}`, arrival && `Nhận ${arrival}`].filter(Boolean).join(" · "),
+        turnaroundTiming ||
+          (stayStartText
+            ? `${stayDays + 1}N · Từ ${stayStartText}`
+            : departure
+              ? `Trả ${departure}`
+              : undefined),
       ],
       processing: [
         "Chờ dọn",
-        "border-yellow-500 bg-yellow-100/90 text-yellow-950 hover:border-yellow-600 hover:bg-yellow-100",
-        "bg-yellow-700 text-white border-yellow-800",
+        "border-amber-500 bg-amber-100/90 text-amber-950 hover:border-amber-600 hover:bg-amber-100",
+        "bg-amber-700 text-white border-amber-800",
         isInToday && arrival ? `Nhận ${arrival}` : undefined,
       ],
       blocked: [
-        "Đã khóa",
+        "Khóa phòng",
         "border-slate-400 bg-slate-200/85 text-slate-900 hover:border-slate-500 hover:bg-slate-200",
         "bg-slate-700 text-white border-slate-800",
         room.projectedReservation
@@ -7015,30 +6931,23 @@ export function StaffRoomsClient({
             ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
             : undefined,
       ],
-      maintenance: [
-        "Đã khóa",
-        "border-slate-400 bg-slate-200/85 text-slate-900 hover:border-slate-500 hover:bg-slate-200",
-        "bg-slate-700 text-white border-slate-800",
-        room.projectedReservation
-          ? `Trùng lịch: ${cleanGuestDisplayName(room.projectedReservation.guestDisplayName) || "Khách đặt trước"}`
-          : room.projectedBlock
-            ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
-            : undefined,
+      overdue_checkout: [
+        "Quá hạn trả phòng",
+        "border-rose-500 bg-rose-100/90 text-rose-950 hover:border-rose-600 hover:bg-rose-200/70",
+        "bg-rose-700 text-white border-rose-800",
+        departure ? `Trả ${departure}` : undefined,
+      ],
+      overdue_booking: [
+        "Quá hạn đặt phòng",
+        "border-rose-500 bg-rose-100/90 text-rose-950 hover:border-rose-600 hover:bg-rose-200/70",
+        "bg-rose-700 text-white border-rose-800",
+        overdueBookingTime ? `Đặt ${overdueBookingTime}` : undefined,
       ],
     };
     const [label, tone, pillTone, timing] = status[stateCategory];
 
     function openRoom(trigger: HTMLButtonElement) {
-      if (stateCategory === "available") {
-        if (isFutureDate) {
-          if (canManageReservations) openFutureReservationModal(room);
-          else openRoomContextPanel(room, trigger);
-        } else {
-          handleCardClick(room, trigger);
-        }
-        return;
-      }
-      if (stateCategory === "arriving_today") {
+      if (stateCategory === "available" && (isInToday || effectiveStatus === "reserved")) {
         if (
           !room.projectedReservation &&
           !resDetails?.arrival &&
@@ -7054,6 +6963,15 @@ export function StaffRoomsClient({
         openRoomContextPanel(room, trigger);
         return;
       }
+      if (stateCategory === "available") {
+        if (isFutureDate) {
+          if (canManageReservations) openFutureReservationModal(room);
+          else openRoomContextPanel(room, trigger);
+        } else {
+          handleCardClick(room, trigger);
+        }
+        return;
+      }
       if (stateCategory === "processing" && !isFutureDate) {
         void handleProcessingRoomClick(room);
         return;
@@ -7064,8 +6982,7 @@ export function StaffRoomsClient({
     const guestName =
       cleanGuestDisplayName(
         stay?.guestDisplayName ||
-          incomingGuestName ||
-          room.upcomingReservation?.guestDisplayName,
+          (isInToday || stateCategory === "overdue_booking" ? incomingGuestName : null),
       ) || "";
 
     const rawRoomType = (room.type ?? "").trim();
@@ -7083,8 +7000,8 @@ export function StaffRoomsClient({
         className={`flex h-full min-h-[112px] sm:min-h-[118px] w-full min-w-0 cursor-pointer flex-col justify-between gap-2 rounded-2xl border-2 px-3.5 py-3 text-left shadow-2xs transition-all hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-700 ${tone}`}
       >
         {/* Row 1: Số phòng + Trạng thái (pill) */}
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="text-lg sm:text-xl font-black leading-6 tabular-nums text-slate-950 [overflow-wrap:anywhere]">
+        <span className="flex w-full flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
+          <span className="text-lg sm:text-xl font-black leading-6 tabular-nums text-slate-950 break-words">
             {roomNumber}
           </span>
           <span className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-0.5 text-xs font-extrabold leading-4 border shadow-2xs ${pillTone}`}>
@@ -7099,13 +7016,13 @@ export function StaffRoomsClient({
               <VsIcon
                 name="person"
                 className={`text-sm shrink-0 ${
-                  stateCategory === "overdue"
+                  stateCategory === "overdue_checkout" || stateCategory === "overdue_booking"
                     ? "text-rose-700"
-                    : stateCategory === "arriving_today"
+                    : stateCategory === "occupied_long"
                       ? "text-violet-700"
-                      : stateCategory === "occupied_long"
-                        ? "text-cyan-700"
-                        : "text-sky-700"
+                      : stateCategory === "available"
+                        ? "text-emerald-700"
+                        : "text-blue-700"
                 }`}
               />
               <span
@@ -7368,7 +7285,7 @@ export function StaffRoomsClient({
           {[
             {
               key: "available" as RoomStatusFilter,
-              label: "Sẵn sàng",
+              label: "Trống",
               value: currentByStatus.available,
               tone: "text-emerald-700",
               dotColor: "bg-emerald-500",
@@ -7395,7 +7312,7 @@ export function StaffRoomsClient({
             },
             {
               key: "blocked" as RoomStatusFilter,
-              label: "Đã khóa",
+              label: "Khóa phòng",
               value: currentByStatus.maintenance + (roomsPage?.byStatus?.blocked ?? initialRoomsPage.byStatus?.blocked ?? 0),
               tone: "text-slate-700",
               dotColor: "bg-slate-500",
@@ -10320,7 +10237,7 @@ export function StaffRoomsClient({
                             <span>Sẵn sàng</span>
                           </span>
                           <span className="flex items-center gap-1" title="Phòng đang có khách lưu trú">
-                            <span className="w-2.5 h-2.5 rounded-full bg-sky-500 inline-block ring-2 ring-sky-200" />
+                            <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block ring-2 ring-blue-200" />
                             <span>Đang ở</span>
                           </span>
                           <span className="flex items-center gap-1" title="Phòng đã có lịch đặt trước">
@@ -11068,6 +10985,7 @@ export function StaffRoomsClient({
         arrival={
           selectedContextRoom
             ? todayArrivalByRoomId.get(selectedContextRoom.id) ||
+              (!isFutureDate ? overdueArrivalByRoomId.get(selectedContextRoom.id) : undefined) ||
               upcomingArrivalByRoomId.get(selectedContextRoom.id) ||
               null
             : null

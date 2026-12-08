@@ -634,7 +634,7 @@ test("EditReservationModal exposes Hủy đặt phòng for cancellable TapeChart
 test("StaffRoomsClient compact reserved box opens room detail panel and propagates cancel permission", () => {
   assert.match(
     staffRoomsClientSource,
-    /if\s*\(stateCategory === "arriving_today"\)[\s\S]*?openRoomContextPanel\(room,\s*trigger\)/,
+    /if\s*\(stateCategory === "available" && \(isInToday \|\| effectiveStatus === "reserved"\)\)[\s\S]*?openRoomContextPanel\(room,\s*trigger\)/,
   );
   assert.match(staffRoomsClientSource, /canCancelReservation=\{effectiveCanCancelReservation\}/);
   assert.match(staffRoomsPageSource, /canCancelReservation=\{/);
