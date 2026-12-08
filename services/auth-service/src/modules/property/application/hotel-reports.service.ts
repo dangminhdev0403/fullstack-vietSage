@@ -51,9 +51,9 @@ function isRoomReportCategory(item: {
   const meta = item.metadataSnapshotJson;
   return Boolean(
     meta &&
-      typeof meta === "object" &&
-      !Array.isArray(meta) &&
-      (meta as Record<string, unknown>).reportCategory === "ROOM",
+    typeof meta === "object" &&
+    !Array.isArray(meta) &&
+    (meta as Record<string, unknown>).reportCategory === "ROOM",
   );
 }
 

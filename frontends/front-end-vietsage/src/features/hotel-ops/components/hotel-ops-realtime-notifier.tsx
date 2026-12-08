@@ -7,7 +7,11 @@ import { toast } from "sonner";
 
 import type { StaffRequestListItem } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { useOwnerRequestRealtime } from "@/features/request-realtime/use-owner-request-realtime";
-import { playMessageAlertSound, playRequestAlertSound } from "@/features/request-realtime/audio-notifier";
+import {
+  playMessageAlertSound,
+  playRequestAlertSound,
+  refreshStationAudioDelegation,
+} from "@/features/request-realtime/audio-notifier";
 import {
   invalidateHotelHousekeepingRealtimeQueries,
   invalidateHotelMessageRealtimeQueries,
@@ -49,12 +53,25 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
   }, []);
 
   useEffect(() => {
+    void refreshStationAudioDelegation(hotelId);
+    const handleFocus = () => {
+      void refreshStationAudioDelegation(hotelId);
+    };
+    window.addEventListener("focus", handleFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshStationAudioDelegation(hotelId);
+      }
+    }, 20_000);
+
     const pendingTimers = pendingRoomStatusTimerRef.current;
     return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
       pendingTimers.forEach((timer) => clearTimeout(timer));
       pendingTimers.clear();
     };
-  }, []);
+  }, [hotelId]);
 
   const handlers = useMemo(
     () => ({
@@ -71,8 +88,8 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
       onCreated: (request: StaffRequestListItem) => {
         const isUrgent = request.priority === "URGENT";
 
-        // Play request sound notification
-        playRequestAlertSound(isUrgent);
+        // Delegate alert sound to connected desktop station app when online to prevent overlapping chimes
+        playRequestAlertSound(isUrgent, { hotelId, dedupKey: request.id });
 
         toast[isUrgent ? "error" : "success"](
           isUrgent ? "Yêu cầu khẩn cấp từ khách" : "Có yêu cầu mới từ khách",

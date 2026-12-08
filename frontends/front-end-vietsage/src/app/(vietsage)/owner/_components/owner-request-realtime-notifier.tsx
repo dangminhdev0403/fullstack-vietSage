@@ -1,12 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import type { StaffRequestListItem } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { useOwnerHotelsQuery } from "@/features/owner/queries/use-owner-hotels-query";
+import {
+  playRequestAlertSound,
+  refreshStationAudioDelegation,
+} from "@/features/request-realtime/audio-notifier";
 import { useOwnerRequestRealtime } from "@/features/request-realtime/use-owner-request-realtime";
 import {
   invalidateHotelMessageRealtimeQueries,
@@ -15,48 +19,31 @@ import {
 } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import { isOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 
-type AudioWindow = Window &
-  typeof globalThis & {
-    webkitAudioContext?: typeof AudioContext;
-  };
-
 function requestQueuePath(hotelId: string, options?: { urgentPanel?: boolean }) {
   const path = `/owner/hotels/${hotelId}/requests`;
   return options?.urgentPanel ? `${path}?urgentPanel=1` : path;
 }
 
-function playUrgentRequestSound() {
-  if (typeof window === "undefined") return;
-
-  const audioWindow = window as AudioWindow;
-  const AudioContextCtor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
-  if (!AudioContextCtor) return;
-
-  const context = new AudioContextCtor();
-  const startAt = context.currentTime;
-  const pattern = [740, 1040, 740, 1040, 620, 980, 620, 980];
-
-  pattern.forEach((frequency, index) => {
-    const offset = index * 0.24;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = "square";
-    oscillator.frequency.setValueAtTime(frequency, startAt + offset);
-    gain.gain.setValueAtTime(0.0001, startAt + offset);
-    gain.gain.exponentialRampToValueAtTime(0.16, startAt + offset + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + offset + 0.16);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start(startAt + offset);
-    oscillator.stop(startAt + offset + 0.18);
-  });
-
-  window.setTimeout(() => void context.close(), 2400);
-}
-
 function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    void refreshStationAudioDelegation(hotelId);
+    const handleFocus = () => {
+      void refreshStationAudioDelegation(hotelId);
+    };
+    window.addEventListener("focus", handleFocus);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshStationAudioDelegation(hotelId);
+      }
+    }, 20_000);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [hotelId]);
 
   const handlers = useMemo(
     () => ({
@@ -73,7 +60,7 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
         const href = `/owner/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}${isUrgent ? "&urgentPanel=1" : ""}`;
 
         if (isUrgent) {
-          playUrgentRequestSound();
+          playRequestAlertSound(true, { hotelId, dedupKey: request.id });
         }
 
         toast[isUrgent ? "error" : "success"](
@@ -277,9 +264,8 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
 
         if (raw?.hotelId && raw.hotelId !== hotelId) return;
 
-        playUrgentRequestSound();
-
         const bookingKey = raw?.bookingId || raw?.reservationCode || "latest";
+        playRequestAlertSound(true, { dedupKey: `ota-${bookingKey}` });
         const roomInfo = raw?.roomNumber
           ? `Phòng #${raw.roomNumber}`
           : raw?.roomType

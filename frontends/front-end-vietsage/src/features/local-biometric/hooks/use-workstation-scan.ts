@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
+import { setStationAudioDelegated } from "@/features/request-realtime/audio-notifier";
 import { workstationRepository } from "../repositories/workstation-repository";
 import type { IntakePayloadV2 } from "../intake/intake-contract";
 
@@ -44,6 +45,7 @@ export function useWorkstationScan(hotelId: string) {
   const checkStatus = useCallback(async () => {
     try {
       const res = await workstationRepository.getPairingStatus(hotelId);
+      setStationAudioDelegated(hotelId, Boolean((res.bound || res.online) && res.online));
       setWorkstationStatus({
         hotelId,
         bound: res.bound || res.online,
