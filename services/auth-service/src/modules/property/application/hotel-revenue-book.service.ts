@@ -708,18 +708,14 @@ export class HotelRevenueBookService {
             deferredOutAmount > 0
               ? Math.max(
                   0,
-                  new Prisma.Decimal(entry.carryForwardBalance)
-                    .sub(deferredOutAmount)
-                    .toNumber(),
+                  new Prisma.Decimal(entry.carryForwardBalance).sub(deferredOutAmount).toNumber(),
                 )
               : entry.carryForwardBalance;
           const remainingClosing =
             deferredOutAmount > 0 && entry.closingBalance > 0
               ? Math.max(
                   0,
-                  new Prisma.Decimal(entry.closingBalance)
-                    .sub(deferredOutAmount)
-                    .toNumber(),
+                  new Prisma.Decimal(entry.closingBalance).sub(deferredOutAmount).toNumber(),
                 )
               : entry.closingBalance;
           return {
