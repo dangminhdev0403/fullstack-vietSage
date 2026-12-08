@@ -33,8 +33,10 @@ test("check-in workspace keeps content reachable and actions responsive", () => 
   assert.match(workspace, /data-ui="sticky-actions"/);
 });
 
-test("successful capture changes hierarchy from scan action to verification", () => {
-  assert.match(workspace, /Điện thoại quét QR CCCD/);
+test("successful capture uses passive mobile app intake without legacy phone option tab", () => {
+  assert.match(workspace, /useMobileIntake/);
+  assert.doesNotMatch(workspace, /Quét bằng điện thoại/);
+  assert.doesNotMatch(workspace, /<MobileCccdScan/);
   assert.doesNotMatch(workspace, /<CccdPreview|buildCccdPreviewModel/);
   assert.match(workspace, /Dữ liệu giấy tờ chỉ xử lý tạm thời/);
 });
@@ -52,7 +54,7 @@ test("CCCD preview gives portrait and long identity values safe geometry", () =>
 test("volatile portrait is previewed but never added to stay fields", () => {
   assert.match(
     workspace,
-    /guestIdentityNumber:\s*nextCapture\.guestIdentityNumber/,
+    /guestIdentityNumber:\s*(?:identityNumberToInsert|nextCapture\.guestIdentityNumber)/,
   );
   assert.doesNotMatch(workspace, /portraitDataUrl:\s*nextCapture/);
 });
@@ -71,33 +73,33 @@ test("nationality fields use BCA catalog selects", () => {
   assert.match(workspace, /kind: "NATIONALITY"/);
   assert.match(workspace, /<select[\s\S]*id="ciw-nationality"/);
   assert.match(workspace, /matchBcaNationalityCode/);
-  assert.match(workspace, /Chọn quốc tịch BCA/);
+  assert.match(workspace, /Quốc tịch BCA/i);
 });
 
 test("scan capture merges non-empty nationality/residencePlace and preserves existing manual values", () => {
   assert.match(
     workspace,
-    /nextCapture\.guestNationality\?\.\s*trim\(\)\s*\|\|\s*current\.guestNationality/,
+    /nextCapture\.guestNationality\?\.\s*trim\(\)\s*\|\|\s*(?:current|nextFields)\.guestNationality/,
   );
   assert.match(
     workspace,
-    /nextCapture\.guestResidencePlace\?\.\s*trim\(\)\s*\|\|\s*current\.guestResidencePlace/,
+    /nextCapture\.guestResidencePlace\?\.\s*trim\(\)\s*\|\|\s*(?:current|nextFields)\.guestResidencePlace/,
   );
 });
 
-test("workspace maps a multi-file MRZ batch to consecutive guest slots", () => {
-  assert.match(workspace, /<MobileCccdScan/);
+test("workspace runs unified zero-switch intake across HN-212, mobile app, upload, drag-drop, and clipboard paste", () => {
+  assert.match(workspace, /useMobileIntake\(/);
   assert.match(workspace, /<CccdCheckInPanel/);
-  assert.match(
-    workspace,
-    /<DesktopDocumentOcrUpload\s+hotelId=\{hotelId\}\s+onCaptures=\{handleDocumentCaptures\}/,
-  );
-  assert.match(workspace, /const targetSlot = occupantIndex \+ 1/);
-  assert.match(workspace, /while \(next\.length <= occupantIndex\)/);
+  assert.match(workspace, /continuous/);
+  assert.match(workspace, /useIdentityDocumentUpload\(/);
+  assert.match(workspace, /handleClipboardPaste:\s*handleDocClipboardPaste/);
+  assert.match(workspace, /onDrop=/);
+  assert.match(workspace, /validateGuestForBca\(/);
+  assert.doesNotMatch(workspace, /setIntakeMethod/);
+  assert.match(workspace, /while \(nextOccupants\.length <= occupantIdx\)/);
 });
 
-test("workspace retains exact phone QR wording for phone block and uses CCCD / hộ chiếu for combined section", () => {
-  assert.match(workspace, /Điện thoại quét QR CCCD/);
+test("workspace retains CCCD / hộ chiếu heading for unified intake section", () => {
   assert.match(workspace, /CCCD \/ [hH]ộ chiếu/);
 });
 
@@ -109,38 +111,38 @@ test("workspace renders editable DOB and sex fields for primary guest and occupa
   assert.match(workspace, /type="date"/);
 });
 
-test("handleCapture preserves existing manual fields when incoming OCR values are blank or undefined", () => {
+test("applyCapturesBatch preserves existing manual fields when incoming scan values are blank or undefined", () => {
   assert.match(
     workspace,
-    /guestDisplayName:\s*nextCapture\.guestDisplayName\?\.trim\(\)\s*\|\|\s*current\.guestDisplayName/,
+    /guestDisplayName:\s*nextCapture\.guestDisplayName\?\.trim\(\)\s*\|\|\s*(?:current|nextFields)\.guestDisplayName/,
   );
   assert.match(
     workspace,
-    /guestIdentityNumber:\s*nextCapture\.guestIdentityNumber\?\.trim\(\)\s*\|\|\s*current\.guestIdentityNumber/,
+    /guestIdentityNumber:\s*identityNumberToInsert\s*\|\|\s*(?:current|nextFields)\.guestIdentityNumber/,
   );
   assert.match(
     workspace,
-    /guestDateOfBirth:\s*nextCapture\.guestDateOfBirth\?\.trim\(\)\s*\|\|\s*current\.guestDateOfBirth/,
+    /guestDateOfBirth:\s*nextCapture\.guestDateOfBirth\?\.trim\(\)\s*\|\|\s*(?:current|nextFields)\.guestDateOfBirth/,
   );
   assert.match(
     workspace,
-    /guestGender:\s*nextCapture\.guestGender\?\.trim\(\)\s*\|\|\s*current\.guestGender/,
+    /guestGender:\s*nextCapture\.guestGender\?\.trim\(\)\s*\|\|\s*(?:current|nextFields)\.guestGender/,
   );
   assert.match(
     workspace,
-    /fullName:\s*nextCapture\.guestDisplayName\?\.trim\(\)\s*\|\|\s*(?:existing|next\[occupantIdx\])\.fullName/,
+    /fullName:\s*nextCapture\.guestDisplayName\?\.trim\(\)\s*\|\|\s*existing\.fullName/,
   );
   assert.match(
     workspace,
-    /identityNumber:\s*nextCapture\.guestIdentityNumber\?\.trim\(\)\s*\|\|\s*(?:existing|next\[occupantIdx\])\.identityNumber/,
+    /identityNumber:\s*identityNumberToInsert\s*\|\|\s*existing\.identityNumber/,
   );
   assert.match(
     workspace,
-    /dateOfBirth:\s*nextCapture\.guestDateOfBirth\?\.trim\(\)\s*\|\|\s*(?:existing|next\[occupantIdx\])\.dateOfBirth/,
+    /dateOfBirth:\s*nextCapture\.guestDateOfBirth\?\.trim\(\)\s*\|\|\s*existing\.dateOfBirth/,
   );
   assert.match(
     workspace,
-    /gender:\s*nextCapture\.guestGender\?\.trim\(\)\s*\|\|\s*(?:existing|next\[occupantIdx\])\.gender/,
+    /gender:\s*nextCapture\.guestGender\?\.trim\(\)\s*\|\|\s*existing\.gender/,
   );
 });
 
@@ -185,10 +187,10 @@ test("guest slot selector tabs provide clear button affordances and green verifi
   assert.match(workspace, /border-dashed/);
 });
 
-test("first passport upload does not duplicate primary guest into occupants", () => {
-  assert.match(workspace, /offset === primaryCaptureIndex/);
+test("first capture deduplicates primary guest and never duplicates primary into occupants", () => {
+  assert.match(workspace, /matchesPrimary/);
   assert.match(
     workspace,
-    /isSameIdentity\(\s*capture,\s*fields\.guestIdentityNumber/,
+    /isSameGuestIdentity\(nextCapture,\s*\{\s*identityNumber:\s*nextFields\.guestIdentityNumber/,
   );
 });

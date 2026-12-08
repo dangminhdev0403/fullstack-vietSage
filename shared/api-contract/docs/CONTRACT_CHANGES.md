@@ -1,3 +1,11 @@
+## 2026-12-08 — Mobile Intake Webhook Push (Stateless Check-in Auto-fill)
+
+- Added stateless, hotel-scoped endpoints for the VietSage Mobile App under `/mobile-intake`:
+  - `POST /mobile-intake/hotels/{hotelId}/push` (BFF proxy: `POST /api/mobile-intake/hotels/{hotelId}/push`): accepts Bearer token auth (`hotel.stays.manage` / `hotel.stays.check-in` + `HotelAccessService`), permissive partial guest payloads (`rawQr`, `guest`, or batch `items[]` up to 20), and delivers realtime `mobile_intake.received` exclusively to the latest active Check-in Box registered on Socket.IO `/request-realtime` (`mobile_intake.enter` / `mobile_intake.leave`). Drops cleanly (`delivered: false`, zero PII persisted) when no Check-in Box is open.
+  - `GET /mobile-intake/hotels/{hotelId}/status` (BFF proxy: `GET /api/mobile-intake/hotels/{hotelId}/status`): reports active open Check-in Box count and targets for the hotel/operator.
+- Retired legacy browser-pairing `/cccd-mobile` and `/api/cccd-mobile/**/sessions` endpoints while retaining `/api/cccd-mobile/hotels/{hotelId}/ocr` for PC document OCR.
+- Synchronized `shared/api-contract/openapi/v1/openapi.json`, `openapi.yaml`, and `frontends/front-end-vietsage/src/generated/openapi/v1.ts` (402 paths verified).
+
 ## 2026-12-08 — Thông báo yêu cầu dịch vụ trên Trạm lễ tân
 
 - `GET /biometric-workstations/service-alerts` và BFF `/api/biometric-workstations/service-alerts` dùng bearer token của trạm đã ghép. Khách sạn được xác định từ thông tin xác thực của trạm. API đọc dữ liệu và không gia hạn phiên trạm.

@@ -29,7 +29,7 @@ export function BiometricCommandStats({ workstationOnline, mobilePhase }: Props)
               {workstationOnline ? "Sẵn sàng nhận thẻ" : "Chờ ghép nối"}
             </p>
           </div>
-          <p className="mt-0.5 text-xs text-stone-400">USB 3.0 · Daemon :8080</p>
+          <p className="mt-0.5 text-xs text-stone-500">Đọc chip CCCD tự động</p>
         </div>
       </div>
 
@@ -44,14 +44,14 @@ export function BiometricCommandStats({ workstationOnline, mobilePhase }: Props)
           </svg>
         </div>
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Quét qua di động</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-stone-500">Ứng dụng điện thoại</p>
           <div className="mt-1 flex items-center gap-2">
-            <span className={`inline-block h-2.5 w-2.5 rounded-full ${isMobileActive ? "bg-emerald-500 animate-pulse" : "bg-stone-300"}`} />
+            <span className={`inline-block h-2.5 w-2.5 rounded-full ${isMobileActive ? "bg-emerald-500 animate-pulse" : "bg-amber-400"}`} />
             <p className="text-base font-bold text-[#00003c]">
-              {isMobileActive ? "Thiết bị trực tuyến" : "Chưa kết nối"}
+              {isMobileActive ? "Sẵn sàng nhận quét" : "Đang kết nối kênh nhận"}
             </p>
           </div>
-          <p className="mt-0.5 text-xs text-stone-400">QR CCCD · WebRTC Relay</p>
+          <p className="mt-0.5 text-xs text-stone-500">Đăng nhập 1 lần · Tự điền khi mở Check-in</p>
         </div>
       </div>
 

@@ -76,11 +76,49 @@ export type ExternalServiceOrderPayload = {
   items?: ExternalServiceOrderItemPayload[];
 };
 
+export type MobileIntakeGuestItem = {
+  displayName?: string;
+  identityNumber?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  nationality?: string;
+  residencePlace?: string;
+  identityIssueDate?: string;
+  identityExpiryDate?: string;
+  race?: string;
+  documentKind?: "cccd" | "cmnd" | "passport" | "visa" | "other";
+  missingBcaFields: Array<"displayName" | "identityNumber" | "dateOfBirth">;
+};
+
+export type MobileIntakeReceivedEvent = {
+  eventId: string;
+  transferId: string;
+  hotelId: string;
+  senderUserId: string;
+  senderEmail?: string;
+  deviceName?: string | null;
+  scope: "SELF" | "HOTEL_DESK";
+  capturedAt: string;
+  guests: MobileIntakeGuestItem[];
+};
+
+type MobileIntakeTargetRecord = {
+  socketId: string;
+  hotelId: string;
+  userId: string;
+  targetLabel: string | null;
+  targetContext: string | null;
+  updatedAt: number;
+};
+
 export class RequestRealtimeEmitter {
   private static serverRef: Server | null = null;
+  private static readonly mobileIntakeTargets = new Map<string, MobileIntakeTargetRecord>();
+  private static lastMobileIntakeTimestamp = 0;
 
   static bind(server: Server) {
     this.serverRef = server;
+    this.clearMobileIntakeTargets();
   }
 
   static emitGuestRequestCreated(input: {
@@ -520,6 +558,149 @@ export class RequestRealtimeEmitter {
 
   static ownerUserHotelRoom(hotelId: string, userId: string): string {
     return `${OWNER_ROOM_PREFIX}${hotelId}:user:${userId}:scope`;
+  }
+
+  static ownerUserCheckInRoom(hotelId: string, userId: string): string {
+    return `${OWNER_ROOM_PREFIX}${hotelId}:user:${userId}:checkin`;
+  }
+
+  static ownerHotelCheckInRoom(hotelId: string): string {
+    return `${OWNER_ROOM_PREFIX}${hotelId}:checkin`;
+  }
+
+  private static nextMobileIntakeTimestamp(): number {
+    const now = Date.now();
+    const next = now > this.lastMobileIntakeTimestamp ? now : this.lastMobileIntakeTimestamp + 1;
+    this.lastMobileIntakeTimestamp = next;
+    return next;
+  }
+
+  private static getConnectedSocketsMap(): Map<string, unknown> | null {
+    const ref = this.serverRef as unknown as {
+      sockets?: Map<string, unknown> | { sockets?: Map<string, unknown> };
+    } | null;
+    if (!ref || !ref.sockets) return null;
+    if (ref.sockets instanceof Map) {
+      return ref.sockets;
+    }
+    if (
+      typeof ref.sockets === "object" &&
+      "sockets" in ref.sockets &&
+      ref.sockets.sockets instanceof Map
+    ) {
+      return ref.sockets.sockets;
+    }
+    return null;
+  }
+
+  private static pruneDisconnectedMobileIntakeTargets(): void {
+    const liveSockets = this.getConnectedSocketsMap();
+    if (!liveSockets) return;
+    for (const socketId of this.mobileIntakeTargets.keys()) {
+      if (!liveSockets.has(socketId)) {
+        this.mobileIntakeTargets.delete(socketId);
+      }
+    }
+  }
+
+  static registerMobileIntakeTarget(input: {
+    socketId: string;
+    hotelId: string;
+    userId: string;
+    targetLabel?: string | null;
+    targetContext?: string | null;
+  }): void {
+    const socketId = input.socketId?.trim();
+    const hotelId = input.hotelId?.trim();
+    const userId = input.userId?.trim();
+    if (!socketId || !hotelId || !userId) return;
+
+    this.mobileIntakeTargets.set(socketId, {
+      socketId,
+      hotelId,
+      userId,
+      targetLabel: input.targetLabel?.trim() || null,
+      targetContext: input.targetContext?.trim() || null,
+      updatedAt: this.nextMobileIntakeTimestamp(),
+    });
+  }
+
+  static unregisterMobileIntakeTarget(socketId: string): void {
+    if (!socketId) return;
+    this.mobileIntakeTargets.delete(socketId);
+  }
+
+  static clearMobileIntakeTargets(): void {
+    this.mobileIntakeTargets.clear();
+    this.lastMobileIntakeTimestamp = 0;
+  }
+
+  static getMobileIntakeStatus(
+    hotelId: string,
+    userId: string,
+  ): {
+    activeCheckInBoxes: number;
+    selfActiveCheckInBoxes: number;
+    activeTargets: Array<{
+      targetLabel: string | null;
+      targetContext: string | null;
+      ownSession: boolean;
+    }>;
+  } {
+    this.pruneDisconnectedMobileIntakeTargets();
+    const hotelTargets = Array.from(this.mobileIntakeTargets.values())
+      .filter((target) => target.hotelId === hotelId)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+
+    const selfActiveCheckInBoxes = hotelTargets.filter((target) => target.userId === userId).length;
+    return {
+      activeCheckInBoxes: hotelTargets.length,
+      selfActiveCheckInBoxes,
+      activeTargets: hotelTargets.map((target) => ({
+        targetLabel: target.targetLabel,
+        targetContext: target.targetContext,
+        ownSession: target.userId === userId,
+      })),
+    };
+  }
+
+  static emitMobileIntakePush(input: {
+    hotelId: string;
+    userId: string;
+    scope: "SELF" | "HOTEL_DESK";
+    payload: MobileIntakeReceivedEvent;
+  }): {
+    delivered: boolean;
+    deliveredCount: number;
+    targetLabel: string | null;
+    targetContext: string | null;
+  } {
+    this.pruneDisconnectedMobileIntakeTargets();
+    const hotelTargets = Array.from(this.mobileIntakeTargets.values()).filter(
+      (target) => target.hotelId === input.hotelId,
+    );
+    const ownTargets = hotelTargets.filter((target) => target.userId === input.userId);
+    const candidates =
+      input.scope === "SELF" ? ownTargets : ownTargets.length > 0 ? ownTargets : hotelTargets;
+
+    candidates.sort((a, b) => b.updatedAt - a.updatedAt);
+    const target = candidates[0];
+    if (!target) {
+      return {
+        delivered: false,
+        deliveredCount: 0,
+        targetLabel: null,
+        targetContext: null,
+      };
+    }
+
+    this.serverRef?.to(target.socketId).emit("mobile_intake.received", input.payload);
+    return {
+      delivered: true,
+      deliveredCount: 1,
+      targetLabel: target.targetLabel,
+      targetContext: target.targetContext,
+    };
   }
 
   static invalidateOwnerScope(hotelId: string, userId: string): void {

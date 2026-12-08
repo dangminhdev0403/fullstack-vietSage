@@ -19,6 +19,7 @@ import { LoggingModule } from "./common/logging/logging.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { AuthRateLimitGuard } from "./common/security/auth-rate-limit.guard";
 import { BiometricWorkstationsModule } from "./modules/biometric-workstations/biometric-workstations.module";
+import { MobileIntakeModule } from "./modules/mobile-intake/mobile-intake.module";
 import { CameraModule } from "./modules/camera/camera.module";
 import { PlatformBillingModule } from "./modules/platform-billing/platform-billing.module";
 import { LocalPartnersModule } from "./modules/local-partners/local-partners.module";
@@ -55,6 +56,7 @@ import { TelegramMarketplaceBridgeService } from "./modules/marketplace/marketpl
     NotificationsModule,
     RequestRealtimeModule,
     BiometricWorkstationsModule,
+    MobileIntakeModule,
     CameraModule,
     PlatformBillingModule,
     LocalPartnersModule,

@@ -44,6 +44,13 @@ The current backend runtime is the NestJS core API under `services/auth-service`
   accepts the URL optionally during Admin hotel creation or later update, normalizes it into
   `googleSheetId`, refuses synchronization for hotels without a configured sheet, and never falls
   back to a shared workbook.
+- Mobile check-in intake (`POST /mobile-intake/hotels/{hotelId}/push`,
+  `GET /mobile-intake/hotels/{hotelId}/status`, proxied through Next.js BFF at
+  `/api/mobile-intake/hotels/{hotelId}/*` with Bearer token auth) is stateless and hotel-scoped
+  (`hotel.stays.manage` / `hotel.stays.check-in` + `HotelAccessService`). Partial guest payloads are
+  accepted without blocking so receptionists can top up missing BCA fields on the Check-in Box; when
+  no Check-in Box is currently open on the realtime `/request-realtime` check-in sub-room, the push
+  drops cleanly (`delivered: false`, zero bytes pushed to web, zero PII persisted).
 
 ## Verification
 

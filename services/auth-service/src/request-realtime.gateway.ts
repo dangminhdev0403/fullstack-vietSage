@@ -1,9 +1,12 @@
 import { Inject, Optional } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import {
+  ConnectedSocket,
+  MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
+  SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from "@nestjs/websockets";
@@ -64,11 +67,78 @@ export class RequestRealtimeGateway
   }
 
   handleDisconnect(socket: Socket) {
+    RequestRealtimeEmitter.unregisterMobileIntakeTarget(socket.id);
     this.logger.socket("Socket disconnected", {
       event: "SOCKET_DISCONNECT",
       eventName: "disconnected",
       socketId: socket.id,
     });
+  }
+
+  @SubscribeMessage("mobile_intake.enter")
+  async handleMobileIntakeEnter(
+    @ConnectedSocket() socket: Socket,
+    @MessageBody() body: unknown,
+  ): Promise<void> {
+    if (socket.disconnected) return;
+    const data = socket.data as { mode?: unknown; hotelId?: unknown; userId?: unknown } | undefined;
+    if (
+      data?.mode !== "owner" ||
+      typeof data.hotelId !== "string" ||
+      !data.hotelId.trim() ||
+      typeof data.userId !== "string" ||
+      !data.userId.trim()
+    ) {
+      return;
+    }
+
+    const hotelId = data.hotelId.trim();
+    const userId = data.userId.trim();
+    const rawBody =
+      body && typeof body === "object" && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    const targetLabel =
+      typeof rawBody.targetLabel === "string"
+        ? rawBody.targetLabel.trim().slice(0, 160) || null
+        : null;
+    const targetContext =
+      typeof rawBody.targetContext === "string"
+        ? rawBody.targetContext.trim().slice(0, 200) || null
+        : null;
+
+    if (typeof socket.join === "function") {
+      await socket.join(RequestRealtimeEmitter.ownerUserCheckInRoom(hotelId, userId));
+      await socket.join(RequestRealtimeEmitter.ownerHotelCheckInRoom(hotelId));
+    }
+    if (socket.disconnected) return;
+
+    RequestRealtimeEmitter.registerMobileIntakeTarget({
+      socketId: socket.id,
+      hotelId,
+      userId,
+      targetLabel,
+      targetContext,
+    });
+  }
+
+  @SubscribeMessage("mobile_intake.leave")
+  async handleMobileIntakeLeave(@ConnectedSocket() socket: Socket): Promise<void> {
+    RequestRealtimeEmitter.unregisterMobileIntakeTarget(socket.id);
+    const data = socket.data as { mode?: unknown; hotelId?: unknown; userId?: unknown } | undefined;
+    if (
+      data?.mode === "owner" &&
+      typeof data.hotelId === "string" &&
+      data.hotelId.trim() &&
+      typeof data.userId === "string" &&
+      data.userId.trim() &&
+      typeof socket.leave === "function"
+    ) {
+      const hotelId = data.hotelId.trim();
+      const userId = data.userId.trim();
+      await socket.leave(RequestRealtimeEmitter.ownerUserCheckInRoom(hotelId, userId));
+      await socket.leave(RequestRealtimeEmitter.ownerHotelCheckInRoom(hotelId));
+    }
   }
 
   afterInit(server: Server) {
@@ -135,6 +205,7 @@ export class RequestRealtimeGateway
         for (const roomId of roomIds) {
           await socket.join(RequestRealtimeEmitter.ownerRoomChannel(claims.hotelId, roomId));
         }
+        this.attachOwnerSocketData(socket, claims.hotelId, claims.sub, claims.roleId);
         socket.emit("request_realtime.ready", {
           mode: "owner",
           scope: { hotelId: claims.hotelId, roomIds },
@@ -143,12 +214,14 @@ export class RequestRealtimeGateway
         if (typeof claims.roomId !== "string" || !claims.roomId.trim())
           return this.reject(socket, "TICKET_INVALID");
         await socket.join(RequestRealtimeEmitter.ownerRoomChannel(claims.hotelId, claims.roomId));
+        this.attachOwnerSocketData(socket, claims.hotelId, claims.sub, claims.roleId);
         socket.emit("request_realtime.ready", {
           mode: "owner",
           scope: { hotelId: claims.hotelId, roomId: claims.roomId },
         });
       } else {
         await socket.join(RequestRealtimeEmitter.ownerHotelRoom(claims.hotelId));
+        this.attachOwnerSocketData(socket, claims.hotelId, claims.sub, claims.roleId);
         socket.emit("request_realtime.ready", {
           mode: "owner",
           scope: { hotelId: claims.hotelId },
@@ -211,6 +284,20 @@ export class RequestRealtimeGateway
     } catch {
       return this.reject(socket, "SESSION_INVALID");
     }
+  }
+
+  private attachOwnerSocketData(socket: Socket, hotelId: string, userId: string, roleId: string) {
+    const existingData =
+      socket && typeof socket === "object" && socket.data && typeof socket.data === "object"
+        ? (socket.data as Record<string, unknown>)
+        : {};
+    socket.data = {
+      ...existingData,
+      mode: "owner",
+      hotelId,
+      userId,
+      roleId,
+    };
   }
 
   private reject(socket: Socket, code: string) {

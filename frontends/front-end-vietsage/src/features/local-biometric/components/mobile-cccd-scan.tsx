@@ -1,122 +1,140 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { CccdCheckInCapture } from "./cccd-check-in-panel";
-import { useMobileCccdScan } from "../hooks/use-mobile-cccd-scan";
-import { DeviceConnectionModal } from "./device-connection-modal";
+import { useMobileIntake } from "../hooks/use-mobile-intake";
 
 type Props = {
   hotelId: string;
   onCapture: (capture: CccdCheckInCapture | null) => void;
   targetContext: string;
   targetLabel: string;
+  active?: boolean;
   showSetupLink?: boolean;
   onOpenSetup?: () => void;
 };
 
 export function MobileCccdScan(props: Props) {
-  const { view, busy, error, rescan } = useMobileCccdScan(props);
-  const [internalModalOpen, setInternalModalOpen] = useState(false);
-  const handleOpenSetup = props.onOpenSetup ?? (() => setInternalModalOpen(true));
+  const isActive = props.active ?? true;
+  const { connected, lastReceived } = useMobileIntake({
+    hotelId: props.hotelId,
+    active: isActive,
+    targetContext: props.targetContext,
+    targetLabel: props.targetLabel,
+    onCaptures: (captures) => {
+      if (captures[0]) {
+        props.onCapture(captures[0]);
+      }
+    },
+  });
+
   const pathname = usePathname();
-  const setupHref = pathname.startsWith("/owner/")
+  const setupHref = pathname?.startsWith("/owner/")
     ? `/owner/hotels/${props.hotelId}/biometric`
     : `/hotels/${props.hotelId}/biometric`;
 
-  return (
-    <section className="rounded-xl border border-stone-200/90 bg-stone-50/70 px-3 py-2 sm:px-4 sm:py-2.5" aria-label="Điện thoại quét CCCD">
-      {view?.phase === "active" ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600" />
-            </span>
-            <span className="text-sm sm:text-base font-bold text-stone-900">Điện thoại quét QR CCCD</span>
-            <span className="rounded-full border border-emerald-200 bg-emerald-100/90 px-2 py-0.5 text-xs font-bold text-emerald-800">
-              Đã kết nối
-            </span>
-          </div>
+  const statusText = !isActive
+    ? "Tạm dừng nhận quét từ ứng dụng điện thoại"
+    : connected
+      ? "Sẵn sàng nhận quét từ ứng dụng điện thoại"
+      : "Đang kết nối kênh nhận...";
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs sm:text-sm font-semibold text-stone-700">
-              {view.target?.status === "acknowledged" ? "✅ Đã nhận vào check-in" : view.target?.status === "received" ? "⏳ Đang nhận…" : view.target?.status === "document" ? "⏳ Đang OCR hộ chiếu…" : "📱 Chờ quét"}
-            </span>
-            <p role="status" className="sr-only">
-              {view.target?.status === "acknowledged"
-                ? "Đã nhận vào bản nháp check-in."
-                : view.target?.status === "received" || view.target?.status === "document"
-                  ? "Đang nhận và xác nhận dữ liệu…"
-                  : view.target
-                    ? "Chờ điện thoại quét căn cước."
-                    : "Đang mở lượt nhận cho khách này."}
+  const lastReceivedNames = lastReceived?.guestNames.length
+    ? lastReceived.guestNames.join(", ")
+    : lastReceived
+      ? `${lastReceived.count} khách`
+      : "";
+
+  const lastReceivedTime = lastReceived
+    ? new Date(lastReceived.at).toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+    : "";
+
+  return (
+    <section
+      className="rounded-2xl border border-stone-200/90 bg-stone-50/70 px-4 py-3"
+      aria-label="Ứng dụng VietSage Mobile"
+      aria-live="polite"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="relative flex h-2.5 w-2.5 shrink-0">
+            {connected ? (
+              <>
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-600" />
+              </>
+            ) : (
+              <span
+                className={`relative inline-flex h-2.5 w-2.5 rounded-full ${
+                  isActive ? "bg-amber-400 animate-pulse" : "bg-stone-300"
+                }`}
+              />
+            )}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-stone-900 text-balance">
+                {statusText}
+              </span>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                  connected
+                    ? "border-emerald-200 bg-emerald-100/90 text-emerald-800"
+                    : isActive
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-stone-200 bg-stone-100 text-stone-600"
+                }`}
+              >
+                {connected ? "Đang lắng nghe" : isActive ? "Đang kết nối" : "Tạm dừng"}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-stone-600 text-pretty">
+              Ứng dụng VietSage Mobile tự động gửi thông tin giấy tờ vào mục đang mở.
             </p>
-            <button
-              type="button"
-              disabled={busy || view.target?.status === "received" || view.target?.status === "document"}
-              onClick={() => void rescan()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 text-xs sm:text-sm font-bold text-stone-800 shadow-2xs hover:bg-stone-50 disabled:opacity-50 cursor-pointer"
-            >
-              <svg className="h-3.5 w-3.5 text-stone-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-              <span>Quét lại vị trí này</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenSetup}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition shadow-2xs cursor-pointer"
-              title="Quản lý kết nối điện thoại hoặc ngắt kết nối"
-            >
-              <span>Cấu hình</span>
-            </button>
           </div>
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-sm sm:text-base font-bold text-stone-900">Điện thoại quét QR CCCD</span>
-            <span className="rounded-full border border-stone-200 bg-stone-100 px-2 py-0.5 text-xs font-semibold text-stone-600">
-              Chưa kết nối
-            </span>
-            <span className="text-xs sm:text-sm text-stone-600">Kết nối điện thoại trước tại mục Máy quét CCCD.</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleOpenSetup}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#000080] px-3.5 text-xs sm:text-sm font-bold text-white shadow-2xs hover:bg-[#000060] transition cursor-pointer"
-            >
-              <span>Kết nối điện thoại</span>
-              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
+
+        {(props.onOpenSetup || props.showSetupLink) ? (
+          <div className="flex shrink-0 items-center gap-2">
+            {props.onOpenSetup ? (
+              <button
+                type="button"
+                onClick={props.onOpenSetup}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-bold text-stone-700 shadow-2xs transition hover:bg-stone-50 cursor-pointer whitespace-nowrap"
+              >
+                <span>Hướng dẫn</span>
+              </button>
+            ) : null}
             {props.showSetupLink ? (
               <Link
                 href={setupHref}
-                className="hidden sm:inline-flex h-8 items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-xs font-bold text-stone-700 shadow-2xs transition hover:bg-stone-50 whitespace-nowrap"
               >
-                <span>Mở cấu hình</span>
+                <span>Mở hướng dẫn</span>
               </Link>
             ) : null}
           </div>
+        ) : null}
+      </div>
+
+      {lastReceived ? (
+        <div
+          role="status"
+          className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-900"
+        >
+          <span className="font-semibold text-pretty">
+            Vừa nhận: <strong className="font-bold">{lastReceivedNames}</strong>
+            {lastReceived.deviceName ? ` · ${lastReceived.deviceName}` : ""}
+          </span>
+          <span className="font-medium text-emerald-700 whitespace-nowrap">
+            {lastReceivedTime}
+          </span>
         </div>
-      )}
-      {error ? (
-        <p role="alert" className="mt-1 rounded-lg border border-red-200 bg-red-50 p-2 text-xs sm:text-sm font-semibold text-red-800">
-          {error}
-        </p>
-      ) : null}
-      {internalModalOpen ? (
-        <DeviceConnectionModal
-          isOpen={internalModalOpen}
-          onClose={() => setInternalModalOpen(false)}
-          hotelId={props.hotelId}
-          defaultTab="mobile"
-        />
       ) : null}
     </section>
   );

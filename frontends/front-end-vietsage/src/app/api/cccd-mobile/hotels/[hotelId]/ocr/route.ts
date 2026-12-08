@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { authorizeHotelWorkstation } from "@/features/local-biometric/workstation/authorize-hotel-workstation";
-import { limitedBytes, sameOrigin } from "@/features/local-biometric/workstation/mobile-shift-security";
+import { limitedBytes, sameOrigin } from "@/features/local-biometric/workstation/http-request-security";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
