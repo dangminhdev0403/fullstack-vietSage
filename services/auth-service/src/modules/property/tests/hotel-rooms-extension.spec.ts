@@ -7,7 +7,13 @@ process.env.JWT_ACCESS_TTL ??= "15m";
 process.env.JWT_REFRESH_TTL ??= "30d";
 
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
-import { FolioItemType, GuestStayStatus, InvoiceStatus, Prisma, RoomBlockKind } from "@prisma/client";
+import {
+  FolioItemType,
+  GuestStayStatus,
+  InvoiceStatus,
+  Prisma,
+  RoomBlockKind,
+} from "@prisma/client";
 
 function fixture() {
   const departure = new Date("2099-11-07T05:00:00Z");
