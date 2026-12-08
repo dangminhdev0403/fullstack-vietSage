@@ -6,6 +6,7 @@ These instructions are mandatory for Codex and any delegated coding agent workin
 
 - Follow the current user intent. Audit-only stays read-only; explicit fixes authorize the scoped implementation through validation and handoff. Internal verification during an implementation task does not start another repository audit.
 - Apply [Efficient Execution and Validation](rules/zero-waste-validation.md) to every task. It is the canonical policy for file/read budgets, navigation exceptions, worker coordination, check selection and completion; it replaces older blanket quotas and repeated-check defaults. It does not override protected operations, explicit user limits or mandatory project gates.
+- Apply [UI browser testing and hot reload](rules/zero-waste-validation.md#ui-browser-testing-and-hot-reload) before browser checks, changes to the shared local runtime, or file writes that can reload it. This applies to frontend, backend and shared-package agents.
 - Reuse instructions and evidence already loaded in this conversation. Read only missing or changed relevant sections. Local corrections and documentation-only tasks normally need no new plan, worker or full-system discovery; explicit delegation requests and substantial independent policy-review work follow the shared profile's task-size policy.
 
 ---

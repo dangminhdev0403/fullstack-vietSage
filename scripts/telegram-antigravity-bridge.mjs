@@ -93,7 +93,8 @@ function loadDotEnv(filePath) {
 loadDotEnv(process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE);
 
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
-const ALLOWED_CHAT_ID = (process.env.TELEGRAM_ALLOWED_CHAT_ID || "").trim();
+let ALLOWED_CHAT_ID = (process.env.TELEGRAM_ALLOWED_CHAT_ID || "").trim();
+const ENV_FILE_PATH = process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE;
 const ALLOWED_USER_IDS = new Set(
   (process.env.TELEGRAM_ALLOWED_USER_IDS || "")
     .split(",")
@@ -108,6 +109,17 @@ const VPS_APP_DIR = (
   process.env.VPS_APP_DIR || "/var/www/fullstack-vietSage"
 ).trim();
 const MODEL_TIER = (process.env.ANTIGRAVITY_MODEL || "pro").trim();
+const AGY_CLI_MODEL = (process.env.ANTIGRAVITY_CLI_MODEL || "").trim();
+const AGY_CLI_EXE = (
+  process.env.ANTIGRAVITY_CLI_EXE ||
+  process.env.AGY_EXE ||
+  path.join(
+    os.homedir(),
+    ".gemini",
+    "bin",
+    process.platform === "win32" ? "agy.exe" : "agy"
+  )
+).trim();
 const ANTIGRAVITY_EXE = (
   process.env.ANTIGRAVITY_EXE ||
   path.join(
@@ -295,6 +307,19 @@ function saveLiveSessionFromEnv() {
   return session;
 }
 
+function markSessionStale(session, reason = "offline") {
+  if (!session?.lsAddress) return;
+  const current = readJsonSafe(SESSION_FILE);
+  if (!current || current.lsAddress !== session.lsAddress) return;
+  if (current.stale) return;
+  writeJsonSafe(SESSION_FILE, {
+    ...current,
+    stale: true,
+    staleAt: new Date().toISOString(),
+    staleReason: String(reason || "offline").slice(0, 120),
+  });
+}
+
 function ensureBridgeHooksConfig(hooksPath = HOOKS_FILE) {
   const hookCommand = "node ../scripts/telegram-antigravity-bridge.mjs --ensure-running";
   const handler = [{ type: "command", command: hookCommand, timeout: 10 }];
@@ -303,7 +328,8 @@ function ensureBridgeHooksConfig(hooksPath = HOOKS_FILE) {
   const bridge = existing["telegram-fix-bridge"];
   if (
     bridge?.SessionStart?.[0]?.command === hookCommand &&
-    bridge?.PreInvocation?.[0]?.command === hookCommand
+    bridge?.PreInvocation?.[0]?.command === hookCommand &&
+    !bridge?.PreToolUse
   ) {
     return false;
   }
@@ -313,6 +339,7 @@ function ensureBridgeHooksConfig(hooksPath = HOOKS_FILE) {
       ...(bridge && typeof bridge === "object" ? bridge : {}),
       SessionStart: handler,
       PreInvocation: handler,
+      PreToolUse: undefined,
     },
   });
   return true;
@@ -321,17 +348,53 @@ function ensureBridgeHooksConfig(hooksPath = HOOKS_FILE) {
 function getCurrentSession() {
   const fromEnv = saveLiveSessionFromEnv();
   if (fromEnv) return fromEnv;
-  return readJsonSafe(SESSION_FILE);
+  const saved = readJsonSafe(SESSION_FILE);
+  if (saved?.stale) return null;
+  return saved;
 }
 
-async function telegramApi(method, payload = {}) {
+function persistMigratedChatId(newChatId) {
+  const nextId = String(newChatId || "").trim();
+  if (!nextId || nextId === ALLOWED_CHAT_ID) return false;
+  const prevId = ALLOWED_CHAT_ID;
+  ALLOWED_CHAT_ID = nextId;
+  process.env.TELEGRAM_ALLOWED_CHAT_ID = nextId;
+  try {
+    if (fs.existsSync(ENV_FILE_PATH)) {
+      const raw = fs.readFileSync(ENV_FILE_PATH, "utf8");
+      const updated = /^TELEGRAM_ALLOWED_CHAT_ID=.*$/m.test(raw)
+        ? raw.replace(/^TELEGRAM_ALLOWED_CHAT_ID=.*$/m, `TELEGRAM_ALLOWED_CHAT_ID=${nextId}`)
+        : `${raw.trimEnd()}\nTELEGRAM_ALLOWED_CHAT_ID=${nextId}\n`;
+      fs.writeFileSync(ENV_FILE_PATH, updated, "utf8");
+    }
+  } catch (err) {
+    logLine("WARN", `Failed persisting migrated chat_id=${nextId}: ${err.message || err}`);
+  }
+  logLine("INFO", `Telegram group migrated: ${prevId} -> ${nextId}`);
+  return true;
+}
+
+async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration } = {}) {
+  const effectiveTimeout =
+    timeoutMs ?? (method === "getUpdates" ? 45000 : 15000);
   const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(effectiveTimeout),
   });
   const data = await res.json();
   if (!res.ok || !data.ok) {
+    const migratedId = data?.parameters?.migrate_to_chat_id;
+    if (migratedId && !_retriedMigration) {
+      persistMigratedChatId(migratedId);
+      const nextPayload = { ...payload };
+      if ("chat_id" in nextPayload) nextPayload.chat_id = String(migratedId);
+      if (nextPayload.scope?.chat_id) {
+        nextPayload.scope = { ...nextPayload.scope, chat_id: Number(migratedId) };
+      }
+      return telegramApi(method, nextPayload, { timeoutMs, _retriedMigration: true });
+    }
     throw new Error(
       `Telegram API ${method} failed: ${res.status} ${JSON.stringify(data)}`
     );
@@ -508,9 +571,27 @@ async function createAntigravityConversation(item, session) {
   return JSON.parse(text);
 }
 
+function formatTaskLabel(item) {
+  if (item.kind === "audit") return "Mode Siêu Rà Soát";
+  if (item.kind === "chat") {
+    return `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`;
+  }
+  return `Run #${item.runId} (${item.kind})`;
+}
+
 function enqueuePendingTask(item) {
   const queue = readJsonSafe(QUEUE_FILE) || [];
-  if (!queue.some((q) => q.runId === item.runId && q.kind === item.kind)) {
+  const isDuplicate = queue.some((q) => {
+    if (q.kind !== item.kind) return false;
+    if (item.kind === "chat") {
+      return (
+        String(q.userPrompt || "") === String(item.userPrompt || "") &&
+        (q.threadId || null) === (item.threadId || null)
+      );
+    }
+    return q.runId === item.runId;
+  });
+  if (!isDuplicate) {
     queue.push({ ...item, createdAt: new Date().toISOString() });
     writeJsonSafe(QUEUE_FILE, queue);
   }
@@ -541,8 +622,7 @@ async function drainPendingQueue(session) {
           `Drained queued task kind=${item.kind} run=${item.runId} -> conversation=${convId}`
         );
         if (BOT_TOKEN && ALLOWED_CHAT_ID) {
-          const label =
-            item.kind === "audit" ? "Mode Siêu Rà Soát" : `Run #${item.runId}`;
+          const label = formatTaskLabel(item);
           await sendTelegramHtml(
             `🤖 <b>Antigravity đã đồng bộ phiên và tiếp nhận ${escapeHtml(label)}!</b>\n` +
               `• Hội thoại: <code>${escapeHtml(convId)}</code>`,
@@ -550,6 +630,9 @@ async function drainPendingQueue(session) {
           ).catch(() => {});
         }
       } catch (err) {
+        if (err.code === "ANTIGRAVITY_OFFLINE") {
+          markSessionStale(session, err.message);
+        }
         logLine("WARN", `Failed draining queued task run=${item.runId}: ${err.message}`);
         remaining.push(item);
       }
@@ -573,12 +656,17 @@ async function drainPendingQueue(session) {
 async function isAntigravityRunning() {
   if (process.platform === "win32") {
     const res = await execCmd(
-      "tasklist",
-      ["/FI", "IMAGENAME eq Antigravity.exe", "/FO", "CSV", "/NH"],
+      "powershell",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "if (Get-Process -Name 'Antigravity' -ErrorAction SilentlyContinue) { 'RUNNING' }",
+      ],
       4000
     );
     if (!res.ok) return false;
-    return /"Antigravity\.exe"/i.test(res.stdout);
+    return res.stdout.includes("RUNNING");
   }
   return false;
 }
@@ -596,88 +684,111 @@ function launchAntigravityApp() {
   return child.pid;
 }
 
+function resolveAgyCliExe() {
+  if (fs.existsSync(AGY_CLI_EXE)) return AGY_CLI_EXE;
+  return process.platform === "win32" ? "agy.exe" : "agy";
+}
+
 async function dispatchToAntigravity(item, { quietAck = false } = {}) {
-  const label =
-    item.kind === "audit"
-      ? "Mode Siêu Rà Soát"
-      : item.kind === "chat"
-        ? `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`
-        : `Run #${item.runId} (${item.kind})`;
+  const label = formatTaskLabel(item);
   const threadExtra = item.threadId
     ? { message_thread_id: Number(item.threadId) }
     : {};
 
   try {
-    const session = getCurrentSession();
-    const created = await createAntigravityConversation(item, session);
-    const convId = created?.conversation?.id || "unknown";
+    const { promptText } = buildAntigravityTask(item);
+    const agyExe = resolveAgyCliExe();
+    const cwd = item.workspace || ROOT_DIR;
+    const args = [
+      "--dangerously-skip-permissions",
+      "--output-format",
+      "text",
+      "--print-timeout",
+      "30m",
+    ];
+    if (AGY_CLI_MODEL) {
+      args.push("--model", AGY_CLI_MODEL);
+    }
+    args.push(`-p=${promptText}`);
+
+    const child = spawn(agyExe, args, {
+      cwd,
+      env: process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => {
+      if (stdout.length < 32000) stdout += chunk.toString("utf8");
+    });
+    child.stderr?.on("data", (chunk) => {
+      if (stderr.length < 16000) stderr += chunk.toString("utf8");
+    });
+
     logLine(
       "INFO",
-      `Triggered Antigravity conversation=${convId} for ${label} by ${item.requestedBy}`
+      `Spawned agy CLI (PID=${child.pid}) for ${label} by ${item.requestedBy} in ${cwd}`
     );
 
     if (!quietAck) {
       await sendTelegramHtml(
-        `⏳ Đang xử lý: <b>${escapeHtml(label)}</b>...`,
+        `⏳ Đang xử lý qua CLI: <b>${escapeHtml(label)}</b>...`,
         threadExtra
       ).catch(() => {});
     }
-    return true;
-  } catch (err) {
-    if (err.code === "ANTIGRAVITY_OFFLINE") {
-      try {
-        enqueuePendingTask(item);
-        const ideRunning = await isAntigravityRunning();
-        if (!ideRunning) {
-          const launchedPid = launchAntigravityApp();
-          logLine(
-            "INFO",
-            `Antigravity offline; auto-launched Antigravity.exe (PID=${launchedPid}) and queued ${label}`
-          );
-          await sendTelegramHtml(
-            `🚀 <b>Antigravity đang tắt — đã tự bật Antigravity.exe!</b>\n` +
-              `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
-              `• Đã xếp hàng và sẽ tự chạy ngay khi IDE mở xong.`,
-            threadExtra
-          ).catch(() => {});
-        } else {
-          logLine(
-            "WARN",
-            `Antigravity process is running but session is stale/offline; queued ${label}`
-          );
-          await sendTelegramHtml(
-            `⏳ <b>Antigravity đang mở nhưng phiên kết nối IDE chưa đồng bộ sau khi khởi động lại!</b>\n` +
-              `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
-              `• Đã xếp hàng — sẽ tự chạy ngay khi Antigravity có lượt tương tác hoặc session mới.`,
-            threadExtra
+
+    child.on("error", async (err) => {
+      logLine("ERROR", `agy CLI spawn error for ${label}: ${err.message || err}`);
+      if (["ci", "deploy"].includes(item.kind) && item.id) {
+        const current = loadRepair(item.id);
+        if (current?.status === "running") {
+          await finishRepair(
+            item.id,
+            item.version,
+            `Không chạy được Antigravity CLI (${err.message || err}).`
           ).catch(() => {});
         }
+        return;
+      }
+      await sendTelegramHtml(
+        `❌ <b>Không chạy được Antigravity CLI</b>\n` +
+          `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
+          `• Lỗi: <code>${escapeHtml(err.message || String(err))}</code>`,
+        threadExtra
+      ).catch(() => {});
+    });
 
-        setTimeout(async () => {
-          for (let i = 0; i < 20; i++) {
-            await new Promise((r) => setTimeout(r, 3000));
-            const fresh = readJsonSafe(SESSION_FILE);
-            if (fresh) {
-              await drainPendingQueue(fresh);
-              if (!fs.existsSync(QUEUE_FILE)) break;
-            }
-          }
-        }, 3000);
-        return true;
-      } catch (launchErr) {
-        logLine("ERROR", `Failed to auto-launch Antigravity: ${launchErr.message || launchErr}`);
+    child.on("close", async (code) => {
+      logLine("INFO", `agy CLI exited code=${code} for ${label}`);
+      if (["ci", "deploy"].includes(item.kind) && item.id) {
+        const current = loadRepair(item.id);
+        if (current?.status === "running") {
+          const fallbackMsg =
+            stdout.trim().slice(-3000) ||
+            stderr.trim().slice(-1500) ||
+            `Antigravity CLI kết thúc (code=${code}).`;
+          await finishRepair(item.id, item.version, fallbackMsg).catch(() => {});
+        }
+        return;
+      }
+      if (code !== 0) {
+        const detail = (stderr.trim() || stdout.trim() || `exit code ${code}`).slice(-1200);
         await sendTelegramHtml(
-          `❌ <b>Không thể tự mở Antigravity.exe</b>\n` +
-            `• Lỗi: <code>${escapeHtml(launchErr.message || String(launchErr))}</code>`,
+          `⚠️ <b>Antigravity CLI dừng với mã lỗi ${code}</b>\n` +
+            `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
+            `<blockquote expandable>${escapeHtml(detail)}</blockquote>`,
           threadExtra
         ).catch(() => {});
-        return false;
       }
-    }
+    });
 
-    logLine("ERROR", `Failed to create Antigravity conversation: ${err.message || err}`);
+    return true;
+  } catch (err) {
+    logLine("ERROR", `Failed to dispatch via agy CLI: ${err.message || err}`);
     await sendTelegramHtml(
-      `❌ <b>Không gọi được Antigravity trên máy local</b>\n` +
+      `❌ <b>Không gọi được Antigravity CLI</b>\n` +
         `• Tác vụ: <code>${escapeHtml(label)}</code>\n` +
         `• Lỗi: <code>${escapeHtml(err.message || String(err))}</code>`,
       threadExtra
@@ -763,10 +874,10 @@ async function handleOpsStatus() {
   ]);
 
   const remoteSha = (ghRes.stdout.split(/\s+/)[0] || "").slice(0, 8) || "unknown";
-  const session = readJsonSafe(SESSION_FILE);
-  const agyStatus = session?.lsAddress
-    ? `online (${session.updatedAt?.slice(0, 19) || "synced"})`
-    : "chưa đồng bộ phiên (sẽ tự mở khi bấm Fix)";
+  const agyCli = resolveAgyCliExe();
+  const agyStatus = fs.existsSync(agyCli)
+    ? `CLI ready (${path.basename(agyCli)})`
+    : `CLI fallback (${agyCli})`;
 
   const vpsBlock = vpsRes.ok
     ? vpsRes.stdout
@@ -1306,6 +1417,9 @@ const args = process.argv.slice(2);
 if (args[0] === "--ensure-running") {
   try {
     const session = saveLiveSessionFromEnv();
+    if (!session) {
+      logLine("DEBUG", "--ensure-running invoked without ANTIGRAVITY_LS_ADDRESS/CSRF_TOKEN in env");
+    }
 
     if (BOT_TOKEN && ALLOWED_CHAT_ID) {
       const pidState = readJsonSafe(PID_FILE);
@@ -1471,6 +1585,7 @@ try {
 
 const recentTriggers = new Map();
 const inFlightOps = new Set();
+const pendingCustomPrompts = new Map();
 const DEDUPE_MS = 10 * 60 * 1000;
 
 function checkCooldown(key, windowMs) {
@@ -1795,13 +1910,17 @@ async function handleCallbackQuery(cq) {
 
   if (data === "post_fix:custom") {
     await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+    const promptKey = `${cq.message?.chat?.id ?? ALLOWED_CHAT_ID}:${userId}`;
+    pendingCustomPrompts.set(promptKey, {
+      threadId,
+      expiresAt: Date.now() + 10 * 60_000,
+    });
     await sendTelegramHtml(
       "✏️ <b>Nhập yêu cầu của bạn cho Antigravity</b> (trả lời trực tiếp tin nhắn này):",
       {
         ...threadExtra,
         reply_markup: {
           force_reply: true,
-          selective: true,
           input_field_placeholder: "Nhập yêu cầu cho Antigravity...",
         },
       }
@@ -1887,6 +2006,15 @@ async function handleCallbackQuery(cq) {
 }
 
 async function handleMessage(msg) {
+  if (msg?.migrate_to_chat_id && String(msg.chat?.id ?? "") === ALLOWED_CHAT_ID) {
+    persistMigratedChatId(msg.migrate_to_chat_id);
+    return;
+  }
+  if (msg?.migrate_from_chat_id && String(msg.migrate_from_chat_id) === ALLOWED_CHAT_ID) {
+    persistMigratedChatId(msg.chat?.id);
+    return;
+  }
+
   const text = String(msg?.text || "").trim();
   if (!text) return;
 
@@ -1897,13 +2025,20 @@ async function handleMessage(msg) {
   const userName = formatUser(msg.from);
   const threadId = msg.message_thread_id || null;
 
-  // Direct reply to any bot message -> continue chatting with Antigravity without needing /ask
+  // Direct reply to any bot message (or pending custom prompt) -> continue chatting without needing /ask
   if (!text.startsWith("/")) {
     const replied = msg.reply_to_message;
-    if (replied?.from?.is_bot) {
+    const promptKey = `${chatId}:${userId}`;
+    const pendingPrompt = pendingCustomPrompts.get(promptKey);
+    const hasPendingCustom =
+      pendingPrompt && pendingPrompt.expiresAt > Date.now();
+    if (replied?.from?.is_bot || hasPendingCustom) {
+      pendingCustomPrompts.delete(promptKey);
       if (checkCooldown(`chat:${userId}`, 3000) > 0) return;
       await reactEyes(chatId, msg.message_id);
-      const replyContext = String(replied.text || replied.caption || "").trim();
+      const replyContext = replied
+        ? String(replied.text || replied.caption || "").trim()
+        : "";
       appendChatHistory("user", text);
       await dispatchToAntigravity({
         runId: String(Date.now()),
@@ -1987,6 +2122,12 @@ async function handleMessage(msg) {
 }
 
 async function runBridge() {
+  try {
+    await telegramApi("getChat", { chat_id: ALLOWED_CHAT_ID });
+  } catch (err) {
+    logLine("WARN", `Initial chat verification warning: ${err.message || err}`);
+  }
+
   logLine(
     "INFO",
     `Running Telegram Ops & Fix bridge (PID=${process.pid}, chat=${ALLOWED_CHAT_ID}, repo=${GITHUB_REPO})`
@@ -2014,7 +2155,7 @@ async function runBridge() {
   const queueTimer = setInterval(async () => {
     if (!fs.existsSync(QUEUE_FILE)) return;
     const fresh = readJsonSafe(SESSION_FILE);
-    if (!fresh?.lsAddress || !fresh?.csrfToken) return;
+    if (!fresh?.lsAddress || !fresh?.csrfToken || fresh.stale) return;
     const sessionKey = `${fresh.lsAddress}|${fresh.updatedAt || ""}`;
     if (sessionKey === lastQueueSessionKey) return;
     lastQueueSessionKey = sessionKey;

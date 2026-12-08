@@ -4,20 +4,23 @@
 
 All agents working in this repository MUST follow these rules:
 
+Antigravity and Codex use the same [runtime coordination](.agents/rules/zero-waste-validation.md#ui-browser-testing-and-hot-reload) and [protected `master` workflow](.agents/rules/zero-waste-validation.md#protected-master-integration). Follow both before writing watched inputs, running browser checks, or integrating changes.
+
 ## 1. Zero-Waste Validation Gate (Strictly Enforced)
 
 ### Khi chỉnh sửa UI, CSS, Tailwind, spacing, layout JSX, copywriting, hoặc presentation components:
-- **Lệnh DUY NHẤT được phép chạy**:
+- **Kiểm tra tĩnh mặc định cho thay đổi giao diện thuần túy**:
   ```bash
   node scripts/verify-ui-rules.cjs
   ```
 - **TUYỆT ĐỐI CẤM CHẠY (Strictly Forbidden)**:
-  - CẤM chạy bất kỳ unit test nào: `node --test`, `npm test`, `pnpm test`, `jest`, `vitest`, `playwright`. (Tuyệt đối không chạy bừa test file như `marketing-home-vi.test.ts` khi sửa CSS/UI!).
+  - Khi chỉ chỉnh giao diện thuần túy, bỏ qua unit test và các suite ngoài phạm vi được giao.
   - CẤM chạy `tsc --noEmit` khi chỉ sửa pure CSS/styling hoặc đổi text (chỉ được chạy scoped `tsc` nếu có thêm props/types TypeScript mới).
   - CẤM chạy `next build`, `pnpm build`, `eslint .`, `pnpm lint`.
   - CẤM chạy `git diff` trên các file không thuộc phạm vi task được giao (ví dụ: task sửa `globals.css` thì cấm soi diff `tape-chart-view.tsx`).
   - CẤM chạy các lệnh ad-hoc như `node -e "..."` hoặc script terminal để đọc file hay duyệt code (bắt buộc dùng `read_file`, `edit_file` tool chuyên dụng để tránh bị IDE chặn hỏi quyền liên tục).
-  - CẤM TUYỆT ĐỐI tự ý bật trình duyệt (Google Chrome, Chromium, Edge), cấm gọi MCP `chrome-devtools-mcp` (như `list_pages`, `new_page`, `navigate_page`...) hoặc subagent `browser`. Dù prompt có URL (`https://...`, `localhost:...`) thì CHỈ kiểm tra code, API, DB, hoặc log; CẤM mở trình duyệt trừ khi người dùng có lệnh rõ ràng bằng văn bản: *"mở trình duyệt"* hoặc *"bật chrome/browser"*.
+
+Khi người dùng yêu cầu kiểm thử UI trên dự án đang chạy hoặc kiểm chứng bằng trình duyệt, thực hiện trong phạm vi được giao và áp dụng [quy trình runtime dùng chung](.agents/rules/zero-waste-validation.md#ui-browser-testing-and-hot-reload). Việc cung cấp URL riêng lẻ chưa phải yêu cầu chạy kiểm thử trình duyệt. Khi đã được phép push, áp dụng các bước Local CI trong [quy trình bảo vệ `master`](.agents/rules/zero-waste-validation.md#protected-master-integration).
 
 ---
 
