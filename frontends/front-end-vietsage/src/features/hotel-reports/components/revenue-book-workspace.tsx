@@ -964,7 +964,7 @@ function RevenueEntryDetail({
     entry.revenueTotal !== 0 && entry.source !== "DEPOSIT";
   const pathname = usePathname();
   const billingHref = pathname?.startsWith("/owner/hotels/")
-    ? `/owner/hotels/${encodeURIComponent(book.hotelId)}/billing`
+    ? `/owner/hotels/${encodeURIComponent(book.hotelId)}/checkout`
     : `/hotels/${encodeURIComponent(book.hotelId)}/billing`;
   const balanceStatus =
     remainingDebt < 0
@@ -1246,10 +1246,7 @@ function RevenueEntryDetail({
             <button
               type="button"
               disabled={busy || !reason.trim()}
-              onClick={(event) => {
-                event.currentTarget.closest("dialog")?.close();
-                onVoid(reason.trim());
-              }}
+              onClick={() => onVoid(reason.trim())}
               className={`${revenueButtonClass} text-red-700`}
             >
               Hủy khoản

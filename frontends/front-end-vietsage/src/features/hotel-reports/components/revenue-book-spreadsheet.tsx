@@ -1032,39 +1032,6 @@ export function RevenueBookSpreadsheet({
                                     {entry.description || "—"}
                                   </span>
                                 )}
-                                {entry.deferredFromMonth && (
-                                  <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap">
-                                    Nợ T{formatMonthLabel(entry.deferredFromMonth)}
-                                  </span>
-                                )}
-                                {entry.source === "MANUAL" && entry.voidedAt && (
-                                  <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
-                                    Đã hủy
-                                  </span>
-                                )}
-                                {entry.hasOpenReceivable && entry.closingBalance > 0 && (
-                                  <span
-                                    title={entry.receivableNotes || undefined}
-                                    className="inline-block rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-800 whitespace-nowrap"
-                                  >
-                                    {entry.receivableNotes?.toLowerCase().includes("không trả tiền")
-                                      ? "Khách không trả tiền"
-                                      : "Công nợ"}
-                                  </span>
-                                )}
-                                {amounts.refund > 0 && (
-                                  <span className="inline-block rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
-                                    Trả lại khách
-                                  </span>
-                                )}
-                                {entry.closingBalance < 0 && entry.source !== "DEPOSIT" && (
-                                  <span
-                                    title="Khách đã trả trước hoặc dư cọc — Khách sạn cần trả lại"
-                                    className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap"
-                                  >
-                                    KS nợ khách
-                                  </span>
-                                )}
                               </div>
                               <div className="flex items-center gap-0.5 opacity-0 group-hover/desc:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                                 <button

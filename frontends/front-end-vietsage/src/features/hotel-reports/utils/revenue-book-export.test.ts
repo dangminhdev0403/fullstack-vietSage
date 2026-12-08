@@ -111,7 +111,7 @@ test("allocates revenue and receipts to their actual dates without duplicating m
   assert.equal(details.length, 3);
   assert.equal(details.reduce((sum, row) => sum + Number(row.I ?? 0), 0), 1000);
   assert.equal(details.reduce((sum, row) => sum + Number(row.N ?? 0), 0), 500);
-  assert.equal(details.filter((row) => row.P !== undefined).length, 1, "Closing account balance appears once");
+  assert.equal(details.filter((row) => row.Q !== undefined).length, 1, "Closing account balance appears once");
   assert.deepEqual(details.map((row) => [row.B, row.I ?? 0, row.N ?? 0]), [
     ["01/10/2026", 500, 0], ["02/10/2026", 500, 300], ["03/10/2026", 0, 200],
   ]);
@@ -121,7 +121,7 @@ test("allocates revenue and receipts to their actual dates without duplicating m
   assert.deepEqual(daily.map((row) => [row.A, row.I, row.N]), [
     ["Cộng ngày 01/10/2026", 500, 0], ["Cộng ngày 02/10/2026", 500, 300], ["Cộng ngày 03/10/2026", 0, 200],
   ]);
-  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.P, 500);
+  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.Q, 500);
 });
 
 test("multiple same-day receipts retain one revenue row and exact cent totals", () => {
@@ -140,11 +140,22 @@ test("multiple same-day receipts retain one revenue row and exact cent totals", 
   assert.equal(rows.find((row) => String(row.A).startsWith("Cộng ngày"))!.N, 0.3);
 });
 
-test("declaration status uses Vietnamese labels with a safe unknown fallback and blank null", () => {
-  for (const [status, label] of [["SUBMITTED", "Đã khai báo"], ["READY", "Chờ gửi"], ["FUTURE_STATUS", "Chưa xác định"], [null, undefined]] as const) {
-    const details = rowsOf(book([account({ declarationStatus: status })])).filter((row) => typeof row.A === "number");
+test("declaration status marks x only when SUBMITTED and leaves other statuses blank", () => {
+  for (const [status, label] of [
+    ["SUBMITTED", "x"],
+    ["READY", undefined],
+    ["FAILED", undefined],
+    ["DRAFT", undefined],
+    ["FUTURE_STATUS", undefined],
+    [null, undefined],
+  ] as const) {
+    const rows = rowsOf(book([account({ declarationStatus: status })]));
+    const headerRow = rows.find((row) => Object.values(row).includes("Khai báo"));
+    assert.ok(headerRow, "Header row should contain Khai báo");
+    const declCol = Object.keys(headerRow).find((col) => headerRow[col] === "Khai báo")!;
+    const details = rows.filter((row) => typeof row.A === "number");
     assert.ok(details.length > 0);
-    assert.ok(details.every((row) => row.S === label), `Status ${status} should display ${label}`);
+    assert.ok(details.every((row) => row[declCol] === label), `Status ${status} should display ${label}`);
   }
 });
 
@@ -159,7 +170,7 @@ test("old-debt collections do not become revenue and opening balance row is omit
   assert.equal(details.reduce((sum, row) => sum + Number(row.I ?? 0), 0), 0);
   assert.equal(details.find((row) => row.N === 60)!.B, "05/10/2026");
   assert.equal(rows.find((row) => row.A === "Công nợ đầu kỳ"), undefined);
-  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.P, -60);
+  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.Q, -60);
 });
 
 test("untrusted names remain escaped inline strings and cannot inject formulas or XML", () => {
@@ -177,7 +188,7 @@ test("exports empty periods and credits using authoritative summary balances", (
   report.summary = { roomRevenue: 0, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 0, collectedTotal: 0, cashTotal: 0, bankTransferTotal: 0, otherCollectedTotal: 0, closingBalance: -500, balanceAdjustment: 0 };
   const rows = rowsOf(report);
   assert.equal(rows.filter((row) => typeof row.A === "number").length, 0);
-  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.P, -500);
+  assert.equal(rows.find((row) => row.A === "TỔNG KỲ")!.Q, -500);
 });
 
 test("rejects invalid numeric money instead of emitting a broken workbook", () => {
@@ -416,11 +427,11 @@ test("reconciles in-period room charge, supplemental minibar, deposit, and later
   assert.equal(totalRow.K, 250_000, "Cash matches in Excel");
   assert.equal(totalRow.M, 1_500_000, "Bank transfer matches in Excel");
   assert.equal(totalRow.N, 1_750_000, "Total collected matches in Excel");
-  assert.equal(totalRow.P, 0, "Closing balance matches in Excel");
+  assert.equal(totalRow.Q, 0, "Closing balance matches in Excel");
 
   const details = rows.filter((row) => typeof row.A === "number");
   const folioRow = details.find((row) => row.C === "101" && row.D === "F-001")!;
-  assert.equal(folioRow.T, "Khách hẹn chuyển khoản nốt", "Authoritative note appears in Excel column T");
+  assert.equal(folioRow.U, "Khách hẹn chuyển khoản nốt", "Authoritative note appears in Excel column U");
 });
 
 test("exports Thu nợ tháng trước and + Cộng nợ tháng sau columns with carryover totals", () => {
@@ -453,9 +464,9 @@ test("exports Thu nợ tháng trước and + Cộng nợ tháng sau columns with
   assert.match(sheet, /\+ Cộng nợ tháng sau/);
   const rows = rowsOf(report);
   const totalRow = rows.find((row) => row.A === "TỔNG KỲ")!;
-  assert.equal(totalRow.P, -500_000);
-  assert.equal(totalRow.Q, 500_000);
-  assert.equal(totalRow.R, 0);
+  assert.equal(totalRow.Q, -500_000);
+  assert.equal(totalRow.R, 500_000);
+  assert.equal(totalRow.S, 0);
 });
 
 test("folds channelRevenue into roomRevenue by default and separates Doanh thu Kênh bán when showChannelRevenue is enabled", () => {
@@ -505,7 +516,7 @@ test("folds channelRevenue into roomRevenue by default and separates Doanh thu K
     balanceAdjustment: 0,
   };
 
-  // Default (hidden): 18 columns A..R, channelRevenue folded into room column F
+  // Default (hidden): 21 columns A..U, channelRevenue folded into room column F
   const hiddenSheet = unzip(buildRevenueBookWorkbook(report)).get("xl/worksheets/sheet1.xml")!;
   assert.doesNotMatch(hiddenSheet, /Doanh thu Kênh bán/);
   assert.match(hiddenSheet, /mergeCell ref="F5:I5"/);
@@ -514,11 +525,11 @@ test("folds channelRevenue into roomRevenue by default and separates Doanh thu K
   assert.equal(hiddenTotal.F, 2_000_000);
   assert.equal(hiddenTotal.I, 2_000_000);
 
-  // Enabled: 21 columns A..U, channelRevenue separated into column G
+  // Enabled: 22 columns A..V, channelRevenue separated into column G
   const shownSheet = unzip(buildRevenueBookWorkbook(report, { showChannelRevenue: true })).get("xl/worksheets/sheet1.xml")!;
   assert.match(shownSheet, /Doanh thu Kênh bán/);
   assert.match(shownSheet, /mergeCell ref="F5:J5"/);
-  assert.match(shownSheet, /dimension ref="A1:U/);
+  assert.match(shownSheet, /dimension ref="A1:V/);
   const shownRows = rowsOf(report, { showChannelRevenue: true });
   const shownDetails = shownRows.filter((row) => typeof row.A === "number");
   const otaRow = shownDetails.find((row) => row.C === "201")!;
@@ -530,7 +541,7 @@ test("folds channelRevenue into roomRevenue by default and separates Doanh thu K
   assert.equal(shownTotal.G, 1_200_000);
   assert.equal(shownTotal.J, 2_000_000);
   assert.equal(shownTotal.O, 2_000_000);
-  assert.equal(shownTotal.Q, 0);
+  assert.equal(shownTotal.R, 0);
 });
 
 test("renders dynamic active serviceCategories columns in Excel and folds hidden categories into other service revenue", () => {
@@ -601,10 +612,10 @@ test("renders dynamic active serviceCategories columns in Excel and folds hidden
     balanceAdjustment: 0,
   };
 
-  // All 6 active categories visible -> 25 columns (A..Y):
+  // All 6 active categories visible -> 26 columns (A..Z):
   // F=Tiền phòng, G=Dịch vụ phòng, H=Giặt ủi, I=Dọn phòng, J=Bảo trì, K=Đồ uống, L=Concierge, M=Dịch vụ khác, N=Tổng doanh thu
   const fullSheet = unzip(buildRevenueBookWorkbook(report)).get("xl/worksheets/sheet1.xml")!;
-  assert.match(fullSheet, /dimension ref="A1:Y/);
+  assert.match(fullSheet, /dimension ref="A1:Z/);
   assert.match(fullSheet, /Dịch vụ phòng/);
   assert.match(fullSheet, /Concierge/);
   const fullRows = rowsOf(report);
