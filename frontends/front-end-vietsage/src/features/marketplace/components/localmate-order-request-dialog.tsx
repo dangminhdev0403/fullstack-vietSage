@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateTimeInput } from "@/components/ui/vi-date-input";
 import { showConfirmDialog, showErrorAlert } from "@/libs/swal";
 import { useGuestI18n } from "@/features/guest-os/i18n/use-guest-i18n";
 import {
@@ -917,13 +918,13 @@ export function LocalMateOrderRequestDialog({
               >
                 {copy.dateTime}
               </label>
-              <input
+              <ViDateTimeInput
                 id="lm-start-time"
-                type="datetime-local"
+                ariaLabel={copy.dateTime}
                 value={requestedStartAt}
-                onChange={(e) => setRequestedStartAt(e.target.value)}
+                onChange={setRequestedStartAt}
                 required
-                className="mt-1 block min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
+                className="mt-1 min-h-[44px] w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm text-neutral-900 focus-within:border-emerald-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100"
               />
             </div>
 

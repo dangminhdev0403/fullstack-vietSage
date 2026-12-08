@@ -2,15 +2,23 @@
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateTimeInput } from "@/components/ui/vi-date-input";
 import {
   CccdCheckInPanel,
   type CccdCheckInCapture,
 } from "@/features/local-biometric/components/cccd-check-in-panel";
-import { MobileCccdScan } from "@/features/local-biometric/components/mobile-cccd-scan";
-import { DesktopDocumentOcrUpload } from "@/features/local-biometric/components/desktop-document-ocr-upload";
+import { useIdentityDocumentUpload } from "@/features/local-biometric/components/desktop-document-ocr-upload";
 import { DeviceConnectionModal } from "@/features/local-biometric/components/device-connection-modal";
+import { useMobileIntake } from "@/features/local-biometric/hooks/use-mobile-intake";
+import {
+  isSameGuestIdentity,
+  normalizeIncomingCapture,
+  validateGuestForBca,
+  type BcaNationalityOption,
+} from "@/features/local-biometric/utils/bca-capture-validation";
 import {
   formatVnDateInput,
   toDisplayVnDate,
@@ -18,15 +26,10 @@ import {
 } from "@/features/local-biometric/components/check-in-workspace";
 import { matchBcaNationalityCode } from "@/features/local-biometric/utils/identity-document-ocr";
 import {
-  resolveScannedIdentityForInsert,
   shouldValidateAsCccd,
   validateCccdNumber,
   validateVietnameseFullName,
 } from "@/features/local-biometric/utils/cccd-validator";
-import {
-  FRONTDESK_HN2N_CCCD_SCANNER,
-  hasHotelFeature,
-} from "@/features/hotel-features/hotel-features";
 import { kbttResource } from "@/features/kbtt/resources/kbtt-resource";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
@@ -106,6 +109,7 @@ function VnDateInput({
   placeholder = "ngày/tháng/năm",
   required,
   allowYearOnly = false,
+  ariaInvalid,
 }: {
   id?: string;
   value: string;
@@ -114,6 +118,7 @@ function VnDateInput({
   placeholder?: string;
   required?: boolean;
   allowYearOnly?: boolean;
+  ariaInvalid?: boolean;
 }) {
   const isRawYearOnly = /^\d{4}$/.test(value.trim());
   const textVal = isRawYearOnly ? value.trim() : toDisplayVnDate(value);
@@ -181,6 +186,7 @@ function VnDateInput({
         inputMode="numeric"
         maxLength={10}
         required={required}
+        aria-invalid={ariaInvalid}
         value={textVal}
         onChange={handleTextChange}
         onBlur={handleBlur}
@@ -292,6 +298,173 @@ export function GroupCheckInModal(props: GroupCheckInModalProps) {
   ) : null;
 }
 
+type ScanBcaCellErrors = {
+  nameError?: string;
+  idError?: string;
+  dobError?: string;
+};
+
+type IntakeCaptureSource = "scanner" | "mobile" | "upload";
+
+type IntakeCaptureMeta = {
+  source?: IntakeCaptureSource;
+  deviceName?: string | null;
+};
+
+type FilledSlotOutcome = {
+  key: string;
+  guestLabel: string;
+  bcaError: ScanBcaCellErrors | null;
+  missingSummary: string[];
+};
+
+type CaptureBatchOutcome = {
+  id: number;
+  source: IntakeCaptureSource;
+  deviceName?: string | null;
+  filledSlots: FilledSlotOutcome[];
+};
+
+function isGuestSlotBlank(guest?: GroupGuestItem): boolean {
+  return (
+    !guest?.fullName?.trim() &&
+    !guest?.identityNumber?.trim() &&
+    !guest?.dateOfBirth?.trim()
+  );
+}
+
+function hasAnyCaptureData(capture: CccdCheckInCapture): boolean {
+  return Boolean(
+    capture.guestDisplayName ||
+      capture.guestIdentityNumber ||
+      capture.guestDateOfBirth ||
+      capture.guestGender ||
+      capture.guestNationality ||
+      capture.guestResidencePlace,
+  );
+}
+
+function applyCapturesToGroupRooms(
+  prevRooms: GroupRoomCheckInState[],
+  roomIdx: number,
+  normalizedCaptures: CccdCheckInCapture[],
+  nationalities: ReadonlyArray<BcaNationalityOption>,
+): {
+  nextRooms: GroupRoomCheckInState[];
+  filledSlots: FilledSlotOutcome[];
+} {
+  const targetRoomIdx = Math.min(roomIdx, Math.max(0, prevRooms.length - 1));
+  const existingRoom = prevRooms[targetRoomIdx];
+  if (!existingRoom || normalizedCaptures.length === 0) {
+    return { nextRooms: prevRooms, filledSlots: [] };
+  }
+
+  const nextRooms = [...prevRooms];
+  const room: GroupRoomCheckInState = { ...existingRoom };
+  const guests = [...room.guests];
+  const capturesByGuest = { ...room.capturesByGuest };
+  const filledSlotsByKey = new Map<string, FilledSlotOutcome>();
+  let lastTargetSlot = room.activeGuestIndex;
+
+  for (const cap of normalizedCaptures) {
+    const primaryGuest = guests[0];
+    const matchesPrimary = Boolean(
+      primaryGuest && isSameGuestIdentity(cap, primaryGuest),
+    );
+    const occupantMatchIdx = guests
+      .slice(1)
+      .findIndex((occ) => isSameGuestIdentity(cap, occ));
+
+    let targetSlot: number;
+    if (matchesPrimary) {
+      targetSlot = 0;
+    } else if (occupantMatchIdx !== -1) {
+      targetSlot = occupantMatchIdx + 1;
+    } else if (isGuestSlotBlank(primaryGuest)) {
+      targetSlot = 0;
+    } else if (
+      room.activeGuestIndex > 0 &&
+      room.activeGuestIndex < guests.length &&
+      isGuestSlotBlank(guests[room.activeGuestIndex])
+    ) {
+      targetSlot = room.activeGuestIndex;
+    } else {
+      const blankIdx = guests.findIndex(
+        (g, idx) => idx > 0 && isGuestSlotBlank(g),
+      );
+      targetSlot = blankIdx !== -1 ? blankIdx : guests.length;
+    }
+
+    while (guests.length <= targetSlot) {
+      guests.push({
+        fullName: "",
+        phone: "",
+        identityNumber: "",
+        dateOfBirth: "",
+        gender: "Nam",
+        nationality: "Việt Nam",
+        residencePlace: "",
+        isPrimary: false,
+      });
+    }
+
+    const existing = guests[targetSlot];
+    const mergedGuest: GroupGuestItem = {
+      ...existing,
+      fullName: cap.guestDisplayName || existing.fullName,
+      identityNumber: cap.guestIdentityNumber || existing.identityNumber,
+      dateOfBirth: cap.guestDateOfBirth || existing.dateOfBirth,
+      gender: cap.guestGender || existing.gender,
+      nationality: cap.guestNationality || existing.nationality,
+      residencePlace: cap.guestResidencePlace || existing.residencePlace,
+    };
+
+    guests[targetSlot] = mergedGuest;
+    capturesByGuest[targetSlot] = cap;
+    lastTargetSlot = targetSlot;
+
+    const bcaResult = validateGuestForBca({
+      fullName: mergedGuest.fullName,
+      identityNumber: mergedGuest.identityNumber,
+      dateOfBirth: mergedGuest.dateOfBirth,
+      nationality: mergedGuest.nationality,
+      gender: mergedGuest.gender,
+      documentKind: cap.documentKind,
+      nationalities,
+      requireAllForBca: room.billingMode !== "HOURLY",
+    });
+
+    const bcaError: ScanBcaCellErrors | null = bcaResult.hasErrors
+      ? {
+          ...(bcaResult.nameError ? { nameError: bcaResult.nameError } : {}),
+          ...(bcaResult.idError ? { idError: bcaResult.idError } : {}),
+          ...(bcaResult.dobError ? { dobError: bcaResult.dobError } : {}),
+        }
+      : null;
+
+    const slotKey = `${targetRoomIdx}:${targetSlot}`;
+    filledSlotsByKey.set(slotKey, {
+      key: slotKey,
+      guestLabel:
+        mergedGuest.fullName?.trim() ||
+        mergedGuest.identityNumber?.trim() ||
+        `Khách ${targetSlot + 1}`,
+      bcaError,
+      missingSummary: bcaResult.missingSummary,
+    });
+  }
+
+  room.guests = guests;
+  room.capturesByGuest = capturesByGuest;
+  room.activeGuestIndex = lastTargetSlot;
+  nextRooms[targetRoomIdx] = room;
+
+  return {
+    nextRooms,
+    filledSlots: Array.from(filledSlotsByKey.values()),
+  };
+}
+
 function GroupCheckInForm({
   isOpen,
   onClose,
@@ -300,7 +473,6 @@ function GroupCheckInForm({
   isWalkIn = false,
   rooms,
   initialArrivals = [],
-  enabledFeatures = [],
   onBatchResults,
   onSuccess,
 }: GroupCheckInModalProps) {
@@ -317,13 +489,15 @@ function GroupCheckInForm({
       (!groupCode && (!rooms || rooms.length === 0)),
   );
 
-  const isScannerEnabled = hasHotelFeature(enabledFeatures, FRONTDESK_HN2N_CCCD_SCANNER);
   const kbtt = useMemo(() => kbttResource.bind({ hotelId }), [hotelId]);
   const nationalitiesQuery = useQuery({
     ...kbtt.queries.catalog.options({ kind: "NATIONALITY" }),
     enabled: isOpen,
   });
-  const nationalities = nationalitiesQuery.data ?? [];
+  const nationalities = useMemo(
+    () => nationalitiesQuery.data ?? [],
+    [nationalitiesQuery.data],
+  );
 
   const shouldFetchGroupArrivals = Boolean(
     isOpen &&
@@ -418,10 +592,6 @@ function GroupCheckInForm({
   }, [effectiveRooms]);
 
   const [activeRoomIndex, setActiveRoomIndex] = useState<number>(0);
-  const [intakeMethod, setIntakeMethod] = useState<"scanner" | "mobile" | "upload">(() => {
-    if (isScannerEnabled) return "scanner";
-    return "upload";
-  });
   const [deviceSetupOpen, setDeviceSetupOpen] = useState(false);
   const [deviceSetupTab, setDeviceSetupTab] = useState<"scanner" | "mobile">("scanner");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -827,12 +997,32 @@ function GroupCheckInForm({
     if (!confirm.isConfirmed) return;
 
     setRoomsState((prev) => prev.filter((_, idx) => idx !== activeRoomIndex));
+    setScanBcaErrors((prev) => {
+      const next: Record<string, ScanBcaCellErrors> = {};
+      for (const [key, val] of Object.entries(prev)) {
+        const [rStr, gStr] = key.split(":");
+        const rIdx = Number(rStr);
+        if (rIdx === activeRoomIndex) continue;
+        const shiftedRoom = rIdx > activeRoomIndex ? rIdx - 1 : rIdx;
+        next[`${shiftedRoom}:${gStr}`] = val;
+      }
+      return next;
+    });
     setActiveRoomIndex((prev) => (prev > 0 ? prev - 1 : 0));
   };
 
   const roomSourceKey = eligibleRooms.map((room) => [room.reservationId, room.roomId, room.updatedAt].join(":" )).join("|");
   const [lastRoomSourceKey, setLastRoomSourceKey] = useState(roomSourceKey);
-  const [scanIdentityErrors, setScanIdentityErrors] = useState<Record<string, string>>({});
+  const [scanBcaErrors, setScanBcaErrors] = useState<Record<string, ScanBcaCellErrors>>({});
+  const [highlightedGuestKeys, setHighlightedGuestKeys] = useState<Set<string>>(new Set());
+  const highlightTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const isMountedRef = useRef(true);
+  const batchSeqRef = useRef(0);
+  const processedBatchIdRef = useRef(0);
+  const batchOutcomesRef = useRef<Map<number, CaptureBatchOutcome>>(new Map());
+  const [lastIntakeBatchId, setLastIntakeBatchId] = useState(0);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const dragDepthRef = useRef(0);
   if (lastRoomSourceKey !== roomSourceKey) {
     setLastRoomSourceKey(roomSourceKey);
     setRoomsState((previous) => {
@@ -1164,133 +1354,261 @@ function GroupCheckInForm({
     setTargetSwapRoomId("");
   };
 
-  // Helper to test if identity matches
-  const isSameIdentity = (
-    capture: CccdCheckInCapture,
-    idNumber?: string,
-    name?: string,
-    dob?: string,
-  ): boolean => {
-    const capId = capture.guestIdentityNumber?.trim().toLowerCase();
-    const tgtId = idNumber?.trim().toLowerCase();
-    if (capId && tgtId && capId === tgtId) return true;
+  useEffect(() => {
+    isMountedRef.current = true;
+    const timers = highlightTimersRef.current;
+    return () => {
+      isMountedRef.current = false;
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
-    const capName = capture.guestDisplayName?.trim().toLowerCase();
-    const tgtName = name?.trim().toLowerCase();
-    if (capName && tgtName && capName === tgtName) {
-      if (capture.guestDateOfBirth && dob) {
-        return capture.guestDateOfBirth === dob;
-      }
-      return true;
-    }
-    return false;
-  };
+  // Atomic multi-guest capture intake (HN-212 continuous scanner, VietSage Mobile App, PC upload / drag-drop / Ctrl+V)
+  const handleMultipleCaptures = useCallback(
+    (rawCaptures: CccdCheckInCapture[], meta?: IntakeCaptureMeta) => {
+      const normalized = rawCaptures
+        .map((cap) => normalizeIncomingCapture(cap))
+        .filter(hasAnyCaptureData);
+      if (normalized.length === 0) return;
 
-  // Handle capture from scanner / mobile / ocr
-  const handleCapture = useCallback(
-    (nextCapture: CccdCheckInCapture | null) => {
-      if (!nextCapture || !activeRoom) return;
+      const batchId = ++batchSeqRef.current;
+      const source: IntakeCaptureSource = meta?.source ?? "upload";
+      const deviceName = meta?.deviceName ?? null;
 
       setRoomsState((prev) => {
-        const next = [...prev];
-        const room = { ...next[activeRoomIndex] };
-        const guests = [...room.guests];
-
-        const primaryGuest = guests[0];
-        const matchesPrimary = isSameIdentity(
-          nextCapture,
-          primaryGuest?.identityNumber,
-          primaryGuest?.fullName,
-          primaryGuest?.dateOfBirth,
+        const { nextRooms, filledSlots } = applyCapturesToGroupRooms(
+          prev,
+          activeRoomIndex,
+          normalized,
+          nationalities,
         );
-
-        const occupantMatchIdx = guests.slice(1).findIndex((occ) =>
-          isSameIdentity(nextCapture, occ.identityNumber, occ.fullName, occ.dateOfBirth),
-        );
-
-        let targetSlot = room.activeGuestIndex;
-        const isPrimaryEmpty =
-          !primaryGuest?.fullName?.trim() && !primaryGuest?.identityNumber?.trim();
-
-        if (matchesPrimary) {
-          targetSlot = 0;
-        } else if (occupantMatchIdx !== -1) {
-          targetSlot = occupantMatchIdx + 1;
-        } else if (isPrimaryEmpty) {
-          targetSlot = 0;
-        } else {
-          const blankIdx = guests.findIndex(
-            (g, idx) => idx > 0 && !g.fullName?.trim() && !g.identityNumber?.trim(),
-          );
-          if (blankIdx !== -1) {
-            targetSlot = blankIdx;
-          } else {
-            targetSlot = guests.length;
-          }
-        }
-
-        while (guests.length <= targetSlot) {
-          guests.push({
-            fullName: "",
-            phone: "",
-            identityNumber: "",
-            dateOfBirth: "",
-            gender: "Nam",
-            nationality: "Việt Nam",
-            residencePlace: "",
-            isPrimary: false,
+        if (filledSlots.length > 0) {
+          batchOutcomesRef.current.set(batchId, {
+            id: batchId,
+            source,
+            deviceName,
+            filledSlots,
           });
         }
+        return nextRooms;
+      });
+      setLastIntakeBatchId(batchId);
+    },
+    [activeRoomIndex, nationalities],
+  );
 
-        const existing = guests[targetSlot];
-        const { identityNumberToInsert, cccdError } =
-          resolveScannedIdentityForInsert(nextCapture);
-        const errKey = `${activeRoomIndex}:${targetSlot}`;
-        setScanIdentityErrors((prevErr) => {
-          const nextErr = { ...prevErr };
-          if (cccdError) nextErr[errKey] = cccdError;
-          else delete nextErr[errKey];
-          return nextErr;
-        });
-        guests[targetSlot] = {
-          ...existing,
-          fullName: nextCapture.guestDisplayName?.trim() || existing.fullName,
-          identityNumber: identityNumberToInsert || existing.identityNumber,
-          dateOfBirth: nextCapture.guestDateOfBirth?.trim() || existing.dateOfBirth,
-          gender: nextCapture.guestGender?.trim() || existing.gender,
-          nationality: nextCapture.guestNationality?.trim() || existing.nationality,
-          residencePlace: nextCapture.guestResidencePlace?.trim() || existing.residencePlace,
-        };
+  useEffect(() => {
+    if (!lastIntakeBatchId) return;
+    const pendingBatches = Array.from(batchOutcomesRef.current.values())
+      .filter((batch) => batch.id > processedBatchIdRef.current)
+      .sort((a, b) => a.id - b.id);
+    if (pendingBatches.length === 0) return;
 
-        room.guests = guests;
-        room.capturesByGuest = { ...room.capturesByGuest, [targetSlot]: nextCapture };
-        next[activeRoomIndex] = room;
+    processedBatchIdRef.current = pendingBatches[pendingBatches.length - 1].id;
+    for (const batch of pendingBatches) {
+      batchOutcomesRef.current.delete(batch.id);
+    }
+
+    const keysToHighlight: string[] = [];
+    for (const batch of pendingBatches) {
+      for (const slot of batch.filledSlots) {
+        keysToHighlight.push(slot.key);
+      }
+    }
+
+    queueMicrotask(() => {
+      if (!isMountedRef.current) return;
+      setScanBcaErrors((prev) => {
+        const next = { ...prev };
+        for (const batch of pendingBatches) {
+          for (const slot of batch.filledSlots) {
+            if (slot.bcaError) {
+              next[slot.key] = slot.bcaError;
+            } else {
+              delete next[slot.key];
+            }
+          }
+        }
         return next;
       });
+
+      if (keysToHighlight.length > 0) {
+        setHighlightedGuestKeys((prev) => {
+          const next = new Set(prev);
+          for (const key of keysToHighlight) next.add(key);
+          return next;
+        });
+        for (const key of keysToHighlight) {
+          const existingTimer = highlightTimersRef.current.get(key);
+          if (existingTimer) clearTimeout(existingTimer);
+          const timer = setTimeout(() => {
+            highlightTimersRef.current.delete(key);
+            if (!isMountedRef.current) return;
+            setHighlightedGuestKeys((prev) => {
+              if (!prev.has(key)) return prev;
+              const next = new Set(prev);
+              next.delete(key);
+              return next;
+            });
+          }, 1800);
+          highlightTimersRef.current.set(key, timer);
+        }
+      }
+    });
+
+    for (const batch of pendingBatches) {
+      const sourceLabel =
+        batch.source === "mobile"
+          ? batch.deviceName
+            ? `ứng dụng (${batch.deviceName})`
+            : "ứng dụng"
+          : batch.source === "scanner"
+            ? "máy quét"
+            : "ảnh giấy tờ";
+
+      const names = batch.filledSlots.map((slot) => slot.guestLabel);
+      const guestSummary =
+        names.length === 1
+          ? names[0]
+          : `${names.length} khách (${names.slice(0, 2).join(", ")}${names.length > 2 ? "..." : ""})`;
+
+      const missingItems = Array.from(
+        new Set(batch.filledSlots.flatMap((slot) => slot.missingSummary)),
+      );
+
+      if (missingItems.length > 0) {
+        toast.info(
+          `Đã nhận từ ${sourceLabel} (${guestSummary}) — vui lòng bổ sung: ${missingItems.join(", ")}`,
+        );
+      } else {
+        toast.success(`Đã tự điền từ ${sourceLabel}: ${guestSummary}`);
+      }
+    }
+  }, [lastIntakeBatchId]);
+
+  const handleScannerCapture = useCallback(
+    (cap: CccdCheckInCapture | null) => {
+      if (!cap) return;
+      handleMultipleCaptures([cap], { source: "scanner" });
     },
-    [activeRoomIndex, activeRoom],
+    [handleMultipleCaptures],
   );
 
-  const handleMultipleCaptures = useCallback(
+  const handleUploadCaptures = useCallback(
     (captures: CccdCheckInCapture[]) => {
-      for (const cap of captures) {
-        handleCapture(cap);
-      }
+      handleMultipleCaptures(captures, { source: "upload" });
     },
-    [handleCapture],
+    [handleMultipleCaptures],
   );
+
+  useMobileIntake({
+    hotelId,
+    active: isOpen && Boolean(activeRoom),
+    targetContext: activeRoom ? `group-room:${activeRoom.roomId}` : "",
+    targetLabel: activeRoom ? `Đoàn · Phòng ${activeRoom.roomNumber}` : "Check-in đoàn",
+    onCaptures: (captures, event) =>
+      handleMultipleCaptures(captures, {
+        source: "mobile",
+        deviceName: event.deviceName,
+      }),
+  });
+
+  const {
+    isProcessing: isUploading,
+    progress: uploadProgress,
+    error: uploadError,
+    clearError: clearUploadError,
+    fileInputRef,
+    processFiles,
+    handleFileChange,
+    handleClipboardPaste,
+    openFilePicker,
+  } = useIdentityDocumentUpload(hotelId, handleUploadCaptures, {
+    disabled: isSubmitting,
+  });
+
+  // Global Ctrl+V clipboard image paste while modal is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPaste = (event: ClipboardEvent) => {
+      void handleClipboardPaste(event);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [isOpen, handleClipboardPaste]);
+
+  useEffect(() => {
+    if (!isDraggingOver) return;
+    const resetDrag = () => {
+      dragDepthRef.current = 0;
+      setIsDraggingOver(false);
+    };
+    window.addEventListener("dragend", resetDrag);
+    window.addEventListener("drop", resetDrag);
+    return () => {
+      window.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("drop", resetDrag);
+    };
+  }, [isDraggingOver]);
+
+  const handleModalDragEnter = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    if (!isSubmitting && !isUploading) setIsDraggingOver(true);
+  };
+
+  const handleModalDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    if (!isSubmitting && !isUploading) setIsDraggingOver(true);
+  };
+
+  const handleModalDragLeave = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDraggingOver(false);
+  };
+
+  const handleModalDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.files?.length && !e.dataTransfer?.types?.includes("Files")) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingOver(false);
+    if (isSubmitting || isUploading) return;
+    const dropped = Array.from(e.dataTransfer.files || []);
+    if (dropped.length > 0) {
+      void processFiles(dropped);
+    }
+  };
 
   const handleGuestFieldChange = (
     guestIndex: number,
     field: keyof GroupGuestItem,
     value: string,
   ) => {
-    if (field === "identityNumber") {
+    if (
+      field === "fullName" ||
+      field === "identityNumber" ||
+      field === "dateOfBirth"
+    ) {
       const errKey = `${activeRoomIndex}:${guestIndex}`;
-      setScanIdentityErrors((prev) => {
-        if (!prev[errKey]) return prev;
+      setScanBcaErrors((prev) => {
+        const existingErr = prev[errKey];
+        if (!existingErr) return prev;
+        const nextEntry: ScanBcaCellErrors = { ...existingErr };
+        if (field === "fullName") delete nextEntry.nameError;
+        if (field === "identityNumber") delete nextEntry.idError;
+        if (field === "dateOfBirth") delete nextEntry.dobError;
         const next = { ...prev };
-        delete next[errKey];
+        if (nextEntry.nameError || nextEntry.idError || nextEntry.dobError) {
+          next[errKey] = nextEntry;
+        } else {
+          delete next[errKey];
+        }
         return next;
       });
     }
@@ -1343,6 +1661,22 @@ function GroupCheckInForm({
         room.activeGuestIndex = Math.max(0, room.guests.length - 1);
       }
       next[activeRoomIndex] = room;
+      return next;
+    });
+    setScanBcaErrors((prev) => {
+      const next: Record<string, ScanBcaCellErrors> = {};
+      for (const [key, val] of Object.entries(prev)) {
+        const [rStr, gStr] = key.split(":");
+        const rIdx = Number(rStr);
+        const gIdx = Number(gStr);
+        if (rIdx === activeRoomIndex) {
+          if (gIdx === guestIndex) continue;
+          const shiftedGuest = gIdx > guestIndex ? gIdx - 1 : gIdx;
+          next[`${rIdx}:${shiftedGuest}`] = val;
+        } else {
+          next[key] = val;
+        }
+      }
       return next;
     });
   };
@@ -1586,7 +1920,10 @@ function GroupCheckInForm({
               });
               if (!cccdCheck.valid) {
                 setActiveRoomIndex(i);
-                setScanIdentityErrors((prev) => ({ ...prev, [`${i}:${gIdx}`]: cccdCheck.reason }));
+                setScanBcaErrors((prev) => ({
+                  ...prev,
+                  [`${i}:${gIdx}`]: { ...prev[`${i}:${gIdx}`], idError: cccdCheck.reason },
+                }));
                 await showWarningAlert(
                   "Số CCCD không hợp lệ",
                   `${guestLabel}: ${g.fullName} (Phòng ${r.roomNumber}) — ${cccdCheck.reason}`,
@@ -2069,8 +2406,30 @@ function GroupCheckInForm({
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-6xl xl:max-w-7xl 2xl:max-w-[1440px] max-h-[94vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-slate-200"
+        onDragEnter={handleModalDragEnter}
+        onDragOver={handleModalDragOver}
+        onDragLeave={handleModalDragLeave}
+        onDrop={handleModalDrop}
+        className="relative w-full max-w-6xl xl:max-w-7xl 2xl:max-w-[1440px] max-h-[94vh] flex flex-col rounded-2xl bg-white shadow-2xl overflow-hidden border border-slate-200"
       >
+        {isDraggingOver ? (
+          <div
+            aria-live="polite"
+            className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-blue-500 bg-blue-950/15 p-6 backdrop-blur-[2px]"
+          >
+            <div className="max-w-md space-y-2 rounded-2xl border border-blue-200 bg-white/95 px-6 py-5 text-center shadow-xl">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                <VsIcon name="upload_file" className="text-2xl" />
+              </div>
+              <p className="text-sm sm:text-base font-bold text-slate-900 text-balance">
+                Thả ảnh hộ chiếu hoặc CCCD để tự điền vào phòng đang chọn
+              </p>
+              <p className="text-xs text-slate-600 text-pretty">
+                Hỗ trợ chọn nhiều ảnh cùng lúc (JPG, PNG, WEBP)
+              </p>
+            </div>
+          </div>
+        ) : null}
         {/* HEADER */}
         <header className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -2491,6 +2850,15 @@ function GroupCheckInForm({
                         };
                         return next;
                       });
+                      setScanBcaErrors((prev) => {
+                        const next: Record<string, ScanBcaCellErrors> = {};
+                        for (const [key, val] of Object.entries(prev)) {
+                          if (!key.startsWith(`${activeRoomIndex}:`)) {
+                            next[key] = val;
+                          }
+                        }
+                        return next;
+                      });
                     }}
                     className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
                       activeRoom.billingMode === "HOURLY"
@@ -2541,11 +2909,11 @@ function GroupCheckInForm({
                 {/* Hạn trả phòng */}
                 <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
                   <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">Hạn trả:</span>
-                  <input
-                    type="datetime-local"
+                  <ViDateTimeInput
+                    ariaLabel="Hạn trả phòng"
                     value={toVietnamDatetimeLocal(activeRoom.plannedCheckOutAt)}
-                    onChange={(e) => {
-                      const val = parseHotelDatetimeToIso(e.target.value) || "";
+                    onChange={(nextVal) => {
+                      const val = parseHotelDatetimeToIso(nextVal) || "";
                       setRoomsState((prev) => {
                         const next = [...prev];
                         next[activeRoomIndex] = {
@@ -2718,59 +3086,70 @@ function GroupCheckInForm({
             )}
           </section>
 
-          {/* SCANNER TABS & WORKSPACE */}
-          <section className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 whitespace-nowrap">
-                Công cụ nạp CCCD / Hộ chiếu cho {activeGuestLabel}:
-              </span>
-              <div className="flex items-center gap-1">
+          {/* UNIFIED ZERO-SWITCH INTAKE BAR */}
+          <section
+            aria-label="Công cụ tự động điền CCCD và hộ chiếu"
+            className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 shadow-2xs space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <CccdCheckInPanel
+                  hotelId={hotelId}
+                  active={isOpen}
+                  continuous
+                  variant="compact-bar"
+                  onCapture={handleScannerCapture}
+                  activeGuestLabel={
+                    activeRoom
+                      ? `Phòng ${activeRoom.roomNumber} · ${activeGuestLabel}`
+                      : undefined
+                  }
+                  onOpenDeviceSetup={() => {
+                    setDeviceSetupTab("scanner");
+                    setDeviceSetupOpen(true);
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="hidden lg:inline text-xs font-medium text-slate-500 text-pretty">
+                  Kéo thả ảnh hoặc nhấn Ctrl+V để tự điền
+                </span>
+
                 <button
                   type="button"
-                  onClick={() => setIntakeMethod("scanner")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer min-h-[36px] ${
-                    intakeMethod === "scanner"
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
+                  onClick={openFilePicker}
+                  disabled={isSubmitting || isUploading}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shadow-2xs"
                 >
-                  <VsIcon name="devices" className="text-sm" />
-                  <span>Máy quét CCCD</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIntakeMethod("mobile")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer min-h-[36px] ${
-                    intakeMethod === "mobile"
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  <VsIcon name="smartphone" className="text-sm" />
-                  <span>Quét bằng điện thoại</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIntakeMethod("upload")}
-                  className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer min-h-[36px] ${
-                    intakeMethod === "upload"
-                      ? "bg-blue-600 text-white"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  }`}
-                >
-                  <VsIcon name="upload_file" className="text-sm" />
-                  <span>Chọn file ảnh</span>
+                  {isUploading ? (
+                    <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+                  ) : (
+                    <VsIcon name="upload_file" className="text-sm text-blue-600" />
+                  )}
+                  <span>{isUploading ? "Đang đọc ảnh..." : "Tải ảnh giấy tờ"}</span>
                 </button>
 
-                <div className="h-4 w-[1px] bg-slate-200 mx-1 hidden sm:block" />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={isSubmitting || isUploading}
+                  onChange={handleFileChange}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                />
+
                 <button
                   type="button"
                   onClick={() => {
-                    setDeviceSetupTab(intakeMethod === "mobile" ? "mobile" : "scanner");
+                    setDeviceSetupTab("scanner");
                     setDeviceSetupOpen(true);
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer min-h-[36px] shadow-2xs"
-                  title="Thiết lập kết nối máy quét hoặc điện thoại"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                  title="Thiết lập kết nối máy quét hoặc xem hướng dẫn ứng dụng điện thoại"
                 >
                   <VsIcon name="settings_input_component" className="text-sm text-blue-600" />
                   <span className="whitespace-nowrap">Thiết lập thiết bị</span>
@@ -2778,53 +3157,46 @@ function GroupCheckInForm({
               </div>
             </div>
 
-            {/* Active tool display */}
-            <div>
-              {intakeMethod === "scanner" && (
-                <CccdCheckInPanel
-                  hotelId={hotelId}
-                  active={isOpen && intakeMethod === "scanner"}
-                  onCapture={handleCapture}
-                  activeGuestLabel={`Phòng ${activeRoom.roomNumber} · ${activeGuestLabel}`}
-                  autoRequestScanKey={activeRoom.activeGuestIndex}
-                  onOpenDeviceSetup={() => {
-                    setDeviceSetupTab("scanner");
-                    setDeviceSetupOpen(true);
-                  }}
-                />
-              )}
-              {intakeMethod === "mobile" && (
-                <MobileCccdScan
-                  hotelId={hotelId}
-                  onCapture={handleCapture}
-                  targetContext={`room_${activeRoom.roomId}`}
-                  targetLabel={`Phòng ${activeRoom.roomNumber}`}
-                  showSetupLink={false}
-                  onOpenSetup={() => {
-                    setDeviceSetupTab("mobile");
-                    setDeviceSetupOpen(true);
-                  }}
-                />
-              )}
-              {intakeMethod === "upload" && (
-                <DesktopDocumentOcrUpload
-                  hotelId={hotelId}
-                  onCaptures={handleMultipleCaptures}
-                />
-              )}
-            </div>
+            {isUploading && uploadProgress ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800"
+              >
+                <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+                <span>{uploadProgress}</span>
+              </div>
+            ) : null}
+
+            {uploadError ? (
+              <div
+                role="alert"
+                aria-live="assertive"
+                className="flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-800"
+              >
+                <span className="text-pretty">{uploadError}</span>
+                <button
+                  type="button"
+                  onClick={clearUploadError}
+                  aria-label="Đóng thông báo lỗi tải ảnh"
+                  className="shrink-0 rounded-md px-1.5 py-0.5 text-xs font-bold text-red-700 hover:bg-red-100 cursor-pointer whitespace-nowrap"
+                >
+                  Đóng
+                </button>
+              </div>
+            ) : null}
           </section>
 
           {/* GUEST LIST TABLE FOR ACTIVE ROOM */}
           <section className="space-y-2">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 text-balance">
                 Danh sách khách Phòng {activeRoom.roomNumber} ({activeRoom.guests.length} khách)
               </h3>
               <button
                 type="button"
                 onClick={handleAddGuest}
-                className="inline-flex items-center gap-1 rounded-lg border border-blue-600 bg-white px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50 transition cursor-pointer min-h-[36px]"
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-600 bg-white px-3 py-1 text-xs font-bold text-blue-700 hover:bg-blue-50 transition cursor-pointer min-h-[36px] whitespace-nowrap"
               >
                 <VsIcon name="person_add" className="text-sm" />
                 <span>+ Thêm khách ở cùng</span>
@@ -2848,53 +3220,66 @@ function GroupCheckInForm({
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {activeRoom.guests.map((guest, gIdx) => {
                     const isPrimary = gIdx === 0;
+                    const rowKey = `${activeRoomIndex}:${gIdx}`;
+                    const cellErrors = scanBcaErrors[rowKey];
+                    const isJustFilled = highlightedGuestKeys.has(rowKey);
+                    const errorInputClass =
+                      "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200";
 
                     return (
                       <tr
                         key={gIdx}
-                        className={`transition-colors ${
-                          activeRoom.activeGuestIndex === gIdx
-                            ? "bg-blue-50/30"
-                            : "hover:bg-slate-50/60"
+                        className={`transition-colors duration-300 ${
+                          isJustFilled
+                            ? "bg-emerald-50/90"
+                            : activeRoom.activeGuestIndex === gIdx
+                              ? "bg-blue-50/30"
+                              : "hover:bg-slate-50/60"
                         }`}
                       >
-                        <td className="px-3 py-2 text-center text-xs font-bold text-slate-500">
+                        <td className="px-3 py-2 pt-4 text-center align-top text-xs font-bold text-slate-500">
                           {gIdx + 1}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <input
                             type="text"
                             required={isPrimary}
+                            aria-invalid={Boolean(cellErrors?.nameError)}
                             value={guest.fullName}
                             placeholder={isPrimary ? "Họ và tên khách chính *" : "Họ và tên khách"}
                             onChange={(e) =>
                               handleGuestFieldChange(gIdx, "fullName", e.target.value)
                             }
-                            className={cellInputClass}
+                            className={`${cellInputClass} ${
+                              cellErrors?.nameError ? errorInputClass : ""
+                            }`}
                           />
+                          {cellErrors?.nameError ? (
+                            <p role="alert" className="mt-1 text-xs font-medium text-red-700 text-pretty">
+                              {cellErrors.nameError}
+                            </p>
+                          ) : null}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <input
                             type="text"
-                            aria-invalid={Boolean(scanIdentityErrors[`${activeRoomIndex}:${gIdx}`])}
+                            aria-invalid={Boolean(cellErrors?.idError)}
                             value={guest.identityNumber || ""}
                             placeholder="Số CCCD / Hộ chiếu"
                             onChange={(e) =>
                               handleGuestFieldChange(gIdx, "identityNumber", e.target.value)
                             }
                             className={`${cellInputClass} ${
-                              scanIdentityErrors[`${activeRoomIndex}:${gIdx}`]
-                                ? "border-red-500 bg-red-50 text-red-900 focus:border-red-600 focus:ring-red-200"
-                                : ""
+                              cellErrors?.idError ? errorInputClass : ""
                             }`}
                           />
-                          {scanIdentityErrors[`${activeRoomIndex}:${gIdx}`] ? (
-                            <p role="alert" className="mt-1 text-xs text-red-700">
-                              {scanIdentityErrors[`${activeRoomIndex}:${gIdx}`]}
+                          {cellErrors?.idError ? (
+                            <p role="alert" className="mt-1 text-xs font-medium text-red-700 text-pretty">
+                              {cellErrors.idError}
                             </p>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <select
                             value={matchBcaNationalityCode(
                               guest.nationality || "Việt Nam",
@@ -2917,7 +3302,7 @@ function GroupCheckInForm({
                             ))}
                           </select>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <input
                             type="text"
                             value={guest.residencePlace || ""}
@@ -2928,19 +3313,27 @@ function GroupCheckInForm({
                             className={cellInputClass}
                           />
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <VnDateInput
                             value={guest.dateOfBirth || ""}
+                            ariaInvalid={Boolean(cellErrors?.dobError)}
                             allowYearOnly={
                               matchBcaNationalityCode(guest.nationality || "Việt Nam", nationalities) !== "VNM"
                             }
                             onChange={(val) =>
                               handleGuestFieldChange(gIdx, "dateOfBirth", val)
                             }
-                            className={cellInputClass}
+                            className={`${cellInputClass} ${
+                              cellErrors?.dobError ? errorInputClass : ""
+                            }`}
                           />
+                          {cellErrors?.dobError ? (
+                            <p role="alert" className="mt-1 text-xs font-medium text-red-700 text-pretty">
+                              {cellErrors.dobError}
+                            </p>
+                          ) : null}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 align-top">
                           <select
                             value={guest.gender || "Nam"}
                             onChange={(e) =>
@@ -2953,9 +3346,9 @@ function GroupCheckInForm({
                             <option value="Khác">Khác</option>
                           </select>
                         </td>
-                        <td className="px-3 py-2 text-center align-middle">
+                        <td className="px-3 py-2 pt-4 text-center align-top">
                           {isPrimary ? (
-                            <span className="text-xs font-semibold text-slate-400">
+                            <span className="text-xs font-semibold text-slate-400 whitespace-nowrap">
                               Chính
                             </span>
                           ) : (

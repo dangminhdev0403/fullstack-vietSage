@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import type {
   CreateInventoryBatchInput,
@@ -287,10 +288,10 @@ export function InventoryTxDialog({
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Ngày ghi sổ
               </label>
-              <input
-                type="date"
+              <ViDateInput
+                ariaLabel="Ngày ghi sổ"
                 value={recordDate}
-                onChange={(e) => setRecordDate(e.target.value)}
+                onChange={setRecordDate}
                 className={inputClass}
                 required
               />
@@ -310,10 +311,10 @@ export function InventoryTxDialog({
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Ngày chứng từ
               </label>
-              <input
-                type="date"
+              <ViDateInput
+                ariaLabel="Ngày chứng từ"
                 value={voucherDate}
-                onChange={(e) => setVoucherDate(e.target.value)}
+                onChange={setVoucherDate}
                 className={inputClass}
               />
             </div>

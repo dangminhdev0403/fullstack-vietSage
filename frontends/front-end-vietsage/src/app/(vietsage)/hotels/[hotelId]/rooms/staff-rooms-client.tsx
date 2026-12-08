@@ -21,6 +21,14 @@ import {
 } from "@tanstack/react-query";
 
 import { BrandedRoomQr } from "@/features/hotel-ops/components/branded-room-qr";
+import {
+  ViDateInput,
+  ViDateTimeInput,
+  formatYmdHmToDmyHm,
+  formatYmdToDmy,
+  parseDmyHmToYmdHm,
+  parseDmyToYmd,
+} from "@/components/ui/vi-date-input";
 import { formatFriendlyCheckInError, formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
 import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 import {
@@ -61,7 +69,7 @@ import {
   toVietnamDatetimeLocal,
   toVietnamYmd,
 } from "@/libs/vietnam-temporal";
-import { getArrivalDateRange } from "@/features/hotel-ops/utils/arrival-date-range";
+import { getArrivalDateRange, type ArrivalRange } from "@/features/hotel-ops/utils/arrival-date-range";
 import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
 import {
   buildPriorityRoomAlerts,
@@ -1362,17 +1370,17 @@ export function StaffRoomsClient({
   }, [isBulkModalOpen, isBulkSubmitting]);
 
   // Arrivals State
-  const initialRange =
-    initialArrivalRange === "today" || initialArrivalRange === "week"
+  const initialRange: ArrivalRange =
+    initialArrivalRange === "today" ||
+    initialArrivalRange === "week" ||
+    initialArrivalRange === "upcoming"
       ? initialArrivalRange
       : "tomorrow";
   const [isArrivalsOpen, setIsArrivalsOpen] = useState(
     initialFlow === "arrivals",
   );
   const [arrivalsPage, setArrivalsPage] = useState(1);
-  const [arrivalsRange, setArrivalsRange] = useState<
-    "today" | "tomorrow" | "week"
-  >(initialRange);
+  const [arrivalsRange, setArrivalsRange] = useState<ArrivalRange>(initialRange);
   const [tapeCheckoutTarget, setTapeCheckoutTarget] = useState<{
     room: HotelRoomSummary;
     stay: NonNullable<HotelRoomSummary["activeStay"]>;
@@ -1811,7 +1819,7 @@ export function StaffRoomsClient({
     }
   }, [arrivalsPage, arrivalsPageCount, scopedArrivalsQuery.data]);
 
-  async function loadArrivals(range: "today" | "tomorrow" | "week") {
+  async function loadArrivals(range: ArrivalRange) {
     try {
       await staffRoomsResource.bind({ hotelId }).queries.arrivals.invalidateAll(queryClient);
       if (isArrivalsOpen && range === arrivalsRange) {
@@ -5086,12 +5094,24 @@ export function StaffRoomsClient({
           </p>
           <div class="grid grid-cols-2 gap-3">
             <div>
-              <label for="swal-block-start" class="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
-              <input id="swal-block-start" type="date" value="${defaultStartDate}" min="${todayYmd}" class="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-slate-500 focus:outline-none" />
+              <label for="swal-block-start-display" class="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
+              <div class="relative flex items-center min-h-[42px] rounded-xl border border-slate-300 bg-white pr-1.5">
+                <input id="swal-block-start-display" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatYmdToDmy(defaultStartDate)}" class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 focus:outline-none" />
+                <input id="swal-block-start" type="date" value="${defaultStartDate}" min="${todayYmd}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
+                <button id="swal-block-start-btn" type="button" aria-label="Chọn từ ngày trên lịch" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                </button>
+              </div>
             </div>
             <div>
-              <label for="swal-block-end" class="block text-xs font-bold text-slate-700 mb-1">Đến ngày</label>
-              <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(todayYmd, 1)}" class="w-full min-h-[42px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-slate-500 focus:outline-none" />
+              <label for="swal-block-end-display" class="block text-xs font-bold text-slate-700 mb-1">Đến ngày</label>
+              <div class="relative flex items-center min-h-[42px] rounded-xl border border-slate-300 bg-white pr-1.5">
+                <input id="swal-block-end-display" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatYmdToDmy(defaultEndDate)}" class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 focus:outline-none" />
+                <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(todayYmd, 1)}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
+                <button id="swal-block-end-btn" type="button" aria-label="Chọn đến ngày trên lịch" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+                </button>
+              </div>
             </div>
           </div>
           <div>
@@ -5107,13 +5127,59 @@ export function StaffRoomsClient({
       focusConfirm: false,
       didOpen: () => {
         const startInput = document.getElementById("swal-block-start") as HTMLInputElement | null;
+        const startDisplay = document.getElementById("swal-block-start-display") as HTMLInputElement | null;
+        const startBtn = document.getElementById("swal-block-start-btn");
         const endInput = document.getElementById("swal-block-end") as HTMLInputElement | null;
+        const endDisplay = document.getElementById("swal-block-end-display") as HTMLInputElement | null;
+        const endBtn = document.getElementById("swal-block-end-btn");
+
+        const openPicker = (el: HTMLInputElement | null) => {
+          if (!el) return;
+          if (typeof el.showPicker === "function") {
+            try { el.showPicker(); return; } catch {}
+          }
+          el.focus();
+          el.click();
+        };
+
+        startBtn?.addEventListener("click", () => openPicker(startInput));
+        endBtn?.addEventListener("click", () => openPicker(endInput));
+
+        startDisplay?.addEventListener("input", () => {
+          const parsed = parseDmyToYmd(startDisplay.value);
+          if (parsed && startInput) {
+            startInput.value = parsed;
+            startInput.dispatchEvent(new Event("change"));
+          }
+        });
+        startDisplay?.addEventListener("blur", () => {
+          if (startInput) startDisplay.value = formatYmdToDmy(startInput.value);
+        });
+        endDisplay?.addEventListener("input", () => {
+          const parsed = parseDmyToYmd(endDisplay.value);
+          if (parsed && endInput) {
+            endInput.value = parsed;
+          }
+        });
+        endDisplay?.addEventListener("blur", () => {
+          if (endInput) endDisplay.value = formatYmdToDmy(endInput.value);
+        });
+
         startInput?.addEventListener("change", () => {
+          if (startDisplay && startInput.value) {
+            startDisplay.value = formatYmdToDmy(startInput.value);
+          }
           if (!startInput.value || !endInput) return;
           const nextMinEnd = addDaysYmd(startInput.value, 1);
           endInput.min = nextMinEnd;
           if (!endInput.value || endInput.value <= startInput.value) {
             endInput.value = nextMinEnd;
+            if (endDisplay) endDisplay.value = formatYmdToDmy(nextMinEnd);
+          }
+        });
+        endInput?.addEventListener("change", () => {
+          if (endDisplay && endInput.value) {
+            endDisplay.value = formatYmdToDmy(endInput.value);
           }
         });
       },
@@ -5456,14 +5522,43 @@ export function StaffRoomsClient({
           Thời gian trả phòng cũ: <span style="color:#dc2626;font-weight:700">${formatDateTime(stay.plannedCheckOutAt)}</span>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px;text-align:left">
-          <label style="font-size:13px;font-weight:700;color:#334155">Thời gian trả phòng mới:</label>
-          <input id="swal-input-checkout" type="datetime-local" value="${defaultNewCheckOut}" style="padding:10px;border-radius:8px;border:1px solid #cbd5e1;font-size:14px;width:100%" />
+          <label for="swal-input-checkout-display" style="font-size:13px;font-weight:700;color:#334155">Thời gian trả phòng mới:</label>
+          <div style="position:relative;display:flex;align-items:center;border:1px solid #cbd5e1;border-radius:8px;background:#fff;padding-right:6px">
+            <input id="swal-input-checkout-display" type="text" inputmode="numeric" maxlength="16" placeholder="dd/mm/yyyy hh:mm" value="${formatYmdHmToDmyHm(defaultNewCheckOut)}" style="padding:10px;border:none;outline:none;font-size:14px;width:100%;background:transparent;font-variant-numeric:tabular-nums" />
+            <input id="swal-input-checkout" type="datetime-local" value="${defaultNewCheckOut}" tabindex="-1" aria-hidden="true" style="position:absolute;right:8px;top:50%;width:0;height:0;opacity:0;pointer-events:none" />
+            <button id="swal-input-checkout-btn" type="button" aria-label="Chọn ngày giờ trên lịch" style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:none;background:transparent;color:#64748b;cursor:pointer">
+              <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+            </button>
+          </div>
         </div>
       `,
       focusConfirm: false,
       showCancelButton: true,
       confirmButtonText: "Xác nhận gia hạn",
       cancelButtonText: "Hủy",
+      didOpen: () => {
+        const picker = document.getElementById("swal-input-checkout") as HTMLInputElement | null;
+        const display = document.getElementById("swal-input-checkout-display") as HTMLInputElement | null;
+        const btn = document.getElementById("swal-input-checkout-btn");
+        btn?.addEventListener("click", () => {
+          if (!picker) return;
+          if (typeof picker.showPicker === "function") {
+            try { picker.showPicker(); return; } catch {}
+          }
+          picker.focus();
+          picker.click();
+        });
+        display?.addEventListener("input", () => {
+          const parsed = parseDmyHmToYmdHm(display.value);
+          if (parsed && picker) picker.value = parsed;
+        });
+        display?.addEventListener("blur", () => {
+          if (picker) display.value = formatYmdHmToDmyHm(picker.value);
+        });
+        picker?.addEventListener("change", () => {
+          if (display && picker.value) display.value = formatYmdHmToDmyHm(picker.value);
+        });
+      },
       preConfirm: () => {
         const input = document.getElementById(
           "swal-input-checkout",
@@ -7458,14 +7553,13 @@ export function StaffRoomsClient({
                 <VsIcon name="chevron_left" className="text-xl" />
               </button>
 
-              <input
+              <ViDateInput
                 id="rooms-business-date"
                 name="businessDate"
-                aria-label="Chọn ngày vận hành khách sạn"
-                type="date"
+                ariaLabel="Chọn ngày vận hành khách sạn"
                 value={businessDate}
-                onChange={(e) => handleBusinessDateChange(e.target.value)}
-                className="h-10 min-w-[172px] rounded-lg bg-slate-50 hover:bg-white px-3 text-base font-bold tabular-nums text-slate-900 border border-slate-200/90 outline-none cursor-pointer hover:border-slate-300 focus:border-sky-600 focus:bg-white focus:ring-2 focus:ring-sky-500/20 [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:scale-110 transition"
+                onChange={handleBusinessDateChange}
+                className="h-10 min-w-[172px] rounded-lg bg-slate-50 hover:bg-white px-3 text-base font-bold tabular-nums text-slate-900 border border-slate-200/90 outline-none cursor-pointer hover:border-slate-300 focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-500/20 transition"
                 title="Chọn ngày vận hành khách sạn"
               />
 
@@ -8507,6 +8601,21 @@ export function StaffRoomsClient({
                   >
                     7 ngày tới
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArrivalsRange("upcoming");
+                      setArrivalsPage(1);
+                      void loadArrivals("upcoming");
+                    }}
+                    className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition min-h-[40px] cursor-pointer whitespace-nowrap ${
+                      arrivalsRange === "upcoming"
+                        ? "bg-sky-700 text-white shadow-2xs"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200/70"
+                    }`}
+                  >
+                    Tất cả sắp tới
+                  </button>
                 </div>
 
                 {/* Table */}
@@ -9092,12 +9201,11 @@ export function StaffRoomsClient({
                         Thời gian nhận phòng{" "}
                         <span className="text-red-500">*</span>
                       </label>
-                      <input
-                        type="datetime-local"
+                      <ViDateTimeInput
                         required
+                        ariaLabel="Thời gian nhận phòng"
                         value={reservationCheckIn}
-                        onChange={(e) => {
-                          const newIn = e.target.value;
+                        onChange={(newIn) => {
                           setReservationCheckIn(newIn);
                           if (newIn && reservationCheckOut) {
                             const inD = new Date(newIn);
@@ -9112,7 +9220,7 @@ export function StaffRoomsClient({
                             }
                           }
                         }}
-                        className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none transition min-h-[48px] cursor-pointer"
+                        className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary)]/20 outline-none transition min-h-[48px] cursor-pointer"
                       />
                     </div>
 
@@ -9121,12 +9229,12 @@ export function StaffRoomsClient({
                         Thời gian trả phòng{" "}
                         <span className="text-red-500">*</span>
                       </label>
-                      <input
-                        type="datetime-local"
+                      <ViDateTimeInput
                         required
+                        ariaLabel="Thời gian trả phòng"
                         value={reservationCheckOut}
-                        onChange={(e) => setReservationCheckOut(e.target.value)}
-                        className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none transition min-h-[48px] cursor-pointer"
+                        onChange={setReservationCheckOut}
+                        className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 focus-within:border-[var(--primary)] focus-within:ring-2 focus-within:ring-[var(--primary)]/20 outline-none transition min-h-[48px] cursor-pointer"
                       />
                     </div>
                   </div>
@@ -9513,16 +9621,15 @@ export function StaffRoomsClient({
                         >
                           Ngày nhận phòng <span className="text-red-500">*</span>
                         </label>
-                        <input
+                        <ViDateInput
                           id="bulk-checkin-date"
                           name="bulkCheckInDate"
-                          aria-label="Ngày nhận phòng"
-                          type="date"
+                          ariaLabel="Ngày nhận phòng"
                           required
                           min={todayYmd}
                           value={bulkCheckInDate}
-                          onChange={(e) => handleBulkCheckInChange(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm text-slate-900 focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none transition"
+                          onChange={handleBulkCheckInChange}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm text-slate-900 focus-within:border-purple-600 focus-within:ring-1 focus-within:ring-purple-600 outline-none transition"
                         />
                       </div>
 
@@ -9533,16 +9640,15 @@ export function StaffRoomsClient({
                         >
                           Ngày trả phòng <span className="text-red-500">*</span>
                         </label>
-                        <input
+                        <ViDateInput
                           id="bulk-checkout-date"
                           name="bulkCheckOutDate"
-                          aria-label="Ngày trả phòng"
-                          type="date"
+                          ariaLabel="Ngày trả phòng"
                           required
                           min={bulkCheckInDate || todayYmd}
                           value={bulkCheckOutDate}
-                          onChange={(e) => setBulkCheckOutDate(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm text-slate-900 focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none transition"
+                          onChange={setBulkCheckOutDate}
+                          className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm text-slate-900 focus-within:border-purple-600 focus-within:ring-1 focus-within:ring-purple-600 outline-none transition"
                         />
                       </div>
                     </div>
