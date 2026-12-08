@@ -972,8 +972,11 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             if (editor.entry) {
               const remaining =
                 editor.entry.carryForwardBalance ?? editor.entry.closingBalance;
+              const paid =
+                body.amount ??
+                (body.splits?.reduce((sum, leg) => sum + leg.amount, 0) ?? 0);
               const label =
-                body.amount >= remaining
+                paid >= remaining
                   ? "Đã tất toán công nợ"
                   : "Đã thu công nợ";
               await appendAccountNote(editor.entry, label);
