@@ -43,6 +43,20 @@ function dateToPlainDate(date: Date, timeZone: string): Temporal.PlainDate {
     .toPlainDate();
 }
 
+function isRoomReportCategory(item: {
+  itemType: FolioItemType;
+  metadataSnapshotJson?: Prisma.JsonValue | null;
+}): boolean {
+  if (item.itemType === FolioItemType.ROOM_CHARGE) return true;
+  const meta = item.metadataSnapshotJson;
+  return Boolean(
+    meta &&
+      typeof meta === "object" &&
+      !Array.isArray(meta) &&
+      (meta as Record<string, unknown>).reportCategory === "ROOM",
+  );
+}
+
 function plainDateStartUtc(plainDate: Temporal.PlainDate, timeZone: string): Date {
   const zdt = plainDate.toZonedDateTime({
     timeZone,
@@ -681,6 +695,7 @@ export class HotelReportsService {
           itemType: true,
           totalSnapshot: true,
           discountAmountSnapshot: true,
+          metadataSnapshotJson: true,
           postedAt: true,
           postedByUserId: true,
           folio: { select: { room: { select: marketRoomSelect } } },
@@ -1119,11 +1134,15 @@ export class HotelReportsService {
     for (const item of folioItems) {
       if (item.itemType === FolioItemType.DISCOUNT) {
         const discVal = Math.abs(toNumber(item.discountAmountSnapshot ?? item.totalSnapshot));
-        folioOtherRevenue -= discVal;
+        if (isRoomReportCategory(item)) {
+          folioRoomRevenue -= discVal;
+        } else {
+          folioOtherRevenue -= discVal;
+        }
         continue;
       }
       const val = toNumber(item.totalSnapshot);
-      if (item.itemType === FolioItemType.ROOM_CHARGE) {
+      if (isRoomReportCategory(item)) {
         folioRoomRevenue += val;
       } else if (item.itemType === FolioItemType.SERVICE) {
         folioServiceRevenue += val;
@@ -1409,7 +1428,7 @@ export class HotelReportsService {
           item.stay?.occupants?.[0]?.nationality ?? item.stay?.guestNationality,
         ),
         actual: amount,
-        actualRoom: item.itemType === FolioItemType.ROOM_CHARGE ? amount : 0,
+        actualRoom: isRoomReportCategory(item) ? amount : 0,
       });
     }
     for (const entry of manualEntriesInPeriod)
@@ -1708,6 +1727,7 @@ export class HotelReportsService {
       itemType: FolioItemType;
       totalSnapshot: Prisma.Decimal | number;
       discountAmountSnapshot?: Prisma.Decimal | number | null;
+      metadataSnapshotJson?: Prisma.JsonValue | null;
       postedAt: Date;
     }>,
     stays: StayRecord[],
@@ -1779,11 +1799,15 @@ export class HotelReportsService {
       const key = dateToPlainDate(item.postedAt, timeZone).toString();
       if (item.itemType === FolioItemType.DISCOUNT) {
         const discVal = Math.abs(toNumber(item.discountAmountSnapshot ?? item.totalSnapshot));
-        otherChargeMap.set(key, (otherChargeMap.get(key) || 0) - discVal);
+        if (isRoomReportCategory(item)) {
+          roomChargeMap.set(key, (roomChargeMap.get(key) || 0) - discVal);
+        } else {
+          otherChargeMap.set(key, (otherChargeMap.get(key) || 0) - discVal);
+        }
         continue;
       }
       const val = toNumber(item.totalSnapshot);
-      if (item.itemType === FolioItemType.ROOM_CHARGE) {
+      if (isRoomReportCategory(item)) {
         roomChargeMap.set(key, (roomChargeMap.get(key) || 0) + val);
       } else if (item.itemType === FolioItemType.SERVICE) {
         serviceChargeMap.set(key, (serviceChargeMap.get(key) || 0) + val);
@@ -1896,6 +1920,7 @@ export class HotelReportsService {
       itemType: FolioItemType;
       totalSnapshot: Prisma.Decimal | number;
       discountAmountSnapshot?: Prisma.Decimal | number | null;
+      metadataSnapshotJson?: Prisma.JsonValue | null;
       postedAt: Date;
     }>,
     stays: StayRecord[],
@@ -1962,11 +1987,15 @@ export class HotelReportsService {
         ) {
           if (item.itemType === FolioItemType.DISCOUNT) {
             const disc = Math.abs(toNumber(item.discountAmountSnapshot ?? item.totalSnapshot));
-            monthFolioOther -= disc;
+            if (isRoomReportCategory(item)) {
+              monthFolioRoom -= disc;
+            } else {
+              monthFolioOther -= disc;
+            }
             continue;
           }
           const val = toNumber(item.totalSnapshot);
-          if (item.itemType === FolioItemType.ROOM_CHARGE) {
+          if (isRoomReportCategory(item)) {
             monthFolioRoom += val;
           } else if (item.itemType === FolioItemType.SERVICE) {
             monthFolioService += val;

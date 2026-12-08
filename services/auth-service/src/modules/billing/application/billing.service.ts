@@ -581,6 +581,7 @@ export class BillingService {
       description?: string;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     },
   ) {
     await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
@@ -633,9 +634,13 @@ export class BillingService {
           discountAmountSnapshot,
           totalSnapshot,
           currency: folio.currency,
+          ...(input.reportCategory
+            ? { metadataSnapshotJson: { reportCategory: input.reportCategory } }
+            : {}),
           billingSourceSnapshot: {
             addedByUserId: actorUserId,
             addedAt: new Date().toISOString(),
+            ...(input.reportCategory ? { reportCategory: input.reportCategory } : {}),
           },
           postedByUserId: actorUserId,
         },
@@ -1140,6 +1145,7 @@ export class BillingService {
         description?: string;
         amount: number;
         quantity?: number;
+        reportCategory?: "ROOM" | "OTHER";
       }>;
       effectiveCheckOutAt?: Date;
       hourlyCheckoutMode?: "ON_TIME" | "ADJUSTED";
@@ -3768,6 +3774,7 @@ export class BillingService {
       description?: string | null;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     },
     existing: {
       itemType: string;
@@ -3775,6 +3782,7 @@ export class BillingService {
       descriptionSnapshot?: string | null;
       unitPriceSnapshot?: Prisma.Decimal | number | string;
       quantity?: number;
+      metadataSnapshotJson?: unknown;
     },
   ): boolean {
     if (existing.itemType !== adj.itemType) return false;
@@ -3785,6 +3793,16 @@ export class BillingService {
     const existingQty = existing.quantity ?? 1;
     const targetQty = adj.quantity ?? 1;
     if (existingQty !== targetQty) return false;
+    const existingMeta =
+      existing.metadataSnapshotJson &&
+      typeof existing.metadataSnapshotJson === "object" &&
+      !Array.isArray(existing.metadataSnapshotJson)
+        ? (existing.metadataSnapshotJson as Record<string, unknown>)
+        : null;
+    const existingReportCategory =
+      typeof existingMeta?.reportCategory === "string" ? existingMeta.reportCategory : undefined;
+    if (adj.reportCategory && existingReportCategory !== adj.reportCategory) return false;
+    if (!adj.reportCategory && existingReportCategory) return false;
     const existingUnitPrice = new Prisma.Decimal(existing.unitPriceSnapshot ?? 0);
     const targetUnitPrice = new Prisma.Decimal(adj.amount);
     return existingUnitPrice.equals(targetUnitPrice);
@@ -3802,6 +3820,7 @@ export class BillingService {
       description?: string;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     }>,
   ) {
     const uniqueAdjustments = new Map<string, (typeof adjustments)[0]>();
@@ -3874,6 +3893,9 @@ export class BillingService {
           discountAmountSnapshot,
           totalSnapshot,
           currency: folio.currency,
+          ...(adj.reportCategory
+            ? { metadataSnapshotJson: { reportCategory: adj.reportCategory } }
+            : {}),
           billingSourceSnapshot: {
             clientRequestId: adj.clientRequestId,
             itemType: adj.itemType,
@@ -3881,6 +3903,7 @@ export class BillingService {
             description: adj.description ?? null,
             amount: adj.amount,
             quantity: qty,
+            ...(adj.reportCategory ? { reportCategory: adj.reportCategory } : {}),
             addedByUserId: actorUserId,
             addedAt: new Date().toISOString(),
           },
@@ -3899,6 +3922,7 @@ export class BillingService {
       description?: string;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     }>,
     existingItems: Array<any>,
   ) {

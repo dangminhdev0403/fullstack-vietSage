@@ -58,6 +58,7 @@ export const addFolioItemBodySchema = z
       (val) => (typeof val === "string" ? Number(val) : val),
       z.number().int().positive().default(1),
     ),
+    reportCategory: z.enum(["ROOM", "OTHER"]).optional(),
   })
   .strict();
 
@@ -81,6 +82,7 @@ export const invoiceAdjustmentSchema = z
       (val) => (typeof val === "string" ? Number(val) : val),
       z.number().int().positive().default(1),
     ),
+    reportCategory: z.enum(["ROOM", "OTHER"]).optional(),
   })
   .strict();
 

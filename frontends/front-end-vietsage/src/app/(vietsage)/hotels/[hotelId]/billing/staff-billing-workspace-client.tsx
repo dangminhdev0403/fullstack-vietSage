@@ -448,6 +448,8 @@ export function StaffBillingWorkspaceClient({
   const [surchargeInput, setSurchargeInput] = useState<string>("");
   const [discountNote, setDiscountNote] = useState<string>("");
   const [surchargeNote, setSurchargeNote] = useState<string>("");
+  const [surchargeReportCategory, setSurchargeReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
+  const [discountReportCategory, setDiscountReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const [isGuestUnpaid, setIsGuestUnpaid] = useState(false);
   const [unpaidNote, setUnpaidNote] = useState("");
   const [refundOverride, setRefundOverride] = useState<boolean | null>(null);
@@ -1059,6 +1061,7 @@ export function StaffBillingWorkspaceClient({
         description?: string;
         amount: number;
         quantity?: number;
+        reportCategory?: "ROOM" | "OTHER";
       }> = [];
 
       const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
@@ -1072,7 +1075,7 @@ export function StaffBillingWorkspaceClient({
           ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
           : noteText || undefined;
 
-        const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${noteText}`;
+        const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${surchargeReportCategory}:${noteText}`;
         if (!checkoutAttemptIdsRef.current[surchargeKey]) {
           checkoutAttemptIdsRef.current[surchargeKey] = generateFallbackAttemptId("surcharge");
         }
@@ -1083,6 +1086,7 @@ export function StaffBillingWorkspaceClient({
           description,
           amount: surchargeParsed.amount,
           quantity: 1,
+          reportCategory: surchargeReportCategory,
         });
       }
 
@@ -1097,7 +1101,7 @@ export function StaffBillingWorkspaceClient({
           ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
           : noteText || undefined;
 
-        const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${noteText}`;
+        const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${discountReportCategory}:${noteText}`;
         if (!checkoutAttemptIdsRef.current[discountKey]) {
           checkoutAttemptIdsRef.current[discountKey] = generateFallbackAttemptId("discount");
         }
@@ -1108,6 +1112,7 @@ export function StaffBillingWorkspaceClient({
           description,
           amount: discountParsed.amount,
           quantity: 1,
+          reportCategory: discountReportCategory,
         });
       }
 
@@ -2973,6 +2978,40 @@ export function StaffBillingWorkspaceClient({
                         />
                       ) : null}
 
+                      {canManage ? (
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
+                            Tính vào sổ:
+                          </span>
+                          <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setSurchargeReportCategory("ROOM")}
+                              className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                surchargeReportCategory === "ROOM"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#ffe270]/85 hover:text-[#ffe270]"
+                              }`}
+                            >
+                              Tiền phòng
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setSurchargeReportCategory("OTHER")}
+                              className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                surchargeReportCategory === "OTHER"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#ffe270]/85 hover:text-[#ffe270]"
+                              }`}
+                            >
+                              Dịch vụ khác
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
+
                       {surchargeParsed.isPercentage && surchargeParsed.amount > 0 ? (
                         <p className="text-xs font-bold text-right text-[#ffe270]">
                           ⚡ Quy đổi {surchargeParsed.percentage}% Tạm tính: +
@@ -3062,6 +3101,40 @@ export function StaffBillingWorkspaceClient({
                           placeholder="Lý do giảm giá..."
                           className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                         />
+                      ) : null}
+
+                      {canManage ? (
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
+                            Tính vào sổ:
+                          </span>
+                          <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setDiscountReportCategory("ROOM")}
+                              className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                discountReportCategory === "ROOM"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#fef08a]/85 hover:text-[#fef08a]"
+                              }`}
+                            >
+                              Tiền phòng
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setDiscountReportCategory("OTHER")}
+                              className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                discountReportCategory === "OTHER"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#fef08a]/85 hover:text-[#fef08a]"
+                              }`}
+                            >
+                              Dịch vụ khác
+                            </button>
+                          </div>
+                        </div>
                       ) : null}
 
                       {discountParsed.isPercentage && discountParsed.amount > 0 ? (
