@@ -105,8 +105,8 @@ export function HotelPartnerSettlementsTab({
 
     const confirm = await showConfirmDialog({
       icon: "question",
-      title: "Xác nhận quyết toán đơn hàng?",
-      text: `Quyết toán cho đơn hàng #${orderNum}, số tiền ${netStr} VND cho đối tác dịch vụ. Hành động này xác nhận Khách sạn đã chuyển tiền/thanh toán đầy đủ cho Đối tác.`,
+      title: "Quyết toán đơn hàng?",
+      text: `#${orderNum} · ${netStr} VND`,
       confirmText: "Xác nhận quyết toán",
       cancelText: "Quay lại",
     });
@@ -145,8 +145,8 @@ export function HotelPartnerSettlementsTab({
 
     const confirm = await showConfirmDialog({
       icon: "warning",
-      title: `Quyết toán ${count} đơn hàng chọn?`,
-      text: `Tổng tiền thanh toán cho đối tác: ${totalBatchStr} (${count} giao dịch). Xác nhận khách sạn đã đối soát và chi trả toàn bộ số tiền này.`,
+      title: `Quyết toán ${count} đơn đã chọn?`,
+      text: `Tổng thanh toán đối tác: ${totalBatchStr}`,
       confirmText: `Quyết toán ${count} đơn`,
       cancelText: "Quay lại",
     });
@@ -313,10 +313,10 @@ export function HotelPartnerSettlementsTab({
           </div>
           <p className="text-xs font-medium text-emerald-800/80">
             {revenueLoading
-              ? "Đang tải dữ liệu doanh thu..."
+              ? "Đang tải..."
               : revenueError
                 ? revenueError
-                : `Phần trăm khách sạn hưởng từ ${revenue?.orderCount ?? 0} đơn hoàn tất`}
+                : `${revenue?.orderCount ?? 0} đơn hoàn tất`}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs space-y-2 hover:shadow-md transition-all">
@@ -326,9 +326,6 @@ export function HotelPartnerSettlementsTab({
           <div className="text-3xl font-black text-slate-900 tracking-tight">
             {collected}
           </div>
-          <p className="text-xs font-medium text-slate-500">
-            Tổng tiền dịch vụ thu qua hóa đơn phòng
-          </p>
         </div>
 
         <div className="rounded-2xl border border-amber-200/90 bg-amber-50/40 p-6 shadow-xs space-y-2 hover:shadow-md transition-all">
@@ -338,9 +335,6 @@ export function HotelPartnerSettlementsTab({
           <div className="text-3xl font-black text-amber-900 tracking-tight">
             {netPayable}
           </div>
-          <p className="text-xs font-medium text-amber-800/80">
-            Giá trị thực nhận của nhà cung cấp
-          </p>
         </div>
 
         <div className="rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50 to-orange-50/70 p-6 shadow-xs space-y-2 hover:shadow-md transition-all">
@@ -351,9 +345,6 @@ export function HotelPartnerSettlementsTab({
             {countByStatus("UNSETTLED")}{" "}
             <span className="text-base font-semibold text-amber-800">đơn</span>
           </div>
-          <p className="text-xs font-semibold text-amber-800/90">
-            Cần đối soát & Chuyển khoản
-          </p>
         </div>
 
         <div className="rounded-2xl border border-emerald-300 bg-gradient-to-br from-emerald-50 to-teal-50/70 p-6 shadow-xs space-y-2 hover:shadow-md transition-all">
@@ -366,9 +357,6 @@ export function HotelPartnerSettlementsTab({
               đơn
             </span>
           </div>
-          <p className="text-xs font-semibold text-emerald-800/90">
-            Đã hoàn tất nghĩa vụ tài chính
-          </p>
         </div>
       </div>
 

@@ -14,6 +14,7 @@ export const localPartnersRepository = {
     )).data;
   },
   acknowledgeOrder: async (hotelId: string, orderId: string) => (await requestInternalApiEnvelope(path(hotelId, `/providers/orders/${encodeURIComponent(orderId)}/acknowledge`), { method: "POST" })).data,
+  completeOrder: async (hotelId: string, orderId: string) => (await requestInternalApiEnvelope(path(hotelId, `/providers/orders/${encodeURIComponent(orderId)}/complete`), { method: "POST" })).data,
   cancelOrder: async (hotelId: string, orderId: string) => (await requestInternalApiEnvelope(path(hotelId, `/providers/orders/${encodeURIComponent(orderId)}/cancel`), { method: "POST" })).data,
   setProviderLink: async (hotelId: string, providerId: string, linked: boolean) => (await requestInternalApiEnvelope(path(hotelId, `/providers/${encodeURIComponent(providerId)}`), { method: linked ? "PUT" : "DELETE", ...(linked ? { body: { status: "ACTIVE", sortOrder: 0 } } : {}) })).data,
   list: async (hotelId: string, signal?: AbortSignal) => (await requestInternalApiEnvelope<LocalPartner[]>(path(hotelId), { method: "GET", signal })).data,

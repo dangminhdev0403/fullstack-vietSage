@@ -16,7 +16,6 @@ export function ServiceTenantRealtimeNotifier() {
       onReady: () => {
         toast.success("Realtime đối tác đã kết nối", {
           id: "service-tenant-realtime-ready",
-          description: "Thông báo đơn hàng dịch vụ mới sẽ xuất hiện tự động.",
           duration: 2000,
         });
       },

@@ -1422,8 +1422,10 @@ export class MarketplaceOrderService {
     if (!existingOrder) throw new NotFoundException("Không tìm thấy đơn Marketplace");
     requireHotelOrderScope(existingOrder);
 
-    if (existingOrder.status === "CANCELLED") {
-      throw new ConflictException("Đơn hàng đã bị hủy, không thể thực hiện hoàn thành");
+    if (existingOrder.status === "CANCELLED" || existingOrder.status === "REJECTED") {
+      throw new ConflictException(
+        "Đơn hàng đã bị hủy hoặc từ chối, không thể thực hiện hoàn thành",
+      );
     }
 
     if (existingOrder.status === "COMPLETED") {

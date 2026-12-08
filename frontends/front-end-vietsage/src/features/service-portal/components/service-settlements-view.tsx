@@ -116,52 +116,43 @@ export function ServiceSettlementsView() {
     <div className="space-y-6">
       {/* Header Banner */}
       <section className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#f4ebd9] px-3 py-1 text-xs font-semibold text-[#8c6d29] mb-2">
-            <span>🤝</span> Đối soát công nợ Hotel ↔ Đối tác
-          </div>
-          <h1 className="text-2xl font-extrabold text-[#17201b]">Lịch sử quyết toán dịch vụ</h1>
-        </div>
+        <h1 className="text-2xl font-extrabold text-[#17201b] text-balance">Đối soát công nợ</h1>
         <Link
-          href="/service/dashboard"
+          href="/service/orders"
           className="inline-flex h-10 items-center justify-center rounded-xl bg-primary px-4 text-xs font-bold text-on-primary hover:bg-primary-container shrink-0"
         >
-          ← Về bảng điều khiển
+          ← Về xử lý đơn hàng
         </Link>
       </section>
 
       {/* Financial Summary Cards */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-5 shadow-xs space-y-1">
-          <span className="text-xs font-semibold text-[#5a6760]">Doanh số khách sạn thu hộ</span>
+          <span className="text-xs font-semibold text-[#5a6760]">Khách sạn thu hộ</span>
           <div className="text-2xl font-extrabold text-[#17201b]">
             {(financial?.hotelCollectedAmount ?? 0).toLocaleString("vi-VN")} VND
           </div>
-          <p className="text-xs text-[#5a6760]">Tổng giá trị dịch vụ hoàn thành</p>
         </div>
 
         <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-5 shadow-xs space-y-1">
-          <span className="text-xs font-semibold text-[#5a6760]">Tổng thực nhận của đối tác</span>
+          <span className="text-xs font-semibold text-[#5a6760]">Tổng thực nhận</span>
           <div className="text-2xl font-extrabold text-[#8c6d29]">
             {(financial?.totalNetPayable ?? 0).toLocaleString("vi-VN")} VND
           </div>
-          <p className="text-xs text-[#5a6760]">Theo đúng giá trị đơn hàng</p>
         </div>
 
         <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-5 shadow-xs space-y-1">
-          <span className="text-xs font-semibold text-[#5a6760]">Công nợ chờ quyết toán</span>
+          <span className="text-xs font-semibold text-[#5a6760]">Chờ quyết toán</span>
           <div className="text-2xl font-extrabold text-[#b2720d]">
             {(financial?.outstandingAmount ?? 0).toLocaleString("vi-VN")} VND
           </div>
-          <p className="text-xs text-[#5a6760]">KS chưa thanh toán cho đối tác</p>
         </div>
 
         <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-5 shadow-xs space-y-1">
-          <span className="text-xs font-semibold text-[#5a6760]">Đã nhận quyết toán</span>
+          <span className="text-xs font-semibold text-[#5a6760]">Đã quyết toán</span>
           <div className="text-2xl font-extrabold text-[#16562c]">
             {(financial?.settledAmount ?? 0).toLocaleString("vi-VN")} VND
           </div>
-          <p className="text-xs text-[#5a6760]">Đã thực nhận từ khách sạn</p>
         </div>
       </section>
 
@@ -224,7 +215,6 @@ export function ServiceSettlementsView() {
         }
         emptyState={{
           title: "Chưa có dữ liệu quyết toán",
-          description: "Chưa có lịch sử giao dịch quyết toán phù hợp với bộ lọc hiện tại.",
         }}
       />
     </div>
