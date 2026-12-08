@@ -446,6 +446,34 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await query.refetch();
     }
   }
+  async function handleUpdateDescription(
+    entry: RevenueBookEntry,
+    description: string,
+  ) {
+    if (
+      entry.source !== "MANUAL" ||
+      typeof entry.version !== "number" ||
+      !entry.category ||
+      typeof entry.amount !== "number"
+    ) {
+      return;
+    }
+    try {
+      await query.updateEntry(entry.id, {
+        date: entry.date,
+        description,
+        category: entry.category as "ROOM" | "MINIBAR" | "LAUNDRY" | "OTHER",
+        amount: entry.amount,
+        roomId: entry.roomId ?? null,
+        documentNumber: entry.documentNumber ?? null,
+        notes: entry.notes ?? null,
+        version: entry.version,
+      });
+    } catch (error) {
+      await showErrorAlert("Không thể cập nhật diễn giải", errorMessage(error));
+      await query.refetch();
+    }
+  }
   return (
     <section className="space-y-5">
       {book && (
@@ -793,6 +821,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             canManage={Boolean(book.canManage)}
             onSelectEntry={(id) => setSelectedId(id)}
             onUpdateNote={handleUpdateNote}
+            onUpdateDescription={handleUpdateDescription}
           />
           <dl
             aria-label="Cơ cấu phương thức thu tiền"
