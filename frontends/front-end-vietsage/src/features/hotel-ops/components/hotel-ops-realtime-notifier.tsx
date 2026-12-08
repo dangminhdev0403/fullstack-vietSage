@@ -349,7 +349,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
           action: {
             label: "Xem đặt phòng",
             onClick: () => {
-              router.push(`/hotels/${hotelId}/front-desk?tab=arrivals`);
+              router.push(`/hotels/${hotelId}/front-desk?tab=arrivals&range=upcoming`);
             },
           },
         });
