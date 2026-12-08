@@ -140,11 +140,22 @@ test("multiple same-day receipts retain one revenue row and exact cent totals", 
   assert.equal(rows.find((row) => String(row.A).startsWith("Cộng ngày"))!.N, 0.3);
 });
 
-test("declaration status uses Vietnamese labels with a safe unknown fallback and blank null", () => {
-  for (const [status, label] of [["SUBMITTED", "Đã khai báo"], ["READY", "Chờ gửi"], ["FUTURE_STATUS", "Chưa xác định"], [null, undefined]] as const) {
-    const details = rowsOf(book([account({ declarationStatus: status })])).filter((row) => typeof row.A === "number");
+test("declaration status marks x only when SUBMITTED and leaves other statuses blank", () => {
+  for (const [status, label] of [
+    ["SUBMITTED", "x"],
+    ["READY", undefined],
+    ["FAILED", undefined],
+    ["DRAFT", undefined],
+    ["FUTURE_STATUS", undefined],
+    [null, undefined],
+  ] as const) {
+    const rows = rowsOf(book([account({ declarationStatus: status })]));
+    const headerRow = rows.find((row) => Object.values(row).includes("Khai báo"));
+    assert.ok(headerRow, "Header row should contain Khai báo");
+    const declCol = Object.keys(headerRow).find((col) => headerRow[col] === "Khai báo")!;
+    const details = rows.filter((row) => typeof row.A === "number");
     assert.ok(details.length > 0);
-    assert.ok(details.every((row) => row.S === label), `Status ${status} should display ${label}`);
+    assert.ok(details.every((row) => row[declCol] === label), `Status ${status} should display ${label}`);
   }
 });
 

@@ -148,6 +148,7 @@ export class FolioController {
               description: { type: "string", maxLength: 1000 },
               amount: { type: "number" },
               quantity: { type: "integer", default: 1 },
+              reportCategory: { type: "string", enum: ["ROOM", "OTHER"] },
             },
           },
         },

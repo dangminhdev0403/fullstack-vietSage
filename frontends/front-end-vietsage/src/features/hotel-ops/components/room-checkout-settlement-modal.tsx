@@ -146,8 +146,10 @@ function CheckoutSettlementForm({
   // Form states for Surcharge, Discount, Payment, Refund, and Unpaid Guest
   const [surchargeInput, setSurchargeInput] = useState("");
   const [surchargeNote, setSurchargeNote] = useState("");
+  const [surchargeReportCategory, setSurchargeReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const [discountInput, setDiscountInput] = useState("");
   const [discountNote, setDiscountNote] = useState("");
+  const [discountReportCategory, setDiscountReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const adjustmentAttemptIdsRef = useRef<Record<string, string>>({});
   const [paymentAmount, setPaymentAmount] = useState<string | undefined>(undefined);
   const [paymentSplit, setPaymentSplit] = useState<PaymentSplitState>(() =>
@@ -603,11 +605,12 @@ function CheckoutSettlementForm({
       description?: string;
       amount: number;
       quantity?: number;
+      reportCategory?: "ROOM" | "OTHER";
     }> = [];
     if (!currentInvoice) {
       if (surchargeParsed.amount > 0) {
         const noteText = surchargeNote.trim();
-        const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${noteText}`;
+        const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${surchargeReportCategory}:${noteText}`;
         if (!adjustmentAttemptIdsRef.current[key]) {
           adjustmentAttemptIdsRef.current[key] = `surcharge-${crypto.randomUUID()}`;
         }
@@ -624,11 +627,12 @@ function CheckoutSettlementForm({
             : noteText || undefined,
           amount: surchargeParsed.amount,
           quantity: 1,
+          reportCategory: surchargeReportCategory,
         });
       }
       if (discountParsed.amount > 0) {
         const noteText = discountNote.trim();
-        const key = `${folioIdForAdjustments}:discount:${discountParsed.amount}:${noteText}`;
+        const key = `${folioIdForAdjustments}:discount:${discountParsed.amount}:${discountReportCategory}:${noteText}`;
         if (!adjustmentAttemptIdsRef.current[key]) {
           adjustmentAttemptIdsRef.current[key] = `discount-${crypto.randomUUID()}`;
         }
@@ -645,6 +649,7 @@ function CheckoutSettlementForm({
             : noteText || undefined,
           amount: discountParsed.amount,
           quantity: 1,
+          reportCategory: discountReportCategory,
         });
       }
     }
@@ -1416,6 +1421,43 @@ function CheckoutSettlementForm({
                       disabled={isSubmitting}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
+                        Tính vào sổ:
+                      </span>
+                      <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setSurchargeReportCategory("ROOM");
+                          }}
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            surchargeReportCategory === "ROOM"
+                              ? "bg-[#d4af37] text-[#1c1204]"
+                              : "text-[#ffe270]/80 hover:text-[#ffe270]"
+                          }`}
+                        >
+                          Tiền phòng
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setSurchargeReportCategory("OTHER");
+                          }}
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            surchargeReportCategory === "OTHER"
+                              ? "bg-[#d4af37] text-[#1c1204]"
+                              : "text-[#ffe270]/80 hover:text-[#ffe270]"
+                          }`}
+                        >
+                          Dịch vụ khác
+                        </button>
+                      </div>
+                    </div>
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
@@ -1509,6 +1551,43 @@ function CheckoutSettlementForm({
                       disabled={isSubmitting}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
+                        Tính vào sổ:
+                      </span>
+                      <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setDiscountReportCategory("ROOM");
+                          }}
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            discountReportCategory === "ROOM"
+                              ? "bg-[#d4af37] text-[#1c1204]"
+                              : "text-[#fef08a]/80 hover:text-[#fef08a]"
+                          }`}
+                        >
+                          Tiền phòng
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            paymentAttempt.current = null;
+                            setDiscountReportCategory("OTHER");
+                          }}
+                          className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            discountReportCategory === "OTHER"
+                              ? "bg-[#d4af37] text-[#1c1204]"
+                              : "text-[#fef08a]/80 hover:text-[#fef08a]"
+                          }`}
+                        >
+                          Dịch vụ khác
+                        </button>
+                      </div>
+                    </div>
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
