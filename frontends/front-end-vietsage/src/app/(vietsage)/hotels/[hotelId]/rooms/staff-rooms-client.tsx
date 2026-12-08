@@ -4527,7 +4527,7 @@ export function StaffRoomsClient({
     );
 
     const activeTargetDate = businessDate || todayYmd;
-    const nowMs = Date.now();
+    const nowMs = priorityClockMs;
 
     for (const arr of sorted) {
       if (
@@ -4539,7 +4539,7 @@ export function StaffRoomsClient({
         continue;
       }
       const checkInMs = new Date(arr.plannedCheckInAt).getTime();
-      if (!Number.isNaN(checkInMs) && checkInMs < nowMs && !overdueMap.has(arr.roomId)) {
+      if (nowMs !== null && !Number.isNaN(checkInMs) && checkInMs < nowMs && !overdueMap.has(arr.roomId)) {
         overdueMap.set(arr.roomId, arr);
       }
       const checkInYmd = toVietnamYmd(arr.plannedCheckInAt) || "";
@@ -4568,7 +4568,7 @@ export function StaffRoomsClient({
       upcomingArrivalByRoomId: upcomingMap,
       overdueArrivalByRoomId: overdueMap,
     };
-  }, [arrivalsList, businessDate, todayYmd]);
+  }, [arrivalsList, businessDate, todayYmd, priorityClockMs]);
 
   function getRoomReservationDetails(room: HotelRoomSummary) {
     const todayArrival = todayArrivalByRoomId.get(room.id);
@@ -6175,7 +6175,8 @@ export function StaffRoomsClient({
         !hasActiveStay &&
         bookingCheckInAt &&
         !Number.isNaN(bookingCheckInMs) &&
-        bookingCheckInMs < Date.now() &&
+        priorityClockMs !== null &&
+        bookingCheckInMs < priorityClockMs &&
         (!bookingStatus ||
           bookingStatus === "CONFIRMED" ||
           bookingStatus === "ARRIVAL_READY"),
