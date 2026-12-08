@@ -384,6 +384,17 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await showErrorAlert("Không thể hủy khoản", errorMessage(error));
     }
   }
+  async function appendAccountNote(entry: RevenueBookEntry, addition: string) {
+    const current = entry.notes?.trim() ?? "";
+    if (current.includes(addition)) return;
+    const nextNote = current ? `${current} · ${addition}` : addition;
+    await query.updateNote(
+      entry.id,
+      nextNote,
+      entry.roomId,
+      entry.notes ?? null,
+    );
+  }
   async function handleDeferDebt(entry: RevenueBookEntry) {
     if (!book) return;
     const sourceMonth = book.to.slice(0, 7);
@@ -409,6 +420,10 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         amount,
         roomId: entry.roomId,
       });
+      await appendAccountNote(
+        entry,
+        `Chuyển công nợ sang T${formatMonthLabel(targetMonth)}`,
+      );
       setSelectedId(null);
       await showSuccessAlert(
         `Đã chuyển công nợ sang tháng ${formatMonthLabel(targetMonth)}`,
@@ -439,6 +454,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         collectedAmount: amount,
         paymentMethod: "CASH",
       });
+      await appendAccountNote(entry, "Đã tất toán công nợ");
       setSelectedId(null);
       await showSuccessAlert(
         "Đã tất toán công nợ",
@@ -951,7 +967,18 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           onClose={() => setEditor(null)}
           onCreate={query.createEntry}
           onUpdate={query.updateEntry}
-          onCollect={query.collectEntry}
+          onCollect={async (id, body) => {
+            await query.collectEntry(id, body);
+            if (editor.entry) {
+              const remaining =
+                editor.entry.carryForwardBalance ?? editor.entry.closingBalance;
+              const label =
+                body.amount >= remaining
+                  ? "Đã tất toán công nợ"
+                  : "Đã thu công nợ";
+              await appendAccountNote(editor.entry, label);
+            }
+          }}
         />
       )}
     </section>
