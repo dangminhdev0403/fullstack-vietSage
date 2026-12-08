@@ -418,6 +418,36 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await showErrorAlert("Không thể chuyển công nợ", errorMessage(error));
     }
   }
+  async function handleSettleReceivable(entry: RevenueBookEntry) {
+    if (!book || !entry.receivableId) return;
+    const amount = Math.max(0, entry.carryForwardBalance ?? entry.closingBalance);
+    if (amount <= 0) return;
+    const confirmation = await showConfirmDialog({
+      title: "Xác nhận tất toán công nợ",
+      confirmText: "Tất toán ngay",
+      cancelText: "Hủy",
+      details: [
+        { label: "Diễn giải", value: entry.description },
+        { label: "Phòng", value: entry.roomNumber || "Không gắn phòng" },
+        { label: "Chứng từ", value: entry.documentNumber || "—" },
+        { label: "Số tiền tất toán", value: money(amount, currency) },
+      ],
+    });
+    if (!confirmation.isConfirmed) return;
+    try {
+      await query.collectReceivable(entry.receivableId, {
+        collectedAmount: amount,
+        paymentMethod: "CASH",
+      });
+      setSelectedId(null);
+      await showSuccessAlert(
+        "Đã tất toán công nợ",
+        `${entry.description} (${money(amount, currency)})`,
+      );
+    } catch (error) {
+      await showErrorAlert("Không thể tất toán công nợ", errorMessage(error));
+    }
+  }
   async function handleCancelDeferDebt(entry: RevenueBookEntry) {
     if (!book) return;
     const sourceMonth = book.to.slice(0, 7);
@@ -908,6 +938,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           onVoid={(reason) => void cancelEntry(selected, reason)}
           onDeferDebt={() => void handleDeferDebt(selected)}
           onCancelDeferDebt={() => void handleCancelDeferDebt(selected)}
+          onSettleReceivable={() => void handleSettleReceivable(selected)}
         />
       )}
       {book && editor && (
@@ -937,6 +968,7 @@ function RevenueEntryDetail({
   onVoid,
   onDeferDebt,
   onCancelDeferDebt,
+  onSettleReceivable,
 }: {
   book: RevenueBook;
   entry: RevenueBookEntry;
@@ -947,6 +979,7 @@ function RevenueEntryDetail({
   onVoid: (reason: string) => void;
   onDeferDebt: () => void;
   onCancelDeferDebt: () => void;
+  onSettleReceivable: () => void;
 }) {
   const [reason, setReason] = useState("");
   const editable =
@@ -1092,6 +1125,15 @@ function RevenueEntryDetail({
                 type="button"
                 disabled={busy}
                 onClick={() => onEdit("collect")}
+                className={revenuePrimaryClass}
+              >
+                Tất toán số nợ
+              </button>
+            ) : entry.receivableId ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSettleReceivable}
                 className={revenuePrimaryClass}
               >
                 Tất toán số nợ

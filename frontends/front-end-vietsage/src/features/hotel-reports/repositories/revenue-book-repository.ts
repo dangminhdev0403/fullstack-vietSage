@@ -65,6 +65,33 @@ export const revenueBookRepository = {
       )
     ).data;
   },
+  async collectReceivable(
+    hotelId: string,
+    receivableId: string,
+    body: {
+      collectedAmount: number;
+      paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+    },
+  ) {
+    const idempotencyKey =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `revbook-recv-${receivableId}-${crypto.randomUUID()}`
+        : `revbook-recv-${receivableId}-${Date.now()}`;
+    return (
+      await requestInternalApiEnvelope<unknown>(
+        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/receivables/${encodeURIComponent(receivableId)}/collect`,
+        {
+          method: "POST",
+          body: {
+            collectedAmount: body.collectedAmount,
+            amount: body.collectedAmount,
+            paymentMethod: body.paymentMethod ?? "CASH",
+            idempotencyKey,
+          },
+        },
+      )
+    ).data;
+  },
   async void(hotelId: string, id: string, body: VoidRevenueEntryInput) {
     return (
       await requestInternalApiEnvelope<unknown>(
