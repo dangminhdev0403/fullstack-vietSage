@@ -8,6 +8,7 @@ import {
 } from "@/features/local-biometric/utils/loopback-uri";
 import { persistentWorkstationStatus } from "@/features/local-biometric/workstation/persistent-workstation-client";
 import { ScannerConnectForm } from "@/features/local-biometric/components/scanner-connect-form";
+import { VsLogoutButton } from "@/app/(vietsage)/_components/vs-logout-button";
 
 export const metadata: Metadata = {
   title: "Ghép trạm với khách sạn | VietSage",
@@ -154,6 +155,13 @@ export default async function ScannerConnectPage({ searchParams }: PageProps) {
                   ? "Tài khoản của bạn chưa có khách sạn nào để ghép trạm."
                   : "Bạn cần quyền quản lý lưu trú hoặc làm thủ tục nhận phòng để ghép trạm."}
               </p>
+            </div>
+            <div className="pt-2">
+              <VsLogoutButton
+                redirectTo={`/dangnhap?reauth=1&callbackUrl=${encodeURIComponent(callbackUrl)}`}
+                label="Đăng xuất để đổi tài khoản"
+                className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-2xl border border-outline-variant/75 bg-surface-container-lowest px-6 py-3 text-base font-semibold text-on-surface transition-colors hover:bg-surface-container-low focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+              />
             </div>
           </div>
         </div>

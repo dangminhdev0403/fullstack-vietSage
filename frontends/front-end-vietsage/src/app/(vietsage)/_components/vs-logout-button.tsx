@@ -8,9 +8,16 @@ import { VsIcon } from "./vs-icon";
 type VsLogoutButtonProps = {
   className?: string;
   compactOnMobile?: boolean;
+  redirectTo?: string;
+  label?: string;
 };
 
-export function VsLogoutButton({ className, compactOnMobile = false }: VsLogoutButtonProps) {
+export function VsLogoutButton({
+  className,
+  compactOnMobile = false,
+  redirectTo = "/dangnhap?reauth=1",
+  label = "Đăng xuất",
+}: VsLogoutButtonProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleLogout = async () => {
@@ -46,7 +53,7 @@ export function VsLogoutButton({ className, compactOnMobile = false }: VsLogoutB
 
     try {
       await signOut({ redirect: false });
-      window.location.replace("/dangnhap?reauth=1");
+      window.location.replace(redirectTo);
     } catch {
       SwalVietSage.close();
       await SwalVietSage.fire({
@@ -65,7 +72,7 @@ export function VsLogoutButton({ className, compactOnMobile = false }: VsLogoutB
       type="button"
       onClick={handleLogout}
       disabled={isSubmitting}
-      aria-label={isSubmitting ? "Đang đăng xuất" : "Đăng xuất"}
+      aria-label={isSubmitting ? "Đang đăng xuất" : label}
       className={
         className ??
         "rounded-lg border border-[color:rgba(198,197,213,0.5)] px-3 py-2 text-xs font-semibold tracking-[0.04em] text-[var(--primary)] transition-colors hover:bg-[var(--surface-container-low)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -73,7 +80,7 @@ export function VsLogoutButton({ className, compactOnMobile = false }: VsLogoutB
     >
       {compactOnMobile ? <VsIcon name="logout" className="text-xl sm:hidden" /> : null}
       <span className={compactOnMobile ? "sr-only sm:not-sr-only" : undefined}>
-        {isSubmitting ? "Đăng xuất..." : "Đăng xuất"}
+        {isSubmitting ? "Đang đăng xuất..." : label}
       </span>
     </button>
   );
