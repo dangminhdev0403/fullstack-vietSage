@@ -16,5 +16,5 @@ export default async function StaffRoomDetailPage({ params }: { params: Promise<
   const context = await loadServerWorkspaceContext(callbackUrl, tokens.accessToken);
   if (!canUseHotelId(context, hotelId) || resolveWorkspacePersona(context.activeRole.baseRoleCode ?? context.activeRole.code) !== "housekeeping") notFound();
 
-  return <HousekeepingRoomDetail hotelId={hotelId} roomId={roomId} currentUser={session?.user ? { id: session.user.id, name: session.user.name, email: session.user.email } : undefined} />;
+  return <HousekeepingRoomDetail hotelId={hotelId} roomId={roomId} canViewRequests={context.permissions.includes("hotel.requests.view")} currentUser={session?.user ? { id: session.user.id, name: session.user.name, email: session.user.email } : undefined} />;
 }

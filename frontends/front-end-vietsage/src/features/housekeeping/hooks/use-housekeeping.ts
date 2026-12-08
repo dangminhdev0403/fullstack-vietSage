@@ -34,6 +34,7 @@ type UseHousekeepingProps = {
   hotelId: string;
   roomId?: string;
   initialRoomsPage?: HotelOpsPage<HotelRoomSummary>;
+  canViewRequests?: boolean;
   currentUser?: {
     id?: string;
     name?: string | null;
@@ -45,6 +46,7 @@ export function useHousekeeping({
   hotelId,
   roomId,
   initialRoomsPage,
+  canViewRequests = true,
   currentUser,
 }: UseHousekeepingProps) {
   const queryClient = useQueryClient();
@@ -102,7 +104,7 @@ export function useHousekeeping({
       limit: 50,
       roomNumber: roomId ? roomQuery.data?.roomNumber ?? undefined : undefined,
     }),
-    enabled: !roomId || Boolean(roomQuery.data),
+    enabled: canViewRequests && (!roomId || Boolean(roomQuery.data)),
     staleTime: 20_000,
     retry: 1,
   });

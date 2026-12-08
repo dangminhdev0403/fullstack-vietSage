@@ -811,27 +811,6 @@ export class ReservationsController {
     );
   }
 
-  @RequirePermission(["hotel.reservations.view", "hotel.reservations.manage"])
-  @SuccessMessage("Lấy chi tiết đơn đặt phòng thành công")
-  @ApiDescript("Lấy chi tiết đơn đặt phòng cùng phòng và biểu phí chi tiết")
-  @ApiParam({ name: "hotelId", type: String })
-  @ApiParam({ name: "reservationId", type: String })
-  @Get(":hotelId/reservations/:reservationId")
-  async getReservation(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-    @Param("reservationId") reservationIdParam: string,
-  ) {
-    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
-    const reservationId = parseWithZod(reservationIdParamSchema, reservationIdParam);
-    return this.reservationsService.getReservation(
-      request.user.userId,
-      request.user.roleId,
-      hotelId,
-      reservationId,
-    );
-  }
-
   @RequirePermission("hotel.reservations.manage")
   @SuccessMessage("Tạo đặt phòng theo đoàn thành công")
   @ApiDescript(
@@ -982,6 +961,27 @@ export class ReservationsController {
       request.user.roleId,
       hotelId,
       dto,
+    );
+  }
+
+  @RequirePermission(["hotel.reservations.view", "hotel.reservations.manage"])
+  @SuccessMessage("Lấy chi tiết đơn đặt phòng thành công")
+  @ApiDescript("Lấy chi tiết đơn đặt phòng cùng phòng và biểu phí chi tiết")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "reservationId", type: String })
+  @Get(":hotelId/reservations/:reservationId")
+  async getReservation(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelIdParam: string,
+    @Param("reservationId") reservationIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    const reservationId = parseWithZod(reservationIdParamSchema, reservationIdParam);
+    return this.reservationsService.getReservation(
+      request.user.userId,
+      request.user.roleId,
+      hotelId,
+      reservationId,
     );
   }
 

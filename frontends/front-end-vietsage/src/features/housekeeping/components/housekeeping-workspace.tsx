@@ -17,10 +17,11 @@ import { HousekeepingRealtimeNotifier } from "./housekeeping-realtime-notifier";
 type HousekeepingWorkspaceProps = {
   hotelId: string;
   initialRoomsPage?: HotelOpsPage<HotelRoomSummary>;
+  canViewRequests?: boolean;
   currentUser?: { id?: string; name?: string | null; email?: string | null };
 };
 
-export function HousekeepingWorkspace({ hotelId, initialRoomsPage, currentUser }: HousekeepingWorkspaceProps) {
+export function HousekeepingWorkspace({ hotelId, initialRoomsPage, canViewRequests = true, currentUser }: HousekeepingWorkspaceProps) {
   const [activeTab, setActiveTab] = useUrlTabState<"rooms" | "notifications">({
     values: HOUSEKEEPING_TABS,
     defaultValue: "rooms",
@@ -32,7 +33,7 @@ export function HousekeepingWorkspace({ hotelId, initialRoomsPage, currentUser }
     assignmentScope, allRooms, filter, setFilter, summaryMetrics, availableFloors, taskCards, taskCardsByFloor,
     roomNotifications, cleaningRequests, isLoading, isNotificationsLoading, hasRoomsError, hasRequestsError,
     isFetching, confirmRoomReady, isConfirming, claimRequest, completeRequest, handleRefresh,
-  } = useHousekeeping({ hotelId, initialRoomsPage, currentUser });
+  } = useHousekeeping({ hotelId, initialRoomsPage, canViewRequests, currentUser });
   const notificationCount = roomNotifications.length + cleaningRequests.length;
 
   return (

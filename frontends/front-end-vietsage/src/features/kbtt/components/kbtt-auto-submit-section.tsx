@@ -138,7 +138,7 @@ export function KbttAutoSubmitSection({
     cancelScheduledAutoSubmit,
     scheduling,
     cancellingSchedule,
-  } = useKbttAutoSubmit(hotelId);
+  } = useKbttAutoSubmit(hotelId, isConnected);
   const data = autoSubmit.data;
   const [now, setNow] = useState(() => Date.now());
   const [optimisticPending, setOptimisticPending] = useState<KbttAutoSubmitRunSummary | null>(null);
