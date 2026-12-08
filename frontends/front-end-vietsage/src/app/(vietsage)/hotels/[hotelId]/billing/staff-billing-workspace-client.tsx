@@ -389,13 +389,14 @@ export function StaffBillingWorkspaceClient({
   const [saving, setSaving] = useState(false);
   const search = searchParams?.get("folioQuery") ?? "";
   const [searchDraft, setSearchDraft] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setSearchDraft(search);
+  }
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusFilter = searchParams?.get("folioStatus") ?? "ALL";
   const listPageCount = Math.max(1, Math.ceil(foliosPage.total / foliosPage.limit));
-
-  useEffect(() => {
-    setSearchDraft(search);
-  }, [search]);
 
   useEffect(() => {
     return () => {
@@ -1538,18 +1539,6 @@ export function StaffBillingWorkspaceClient({
               </span>
             )}
           </div>
-
-          {/* Shortcut to Cash Movements / Sổ thu chi */}
-          <Link
-            href={`${resolvedWorkspacePath}?tab=cashbook`}
-            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2">
-              <VsIcon name="account_balance_wallet" className="text-sm text-emerald-700" />
-              <span>Sổ thu chi quầy &amp; Dòng tiền</span>
-            </div>
-            <VsIcon name="chevron_right" className="text-sm text-slate-400" />
-          </Link>
 
           {/* Mode Switcher Toggle: Khách lẻ vs Theo đoàn */}
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--outline-variant)]/60 bg-[var(--surface-container-low,#f4efe6)] p-0.5 text-sm font-bold">

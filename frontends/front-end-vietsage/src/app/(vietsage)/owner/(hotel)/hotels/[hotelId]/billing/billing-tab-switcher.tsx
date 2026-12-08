@@ -8,10 +8,9 @@ import { BillingFolioTableClient } from "./billing-folio-table-client";
 import { BillingReceivablesTableClient } from "./billing-receivables-table-client";
 import { HotelExpensesClient } from "./hotel-expenses-client";
 import { OwnerSaasBillingClient } from "./owner-saas-billing-client";
-import { DailyCashMovementsClient } from "@/features/billing/components/daily-cash-movements-client";
 
-type BillingTab = "cashbook" | "folios" | "receivables" | "expenses" | "saas";
-type BillingGroupId = "cash-flow" | "folios-receivables" | "expenses-saas";
+type BillingTab = "folios" | "receivables" | "expenses" | "saas";
+type BillingGroupId = "folios-receivables" | "expenses-saas";
 
 type BillingSubTabOption = {
   id: BillingTab;
@@ -28,15 +27,6 @@ type BillingGroupOption = {
 };
 
 const BILLING_GROUPS: readonly BillingGroupOption[] = [
-  {
-    id: "cash-flow",
-    label: "Thu chi & Dòng tiền",
-    icon: "account_balance",
-    defaultTab: "cashbook",
-    subTabs: [
-      { id: "cashbook", label: "Sổ thu chi thực tế", icon: "account_balance" },
-    ],
-  },
   {
     id: "folios-receivables",
     label: "Hóa đơn & Công nợ",
@@ -67,14 +57,6 @@ type BillingTabSwitcherProps = {
 function resolveBillingTab(raw: string | null | undefined): BillingTab {
   const normalized = raw?.trim().toLowerCase();
   if (
-    normalized === "cashbook" ||
-    normalized === "cash-movements" ||
-    normalized === "cash_movements" ||
-    normalized === "cashflow"
-  ) {
-    return "cashbook";
-  }
-  if (
     normalized === "receivables" ||
     normalized === "expenses" ||
     normalized === "saas" ||
@@ -87,8 +69,7 @@ function resolveBillingTab(raw: string | null | undefined): BillingTab {
 
 function resolveBillingGroup(tab: BillingTab): BillingGroupOption {
   let groupId: BillingGroupId = "folios-receivables";
-  if (tab === "cashbook") groupId = "cash-flow";
-  else if (tab === "expenses" || tab === "saas") groupId = "expenses-saas";
+  if (tab === "expenses" || tab === "saas") groupId = "expenses-saas";
   return BILLING_GROUPS.find((group) => group.id === groupId) ?? BILLING_GROUPS[0];
 }
 
@@ -193,9 +174,7 @@ export function BillingTabSwitcher({
       </div>
 
       <div role="tabpanel" aria-label={activeSubTabLabel}>
-        {activeTab === "cashbook" ? (
-          <DailyCashMovementsClient hotelId={hotelId} />
-        ) : activeTab === "folios" ? (
+        {activeTab === "folios" ? (
           <BillingFolioTableClient hotelId={hotelId} foliosPage={foliosPage} />
         ) : activeTab === "receivables" ? (
           <BillingReceivablesTableClient hotelId={hotelId} />

@@ -1,5 +1,3 @@
-import Link from "next/link";
-import { DailyCashMovementsClient } from "@/features/billing/components/daily-cash-movements-client";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { billingService } from "@/features/billing/service/billing-service-instance";
@@ -57,16 +55,6 @@ export default async function StaffBillingPage({
       : `/hotels/${encodedHotelId}/billing/invoices`
   ) as `/${string}`;
   const filters = await searchParams;
-  if (filters.tab === "cashbook") {
-    return (
-      <div className="space-y-4">
-        <Link href={workspacePath} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--primary)]">
-          <VsIcon name="arrow_back" /> Hóa đơn lưu trú
-        </Link>
-        <DailyCashMovementsClient hotelId={hotelId} />
-      </div>
-    );
-  }
   const authorizedApi = createAuthorizedApiExecutor({ session, callbackUrl });
   const hasRevenueProtectionPermission = context.permissions.includes("hotel.revenue-protection.view");
   const analyticsPromise = hasRevenueProtectionPermission

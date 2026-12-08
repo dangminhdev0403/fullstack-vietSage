@@ -265,8 +265,8 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
       "updateList must not hardcode staff /hotels/.../billing route when mounted on /owner/hotels/.../checkout",
     );
     assert.ok(
-      !clientCode.includes("href={`/hotels/${encodeURIComponent(hotelId)}/billing?tab=cashbook`}"),
-      "Cashbook shortcut must preserve current workspace path",
+      !clientCode.includes("tab=cashbook"),
+      "Cashbook shortcut must be removed",
     );
     assert.ok(
       !clientCode.includes("`/hotels/${encodeURIComponent(hotelId)}/billing/invoices/"),

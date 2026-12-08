@@ -343,15 +343,14 @@ test("Owner checkout filter, search, pagination, cashbook, and invoice actions p
     "/owner/hotels/hotel-1/checkout?folioStatus=OPEN&folioQuery=102",
   );
 
-  // Cashbook shortcut keeps owner checkout path
+  // Cashbook shortcut is removed
   const cashbookLinks = findNodes(
     tree,
     (el) =>
       typeof el.props.href === "string" &&
       el.props.href.includes("tab=cashbook"),
   );
-  assert.equal(cashbookLinks.length, 1);
-  assert.equal(cashbookLinks[0].props.href, "/owner/hotels/hotel-1/checkout?tab=cashbook");
+  assert.equal(cashbookLinks.length, 0);
 
   // Selecting closed folio and clicking invoice detail pushes /owner/hotels/hotel-1/billing/invoices/inv-3
   const closedQueueBtn = findNodes(
@@ -439,5 +438,5 @@ test("Staff billing route keeps staff /hotels/.../billing paths intact", async (
     tree,
     (el) => typeof el.props.href === "string" && el.props.href.includes("tab=cashbook"),
   )[0];
-  assert.equal(cashbookLink?.props.href, "/hotels/hotel-1/billing?tab=cashbook");
+  assert.equal(cashbookLink, undefined);
 });

@@ -24,8 +24,6 @@ import type {
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 import type {
   BillingPage,
-  CashMovementsQuery,
-  CashMovementsResponse,
   FolioItem,
   FolioListItem,
   FolioSummary,
@@ -1122,29 +1120,6 @@ export const staffRoomsRepository = {
         body,
         signal,
       },
-    );
-    return response.data;
-  },
-
-  async getCashMovements(
-    hotelId: string,
-    query?: CashMovementsQuery,
-    signal?: AbortSignal,
-  ): Promise<CashMovementsResponse> {
-    const params = new URLSearchParams();
-    if (query?.from) params.set("from", query.from);
-    if (query?.to) params.set("to", query.to);
-    if (query?.paymentMethod) params.set("paymentMethod", query.paymentMethod);
-    if (query?.destinationAccount) params.set("destinationAccount", query.destinationAccount);
-    if (query?.movementType) params.set("movementType", query.movementType);
-    if (query?.page) params.set("page", String(query.page));
-    if (query?.pageSize) params.set("pageSize", String(query.pageSize));
-    if (query?.q?.trim()) params.set("q", query.q.trim());
-
-    const queryStr = params.toString() ? `?${params.toString()}` : "";
-    const response = await requestInternalApiEnvelope<CashMovementsResponse>(
-      `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/cash-movements${queryStr}`,
-      { method: "GET", signal },
     );
     return response.data;
   },

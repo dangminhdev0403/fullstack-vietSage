@@ -25,7 +25,6 @@ import {
   confirmManualPaymentBodySchema,
   createBookingPaymentBodySchema,
   createPaymentSessionBodySchema,
-  listCashMovementsQuerySchema,
   listReceivablesQuerySchema,
   paymentProviderParamSchema,
   paymentWebhookBodySchema,
@@ -214,36 +213,6 @@ export class PaymentController {
       request.user.roleId,
       hotelId,
       receivableId,
-    );
-  }
-
-  @SuccessMessage("Lấy sổ thu chi thực tế thành công")
-  @RequirePermission("hotel.billing.view")
-  @ApiDescript("Xem sổ thu chi thực tế và dòng tiền hàng ngày theo tài khoản đích")
-  @ApiParam({ name: "hotelId", type: String })
-  @ApiQuery({ name: "from", required: false, type: String })
-  @ApiQuery({ name: "to", required: false, type: String })
-  @ApiQuery({ name: "paymentMethod", required: false, type: String })
-  @ApiQuery({ name: "destinationAccount", required: false, type: String })
-  @ApiQuery({ name: "movementType", required: false, enum: ["ALL", "RECEIPT", "DISBURSEMENT"] })
-  @ApiQuery({ name: "page", required: false, type: Number })
-  @ApiQuery({ name: "pageSize", required: false, type: Number })
-  @ApiQuery({ name: "q", required: false, type: String })
-  @ApiOkResponse({ description: "Danh sách và tổng hợp CashMovements" })
-  @Get("hotels/:hotelId/billing/cash-movements")
-  async getCashMovements(
-    @Req() request: RequestWithUser,
-    @Param("hotelId") hotelIdParam: string,
-    @Query() rawQuery: Record<string, string | undefined>,
-  ) {
-    const hotelId = parseWithZod(billingIdParamSchema, hotelIdParam);
-    const query = parseWithZod(listCashMovementsQuerySchema, rawQuery ?? {});
-
-    return this.billingService.getCashMovements(
-      request.user.userId,
-      request.user.roleId,
-      hotelId,
-      query,
     );
   }
 

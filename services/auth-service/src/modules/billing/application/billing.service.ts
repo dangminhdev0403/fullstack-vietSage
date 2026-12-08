@@ -56,12 +56,9 @@ import {
   RequestRealtimeEmitter,
   type HousekeepingTaskPayload,
 } from "../../../request-realtime.emitter";
-import { readCashMovements } from "./cash-movements";
 import {
-  CashMovementsResponse,
   CollectReceivableInput,
   CreateBookingPaymentInput,
-  ListCashMovementsQuery,
   ListFoliosQueryInput,
   TransferToReceivableInput,
 } from "../domain/schemas/billing.schema";
@@ -4924,20 +4921,6 @@ export class BillingService {
         collectedAmount: Number(collection.collectedAmount),
       })),
     };
-  }
-
-  async getCashMovements(
-    actorUserId: string,
-    activeRoleId: string,
-    hotelId: string,
-    query: ListCashMovementsQuery = {},
-  ): Promise<CashMovementsResponse> {
-    const scope = await this.hotelAccessService.resolveRoomScope(
-      actorUserId,
-      activeRoleId,
-      hotelId,
-    );
-    return readCashMovements(this.prisma, hotelId, scope, query);
   }
 
   async transferStayToReceivable(
