@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     "*.ngrok-free.app",
     "desktop-j0ed8uv.taile58050.ts.net",
     "localhost",
+    "booking.localhost",
+    "vietsage.localhost",
+    "booking.vietsage.localhost",
     "127.0.0.1",
   ],
   turbopack: {
@@ -30,8 +33,15 @@ const nextConfig: NextConfig = {
     ],
   },
   async rewrites() {
-    const backendUrl = process.env.AUTH_API_BASE_URL || "http://localhost:8080";
+    const backendUrl =
+      process.env.AUTH_API_BASE_URL ||
+      process.env.INTERNAL_API_BASE_URL ||
+      "http://localhost:8080";
     return [
+      {
+        source: "/api/v1/public/booking/:path*",
+        destination: `${backendUrl}/api/v1/public/booking/:path*`,
+      },
       {
         source: "/socket.io",
         destination: `${backendUrl}/socket.io/`,

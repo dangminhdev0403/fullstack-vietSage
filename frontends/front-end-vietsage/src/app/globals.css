@@ -61,6 +61,43 @@
   --success-bg: #dcfce7;
 }
 
+.booking-storefront {
+  --background: #faf8f5;
+  --on-background: #1e1b18;
+  --foreground: #1e1b18;
+
+  --primary: #7d603a;
+  --primary-container: #f5ebe0;
+  --on-primary: #ffffff;
+  --on-primary-container: #473318;
+  --primary-fixed: #fedeb2;
+  --primary-fixed-dim: #e4c497;
+
+  --secondary: #565e74;
+  --secondary-container: #eceff8;
+  --on-secondary: #ffffff;
+  --on-secondary-container: #41485c;
+
+  --tertiary: #1e4d3a;
+  --tertiary-container: #e6f4ed;
+  --on-tertiary: #ffffff;
+  --on-tertiary-container: #0b2e21;
+
+  --surface: #ffffff;
+  --surface-dim: #f3efe9;
+  --surface-bright: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f8f6f2;
+  --surface-container: #f2eee7;
+  --surface-container-high: #eae4db;
+  --surface-container-highest: #dfd8cc;
+
+  --on-surface: #1e1b18;
+  --on-surface-variant: #524d45;
+  --outline: #8c8479;
+  --outline-variant: #e0d8cc;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-on-background: var(--on-background);
@@ -1320,6 +1357,15 @@ p.text-center {
   body {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  .booking-storefront .no-print {
+    display: none !important;
+  }
+
+  .booking-storefront .print-only-card {
+    box-shadow: none !important;
+    border-color: #d6cfc2 !important;
   }
 
   .owner-shell-print {

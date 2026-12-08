@@ -56,12 +56,9 @@ import {
   RequestRealtimeEmitter,
   type HousekeepingTaskPayload,
 } from "../../../request-realtime.emitter";
-import { readCashMovements } from "./cash-movements";
 import {
-  CashMovementsResponse,
   CollectReceivableInput,
   CreateBookingPaymentInput,
-  ListCashMovementsQuery,
   ListFoliosQueryInput,
   TransferToReceivableInput,
 } from "../domain/schemas/billing.schema";
@@ -1157,23 +1154,13 @@ export class BillingService {
     )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
     await this.ensureFolioExists(hotelId, folioId, scope);
     const isReceivableCheckout = options?.forReceivable === true;
-    const effectiveAdjustments = isReceivableCheckout ? undefined : options?.adjustments;
+    const effectiveAdjustments = options?.adjustments;
     const effectiveIsEarlyDeparture = isReceivableCheckout ? false : options?.isEarlyDeparture;
     const effectiveHourlyCheckoutMode = isReceivableCheckout
       ? options?.hourlyCheckoutMode
         ? "ON_TIME"
         : undefined
       : options?.hourlyCheckoutMode;
-    if (isReceivableCheckout && options?.adjustments && options.adjustments.length > 0) {
-      this.logger?.warn?.({
-        event: "CHECKOUT_ISSUE_INVOICE_IGNORED_ADJUSTMENTS_FOR_RECEIVABLE",
-        hotelId,
-        folioId,
-        actorUserId,
-        ignoredAdjustmentCount: options.adjustments.length,
-        timestamp: new Date().toISOString(),
-      });
-    }
     this.logger?.log?.({
       event: "CHECKOUT_ISSUE_INVOICE_REQUESTED",
       hotelId,
@@ -4934,20 +4921,6 @@ export class BillingService {
         collectedAmount: Number(collection.collectedAmount),
       })),
     };
-  }
-
-  async getCashMovements(
-    actorUserId: string,
-    activeRoleId: string,
-    hotelId: string,
-    query: ListCashMovementsQuery = {},
-  ): Promise<CashMovementsResponse> {
-    const scope = await this.hotelAccessService.resolveRoomScope(
-      actorUserId,
-      activeRoleId,
-      hotelId,
-    );
-    return readCashMovements(this.prisma, hotelId, scope, query);
   }
 
   async transferStayToReceivable(

@@ -175,6 +175,30 @@ export class HotelMarketplaceController {
     return this.orders.issueServiceVoucher(req.user.userId, hotelId, validOrderId);
   }
 
+  @ApiDescript(
+    "Đánh dấu hoàn thành đơn dịch vụ ngoài (sau khi đối tác tiếp nhận và giao cho lễ tân)",
+  )
+  @RequirePermission("hotel.requests.execute")
+  @Post("orders/:orderId/complete")
+  async complete(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") id: string,
+    @Param("orderId") orderId: string,
+  ) {
+    const hotelId = await this.hotel(req, id);
+    const scope = (await this.access.resolveRoomScope?.(
+      req.user.userId,
+      req.user.roleId,
+      hotelId,
+    )) ?? { hotel: {} as any, allowedRoomId: null, mode: "HOTEL_WIDE" };
+    const validOrderId = parseWithZod(marketplaceOrderIdSchema, orderId);
+    const order = await this.orders.hotelOrder(hotelId, validOrderId);
+    if (order.stay?.roomId) {
+      this.access.assertRoomAccess?.(scope, order.stay.roomId);
+    }
+    return this.orders.completeHotelOrder(req.user.userId, hotelId, validOrderId);
+  }
+
   @ApiDescript("Hủy đơn dịch vụ ngoài")
   @RequirePermission("hotel.requests.execute")
   @Post("orders/:orderId/cancel")

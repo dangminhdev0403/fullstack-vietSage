@@ -15,6 +15,8 @@ export const PUBLIC_PATTERNS = [
   "/biometric-workstations/authenticate",
   "/biometric-workstations/enroll",
   "/biometric-workstations/current",
+  // StationServiceAlertsController validates the enrolled workstation bearer credential.
+  "/biometric-workstations/service-alerts",
   "/camera-events/batch",
   "/camera-events/photo",
   // CameraController validates the enrolled workstation bearer credential.

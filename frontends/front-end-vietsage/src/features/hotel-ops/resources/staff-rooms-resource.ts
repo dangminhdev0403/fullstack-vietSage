@@ -19,7 +19,6 @@ import {
   type StayFolioContext,
   type TransferStayToReceivableInput,
 } from "@/features/hotel-ops/repositories/staff-rooms-repository";
-import type { CashMovementsQuery, CashMovementsResponse } from "@/features/billing/types/billing-contract";
 import type {
   BulkReservationInput,
   BulkReservationResult,
@@ -267,27 +266,6 @@ const baseStaffRoomsResource = createResource<{ hotelId: string }>()({
       inputKey: (receivableId: string) => [receivableId],
       queryFn: ({ scope, input, signal }: ResourceQueryContext<{ hotelId: string }, string>) =>
         staffRoomsRepository.getReceivable(scope.hotelId, input, signal),
-    }),
-    cashMovements: defineQuery({
-      inputKey: (input?: CashMovementsQuery) => [
-        input?.from ?? "",
-        input?.to ?? "",
-        input?.paymentMethod ?? "",
-        input?.destinationAccount ?? "",
-        input?.movementType ?? "",
-        input?.q ?? "",
-        input?.page ?? 1,
-        input?.pageSize ?? 50,
-      ],
-      queryFn: ({
-        scope,
-        input,
-        signal,
-      }: ResourceQueryContext<
-        { hotelId: string },
-        CashMovementsQuery | void
-      >): Promise<CashMovementsResponse> =>
-        staffRoomsRepository.getCashMovements(scope.hotelId, input || undefined, signal),
     }),
     confirmationTemplate: defineQuery({
       inputKey: () => ["default"],
@@ -610,20 +588,6 @@ export const staffRoomsResource = Object.assign(baseStaffRoomsResource, {
         }
         const { hotelId, ...rest } = hotelIdOrInput;
         return baseStaffRoomsResource.bind({ hotelId }).queries.receivables.options(rest);
-      },
-    },
-    cashMovements: {
-      options: (
-        hotelIdOrInput: string | ({ hotelId: string } & CashMovementsQuery),
-        query?: CashMovementsQuery,
-      ) => {
-        if (typeof hotelIdOrInput === "string") {
-          return baseStaffRoomsResource
-            .bind({ hotelId: hotelIdOrInput })
-            .queries.cashMovements.options(query);
-        }
-        const { hotelId, ...rest } = hotelIdOrInput;
-        return baseStaffRoomsResource.bind({ hotelId }).queries.cashMovements.options(rest);
       },
     },
     confirmationTemplate: {

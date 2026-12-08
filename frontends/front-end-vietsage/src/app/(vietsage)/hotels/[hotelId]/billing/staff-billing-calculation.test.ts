@@ -217,4 +217,100 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
       "issueInvoiceAndCollect must clear the retained payment attempt after payment succeeds",
     );
   });
+
+  await t.test("StaffBillingWorkspaceClient defaults to Khách lẻ on the left and sorts OPEN folios first for both customer types", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const code = fs.readFileSync(clientFile, "utf-8");
+
+    assert.ok(
+      code.includes('queryGroupCode && !hasFolioTarget ? "GROUP" : "SINGLE"'),
+      "Default checkoutMode must activate Khách lẻ (SINGLE) unless groupCode is explicitly targeted",
+    );
+
+    const singleTabIdx = code.indexOf("<span>Khách lẻ</span>");
+    const groupTabIdx = code.indexOf("<span>Theo đoàn</span>");
+    assert.ok(singleTabIdx > -1 && groupTabIdx > -1 && singleTabIdx < groupTabIdx, "Khách lẻ tab must appear to the left of Theo đoàn");
+
+    assert.ok(code.includes("sortFoliosOpenFirst(foliosPage.items)"), "Solo folio list must sort OPEN folios first");
+    assert.ok(code.includes("sortFoliosOpenFirst(groupQuery.data)"), "Group room list must sort OPEN folios first");
+    assert.ok(code.includes("a.statusRank - b.statusRank"), "Group queue must sort groups with OPEN folios first");
+  });
+
+  await t.test("StaffBillingWorkspaceClient preserves active workspace pathname on filter, cashbook, and invoice navigation", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const billingPageFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/page.tsx",
+    );
+    const ownerCheckoutFile = resolveRepoFile(
+      "src/app/(vietsage)/owner/(hotel)/hotels/[hotelId]/checkout/page.tsx",
+    );
+    const clientCode = fs.readFileSync(clientFile, "utf-8");
+    const pageCode = fs.readFileSync(billingPageFile, "utf-8");
+    const ownerCheckoutCode = fs.readFileSync(ownerCheckoutFile, "utf-8");
+
+    assert.ok(
+      ownerCheckoutCode.includes("<StaffBillingPage"),
+      "OwnerHotelCheckoutPage must render StaffBillingPage",
+    );
+
+    assert.ok(clientCode.includes("usePathname"), "Workspace client must read usePathname()");
+    assert.ok(clientCode.includes("resolvedWorkspacePath"), "Workspace client must derive resolvedWorkspacePath");
+    assert.ok(clientCode.includes("resolvedInvoiceBasePath"), "Workspace client must derive resolvedInvoiceBasePath");
+    assert.ok(
+      !clientCode.includes("router.replace(`/hotels/${encodeURIComponent(hotelId)}/billing?"),
+      "updateList must not hardcode staff /hotels/.../billing route when mounted on /owner/hotels/.../checkout",
+    );
+    assert.ok(
+      !clientCode.includes("tab=cashbook"),
+      "Cashbook shortcut must be removed",
+    );
+    assert.ok(
+      !clientCode.includes("`/hotels/${encodeURIComponent(hotelId)}/billing/invoices/"),
+      "Invoice navigation must use resolvedInvoiceBasePath instead of hardcoded staff route",
+    );
+    assert.ok(
+      clientCode.includes("hasSelectedFolioInView"),
+      "Workspace client must reconcile selectedFolioId when filtered folio list changes",
+    );
+    assert.ok(
+      pageCode.includes('resolveWorkspacePersona(effectiveRoleCode) === "owner"'),
+      "StaffBillingPage must resolve owner checkout workspacePath and invoiceBasePath",
+    );
+  });
+
+  await t.test("Unpaid debt checkout preserves surcharge/discount adjustments in both StaffBillingWorkspaceClient and RoomCheckoutSettlementModal", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const modalFile = resolveRepoFile(
+      "src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
+    );
+    const clientCode = fs.readFileSync(clientFile, "utf-8");
+    const modalCode = fs.readFileSync(modalFile, "utf-8");
+
+    assert.ok(
+      !clientCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
+      "StaffBillingWorkspaceClient must not lock surcharge/discount when unpaid debt is checked",
+    );
+    assert.ok(
+      !clientCode.includes("effectiveIsGuestUnpaid ? { amount: 0"),
+      "StaffBillingWorkspaceClient must not zero out surchargeParsed/discountParsed in unpaid mode",
+    );
+    assert.ok(
+      !modalCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
+      "RoomCheckoutSettlementModal must not lock surcharge/discount when unpaid debt is checked",
+    );
+    assert.ok(
+      !modalCode.includes("if (!currentInvoice && !effectiveIsGuestUnpaid)"),
+      "RoomCheckoutSettlementModal must build adjustments even when effectiveIsGuestUnpaid is true",
+    );
+    assert.ok(
+      modalCode.includes("adjustments.length > 0 ? adjustments : undefined"),
+      "RoomCheckoutSettlementModal must pass adjustments to issueCheckoutInvoice for receivable checkout",
+    );
+  });
 });

@@ -442,18 +442,10 @@ export interface DirectBookingConfig {
   hotelId: string;
   isPublished: boolean;
   slug: string;
-  displayName: string;
-  city: string;
-  address: string;
-  description: string | null;
-  starRating: number;
   thumbnailUrl: string | null;
   galleryImages: string[];
-  hotlinePhone: string | null;
-  cancellationPolicy: string | null;
   autoAssignRoom: boolean;
   paymentMode: DirectBookingPaymentMode;
-  maxRoomsPerBooking: number;
 }
 
 export interface DirectBookingConfigResponse {
@@ -465,20 +457,10 @@ export interface DirectBookingConfigResponse {
 
 export interface UpdateDirectBookingConfigInput {
   isPublished?: boolean;
-  slug?: string;
-  displayName?: string;
-  city?: string;
-  address?: string;
-  description?: string | null;
-  starRating?: number;
   thumbnailUrl?: string | null;
   galleryImages?: string[];
-  hotlinePhone?: string | null;
-  cancellationPolicy?: string | null;
   autoAssignRoom?: boolean;
   paymentMode?: DirectBookingPaymentMode;
-  maxRoomsPerBooking?: number;
-  confirmationTemplate?: Partial<HotelConfirmationTemplate>;
 }
 
 export interface DirectBookingRoomTypeItem {
@@ -548,4 +530,17 @@ export interface DirectBookingOrdersPage {
     cancelledCount?: number;
     totalRevenue?: number;
   };
+}
+
+export interface UploadedDirectBookingMedia {
+  key: string;
+  url: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface UploadDirectBookingMediaInput {
+  scope: "hotel" | "room-type";
+  roomTypeId?: string;
+  file: File;
 }

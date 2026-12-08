@@ -202,7 +202,10 @@ export function FrontDeskInHouseTable({
   canManageKbtt,
   canConfigureKbtt,
 }: FrontDeskInHouseTableProps) {
-  const [selectedRoom, setSelectedRoom] = useState<HotelRoomSummary | null>(null);
+  const [selectedRoomSnapshot, setSelectedRoom] = useState<HotelRoomSummary | null>(null);
+  const selectedRoom = selectedRoomSnapshot
+    ? (rooms.find((r) => r.id === selectedRoomSnapshot.id) ?? selectedRoomSnapshot)
+    : null;
   const [expandedBcaStayIds, setExpandedBcaStayIds] = useState<Record<string, boolean>>({});
   const lastFocusedTriggerRef = useRef<HTMLElement | null>(null);
   const renderedAtTime = new Date(renderedAtIso).getTime();

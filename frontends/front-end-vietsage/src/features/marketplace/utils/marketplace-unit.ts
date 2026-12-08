@@ -225,7 +225,27 @@ export function calculateOrderFinancials(
 
   // If specific items are provided (e.g. Partner authorized items), calculate value strictly from these items:
   if (itemsOverride) {
+    const coversWholeOrder =
+      order?.partnerSubtotal != null &&
+      items.length > 0 &&
+      (!Array.isArray(order.items) || order.items.length === 0 || items.length === order.items.length);
+
+    if (coversWholeOrder) {
+      const partnerSubtotal = Number(order.partnerSubtotal);
+      const hotelFee = Number(order.hotelServiceFeeAmount ?? order.hotelFee ?? 0);
+      const customerTotal = Number(order.customerTotalAmount ?? order.customerTotal ?? order.totalAmount ?? partnerSubtotal + hotelFee);
+      return {
+        partnerSubtotal,
+        hotelFee,
+        customerTotal,
+        currency,
+      };
+    }
+
     const partnerSubtotal = items.reduce((sum, item) => {
+      if (item.partnerSubtotal != null) {
+        return sum + Number(item.partnerSubtotal);
+      }
       const price = Number(item.unitPrice) || 0;
       const qty = Number(item.quantity) || 1;
       return sum + price * qty;

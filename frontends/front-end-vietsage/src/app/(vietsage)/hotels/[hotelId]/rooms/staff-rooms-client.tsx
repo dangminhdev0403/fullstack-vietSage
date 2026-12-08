@@ -421,14 +421,15 @@ function roomCardClass(status: RoomStatusFilter): string {
     return "border-2 border-yellow-500 hover:border-yellow-600 bg-gradient-to-b from-yellow-100/90 via-yellow-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-yellow-500/15 transition-all cursor-pointer";
   if (status === "maintenance" || status === "blocked")
     return "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md transition-all cursor-pointer";
-  return "border-2 border-emerald-400 hover:border-emerald-500 bg-gradient-to-b from-emerald-100/90 via-emerald-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
+  return "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
 }
 
-function renderRoomAmbientGlow(status: RoomStatusFilter) {
+function renderRoomAmbientGlow(status: RoomStatusFilter | "occupied_long") {
   let barClass = "bg-emerald-600";
   if (status === "overdue") barClass = "bg-rose-600";
   else if (status === "reserved") barClass = "bg-violet-600";
   else if (status === "occupied") barClass = "bg-sky-600";
+  else if (status === "occupied_long") barClass = "bg-cyan-700";
   else if (status === "processing") barClass = "bg-yellow-500";
   else if (status === "maintenance" || status === "blocked") barClass = "bg-slate-600";
 
@@ -6157,7 +6158,7 @@ export function StaffRoomsClient({
         "border-2 border-sky-400 hover:border-sky-500 bg-gradient-to-b from-sky-100/90 via-sky-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-sky-500/15";
     } else if (stateCategory === "occupied_long") {
       cardClass =
-        "border-2 border-fuchsia-500 hover:border-fuchsia-600 bg-gradient-to-b from-fuchsia-100/90 via-fuchsia-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-fuchsia-500/15";
+        "border-2 border-cyan-600 hover:border-cyan-700 bg-gradient-to-b from-cyan-200/60 via-cyan-50/75 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-cyan-600/15";
     } else if (stateCategory === "occupied") {
       cardClass =
         "border-2 border-blue-400 hover:border-blue-500 bg-gradient-to-b from-blue-100/90 via-blue-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-blue-500/15";
@@ -6172,7 +6173,7 @@ export function StaffRoomsClient({
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
     } else {
       cardClass =
-        "border-2 border-emerald-400 hover:border-emerald-500 bg-gradient-to-b from-emerald-100/90 via-emerald-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15";
+        "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15";
     }
 
     const rawRoomType = (room.type ?? "Tiêu chuẩn").trim();
@@ -6180,7 +6181,7 @@ export function StaffRoomsClient({
       room.maxOccupancy && !/khách/i.test(rawRoomType)
         ? `${rawRoomType} · ${room.maxOccupancy} khách`
         : rawRoomType;
-    const ambientStatus: RoomStatusFilter =
+    const ambientStatus: RoomStatusFilter | "occupied_long" =
       stateCategory === "overdue"
         ? "overdue"
         : stateCategory === "arriving_today"
@@ -6189,15 +6190,16 @@ export function StaffRoomsClient({
               stateCategory === "turnaround" ||
               stateCategory === "processing"
             ? "processing"
-            : stateCategory === "occupied" ||
-                stateCategory === "occupied_new" ||
-                stateCategory === "occupied_long"
-              ? "occupied"
-              : stateCategory === "blocked"
-                ? "blocked"
-                : stateCategory === "maintenance"
-                  ? "maintenance"
-                  : "available";
+            : stateCategory === "occupied_long"
+              ? "occupied_long"
+              : stateCategory === "occupied" ||
+                  stateCategory === "occupied_new"
+                ? "occupied"
+                : stateCategory === "blocked"
+                  ? "blocked"
+                  : stateCategory === "maintenance"
+                    ? "maintenance"
+                    : "available";
 
     const stayGuestName =
       cleanGuestDisplayName(stay?.guestDisplayName) || "Khách lưu trú";
@@ -6263,8 +6265,8 @@ export function StaffRoomsClient({
                   <span>Khách mới ở</span>
                 </div>
               ) : stateCategory === "occupied_long" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-700 text-white border border-fuchsia-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-fuchsia-200" />
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-800 text-white border border-cyan-900 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-cyan-200" />
                   <span>Ở trên 1 ngày ({stayDays + 1}N)</span>
                 </div>
               ) : stateCategory === "occupied" ? (
@@ -6365,7 +6367,9 @@ export function StaffRoomsClient({
                       ? "text-rose-600"
                       : stateCategory === "departing_today"
                         ? "text-amber-600"
-                        : "text-sky-600"
+                        : stateCategory === "occupied_long"
+                          ? "text-cyan-700"
+                          : "text-sky-600"
                   }`}
                 />
                 <span
@@ -6386,7 +6390,9 @@ export function StaffRoomsClient({
                     ? "bg-white/85 border-rose-200/80"
                     : stateCategory === "departing_today"
                       ? "bg-white/85 border-amber-200/80"
-                      : "bg-slate-50/90 border-slate-200/90"
+                      : stateCategory === "occupied_long"
+                        ? "bg-white/85 border-cyan-200/80"
+                        : "bg-slate-50/90 border-slate-200/90"
                 }`}
               >
                 <div>
@@ -6792,7 +6798,7 @@ export function StaffRoomsClient({
                 }}
                 className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap ${
                   stateCategory === "occupied_long"
-                    ? "bg-fuchsia-700 hover:bg-fuchsia-800"
+                    ? "bg-cyan-800 hover:bg-cyan-900"
                     : "bg-sky-700 hover:bg-sky-800"
                 }`}
               >
@@ -6943,7 +6949,7 @@ export function StaffRoomsClient({
     const status: Record<typeof stateCategory, [string, string, string, string?]> = {
       available: [
         "Sẵn sàng",
-        "border-emerald-400 bg-emerald-100/85 text-emerald-950 hover:border-emerald-500 hover:bg-emerald-100",
+        "border-emerald-500 bg-white text-emerald-950 hover:border-emerald-600 hover:bg-emerald-50/40",
         "bg-emerald-700 text-white border-emerald-800",
         nextArrival ? `Đặt ${nextArrival}` : undefined,
       ],
@@ -6955,8 +6961,8 @@ export function StaffRoomsClient({
       ],
       occupied_long: [
         `Ở > 1 ngày (${stayDays + 1}N)`,
-        "border-fuchsia-500 bg-fuchsia-100/90 text-fuchsia-950 hover:border-fuchsia-600 hover:bg-fuchsia-100",
-        "bg-fuchsia-700 text-white border-fuchsia-800",
+        "border-cyan-600 bg-cyan-200/55 text-cyan-950 hover:border-cyan-700 hover:bg-cyan-200/75",
+        "bg-cyan-800 text-white border-cyan-900",
         stayStartText ? `Từ ${stayStartText}` : undefined,
       ],
       occupied: [
@@ -7098,7 +7104,7 @@ export function StaffRoomsClient({
                     : stateCategory === "arriving_today"
                       ? "text-violet-700"
                       : stateCategory === "occupied_long"
-                        ? "text-fuchsia-700"
+                        ? "text-cyan-700"
                         : "text-sky-700"
                 }`}
               />

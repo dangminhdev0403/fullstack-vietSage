@@ -32,6 +32,9 @@ export type Hotel = {
   name: string;
   timezone?: string | null;
   status?: string | null;
+  province?: string | null;
+  area?: string | null;
+  hotlinePhone?: string | null;
   brandSettings?: Record<string, unknown> | null;
   googleSheetId?: string | null;
   googleMapsUrl?: string | null;
@@ -57,6 +60,9 @@ export type UpdateHotelInput = {
   timezone?: string;
   brandSettings?: Record<string, unknown> | null;
   status?: "ACTIVE" | "DISABLED";
+  province?: string | null;
+  area?: string | null;
+  hotlinePhone?: string | null;
   googleSheetUrl?: string | null;
   googleMapsUrl?: string | null;
   latitude?: number | null;

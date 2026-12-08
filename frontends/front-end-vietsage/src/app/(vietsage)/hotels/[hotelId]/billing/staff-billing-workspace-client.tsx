@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   escapeHtml,
@@ -45,6 +45,8 @@ type Props = {
   foliosPage: BillingPage<FolioListItem>;
   targetFolio: FolioListItem | null;
   canManage: boolean;
+  workspacePath?: string;
+  invoiceBasePath?: string;
 };
 
 type StatusFilter = "ALL" | "CHECKOUT_PENDING" | "OPEN" | "CLOSED";
@@ -71,6 +73,18 @@ export type BillingGroup = {
 
 function canSettleGroupFolio(folio: FolioListItem): boolean {
   return folio.status === "OPEN" || folio.status === "CHECKOUT_PENDING";
+}
+
+function getFolioStatusSortRank(status?: string | null): number {
+  if (status === "OPEN") return 0;
+  if (status === "CHECKOUT_PENDING") return 1;
+  if (status === "CLOSED") return 2;
+  if (status === "VOID") return 3;
+  return 4;
+}
+
+function sortFoliosOpenFirst<T extends { status?: string | null }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => getFolioStatusSortRank(a.status) - getFolioStatusSortRank(b.status));
 }
 
 function isFolioItemVoided(item: FolioItem): boolean {
@@ -260,12 +274,27 @@ export function StaffBillingWorkspaceClient({
   foliosPage,
   targetFolio,
   canManage,
+  workspacePath,
+  invoiceBasePath,
 }: Props) {
-  const folios = foliosPage.items;
+  const folios = useMemo(
+    () => sortFoliosOpenFirst(foliosPage.items),
+    [foliosPage.items],
+  );
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const apiBase = `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing`;
+  const encodedHotelId = encodeURIComponent(hotelId);
+  const resolvedWorkspacePath =
+    pathname || workspacePath || `/hotels/${encodedHotelId}/billing`;
+  const isOwnerWorkspace = resolvedWorkspacePath.startsWith("/owner/hotels/");
+  const resolvedInvoiceBasePath =
+    invoiceBasePath ||
+    (isOwnerWorkspace
+      ? `/owner/hotels/${encodedHotelId}/billing/invoices`
+      : `/hotels/${encodedHotelId}/billing/invoices`);
+  const apiBase = `/api/hotel-ops/hotels/${encodedHotelId}/billing`;
 
   const queryRoomNumber =
     searchParams?.get("roomNumber") ?? searchParams?.get("room") ?? "";
@@ -278,8 +307,10 @@ export function StaffBillingWorkspaceClient({
   const hasFolioTarget = Boolean(queryFolioId || queryStayId || queryRoomId || queryRoomNumber);
   const folioTargetKey = [queryFolioId, queryStayId, queryRoomId, queryRoomNumber].join("|");
 
-  // Chế độ thanh toán: Phòng lẻ (SINGLE) hoặc Theo đoàn / Đa phòng (GROUP)
-  const [checkoutMode, setCheckoutMode] = useState<"SINGLE" | "GROUP">(hasFolioTarget ? "SINGLE" : "GROUP");
+  // Chế độ thanh toán: Khách lẻ (SINGLE) mặc định, hoặc Theo đoàn (GROUP) khi mở trực tiếp theo groupCode
+  const [checkoutMode, setCheckoutMode] = useState<"SINGLE" | "GROUP">(
+    queryGroupCode && !hasFolioTarget ? "GROUP" : "SINGLE",
+  );
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
     queryGroupCode ? `code:${queryGroupCode}` : null,
   );
@@ -334,6 +365,20 @@ export function StaffBillingWorkspaceClient({
       setCheckoutMode("SINGLE");
     }
   }
+  const hasSelectedFolioInView = Boolean(
+    selectedFolioId &&
+      (folios.some((entry) => entry.id === selectedFolioId) ||
+        (hasFolioTarget && targetFolio?.id === selectedFolioId)),
+  );
+  if (selectedFolioId && !hasSelectedFolioInView) {
+    const nextFolioId = hasFolioTarget
+      ? (targetFolio?.id ?? folios[0]?.id ?? "")
+      : (folios[0]?.id ?? "");
+    if (nextFolioId !== selectedFolioId) {
+      setSelectedFolioId(nextFolioId);
+      setSelectedSingleFolio(null);
+    }
+  }
   const [itemsPage, setItemsPage] = useState(1);
   const detailQuery = useQuery({
     ...folioPreviewResource.bind({ hotelId }).queries.detail.options(selectedFolioId),
@@ -343,8 +388,23 @@ export function StaffBillingWorkspaceClient({
   });
   const [saving, setSaving] = useState(false);
   const search = searchParams?.get("folioQuery") ?? "";
+  const [searchDraft, setSearchDraft] = useState(search);
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
+    setSearchDraft(search);
+  }
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusFilter = searchParams?.get("folioStatus") ?? "ALL";
   const listPageCount = Math.max(1, Math.ceil(foliosPage.total / foliosPage.limit));
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+      }
+    };
+  }, []);
 
   function updateList(params: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams?.toString());
@@ -352,7 +412,29 @@ export function StaffBillingWorkspaceClient({
       if (value) next.set(name, value);
       else next.delete(name);
     }
-    router.replace(`/hotels/${encodeURIComponent(hotelId)}/billing?${next}`, { scroll: false });
+    const queryString = next.toString();
+    router.replace(
+      queryString ? `${resolvedWorkspacePath}?${queryString}` : resolvedWorkspacePath,
+      { scroll: false },
+    );
+  }
+
+  function handleSearchChange(rawValue: string) {
+    setSearchDraft(rawValue);
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+    const normalized = rawValue.trim();
+    if (normalized === search.trim()) return;
+    if (!normalized) {
+      updateList({ folioQuery: null, folioPage: null });
+      return;
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      updateList({ folioQuery: normalized, folioPage: null });
+    }, 250);
   }
 
   function setStatusFilter(status: StatusFilter) {
@@ -572,19 +654,8 @@ export function StaffBillingWorkspaceClient({
   }, [currentInvoice, estimatedDepositAmount]);
 
   const isClosedFolio = selectedFolio?.status === "CLOSED";
-  const baseGrossTotal = useMemo(
-    () => Math.max(0, subtotal + tax - existingDiscountTotal),
-    [subtotal, tax, existingDiscountTotal],
-  );
-  const baseComputedTotal = isClosedFolio ? 0 : Math.max(0, baseGrossTotal - alreadyPaidAmount);
-  const effectiveIsGuestUnpaid = !isClosedFolio && isGuestUnpaid && baseComputedTotal > 0;
-
-  const discountParsed = effectiveIsGuestUnpaid
-    ? { amount: 0, isPercentage: false, percentage: 0 }
-    : parseAmountOrPercentage(discountInput, subtotal);
-  const surchargeParsed = effectiveIsGuestUnpaid
-    ? { amount: 0, isPercentage: false, percentage: 0 }
-    : parseAmountOrPercentage(surchargeInput, subtotal);
+  const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
+  const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
 
   const discountVal = Math.max(0, discountParsed.amount);
   const surchargeVal = Math.max(0, surchargeParsed.amount);
@@ -605,6 +676,8 @@ export function StaffBillingWorkspaceClient({
     }
     return Math.max(0, grossTotal - alreadyPaidAmount);
   })();
+
+  const effectiveIsGuestUnpaid = !isClosedFolio && isGuestUnpaid && computedTotal > 0;
 
   const refundDue = useMemo(() => {
     if (isClosedFolio) return 0;
@@ -672,26 +745,36 @@ export function StaffBillingWorkspaceClient({
   }, []);
 
   const billingGroups = useMemo(() => {
-    const groups = new Map<string, { id: string; groupCode: string; leadGuestName: string }>();
+    const groups = new Map<
+      string,
+      { id: string; groupCode: string; leadGuestName: string; statusRank: number }
+    >();
     for (const folio of folios) {
       const reservation = folio.stay?.reservation;
       const groupCode = reservation?.group?.groupCode ?? reservation?.groupCode;
       if (!groupCode) continue;
       const key = reservation?.groupId ? `id:${reservation.groupId}` : `code:${groupCode}`;
-      if (!groups.has(key)) {
+      const rank = getFolioStatusSortRank(folio.status);
+      const existing = groups.get(key);
+      if (!existing) {
         groups.set(key, {
           id: key,
           groupCode,
           leadGuestName: reservation?.group?.leadGuestName ?? displayGuest(folio),
+          statusRank: rank,
         });
+      } else if (rank < existing.statusRank) {
+        existing.statusRank = rank;
       }
     }
-    return [...groups.values()];
+    return [...groups.values()]
+      .sort((a, b) => a.statusRank - b.statusRank)
+      .map(({ id, groupCode, leadGuestName }) => ({ id, groupCode, leadGuestName }));
   }, [folios]);
 
   const activeGroup = useMemo((): BillingGroup | null => {
     if (!selectedGroupId || !groupQuery.data?.length) return null;
-    const rows = groupQuery.data;
+    const rows = sortFoliosOpenFirst(groupQuery.data);
     const first = rows[0];
     const reservation = first.stay?.reservation;
     const roomChargeTotal = rows.reduce((sum, folio) => sum + getFolioRoomCharge(folio), 0);
@@ -839,9 +922,7 @@ export function StaffBillingWorkspaceClient({
       return;
     }
 
-    const discountCheck = effectiveIsGuestUnpaid
-      ? { amount: 0, isPercentage: false, percentage: 0 }
-      : parseAmountOrPercentage(discountInput, subtotal);
+    const discountCheck = parseAmountOrPercentage(discountInput, subtotal);
     if (
       discountCheck.amount > 0 &&
       subtotal + tax - existingDiscountTotal + surchargeVal - discountCheck.amount < 0
@@ -980,56 +1061,54 @@ export function StaffBillingWorkspaceClient({
         quantity?: number;
       }> = [];
 
-      if (!unpaidMode) {
-        const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
-        if (surchargeParsed.amount > 0) {
-          const noteText = surchargeNote.trim();
-          const defaultName = surchargeParsed.isPercentage
-            ? `Phụ thu ${surchargeParsed.percentage}%`
-            : "Phụ thu thủ công";
-          const name = noteText ? `Phụ thu: ${noteText}` : defaultName;
-          const description = surchargeParsed.isPercentage
-            ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
-            : noteText || undefined;
+      const surchargeParsed = parseAmountOrPercentage(surchargeInput, subtotal);
+      if (surchargeParsed.amount > 0) {
+        const noteText = surchargeNote.trim();
+        const defaultName = surchargeParsed.isPercentage
+          ? `Phụ thu ${surchargeParsed.percentage}%`
+          : "Phụ thu thủ công";
+        const name = noteText ? `Phụ thu: ${noteText}` : defaultName;
+        const description = surchargeParsed.isPercentage
+          ? `Quy đổi ${surchargeParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
+          : noteText || undefined;
 
-          const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${noteText}`;
-          if (!checkoutAttemptIdsRef.current[surchargeKey]) {
-            checkoutAttemptIdsRef.current[surchargeKey] = generateFallbackAttemptId("surcharge");
-          }
-          adjustments.push({
-            clientRequestId: checkoutAttemptIdsRef.current[surchargeKey],
-            itemType: "MANUAL_CHARGE",
-            name,
-            description,
-            amount: surchargeParsed.amount,
-            quantity: 1,
-          });
+        const surchargeKey = `${selectedFolioId}:surcharge:${surchargeParsed.amount}:${noteText}`;
+        if (!checkoutAttemptIdsRef.current[surchargeKey]) {
+          checkoutAttemptIdsRef.current[surchargeKey] = generateFallbackAttemptId("surcharge");
         }
+        adjustments.push({
+          clientRequestId: checkoutAttemptIdsRef.current[surchargeKey],
+          itemType: "MANUAL_CHARGE",
+          name,
+          description,
+          amount: surchargeParsed.amount,
+          quantity: 1,
+        });
+      }
 
-        const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
-        if (discountParsed.amount > 0) {
-          const noteText = discountNote.trim();
-          const defaultName = discountParsed.isPercentage
-            ? `Giảm giá ${discountParsed.percentage}%`
-            : "Giảm giá";
-          const name = noteText ? `Giảm giá: ${noteText}` : defaultName;
-          const description = discountParsed.isPercentage
-            ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
-            : noteText || undefined;
+      const discountParsed = parseAmountOrPercentage(discountInput, subtotal);
+      if (discountParsed.amount > 0) {
+        const noteText = discountNote.trim();
+        const defaultName = discountParsed.isPercentage
+          ? `Giảm giá ${discountParsed.percentage}%`
+          : "Giảm giá";
+        const name = noteText ? `Giảm giá: ${noteText}` : defaultName;
+        const description = discountParsed.isPercentage
+          ? `Quy đổi ${discountParsed.percentage}% từ Tạm tính (${formatMoney(subtotal, currency)})`
+          : noteText || undefined;
 
-          const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${noteText}`;
-          if (!checkoutAttemptIdsRef.current[discountKey]) {
-            checkoutAttemptIdsRef.current[discountKey] = generateFallbackAttemptId("discount");
-          }
-          adjustments.push({
-            clientRequestId: checkoutAttemptIdsRef.current[discountKey],
-            itemType: "DISCOUNT",
-            name,
-            description,
-            amount: discountParsed.amount,
-            quantity: 1,
-          });
+        const discountKey = `${selectedFolioId}:discount:${discountParsed.amount}:${noteText}`;
+        if (!checkoutAttemptIdsRef.current[discountKey]) {
+          checkoutAttemptIdsRef.current[discountKey] = generateFallbackAttemptId("discount");
         }
+        adjustments.push({
+          clientRequestId: checkoutAttemptIdsRef.current[discountKey],
+          itemType: "DISCOUNT",
+          name,
+          description,
+          amount: discountParsed.amount,
+          quantity: 1,
+        });
       }
 
       const invoiceResponse = await requestInternalApiEnvelope<Invoice>(
@@ -1041,7 +1120,7 @@ export function StaffBillingWorkspaceClient({
               requestId: request.id,
               action: reconciliations[request.id].action,
             })),
-            adjustments: !unpaidMode && adjustments.length > 0 ? adjustments : undefined,
+            adjustments: adjustments.length > 0 ? adjustments : undefined,
             ...(unpaidMode ? { forReceivable: true } : {}),
           },
         },
@@ -1406,7 +1485,7 @@ export function StaffBillingWorkspaceClient({
         });
         if (confirmResult.isConfirmed) {
           router.push(
-            `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(firstInvoiceId)}`,
+            `${resolvedInvoiceBasePath}/${encodeURIComponent(firstInvoiceId)}`,
           );
           return;
         }
@@ -1437,11 +1516,11 @@ export function StaffBillingWorkspaceClient({
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[300px_1fr] 2xl:grid-cols-[320px_1fr_340px] items-start">
+    <div className="grid gap-4 xl:grid-cols-[312px_1fr] 2xl:grid-cols-[332px_1fr_340px] items-start">
       {/* CỘT 1: HÀNG ĐỢI FOLIO & CHỌN PHÒNG / ĐOÀN */}
       <aside className="xl:sticky xl:top-20 flex max-h-[calc(100vh-6.5rem)] flex-col min-h-0 overflow-hidden rounded-2xl border border-[var(--outline-variant)] bg-white shadow-[0_4px_20px_rgba(0,0,0,0.03)]">
-        <div className="space-y-3 border-b border-[var(--outline-variant)] bg-[var(--surface-container-lowest,#fdfbf7)] p-4 shrink-0">
-          <div className="flex items-center justify-between">
+        <div className="space-y-3 border-b border-[var(--outline-variant)] bg-[var(--surface-container-lowest,#fdfbf7)] px-2.5 py-3 shrink-0">
+          <div className="flex items-center justify-between px-0.5">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--secondary)]">
                 HÀNG ĐỢI THANH TOÁN
@@ -1461,37 +1540,8 @@ export function StaffBillingWorkspaceClient({
             )}
           </div>
 
-          {/* Shortcut to Cash Movements / Sổ thu chi */}
-          <Link
-            href={`/hotels/${encodeURIComponent(hotelId)}/billing?tab=cashbook`}
-            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2">
-              <VsIcon name="account_balance_wallet" className="text-sm text-emerald-700" />
-              <span>Sổ thu chi quầy &amp; Dòng tiền</span>
-            </div>
-            <VsIcon name="chevron_right" className="text-sm text-slate-400" />
-          </Link>
-
-          {/* Mode Switcher Toggle: Theo đoàn vs Phòng lẻ */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[var(--surface-container-low,#f4efe6)] border border-[var(--outline-variant)]/60 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                setCheckoutMode("GROUP");
-                if (!selectedGroupId && billingGroups.length > 0) {
-                  selectGroup(billingGroups[0]);
-                }
-              }}
-              className={`py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                checkoutMode === "GROUP"
-                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
-                  : "text-[var(--on-surface-variant)] hover:text-[var(--primary)]"
-              }`}
-            >
-              <VsIcon name="groups" className="text-sm" />
-              <span>Theo đoàn</span>
-            </button>
+          {/* Mode Switcher Toggle: Khách lẻ vs Theo đoàn */}
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[var(--outline-variant)]/60 bg-[var(--surface-container-low,#f4efe6)] p-0.5 text-sm font-bold">
             <button
               type="button"
               onClick={() => {
@@ -1500,23 +1550,43 @@ export function StaffBillingWorkspaceClient({
                   setSelectedFolioId(folios[0].id);
                 }
               }}
-              className={`py-1.5 rounded-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`min-h-11 rounded-lg px-2 py-2.5 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 checkoutMode === "SINGLE"
-                  ? "bg-white text-[var(--primary)] shadow-xs font-black"
-                  : "text-[var(--on-surface-variant)] hover:text-[var(--primary)]"
+                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
+                  : "text-[var(--on-surface-variant)] hover:bg-white/60 hover:text-[var(--primary)]"
               }`}
             >
-              <VsIcon name="hotel" className="text-sm" />
-              <span>Phòng lẻ</span>
+              <VsIcon name="person" className="text-base shrink-0" />
+              <span>Khách lẻ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCheckoutMode("GROUP");
+                if (!selectedGroupId && billingGroups.length > 0) {
+                  selectGroup(billingGroups[0]);
+                }
+              }}
+              className={`min-h-11 rounded-lg px-2 py-2.5 transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                checkoutMode === "GROUP"
+                  ? "bg-[var(--primary)] text-white shadow-xs font-black"
+                  : "text-[var(--on-surface-variant)] hover:bg-white/60 hover:text-[var(--primary)]"
+              }`}
+            >
+              <VsIcon name="groups" className="text-base shrink-0" />
+              <span>Theo đoàn</span>
             </button>
           </div>
 
           <form
-            className="flex gap-2"
-            key={search}
+            className="flex"
             onSubmit={(event) => {
               event.preventDefault();
-              const q = String(new FormData(event.currentTarget).get("folioQuery") ?? "").trim();
+              if (searchDebounceRef.current) {
+                clearTimeout(searchDebounceRef.current);
+                searchDebounceRef.current = null;
+              }
+              const q = searchDraft.trim();
               updateList({ folioQuery: q || null, folioPage: null });
             }}
           >
@@ -1524,12 +1594,12 @@ export function StaffBillingWorkspaceClient({
               aria-label="Tìm hóa đơn lưu trú"
               name="folioQuery"
               type="search"
-              defaultValue={search}
+              value={searchDraft}
+              onChange={(event) => handleSearchChange(event.target.value)}
               maxLength={120}
               placeholder="Số phòng, mã đoàn, tên khách"
-              className="min-h-11 min-w-0 flex-1 rounded-xl border border-slate-300 px-3 text-base"
+              className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base"
             />
-            <button type="submit" className="min-h-11 rounded-xl bg-primary px-3 font-semibold text-on-primary">Tìm</button>
           </form>
 
           {/* Filter Pills khi ở chế độ Phòng lẻ */}
@@ -1582,7 +1652,7 @@ export function StaffBillingWorkspaceClient({
                   type="button"
                   aria-pressed={selectedGroupId === group.id}
                   onClick={() => selectGroup(group)}
-                  className="w-full px-3 py-2.5 text-left text-base font-semibold hover:bg-amber-50 aria-pressed:bg-amber-100"
+                  className="w-full px-2.5 py-2.5 text-left text-base font-semibold hover:bg-amber-50 aria-pressed:bg-amber-100"
                 >
                   {group.leadGuestName}
                   <span className="block text-sm font-normal text-slate-600">{group.groupCode}</span>
@@ -1606,7 +1676,7 @@ export function StaffBillingWorkspaceClient({
                     key={folio.id}
                     type="button"
                     onClick={() => selectSoloFolio(folio)}
-                    className={`w-full p-3.5 text-left transition-all cursor-pointer ${
+                    className={`w-full px-2.5 py-3 text-left transition-all cursor-pointer ${
                       isSingleSelected
                         ? "bg-primary-fixed border-l-4 border-l-primary"
                         : "hover:bg-[var(--surface-container-low)]"
@@ -2588,7 +2658,7 @@ export function StaffBillingWorkspaceClient({
                     });
                     if (result.isConfirmed) {
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(closedInvoiceId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(closedInvoiceId)}`,
                       );
                     }
                   }}
@@ -2869,12 +2939,6 @@ export function StaffBillingWorkspaceClient({
                   </div>
                 ) : (
                   <>
-                    {effectiveIsGuestUnpaid ? (
-                      <p className="rounded-xl border border-amber-400/40 bg-amber-950/50 px-3 py-2 text-xs font-semibold text-amber-200 text-pretty">
-                        Đã khóa phụ thu và giảm giá khi ghi nhận công nợ để giữ nguyên số tiền gốc.
-                      </p>
-                    ) : null}
-
                     {/* Phụ thu (Tăng giá) */}
                     <div className="space-y-1.5 border-t border-[#d4af37]/25 pt-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -2886,9 +2950,8 @@ export function StaffBillingWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={surchargeInput}
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onChange={(e) => {
-                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(
                                 formatNumberOrPercentInput(e.target.value),
                               );
@@ -2903,7 +2966,7 @@ export function StaffBillingWorkspaceClient({
                         <input
                           type="text"
                           value={surchargeNote}
-                          disabled={saving || effectiveIsGuestUnpaid}
+                          disabled={saving}
                           onChange={(e) => setSurchargeNote(e.target.value)}
                           placeholder="Lý do phụ thu..."
                           className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2921,9 +2984,8 @@ export function StaffBillingWorkspaceClient({
                         <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput("5%");
                               if (!surchargeNote) setSurchargeNote("Phụ thu 5%");
                             }}
@@ -2933,9 +2995,8 @@ export function StaffBillingWorkspaceClient({
                           </button>
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput("10%");
                               if (!surchargeNote) setSurchargeNote("Phụ thu 10%");
                             }}
@@ -2945,9 +3006,8 @@ export function StaffBillingWorkspaceClient({
                           </button>
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(formatNumberInput("50000"));
                               setSurchargeNote("Phụ thu nhận phòng sớm");
                             }}
@@ -2957,9 +3017,8 @@ export function StaffBillingWorkspaceClient({
                           </button>
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setSurchargeInput(formatNumberInput("100000"));
                               setSurchargeNote("Phụ thu trả phòng muộn");
                             }}
@@ -2982,9 +3041,8 @@ export function StaffBillingWorkspaceClient({
                             type="text"
                             inputMode="numeric"
                             value={discountInput}
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onChange={(e) => {
-                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput(
                                 formatNumberOrPercentInput(e.target.value),
                               );
@@ -2999,7 +3057,7 @@ export function StaffBillingWorkspaceClient({
                         <input
                           type="text"
                           value={discountNote}
-                          disabled={saving || effectiveIsGuestUnpaid}
+                          disabled={saving}
                           onChange={(e) => setDiscountNote(e.target.value)}
                           placeholder="Lý do giảm giá..."
                           className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
@@ -3017,9 +3075,8 @@ export function StaffBillingWorkspaceClient({
                         <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("5%");
                               setDiscountNote("Giảm giá 5% Khách VIP");
                             }}
@@ -3029,9 +3086,8 @@ export function StaffBillingWorkspaceClient({
                           </button>
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("10%");
                               setDiscountNote("Giảm giá 10% Khách VIP");
                             }}
@@ -3041,9 +3097,8 @@ export function StaffBillingWorkspaceClient({
                           </button>
                           <button
                             type="button"
-                            disabled={saving || effectiveIsGuestUnpaid}
+                            disabled={saving}
                             onClick={() => {
-                              if (effectiveIsGuestUnpaid) return;
                               setDiscountInput("15%");
                               setDiscountNote("Ưu đãi voucher -15%");
                             }}
@@ -3057,28 +3112,20 @@ export function StaffBillingWorkspaceClient({
 
                     {canManage && computedTotal > 0 ? (
                       <div className="space-y-3 border-t border-[#d4af37]/25 pt-2.5">
-                        {baseComputedTotal > 0 ? (
-                          <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
-                            <input
-                              type="checkbox"
-                              checked={effectiveIsGuestUnpaid}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                checkoutPaymentAttemptRef.current = null;
-                                setIsGuestUnpaid(checked);
-                                if (checked) {
-                                  setSurchargeInput("");
-                                  setSurchargeNote("");
-                                  setDiscountInput("");
-                                  setDiscountNote("");
-                                }
-                              }}
-                              disabled={saving}
-                              className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
-                            />
-                            <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
-                          </label>
-                        ) : null}
+                        <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-bold text-rose-200">
+                          <input
+                            type="checkbox"
+                            checked={effectiveIsGuestUnpaid}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              checkoutPaymentAttemptRef.current = null;
+                              setIsGuestUnpaid(checked);
+                            }}
+                            disabled={saving}
+                            className="h-4 w-4 rounded border-rose-400/70 bg-[#1c1204] text-rose-500 focus:ring-rose-400"
+                          />
+                          <span>Khách chưa trả tiền (ghi nhận công nợ)</span>
+                        </label>
 
                         {effectiveIsGuestUnpaid ? (
                           <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
@@ -3226,7 +3273,7 @@ export function StaffBillingWorkspaceClient({
                     });
                     if (result.isConfirmed) {
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(invoiceId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(invoiceId)}`,
                       );
                     }
                   }}
@@ -3411,7 +3458,7 @@ export function StaffBillingWorkspaceClient({
                     if (invId) {
                       setPreviewFolioId(null);
                       router.push(
-                        `/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(invId)}`,
+                        `${resolvedInvoiceBasePath}/${encodeURIComponent(invId)}`,
                       );
                     }
                   }}

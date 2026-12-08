@@ -1,3 +1,8 @@
+## 2026-12-08 — Thông báo yêu cầu dịch vụ trên Trạm lễ tân
+
+- `GET /biometric-workstations/service-alerts` và BFF `/api/biometric-workstations/service-alerts` dùng bearer token của trạm đã ghép. Khách sạn được xác định từ thông tin xác thực của trạm. API đọc dữ liệu và không gia hạn phiên trạm.
+- Lần gọi đầu trả danh sách rỗng và `nextCursor`. Gửi đồng thời `after` (ISO 8601) và `afterId` (có thể rỗng) từ cursor để lấy tối đa 50 yêu cầu dịch vụ mới của khách còn chờ tiếp nhận. Trang rỗng giữ cursor hiện tại. Kết quả chỉ gồm mã yêu cầu, thời điểm, số phòng và cờ khẩn cấp.
+
 ## 2026-12-06 — Lock checkout price adjustments on unpaid/receivable checkout
 
 - Extended `POST /hotels/{hotelId}/folios/{folioId}/checkout/issue-invoice` with optional additive boolean field `forReceivable` (default `false`):

@@ -7,15 +7,21 @@ import { DirectBookingRateLimitGuard } from "./api/direct-booking-rate-limit.gua
 import { PublicBookingController } from "./api/public-booking.controller";
 import { DirectBookingManagementService } from "./application/direct-booking-management.service";
 import { DirectBookingPublicService } from "./application/direct-booking-public.service";
+import { LocalDiskMediaStorageService } from "./infrastructure/storage/local-disk-media-storage.service";
+import { MEDIA_STORAGE_PORT } from "./infrastructure/storage/media-storage.port";
 
 @Module({
   imports: [PrismaModule, PropertyModule, ChannelManagerModule],
   controllers: [PublicBookingController, DirectBookingManagementController],
   providers: [
+    {
+      provide: MEDIA_STORAGE_PORT,
+      useFactory: () => new LocalDiskMediaStorageService(),
+    },
     DirectBookingPublicService,
     DirectBookingManagementService,
     DirectBookingRateLimitGuard,
   ],
-  exports: [DirectBookingPublicService, DirectBookingManagementService],
+  exports: [DirectBookingPublicService, DirectBookingManagementService, MEDIA_STORAGE_PORT],
 })
 export class DirectBookingModule {}

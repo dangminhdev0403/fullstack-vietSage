@@ -10,6 +10,7 @@ import {
   showSuccessAlert,
   SwalVietSage,
 } from "@/libs/swal";
+import { calculateOrderFinancials } from "@/features/marketplace/utils/marketplace-unit";
 import {
   useLocalPartners,
   useNearbyServiceProviders,
@@ -751,7 +752,7 @@ export function OwnerNearbyProvidersClient({
                 {order.stay.room.roomNumber}
               </span>
               <span>
-                {Number(order.totalAmount).toLocaleString("vi-VN")}{" "}
+                {calculateOrderFinancials(order).customerTotal.toLocaleString("vi-VN")}{" "}
                 {order.currency}
               </span>
               <span className="font-semibold">{order.status}</span>

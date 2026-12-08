@@ -619,21 +619,37 @@ export function FrontDeskRoomDetailPanel({
   const [isEditingStayRate, setIsEditingStayRate] = useState(false);
   const [stayRateInput, setStayRateInput] = useState("");
   const [isSavingStayRate, setIsSavingStayRate] = useState(false);
-  const [savedStayRateOverride, setSavedStayRateOverride] = useState<number | null>(null);
+  const [savedStayOverride, setSavedStayOverride] = useState<{
+    nightlyRateSnapshot: number;
+    updatedAt?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     queueMicrotask(() => {
       setIsEditingStayRate(false);
       setStayRateInput("");
-      setSavedStayRateOverride(null);
+      setSavedStayOverride(null);
     });
   }, [isOpen, room?.id, stay?.id]);
 
   const canEditStayRate = Boolean(
     isOccupiedMode && stay && canManageStays && !isHousekeeping && !stay.checkedOutAt,
   );
+  const effectiveStay: HotelStaySummary | null = useMemo(() => {
+    if (!stay) return null;
+    if (!savedStayOverride) return stay;
+    return {
+      ...stay,
+      nightlyRateSnapshot: savedStayOverride.nightlyRateSnapshot,
+      ...(savedStayOverride.updatedAt ? { updatedAt: savedStayOverride.updatedAt } : {}),
+    };
+  }, [stay, savedStayOverride]);
   const displayedNightlyRate =
-    savedStayRateOverride ?? effectiveNightlyRate ?? stay?.nightlyRateSnapshot ?? room?.price ?? null;
+    savedStayOverride?.nightlyRateSnapshot ??
+    effectiveNightlyRate ??
+    stay?.nightlyRateSnapshot ??
+    room?.price ??
+    null;
 
   function formatRateDigits(raw: string): string {
     const digits = raw.replace(/\D/g, "");
@@ -671,15 +687,19 @@ export function FrontDeskRoomDetailPanel({
 
     setIsSavingStayRate(true);
     try {
-      await staffRoomsRepository.updateStay(hotelId, stay.id, {
+      const expectedUpdatedAt = savedStayOverride?.updatedAt ?? stay.updatedAt;
+      const updatedStay = await staffRoomsRepository.updateStay(hotelId, stay.id, {
         nightlyRateSnapshot: parsedRate,
-        ...(stay.updatedAt ? { expectedUpdatedAt: stay.updatedAt } : {}),
+        ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
       });
-      setSavedStayRateOverride(parsedRate);
+      setSavedStayOverride({
+        nightlyRateSnapshot: parsedRate,
+        updatedAt: updatedStay?.updatedAt ?? expectedUpdatedAt ?? null,
+      });
       setIsEditingStayRate(false);
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       if (canViewBilling && stayId) {
-        void refetchFolio();
+        await refetchFolio();
       }
       await showSuccessAlert(
         "Đã cập nhật đơn giá phòng",
@@ -2049,13 +2069,13 @@ export function FrontDeskRoomDetailPanel({
           />
         )}
 
-        {isOccupiedMode && stay && (
+        {isOccupiedMode && effectiveStay && (
           <RoomCheckoutSettlementModal
             isOpen={isCheckoutSettlementOpen}
             onClose={() => setIsCheckoutSettlementOpen(false)}
             hotelId={hotelId}
             room={room}
-            stay={stay}
+            stay={effectiveStay}
             folioContext={folioContext}
             onCheckoutSuccess={async () => {
               setIsCheckoutSettlementOpen(false);

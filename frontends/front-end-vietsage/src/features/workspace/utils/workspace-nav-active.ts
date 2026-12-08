@@ -155,13 +155,6 @@ function getSubNavCandidatesForItem(
         icon: "receipt_long",
       },
       {
-        key: "cashbook",
-        label: "Sổ thu chi thực tế",
-        tabValue: "cashbook",
-        matchTabValues: ["cashbook", "cash-movements", "cash_movements", "cashflow"],
-        icon: "account_balance",
-      },
-      {
         key: "expenses",
         label: "Chi phí & Phí SaaS",
         tabValue: "expenses",

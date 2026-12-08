@@ -9,5 +9,6 @@ import { BiometricWorkstationsRepository } from "./infrastructure/biometric-work
   imports: [PrismaModule, PropertyModule],
   controllers: [BiometricWorkstationsController],
   providers: [BiometricWorkstationsService, BiometricWorkstationsRepository],
+  exports: [BiometricWorkstationsService],
 })
 export class BiometricWorkstationsModule {}

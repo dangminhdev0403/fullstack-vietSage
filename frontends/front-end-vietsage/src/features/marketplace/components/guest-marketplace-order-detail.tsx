@@ -58,7 +58,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "Trạng thái đơn:",
       createdAtLabel: "Thời gian tạo:",
       voucherIssuedFallback: "ĐÃ PHÁT HÀNH",
-      hotelReceivingNote: "Khách sạn đang tiếp nhận và sẽ cấp phiếu dịch vụ ngay cho bạn.",
+      hotelReceivingNote: "Đơn đang chờ đối tác dịch vụ xác nhận và xử lý.",
     },
     en: {
       orderNotFound: "Service order not found",
@@ -66,7 +66,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "Order status:",
       createdAtLabel: "Created at:",
       voucherIssuedFallback: "ISSUED",
-      hotelReceivingNote: "The hotel is processing your order and will issue your voucher shortly.",
+      hotelReceivingNote: "Your order is awaiting confirmation from the service partner.",
     },
     zh: {
       orderNotFound: "未找到服务订单",
@@ -74,7 +74,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "订单状态：",
       createdAtLabel: "创建时间：",
       voucherIssuedFallback: "已签发",
-      hotelReceivingNote: "酒店正在处理您的订单，稍后将为您签发服务凭证。",
+      hotelReceivingNote: "您的订单正在等待服务合作伙伴确认和处理。",
     },
     ko: {
       orderNotFound: "서비스 주문을 찾을 수 없습니다",
@@ -82,7 +82,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "주문 상태:",
       createdAtLabel: "생성 시간:",
       voucherIssuedFallback: "발급 완료",
-      hotelReceivingNote: "호텔에서 주문을 접수 중이며 곧 서비스 바우처를 발급해 드립니다.",
+      hotelReceivingNote: "서비스 파트너의 주문 확인을 기다리고 있습니다.",
     },
     ru: {
       orderNotFound: "Заказ услуги не найден",
@@ -90,7 +90,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "Статус заказа:",
       createdAtLabel: "Время создания:",
       voucherIssuedFallback: "ВЫПУЩЕН",
-      hotelReceivingNote: "Отель обрабатывает ваш заказ и скоро выпустит сервисный ваучер.",
+      hotelReceivingNote: "Заказ ожидает подтверждения от партнера по услуге.",
     },
     hi: {
       orderNotFound: "सेवा ऑर्डर नहीं मिला",
@@ -98,7 +98,7 @@ export function GuestMarketplaceOrderDetail({
       orderStatusLabel: "ऑर्डर की स्थिति:",
       createdAtLabel: "बनाने का समय:",
       voucherIssuedFallback: "जारी किया गया",
-      hotelReceivingNote: "होटल आपके ऑर्डर को स्वीकार कर रहा है और शीघ्र ही सेवा वाउचर जारी करेगा।",
+      hotelReceivingNote: "आपका ऑर्डर सेवा भागीदार की पुष्टि की प्रतीक्षा कर रहा है।",
     },
   }[locale] ?? {
     orderNotFound: "Không tìm thấy đơn dịch vụ",
@@ -106,7 +106,7 @@ export function GuestMarketplaceOrderDetail({
     orderStatusLabel: "Trạng thái đơn:",
     createdAtLabel: "Thời gian tạo:",
     voucherIssuedFallback: "ĐÃ PHÁT HÀNH",
-    hotelReceivingNote: "Khách sạn đang tiếp nhận và sẽ cấp phiếu dịch vụ ngay cho bạn.",
+    hotelReceivingNote: "Đơn đang chờ đối tác dịch vụ xác nhận và xử lý.",
   };
 
   const activeOrderId = initialOrder?.id || orderId;

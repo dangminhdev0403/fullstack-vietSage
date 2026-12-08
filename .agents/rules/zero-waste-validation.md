@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Coordinate Codex and Antigravity validation, shared UI runtimes, and changes to protected master.
+---
+
 # Efficient Execution and Validation
 
 Mandatory for every runner in this repository. This file owns project check selection; the shared [focused-execution profile](C:/Users/Dangminhdev0403/.agents/skills/focused-execution/SKILL.md) owns mode activation, briefs, dispatch, stall handling and completion. Runtime-required progress, approval and runner lifecycle messages take precedence over a quiet-output preference.
@@ -14,6 +19,32 @@ Mandatory for every runner in this repository. This file owns project check sele
 - Follow [scoped source navigation](../AGENTS.md#scoped-source-navigation). Reuse loaded instructions/current evidence, batch independent reads and return only decision-relevant ranges or errors. Do not dump complete generated contracts, manifests, environment variables or process command lines.
 - Worker ownership, briefs, real result receipts, takeover and progress handling follow the shared parallel contract; use an existing suitable runner/context when requested. The host reviews returned changes and missing evidence without repeating the worker's investigation.
 - Determine API impact before edits. One owner completes runtime validation, affected callers, Swagger/OpenAPI, generated types and required contract changelog together. Freeze schemas before exporting/generating; regenerate only after a semantic change invalidates the artifacts.
+
+## UI browser testing and hot reload
+
+The primary checkout owns the default Portless routes and app ports (`vietsage` on `3000`, `api.vietsage` on `8080`). Next.js Fast Refresh and the NestJS watcher can affect the same browser test through shared imports, generated files, configuration or API restarts, even when agents own different screens.
+
+### Shared runtime
+
+1. Before a browser batch, a shared service start/stop/restart or route change, or a write batch that can affect the shared runtime, acquire the same repository-local lock. This covers watched source, shared packages, runtime config, generated artifacts and build output used by the running app. Git operations that replace watched files in that checkout (such as switch, pull, merge or rebase) are also write batches. Acquire the lock for these writes in the primary checkout even if no server is running yet, so a browser run cannot start mid-write. Read-only work, docs outside watcher inputs and isolated work may continue.
+2. Resolve the common Git directory with `git rev-parse --path-format=absolute --git-common-dir` and atomically create `vietsage-shared-runtime.lock` inside it. All linked worktrees resolve the same location. In PowerShell use `New-Item -ItemType Directory -Path $lockPath -ErrorAction Stop` without `-Force`. On POSIX use `mkdir "$lockPath"` without `-p`. A failed create gives no ownership. The owner records task/runner, purpose (`test`, `write` or `runtime`), checkout, affected URLs or paths, and start time in `owner.txt` inside the lock. An existing directory with missing metadata still counts as held.
+3. If the lock is held, coordinate a handoff with its owner, continue independent work or use an isolated runtime. Hold it only for the active batch and release it in cleanup, including on failure, by removing the owner's metadata and then the empty lock directory. Treat an unknown or unresponsive owner as held until the coordinating agent confirms that the prior batch ended and coordinates cleanup. Time elapsed alone gives no ownership. Keep an existing server or browser session owned by another task intact. Confirm its checkout, frontend origin and API target before reuse.
+
+### Isolated runtime
+
+- When writes and browser testing must overlap, use a separate worktree per concurrent runtime and verify it contains the exact candidate, including any intended uncommitted changes. Run frontend and any affected API from that worktree with distinct ports, proxy routes and build outputs. The default `pnpm dev:front` and `pnpm dev:api` scripts use fixed routes and ports, so use a verified task-specific launch configuration for concurrent sessions.
+- Confirm where browser requests and frontend server-side requests go before collecting evidence. Use a separate browser context/profile. For mutations, isolate test state or coordinate exclusive ownership of the relevant approved test fixtures. If isolation is unavailable, use the shared-runtime handoff. Existing environment, data and provider authorization rules still apply.
+
+### Browser evidence and handoff
+
+- Record the frontend URL, API target, checkout and revision with any relevant working-tree changes. Wait for the route to compile and the API to respond before the first interaction. A tester running test + fix finishes the current browser batch, groups related edits, then reacquires the lock for browser re-verification against the final candidate.
+- If an unexpected Fast Refresh, full reload, API restart or input change occurs, invalidate the affected in-flight steps and captures. Confirm the source and runtime again, restore the scenario's starting state, and rerun affected steps after the services settle. Keep evidence already verified against unaffected inputs. Diagnose persistent failures from the relevant logs and report an interrupted or unverified check if it cannot be rerun.
+
+## Protected master integration
+
+1. Implement on a task branch from the intended base. For concurrent implementation, give each task its own branch and worktree. Assign one integration owner to resolve overlapping edits and validate the combined result. Run the requested UI checks on the task candidate before merging, using the runtime policy above.
+2. With authorization, validate the exact outgoing commit with Local CI before pushing the task branch. Use `local-ci-preflight .github/workflows/ci-gate.yml <job-id> [job-id...]` for the relevant compatible jobs or the repository pre-push hook that validates the outgoing refs. Leave the push pending if required local checks fail or are unavailable. Revalidate the outgoing revision after a change that invalidates previous results.
+3. Changes enter `master` through a pull request with the required GitHub checks, reviews and merge authorization. Direct pushes, force pushes and protection bypasses to `master` are prohibited. A merge to `master` can trigger the production build and deployment pipeline. When updating the branch or integrating another change affects a verified UI flow, rerun that flow against the resulting revision and attach the evidence to the handoff or PR.
 
 ## Select checks by the changed behavior
 

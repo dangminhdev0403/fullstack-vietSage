@@ -27,9 +27,12 @@ const enabledStationFeature = {
   },
 } as const;
 
-function activeWorkstationWhere(hotelId: string, at: Date): Prisma.BiometricWorkstationWhereInput {
+function activeWorkstationWhere(
+  hotelId: string | undefined,
+  at: Date,
+): Prisma.BiometricWorkstationWhereInput {
   return {
-    hotelId,
+    ...(hotelId === undefined ? {} : { hotelId }),
     revokedAt: null,
     OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
   };
@@ -223,13 +226,38 @@ export class BiometricWorkstationsRepository {
     }
   }
 
+  async findActiveByToken(tokenHash: string, at: Date) {
+    return this.prisma.biometricWorkstation.findFirst({
+      where: {
+        ...activeWorkstationWhere(undefined, at),
+        tokenHash,
+        hotel: { featureEntitlements: enabledStationFeature },
+        AND: [
+          {
+            OR: [
+              { authSessionId: null },
+              {
+                authSession: {
+                  status: AuthSessionStatus.ACTIVE,
+                  idleExpiresAt: { gt: at },
+                  absoluteExpiresAt: { gt: at },
+                  user: { status: UserStatus.ACTIVE },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      select: { hotelId: true },
+    });
+  }
+
   async authenticate(tokenHash: string, seenAt: Date, renewUntil: Date) {
     return this.prisma.$transaction(async (prisma) => {
       const workstation = await prisma.biometricWorkstation.findFirst({
         where: {
+          ...activeWorkstationWhere(undefined, seenAt),
           tokenHash,
-          revokedAt: null,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: seenAt } }],
           hotel: { featureEntitlements: enabledStationFeature },
         },
         select: {

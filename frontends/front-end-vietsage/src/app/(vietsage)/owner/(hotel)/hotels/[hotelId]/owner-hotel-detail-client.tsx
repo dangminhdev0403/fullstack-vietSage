@@ -9,6 +9,8 @@ import { setOperationalResetActive } from "@/features/request-realtime/operation
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type { Hotel } from "@/features/admin/types/admin-contract";
+import { HotelHeroMediaCard } from "@/features/channel-manager/components/hotel-hero-media-card";
+import { useDirectBookingConfig } from "@/features/channel-manager/hooks/use-channel-manager";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
 
 type OwnerHotelDetailClientProps = {
@@ -17,6 +19,9 @@ type OwnerHotelDetailClientProps = {
 
 type FormState = {
   name: string;
+  hotlinePhone: string;
+  province: string;
+  area: string;
 };
 
 function toApiErrorMessage(data: unknown): string {
@@ -51,9 +56,21 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>({
     name: hotel.name,
+    hotlinePhone: hotel.hotlinePhone ?? "",
+    province: hotel.province ?? "",
+    area: hotel.area ?? "",
   });
   const [location, setLocation] = useState<LocationValue>(() => locationFromHotel(hotel));
   const [isSaving, setIsSaving] = useState(false);
+  const [avatarLoadErrorSrc, setAvatarLoadErrorSrc] = useState<string | null>(null);
+  const { data: bookingConfigData } = useDirectBookingConfig({
+    hotelId: hotel.id,
+    roleScope: "owner",
+  });
+  const hotelAvatarUrl =
+    bookingConfigData?.config.thumbnailUrl?.trim() ||
+    bookingConfigData?.config.galleryImages?.find((u) => typeof u === "string" && u.trim())?.trim() ||
+    null;
 
   const [operationalResetCount, setOperationalResetCount] = useState<number>(() => {
     const bs =
@@ -67,6 +84,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
   function handleReset() {
     setForm({
       name: hotel.name,
+      hotlinePhone: hotel.hotlinePhone ?? "",
+      province: hotel.province ?? "",
+      area: hotel.area ?? "",
     });
     setLocation(locationFromHotel(hotel));
   }
@@ -197,6 +217,9 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
         method: "PATCH",
         body: {
           name: form.name.trim(),
+          hotlinePhone: form.hotlinePhone.trim() || null,
+          province: form.province.trim() || null,
+          area: form.area.trim() || null,
           googleMapsUrl: location.googleMapsUrl.trim() || null,
           latitude: location.latitude ? Number(location.latitude) : null,
           longitude: location.longitude ? Number(location.longitude) : null,
@@ -231,8 +254,18 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       <div className="relative overflow-hidden rounded-2xl bg-white p-4 sm:p-6 text-slate-800 shadow-xs border border-emerald-900/10">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-100/70 text-2xl font-black text-amber-900 shadow-xs border border-amber-300/60">
-              🏨
+            <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-amber-100/70 text-2xl font-black text-amber-900 shadow-xs border border-amber-300/60">
+              {hotelAvatarUrl && avatarLoadErrorSrc !== hotelAvatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={hotelAvatarUrl}
+                  alt={hotel.name}
+                  onError={() => setAvatarLoadErrorSrc(hotelAvatarUrl)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                "🏨"
+              )}
             </div>
             <div className="space-y-1 min-w-0 flex-1">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200/80 whitespace-nowrap">
@@ -267,7 +300,7 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           </p>
         </div>
 
-        <div>
+        <div className="grid gap-4 md:grid-cols-2">
           <div>
             <label htmlFor="hotel-name" className={labelClass}>Tên khách sạn</label>
             <input
@@ -279,6 +312,25 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
             />
           </div>
 
+          <div>
+            <label htmlFor="hotel-hotline-phone" className={labelClass}>
+              Số điện thoại lễ tân / hotline
+            </label>
+            <input
+              id="hotel-hotline-phone"
+              type="tel"
+              maxLength={40}
+              value={form.hotlinePhone}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, hotlinePhone: event.target.value }))
+              }
+              placeholder="Ví dụ: 0912 345 678 hoặc 024 3823 4567"
+              className={inputClass}
+            />
+            <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
+              Hiển thị trên kênh đặt phòng VietSage Booking để khách liên hệ trực tiếp.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -293,8 +345,46 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           </p>
         </div>
 
+        <div className="grid gap-4 md:grid-cols-2">
+          <div>
+            <label htmlFor="hotel-province" className={labelClass}>
+              Tỉnh / Thành phố
+            </label>
+            <input
+              id="hotel-province"
+              maxLength={80}
+              value={form.province}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, province: event.target.value }))
+              }
+              placeholder="Ví dụ: Lào Cai, Hà Nội, TP. Hồ Chí Minh"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="hotel-area" className={labelClass}>
+              Địa điểm chi tiết
+            </label>
+            <input
+              id="hotel-area"
+              maxLength={120}
+              value={form.area}
+              onChange={(event) => setForm((current) => ({ ...current, area: event.target.value }))}
+              placeholder="Ví dụ: 311 Đường Trần Phú, P. Văn Phú"
+              className={inputClass}
+            />
+            <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
+              Số nhà, tên đường, phường/xã hiển thị trên kênh đặt phòng.
+            </p>
+          </div>
+        </div>
+
         <LocationFields value={location} onChange={setLocation} hideMapPreview />
       </div>
+
+      {/* Hotel Hero Images (3 Representative Photos) */}
+      <HotelHeroMediaCard hotelId={hotel.id} roleScope="owner" />
 
       {/* Operational Reset Card (Khởi động lại dữ liệu vận hành) */}
       <div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 to-orange-50/60 p-5 sm:p-7 shadow-sm space-y-5">

@@ -77,6 +77,9 @@ const ConfigSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   STRIPE_CHECKOUT_RETURN_BASE_URL: z.string().optional(),
   DIRECT_BOOKING_STRIPE_ENABLED: z.string().optional(),
+  MEDIA_STORAGE_DRIVER: z.enum(["local", "cloud"]).optional(),
+  MEDIA_LOCAL_DIR: z.string().optional(),
+  MEDIA_PUBLIC_BASE_URL: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof ConfigSchema>;
@@ -157,6 +160,12 @@ export interface DirectBookingConfig {
   stripeEnabled: boolean;
 }
 
+export interface MediaStorageConfig {
+  driver: "local" | "cloud";
+  localDir: string;
+  publicBaseUrl: string;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -173,6 +182,7 @@ export interface AppConfig {
   localMate: LocalMateConfig;
   stripe: StripeConfig;
   directBooking: DirectBookingConfig;
+  media: MediaStorageConfig;
   rateLimits: {
     login: RateLimitConfig;
     refresh: RateLimitConfig;
@@ -552,6 +562,16 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         validated.DIRECT_BOOKING_STRIPE_ENABLED,
         false,
         "DIRECT_BOOKING_STRIPE_ENABLED",
+      ),
+    },
+    media: {
+      driver: validated.MEDIA_STORAGE_DRIVER ?? "local",
+      localDir:
+        normalizeOptionalEnvText(validated.MEDIA_LOCAL_DIR) ??
+        path.resolve(process.cwd(), "uploads"),
+      publicBaseUrl: (normalizeOptionalEnvText(validated.MEDIA_PUBLIC_BASE_URL) ?? "").replace(
+        /\/+$/,
+        "",
       ),
     },
     rateLimits: {

@@ -111,7 +111,7 @@ test("legacy BCA tab bookmark resolves to the unified in-house sidebar", () => {
   assert.equal(parseSidebarUrl("/hotels/hotel-1/front-desk?tab=arrivals").searchParams.get("tab"), "arrivals");
 });
 
-test("owner.hotel.billing resolves to 3 consolidated sub-nav items including cashbook and highlights multi-tab deep links", () => {
+test("owner.hotel.billing resolves to 2 consolidated sub-nav items without cashbook and highlights multi-tab deep links", () => {
   const billingHref = "/owner/hotels/hotel-1/billing" as const;
   const [billingItem] = resolveWorkspaceSubNavigation([
     {
@@ -138,12 +138,6 @@ test("owner.hotel.billing resolves to 3 consolidated sub-nav items including cas
         icon: "receipt_long",
       },
       {
-        label: "Sổ thu chi thực tế",
-        tabValue: "cashbook",
-        matchTabValues: ["cashbook", "cash-movements", "cash_movements", "cashflow"],
-        icon: "account_balance",
-      },
-      {
         label: "Chi phí & Phí SaaS",
         tabValue: "expenses",
         matchTabValues: ["expenses", "saas"],
@@ -152,19 +146,11 @@ test("owner.hotel.billing resolves to 3 consolidated sub-nav items including cas
     ],
   );
 
-  const [foliosGroup, cashbookGroup, expensesGroup] = children;
+  const [foliosGroup, expensesGroup] = children;
 
   // Default (no ?tab) and unknown tab fall back to Hóa đơn & Công nợ
   for (const activePath of [billingHref, `${billingHref}?tab=folios`, `${billingHref}?tab=receivables`, `${billingHref}?tab=unknown`]) {
     assert.equal(isSubNavItemActive(foliosGroup, billingHref, activePath, children), true, `Expected foliosGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(cashbookGroup, billingHref, activePath, children), false, `Expected cashbookGroup inactive for ${activePath}`);
-    assert.equal(isSubNavItemActive(expensesGroup, billingHref, activePath, children), false, `Expected expensesGroup inactive for ${activePath}`);
-  }
-
-  // ?tab=cashbook and legacy aliases highlight Sổ thu chi thực tế exclusively
-  for (const activePath of [`${billingHref}?tab=cashbook`, `${billingHref}?tab=cash-movements`, `${billingHref}?tab=cashflow`]) {
-    assert.equal(isSubNavItemActive(cashbookGroup, billingHref, activePath, children), true, `Expected cashbookGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(foliosGroup, billingHref, activePath, children), false, `Expected foliosGroup inactive for ${activePath}`);
     assert.equal(isSubNavItemActive(expensesGroup, billingHref, activePath, children), false, `Expected expensesGroup inactive for ${activePath}`);
   }
 
@@ -172,11 +158,10 @@ test("owner.hotel.billing resolves to 3 consolidated sub-nav items including cas
   for (const activePath of [`${billingHref}?tab=expenses`, `${billingHref}?tab=saas`, `${billingHref}?tab=SAAS`]) {
     assert.equal(isSubNavItemActive(expensesGroup, billingHref, activePath, children), true, `Expected expensesGroup active for ${activePath}`);
     assert.equal(isSubNavItemActive(foliosGroup, billingHref, activePath, children), false, `Expected foliosGroup inactive for ${activePath}`);
-    assert.equal(isSubNavItemActive(cashbookGroup, billingHref, activePath, children), false, `Expected cashbookGroup inactive for ${activePath}`);
   }
 });
 
-test("owner.hotel.reports and staff.reports resolve to 3 consolidated sub-nav items with multi-tab active matching", () => {
+test("owner.hotel.reports and staff.reports resolve to 4 consolidated sub-nav items with multi-tab active matching", () => {
   const reportEntries: readonly DashboardNavItem[] = [
     {
       key: "owner.hotel.reports",
@@ -217,6 +202,12 @@ test("owner.hotel.reports and staff.reports resolve to 3 consolidated sub-nav it
           icon: "receipt_long",
         },
         {
+          label: "Sổ xuất nhập kho",
+          tabValue: "inventory",
+          matchTabValues: ["inventory"],
+          icon: "inventory_2",
+        },
+        {
           label: "Kênh & Thị trường",
           tabValue: "sources",
           matchTabValues: ["sources", "demographics"],
@@ -241,6 +232,8 @@ test("owner.hotel.reports and staff.reports resolve to 3 consolidated sub-nav it
         `Expected Sổ doanh thu for ${reportItem.key}?tab=${tab}`,
       );
     }
+
+    assert.deepEqual(activeLabelsFor(`${reportItem.href}?tab=inventory`), ["Sổ xuất nhập kho"]);
 
     for (const tab of ["sources", "demographics"]) {
       assert.deepEqual(

@@ -135,6 +135,13 @@ export class BiometricWorkstationsService {
     };
   }
 
+  async requireActiveStationHotel(token: string) {
+    const workstation = await this.repository.findActiveByToken(hashOpaqueToken(token), this.now());
+    if (!workstation)
+      throw new UnauthorizedException("Thông tin kết nối trạm không hợp lệ hoặc đã hết hạn");
+    return workstation.hotelId;
+  }
+
   async authenticate(token: string, ttlSeconds = 30 * 24 * 60 * 60) {
     const workstation = await this.authenticateWithContext(token, ttlSeconds);
     return { id: workstation.id, hotelId: workstation.hotelId };

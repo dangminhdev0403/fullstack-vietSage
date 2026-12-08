@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import {
@@ -24,9 +24,9 @@ import {
 } from "../hooks/use-channel-manager";
 import type {
   DirectBookingRoomTypeItem,
-  HotelConfirmationTemplate,
-  UpdateDirectBookingConfigInput,
 } from "../types/channel-manager.types";
+import { RoomTypeShowcaseModal } from "./room-type-showcase-modal";
+import { SafeMediaImage } from "./safe-media-image";
 
 interface VietSageBookingTabProps {
   hotelId: string;
@@ -102,76 +102,15 @@ export function VietSageBookingTab({
 
   const [copied, setCopied] = useState(false);
 
-  // Showcase & confirmation template form state
-  const [slug, setSlug] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [city, setCity] = useState("");
-  const [address, setAddress] = useState("");
-  const [starRating, setStarRating] = useState(4);
-  const [hotlinePhone, setHotlinePhone] = useState("");
-  const [maxRoomsPerBooking, setMaxRoomsPerBooking] = useState(3);
-  const [description, setDescription] = useState("");
-  const [thumbnailUrl, setThumbnailUrl] = useState("");
-  const [galleryImagesText, setGalleryImagesText] = useState("");
-  const [cancellationPolicy, setCancellationPolicy] = useState("");
-  const [template, setTemplate] = useState<HotelConfirmationTemplate>({
-    title: "PHIẾU XÁC NHẬN ĐẶT PHÒNG",
-    subtitle: "",
-    contactInfo: "",
-    checkInPolicy: "",
-    checkOutPolicy: "",
-    paymentTerms: "Thanh toán 100% tại quầy lễ tân khi nhận phòng.",
-    footerNotes: "",
-    showLogo: true,
-    showPriceBreakdown: true,
-  });
-
   // RoomType edit modal state
   const [editingRoomType, setEditingRoomType] =
     useState<DirectBookingRoomTypeItem | null>(null);
-  const [rtListedOnline, setRtListedOnline] = useState(false);
-  const [rtDescription, setRtDescription] = useState("");
-  const [rtAreaSqm, setRtAreaSqm] = useState("");
-  const [rtBedType, setRtBedType] = useState("");
-  const [rtBedCount, setRtBedCount] = useState("1");
-  const [rtHasSeaView, setRtHasSeaView] = useState(false);
-  const [rtAmenitiesText, setRtAmenitiesText] = useState("");
-  const [rtImagesText, setRtImagesText] = useState("");
-
-  useEffect(() => {
-    if (!configData) return;
-    const { config, confirmationTemplate } = configData;
-    setSlug(config.slug ?? "");
-    setDisplayName(config.displayName ?? hotelName ?? "");
-    setCity(config.city ?? "");
-    setAddress(config.address ?? "");
-    setStarRating(config.starRating ?? 4);
-    setHotlinePhone(config.hotlinePhone ?? "");
-    setMaxRoomsPerBooking(config.maxRoomsPerBooking ?? 3);
-    setDescription(config.description ?? "");
-    setThumbnailUrl(config.thumbnailUrl ?? "");
-    setGalleryImagesText((config.galleryImages ?? []).join("\n"));
-    setCancellationPolicy(config.cancellationPolicy ?? "");
-    setTemplate({
-      title: confirmationTemplate?.title ?? "PHIẾU XÁC NHẬN ĐẶT PHÒNG",
-      subtitle: confirmationTemplate?.subtitle ?? "",
-      contactInfo: confirmationTemplate?.contactInfo ?? "",
-      checkInPolicy: confirmationTemplate?.checkInPolicy ?? "",
-      checkOutPolicy: confirmationTemplate?.checkOutPolicy ?? "",
-      paymentTerms:
-        confirmationTemplate?.paymentTerms ??
-        "Thanh toán 100% tại quầy lễ tân khi nhận phòng.",
-      footerNotes: confirmationTemplate?.footerNotes ?? "",
-      showLogo: confirmationTemplate?.showLogo ?? true,
-      showPriceBreakdown: confirmationTemplate?.showPriceBreakdown ?? true,
-    });
-  }, [configData, hotelName]);
 
   const publicUrl = useMemo(() => {
     if (configData?.publicBookingUrl) return configData.publicBookingUrl;
-    const activeSlug = configData?.config.slug || slug;
+    const activeSlug = configData?.config.slug || "";
     return `${DEFAULT_BOOKING_WEB_ORIGIN.replace(/\/$/, "")}/hotels/${activeSlug}`;
-  }, [configData, slug]);
+  }, [configData]);
 
   const isPublished = Boolean(configData?.config.isPublished);
   const autoAssignRoom = Boolean(configData?.config.autoAssignRoom);
@@ -246,53 +185,6 @@ export function VietSageBookingTab({
     }
   };
 
-  const handleSaveShowcase = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canManage) return;
-
-    const galleryImages = galleryImagesText
-      .split(/[\n,]+/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-
-    const payload: UpdateDirectBookingConfigInput = {
-      slug: slug.trim().toLowerCase(),
-      displayName: displayName.trim(),
-      city: city.trim(),
-      address: address.trim(),
-      starRating: Number(starRating),
-      hotlinePhone: hotlinePhone.trim() || null,
-      maxRoomsPerBooking: Number(maxRoomsPerBooking),
-      description: description.trim() || null,
-      thumbnailUrl: thumbnailUrl.trim() || null,
-      galleryImages,
-      cancellationPolicy: cancellationPolicy.trim() || null,
-      confirmationTemplate: {
-        title: template.title.trim() || "PHIẾU XÁC NHẬN ĐẶT PHÒNG",
-        subtitle: template.subtitle?.trim() || null,
-        contactInfo: template.contactInfo?.trim() || null,
-        checkInPolicy: template.checkInPolicy?.trim() || null,
-        checkOutPolicy: template.checkOutPolicy?.trim() || null,
-        paymentTerms: template.paymentTerms?.trim() || null,
-        footerNotes: template.footerNotes?.trim() || null,
-        showLogo: template.showLogo,
-        showPriceBreakdown: template.showPriceBreakdown,
-      },
-    };
-
-    try {
-      await updateConfig(payload);
-      await showSuccessAlert(
-        "Lưu thành công",
-        "Đã lưu hồ sơ hiển thị & mẫu phiếu xác nhận.",
-      );
-    } catch (err) {
-      await showErrorAlert(
-        extractErrorMessage(err, "Không thể lưu cấu hình Web Đặt Phòng."),
-      );
-    }
-  };
-
   const handleQuickToggleRoomListed = async (
     roomType: DirectBookingRoomTypeItem,
   ) => {
@@ -316,50 +208,6 @@ export function VietSageBookingTab({
 
   const openRoomTypeModal = (roomType: DirectBookingRoomTypeItem) => {
     setEditingRoomType(roomType);
-    setRtListedOnline(roomType.isListedOnline);
-    setRtDescription(roomType.description ?? "");
-    setRtAreaSqm(roomType.areaSqm != null ? String(roomType.areaSqm) : "");
-    setRtBedType(roomType.bedType ?? "");
-    setRtBedCount(roomType.bedCount != null ? String(roomType.bedCount) : "1");
-    setRtHasSeaView(Boolean(roomType.hasSeaView));
-    setRtAmenitiesText((roomType.amenities ?? []).join(", "));
-    setRtImagesText((roomType.images ?? []).join("\n"));
-  };
-
-  const handleSaveRoomTypeModal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingRoomType || !canManage) return;
-
-    const amenities = rtAmenitiesText
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const images = rtImagesText
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    try {
-      await updateRoomType(editingRoomType.id, {
-        isListedOnline: rtListedOnline,
-        description: rtDescription.trim() || null,
-        areaSqm: rtAreaSqm.trim() ? Number(rtAreaSqm) : null,
-        bedType: rtBedType.trim() || null,
-        bedCount: rtBedCount.trim() ? Number(rtBedCount) : null,
-        hasSeaView: rtHasSeaView,
-        amenities,
-        images,
-      });
-      setEditingRoomType(null);
-      await showSuccessAlert(
-        "Cập nhật thành công",
-        "Đã cập nhật thông tin hạng phòng trực tuyến.",
-      );
-    } catch (err) {
-      await showErrorAlert(
-        extractErrorMessage(err, "Không thể lưu thông tin hạng phòng."),
-      );
-    }
   };
 
   const roomTypeColumns = useMemo(
@@ -384,7 +232,7 @@ export function VietSageBookingTab({
         header: "Sức chứa",
         cell: (info) => (
           <span className="text-sm text-[#4a554e] whitespace-nowrap">
-            {info.getValue()} khách
+            {info.getValue() ?? 2} khách
           </span>
         ),
       }),
@@ -660,363 +508,7 @@ export function VietSageBookingTab({
         )}
       </section>
 
-      {/* 3. Hotel Showcase & Confirmation Template Form */}
-      <form
-        onSubmit={handleSaveShowcase}
-        className="rounded-2xl border border-[#e5dcd0] bg-white p-6 shadow-xs space-y-6"
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-[#efe8dc] pb-4">
-          <div>
-            <h3 className="text-lg font-bold text-[#17201b] text-balance">
-              Hồ sơ hiển thị & Mẫu phiếu xác nhận đặt phòng
-            </h3>
-            <p className="text-xs text-[#69726b] text-pretty">
-              Thông tin hiển thị công khai trên trang giới thiệu khách sạn và nội dung in trên Phiếu Xác Nhận Đặt Phòng gửi khách.
-            </p>
-          </div>
-          {canManage && (
-            <button
-              type="submit"
-              disabled={isSavingConfig}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#24473d] px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#1b362e] transition whitespace-nowrap cursor-pointer disabled:opacity-50"
-            >
-              <VsIcon name="save" className="text-base" />
-              <span>{isSavingConfig ? "Đang lưu..." : "Lưu cấu hình"}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          <label className="space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Đường dẫn (Slug)
-            </span>
-            <input
-              type="text"
-              value={slug}
-              disabled={!canManage}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="VD: grand-saigon-hotel"
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Tên hiển thị trực tuyến
-            </span>
-            <input
-              type="text"
-              value={displayName}
-              disabled={!canManage}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="VD: Grand Saigon Hotel"
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Thành phố / Tỉnh
-            </span>
-            <input
-              type="text"
-              value={city}
-              disabled={!canManage}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="VD: TP. Hồ Chí Minh"
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm md:col-span-2">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Địa chỉ hiển thị
-            </span>
-            <input
-              type="text"
-              value={address}
-              disabled={!canManage}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="VD: 08 Đồng Khởi, Quận 1, TP. Hồ Chí Minh"
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Hạng sao (1–5)
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                step={0.5}
-                value={starRating}
-                disabled={!canManage}
-                onChange={(e) => setStarRating(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Số phòng tối đa / đơn
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={maxRoomsPerBooking}
-                disabled={!canManage}
-                onChange={(e) => setMaxRoomsPerBooking(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-          </div>
-
-          <label className="space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Hotline lễ tân
-            </span>
-            <input
-              type="text"
-              value={hotlinePhone}
-              disabled={!canManage}
-              onChange={(e) => setHotlinePhone(e.target.value)}
-              placeholder="VD: 028 3823 4567"
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm md:col-span-2">
-            <span className="block text-xs font-bold text-[#24473d]">
-              URL ảnh đại diện khách sạn
-            </span>
-            <input
-              type="url"
-              value={thumbnailUrl}
-              disabled={!canManage}
-              onChange={(e) => setThumbnailUrl(e.target.value)}
-              placeholder="https://..."
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm md:col-span-2">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Giới thiệu khách sạn
-            </span>
-            <textarea
-              rows={3}
-              value={description}
-              disabled={!canManage}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Mô tả không gian, vị trí, điểm nổi bật của khách sạn..."
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Thư viện ảnh (mỗi dòng 1 URL)
-            </span>
-            <textarea
-              rows={3}
-              value={galleryImagesText}
-              disabled={!canManage}
-              onChange={(e) => setGalleryImagesText(e.target.value)}
-              placeholder="https://..."
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-
-          <label className="space-y-1.5 text-sm md:col-span-3">
-            <span className="block text-xs font-bold text-[#24473d]">
-              Chính sách hủy phòng
-            </span>
-            <input
-              type="text"
-              value={cancellationPolicy}
-              disabled={!canManage}
-              onChange={(e) => setCancellationPolicy(e.target.value)}
-              placeholder="VD: Miễn phí hủy phòng trước ngày nhận phòng."
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-            />
-          </label>
-        </div>
-
-        {/* Confirmation Template Section */}
-        <div className="border-t border-[#efe8dc] pt-5 space-y-4">
-          <h4 className="text-base font-bold text-[#17201b] text-balance">
-            Nội dung Phiếu Xác Nhận Đặt Phòng
-          </h4>
-
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Tiêu đề phiếu
-              </span>
-              <input
-                type="text"
-                value={template.title}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({ ...prev, title: e.target.value }))
-                }
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Phụ đề / Slogan
-              </span>
-              <input
-                type="text"
-                value={template.subtitle ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({ ...prev, subtitle: e.target.value }))
-                }
-                placeholder="VD: Hân hạnh được đón tiếp quý khách"
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Chính sách nhận phòng (Check-in)
-              </span>
-              <input
-                type="text"
-                value={template.checkInPolicy ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    checkInPolicy: e.target.value,
-                  }))
-                }
-                placeholder="VD: Nhận phòng từ 14:00, mang theo CCCD/Hộ chiếu"
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Chính sách trả phòng (Check-out)
-              </span>
-              <input
-                type="text"
-                value={template.checkOutPolicy ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    checkOutPolicy: e.target.value,
-                  }))
-                }
-                placeholder="VD: Trả phòng trước 12:00 trưa"
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Điều khoản thanh toán
-              </span>
-              <input
-                type="text"
-                value={template.paymentTerms ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    paymentTerms: e.target.value,
-                  }))
-                }
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Thông tin liên hệ hỗ trợ
-              </span>
-              <input
-                type="text"
-                value={template.contactInfo ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    contactInfo: e.target.value,
-                  }))
-                }
-                placeholder="VD: Lễ tân 24/7 — 028 3823 4567"
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-
-            <label className="space-y-1.5 text-sm md:col-span-2">
-              <span className="block text-xs font-bold text-[#24473d]">
-                Ghi chú chân phiếu
-              </span>
-              <textarea
-                rows={2}
-                value={template.footerNotes ?? ""}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    footerNotes: e.target.value,
-                  }))
-                }
-                placeholder="Lưu ý thêm cho khách hàng khi đến nhận phòng..."
-                className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none disabled:bg-slate-50"
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6 pt-1">
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#17201b] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={template.showLogo}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    showLogo: e.target.checked,
-                  }))
-                }
-                className="h-4 w-4 rounded border-[#d8cbb6] text-[#24473d]"
-              />
-              <span>Hiển thị biểu trưng khách sạn trên phiếu</span>
-            </label>
-
-            <label className="inline-flex items-center gap-2 text-sm font-medium text-[#17201b] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={template.showPriceBreakdown}
-                disabled={!canManage}
-                onChange={(e) =>
-                  setTemplate((prev) => ({
-                    ...prev,
-                    showPriceBreakdown: e.target.checked,
-                  }))
-                }
-                className="h-4 w-4 rounded border-[#d8cbb6] text-[#24473d]"
-              />
-              <span>Hiển thị bảng giá chi tiết từng đêm</span>
-            </label>
-          </div>
-        </div>
-      </form>
-
-      {/* 4. Direct Booking Orders Mini-List */}
+      {/* 3. Direct Booking Orders Mini-List */}
       <section className="rounded-2xl border border-[#e5dcd0] bg-white p-6 shadow-xs space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -1115,174 +607,13 @@ export function VietSageBookingTab({
       </section>
 
       {/* 5. Centered Horizontal Modal for RoomType Online Showcase */}
-      {editingRoomType && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-rt-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 md:p-6 backdrop-blur-xs overflow-y-auto"
-        >
-          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl space-y-5">
-            <div className="flex items-start justify-between gap-4 border-b border-[#efe8dc] pb-4">
-              <div>
-                <h3
-                  id="edit-rt-modal-title"
-                  className="text-xl font-bold text-[#17201b] text-balance"
-                >
-                  Cấu hình hiển thị trực tuyến: {editingRoomType.name}
-                </h3>
-                <p className="mt-1 text-xs text-[#69726b] text-pretty">
-                  Thông tin mô tả, tiện nghi và hình ảnh hiển thị cho hạng phòng này trên VietSage Booking.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingRoomType(null)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
-                aria-label="Đóng hộp thoại"
-              >
-                <VsIcon name="close" className="text-lg" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveRoomTypeModal} className="space-y-4">
-              <div className="flex flex-wrap items-center gap-6 rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-4">
-                <label className="inline-flex items-center gap-2 text-sm font-bold text-[#17201b] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rtListedOnline}
-                    disabled={!canManage}
-                    onChange={(e) => setRtListedOnline(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#d8cbb6] text-[#24473d]"
-                  />
-                  <span>Mở bán hạng phòng này trên Web Đặt Phòng</span>
-                </label>
-
-                <label className="inline-flex items-center gap-2 text-sm font-medium text-[#17201b] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rtHasSeaView}
-                    disabled={!canManage}
-                    onChange={(e) => setRtHasSeaView(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#d8cbb6] text-[#24473d]"
-                  />
-                  <span>Có hướng biển / tầm nhìn đẹp</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <label className="space-y-1.5 text-sm">
-                  <span className="block text-xs font-bold text-[#24473d]">
-                    Diện tích (m²)
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={rtAreaSqm}
-                    disabled={!canManage}
-                    onChange={(e) => setRtAreaSqm(e.target.value)}
-                    placeholder="VD: 32"
-                    className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                  />
-                </label>
-
-                <label className="space-y-1.5 text-sm">
-                  <span className="block text-xs font-bold text-[#24473d]">
-                    Loại giường
-                  </span>
-                  <input
-                    type="text"
-                    value={rtBedType}
-                    disabled={!canManage}
-                    onChange={(e) => setRtBedType(e.target.value)}
-                    placeholder="VD: 1 Giường King"
-                    className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                  />
-                </label>
-
-                <label className="space-y-1.5 text-sm">
-                  <span className="block text-xs font-bold text-[#24473d]">
-                    Số lượng giường
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={rtBedCount}
-                    disabled={!canManage}
-                    onChange={(e) => setRtBedCount(e.target.value)}
-                    className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="block text-xs font-bold text-[#24473d]">
-                  Mô tả hạng phòng
-                </span>
-                <textarea
-                  rows={3}
-                  value={rtDescription}
-                  disabled={!canManage}
-                  onChange={(e) => setRtDescription(e.target.value)}
-                  placeholder="Mô tả không gian, ban công, nội thất..."
-                  className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="block text-xs font-bold text-[#24473d]">
-                  Tiện nghi nổi bật (phân cách bằng dấu phẩy)
-                </span>
-                <input
-                  type="text"
-                  value={rtAmenitiesText}
-                  disabled={!canManage}
-                  onChange={(e) => setRtAmenitiesText(e.target.value)}
-                  placeholder="VD: Wi-Fi tốc độ cao, Bồn tắm, Ban công riêng, TV 55 inch"
-                  className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1.5 text-sm">
-                <span className="block text-xs font-bold text-[#24473d]">
-                  Danh sách URL hình ảnh (mỗi dòng 1 URL)
-                </span>
-                <textarea
-                  rows={3}
-                  value={rtImagesText}
-                  disabled={!canManage}
-                  onChange={(e) => setRtImagesText(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-                />
-              </label>
-
-              <div className="flex items-center justify-end gap-3 border-t border-[#efe8dc] pt-4">
-                <button
-                  type="button"
-                  onClick={() => setEditingRoomType(null)}
-                  className="inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-slate-50 px-5 text-sm font-bold text-slate-700 hover:bg-slate-100 cursor-pointer whitespace-nowrap"
-                >
-                  Đóng
-                </button>
-                {canManage && (
-                  <button
-                    type="submit"
-                    disabled={isSavingRoomType}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#24473d] px-6 text-sm font-bold text-white hover:bg-[#1b362e] transition cursor-pointer whitespace-nowrap disabled:opacity-50"
-                  >
-                    <VsIcon name="save" className="text-base" />
-                    <span>
-                      {isSavingRoomType ? "Đang lưu..." : "Lưu hạng phòng"}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <RoomTypeShowcaseModal
+        hotelId={hotelId}
+        roomType={editingRoomType}
+        roleScope={roleScope}
+        canManage={canManage}
+        onClose={() => setEditingRoomType(null)}
+      />
     </div>
   );
 }

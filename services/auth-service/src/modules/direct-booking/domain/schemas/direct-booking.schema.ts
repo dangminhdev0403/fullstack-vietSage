@@ -2,6 +2,32 @@ import { z } from "zod";
 
 const YMD_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG_REGEX = /^[a-z0-9-]+$/;
+const SAFE_MEDIA_PATH_PREFIX = "/api/v1/public/booking/media/";
+
+export const safeMediaUrlSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine((value) => {
+    if (value.startsWith(SAFE_MEDIA_PATH_PREFIX)) {
+      return !value.includes("..") && !value.includes("\\");
+    }
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === "https:" || parsed.protocol === "http:";
+    } catch {
+      return false;
+    }
+  }, "Đường dẫn hình ảnh không hợp lệ");
+const PHONE_INPUT_REGEX = /^[0-9+\s().-]{8,24}$/;
+
+export const publicQuoteRoomItemSchema = z.object({
+  roomTypeId: z.string().trim().min(1).max(80),
+  roomsCount: z.coerce.number().int().min(1).max(20),
+});
+
+export type PublicQuoteRoomItemDto = z.infer<typeof publicQuoteRoomItemSchema>;
 
 export const publicHotelsQuerySchema = z.object({
   city: z.string().trim().max(120).optional(),
@@ -32,41 +58,88 @@ export const publicHotelDetailQuerySchema = z.object({
 
 export type PublicHotelDetailQueryDto = z.infer<typeof publicHotelDetailQuerySchema>;
 
-export const publicQuoteBodySchema = z.object({
-  slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
-  roomTypeId: z.string().trim().min(1).max(80),
-  checkInDate: z.string().regex(YMD_REGEX, "checkInDate phải có định dạng YYYY-MM-DD"),
-  checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
-  roomsCount: z.coerce.number().int().min(1).max(10).default(1),
-});
+export const publicQuoteBodySchema = z
+  .object({
+    slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
+    roomTypeId: z.string().trim().min(1).max(80).optional(),
+    checkInDate: z.string().regex(YMD_REGEX, "checkInDate phải có định dạng YYYY-MM-DD"),
+    checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
+    roomsCount: z.coerce.number().int().min(1).max(20).optional(),
+    items: z.array(publicQuoteRoomItemSchema).min(1).max(20).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if ((!data.items || data.items.length === 0) && !data.roomTypeId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "Vui lòng chọn ít nhất 1 hạng phòng.",
+      });
+    }
+  });
 
 export type PublicQuoteBodyDto = z.infer<typeof publicQuoteBodySchema>;
 
-export const publicCreateReservationBodySchema = z.object({
-  slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
-  roomTypeId: z.string().trim().min(1).max(80),
-  checkInDate: z.string().regex(YMD_REGEX, "checkInDate phải có định dạng YYYY-MM-DD"),
-  checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
-  roomsCount: z.coerce.number().int().min(1).max(10).default(1),
-  guestName: z.string().trim().min(2).max(120),
-  guestPhone: z
-    .string()
-    .trim()
-    .regex(/^[0-9+\s()-]{8,20}$/, "Số điện thoại không hợp lệ"),
-  guestEmail: z.string().trim().email().max(160),
-  guestCount: z.coerce.number().int().min(1).max(30).default(2),
-  notes: z.string().trim().max(500).optional(),
-  idempotencyKey: z.string().trim().min(8).max(120).optional(),
-  website: z.string().max(0).optional(),
-});
+export const publicCreateReservationBodySchema = z
+  .object({
+    slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
+    roomTypeId: z.string().trim().min(1).max(80).optional(),
+    checkInDate: z.string().regex(YMD_REGEX, "checkInDate phải có định dạng YYYY-MM-DD"),
+    checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
+    roomsCount: z.coerce.number().int().min(1).max(20).optional(),
+    items: z.array(publicQuoteRoomItemSchema).min(1).max(20).optional(),
+    guestName: z.string().trim().min(2, "Họ tên tối thiểu 2 ký tự").max(120),
+    guestPhone: z
+      .string()
+      .trim()
+      .regex(PHONE_INPUT_REGEX, "Số điện thoại không hợp lệ")
+      .refine((val) => {
+        const digits = val.replace(/\D/g, "");
+        return digits.length >= 8 && digits.length <= 15;
+      }, "Số điện thoại phải gồm 8–15 chữ số"),
+    guestEmail: z
+      .union([z.string().trim().email("Email không hợp lệ").max(160), z.literal("")])
+      .optional(),
+    guestCount: z.coerce.number().int().min(1).max(60).default(2),
+    notes: z.string().trim().max(500).optional(),
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    website: z.string().max(0).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if ((!data.items || data.items.length === 0) && !data.roomTypeId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["items"],
+        message: "Vui lòng chọn ít nhất 1 hạng phòng.",
+      });
+    }
+  });
 
 export type PublicCreateReservationBodyDto = z.infer<typeof publicCreateReservationBodySchema>;
 
-export const publicLookupBodySchema = z.object({
-  bookingCode: z.string().trim().min(3).max(80),
-  contact: z.string().trim().min(4).max(160).optional(),
-  lookupToken: z.string().trim().min(16).max(256).optional(),
-});
+export const publicLookupBodySchema = z
+  .object({
+    bookingCode: z.string().trim().max(80).optional(),
+    contact: z.string().trim().max(160).optional(),
+    lookupToken: z.string().trim().min(16).max(256).optional(),
+  })
+  .superRefine((data, ctx) => {
+    const code = data.bookingCode?.trim() ?? "";
+    const contact = data.contact?.trim() ?? "";
+    if (code.length > 0 && code.length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["bookingCode"],
+        message: "Mã đặt phòng tối thiểu 3 ký tự.",
+      });
+    }
+    if (!contact && !(code && data.lookupToken)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["contact"],
+        message: "Vui lòng nhập số điện thoại đã dùng khi đặt phòng.",
+      });
+    }
+  });
 
 export type PublicLookupBodyDto = z.infer<typeof publicLookupBodySchema>;
 
@@ -97,26 +170,10 @@ export const confirmationTemplateInputSchema = z.object({
 
 export const updateDirectBookingConfigSchema = z.object({
   isPublished: z.boolean().optional(),
-  slug: z
-    .string()
-    .trim()
-    .min(3)
-    .max(120)
-    .regex(SLUG_REGEX, "Slug chỉ được chứa chữ thường, số và dấu gạch ngang")
-    .optional(),
-  displayName: z.string().trim().min(1).max(160).optional(),
-  city: z.string().trim().max(120).nullable().optional(),
-  address: z.string().trim().max(300).nullable().optional(),
-  description: z.string().trim().max(5000).nullable().optional(),
-  starRating: z.coerce.number().min(1).max(5).optional(),
-  thumbnailUrl: z.string().trim().max(500).nullable().optional(),
-  galleryImages: z.array(z.string().trim().max(500)).max(20).optional(),
-  hotlinePhone: z.string().trim().max(40).nullable().optional(),
-  cancellationPolicy: z.string().trim().max(2000).nullable().optional(),
+  thumbnailUrl: safeMediaUrlSchema.nullable().optional(),
+  galleryImages: z.array(safeMediaUrlSchema).max(20).optional(),
   autoAssignRoom: z.boolean().optional(),
   paymentMode: z.enum(["PAY_AT_HOTEL", "ONLINE_FULL"]).optional(),
-  maxRoomsPerBooking: z.coerce.number().int().min(1).max(10).optional(),
-  confirmationTemplate: confirmationTemplateInputSchema.optional(),
 });
 
 export type UpdateDirectBookingConfigDto = z.infer<typeof updateDirectBookingConfigSchema>;
@@ -129,7 +186,7 @@ export const updateDirectBookingRoomTypeSchema = z.object({
   bedCount: z.coerce.number().int().min(1).max(20).nullable().optional(),
   hasSeaView: z.boolean().optional(),
   amenities: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-  images: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+  images: z.array(safeMediaUrlSchema).max(20).optional(),
   basePrice: z.coerce.number().min(0).max(1_000_000_000).nullable().optional(),
   maxOccupancy: z.coerce.number().int().min(1).max(20).nullable().optional(),
 });
@@ -161,3 +218,40 @@ export const adminPublishHotelBodySchema = z.object({
 });
 
 export type AdminPublishHotelBodyDto = z.infer<typeof adminPublishHotelBodySchema>;
+
+export const uploadDirectBookingMediaSchema = z
+  .object({
+    scope: z.enum(["hotel", "room-type"]),
+    roomTypeId: z.string().trim().min(1).max(80).optional(),
+    mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+    fileName: z.string().trim().min(1).max(200).optional(),
+    dataBase64: z.string().trim().min(16).max(8_000_000),
+  })
+  .superRefine((val, ctx) => {
+    if (val.scope === "room-type" && !val.roomTypeId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["roomTypeId"],
+        message: "roomTypeId là bắt buộc khi tải ảnh hạng phòng",
+      });
+    }
+  });
+
+export type UploadDirectBookingMediaDto = z.infer<typeof uploadDirectBookingMediaSchema>;
+
+export const deleteDirectBookingMediaSchema = z.object({
+  url: z.string().trim().min(1).max(500),
+});
+
+export type DeleteDirectBookingMediaDto = z.infer<typeof deleteDirectBookingMediaSchema>;
+
+export const publicMediaHeroParamsSchema = z.object({
+  hotelId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  filename: z.string().regex(/^[a-f0-9-]{8,64}\.(?:jpg|jpeg|png|webp)$/),
+});
+
+export const publicMediaRoomTypeParamsSchema = z.object({
+  hotelId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  roomTypeId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  filename: z.string().regex(/^[a-f0-9-]{8,64}\.(?:jpg|jpeg|png|webp)$/),
+});

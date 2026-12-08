@@ -4,6 +4,8 @@ describe("public route configuration", () => {
   it("allows only exact scanner routes that verify their own proof or device credential", () => {
     expect(publicMatcher.isPublic("/biometric-workstations/enroll")).toBe(true);
     expect(publicMatcher.isPublic("/biometric-workstations/current")).toBe(true);
+    expect(publicMatcher.isPublic("/biometric-workstations/service-alerts")).toBe(true);
+    expect(publicMatcher.isPublic("/biometric-workstations/service-alerts/extra")).toBe(false);
     expect(publicMatcher.isPublic("/biometric-workstations/pair")).toBe(false);
     expect(publicMatcher.isPublic("/auth/scanner/account/exchange")).toBe(true);
     expect(publicMatcher.isPublic("/auth/scanner/account/refresh")).toBe(true);

@@ -5,8 +5,7 @@
 VietSage currently runs as a **modular monolith**:
 
 ```txt
-frontends/front-end-vietsage/        # Next.js PMS, Owner, Staff & Admin portal
-frontends/booking-web/               # Stateless Next.js public storefront (booking.vietsage.com)
+frontends/front-end-vietsage/        # Next.js PMS, Owner, Staff, Admin portal & booking.vietsage.com storefront (host rewrite in src/proxy.ts)
 services/auth-service/              # current deployed core API (NestJS)
 shared/api-contract/                # exported OpenAPI/shared contract package
 ```

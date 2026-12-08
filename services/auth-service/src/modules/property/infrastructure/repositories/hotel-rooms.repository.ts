@@ -13,6 +13,7 @@ import {
   HousekeepingNotificationStatus,
   HousekeepingTaskPriority,
   HousekeepingTaskStatus,
+  InvoiceStatus,
   Prisma,
   ReservationStatus,
   RoomBlockKind,
@@ -3071,6 +3072,23 @@ export class HotelRoomsRepository {
         });
         const isHourlyStay = (existingStay as any).billingMode === "HOURLY";
         for (const folio of openFolios) {
+          const activeInvoice =
+            typeof (tx as any).invoice?.findFirst === "function"
+              ? await (tx as any).invoice.findFirst({
+                  where: { hotelId, folioId: folio.id, voidedAt: null },
+                  orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+                })
+              : null;
+          if (
+            activeInvoice &&
+            (activeInvoice.status === InvoiceStatus.PAID ||
+              new Prisma.Decimal(activeInvoice.paidAmount ?? 0).gt(0))
+          ) {
+            throw new ConflictException(
+              "Không thể đổi đơn giá khi hóa đơn đã ghi nhận thanh toán. Vui lòng xử lý tại Thu ngân.",
+            );
+          }
+
           const isVnd = ((folio.currency ?? "VND") as string).toUpperCase() === "VND";
           const rawUnitPrice = new Prisma.Decimal(input.nightlyRateSnapshot);
           const nextUnitPrice = isVnd
@@ -3144,6 +3162,11 @@ export class HotelRoomsRepository {
                 totalAmount: new Prisma.Decimal(0),
               },
             );
+            if (totals.totalAmount.lt(0)) {
+              throw new BadRequestException(
+                "Đơn giá mới nhỏ hơn khoản giảm giá hiện có trên bảng kê",
+              );
+            }
             await (tx as any).folio.update({
               where: { id: folio.id },
               data: {
@@ -3153,6 +3176,24 @@ export class HotelRoomsRepository {
                 totalAmount: totals.totalAmount,
               },
             });
+
+            if (
+              activeInvoice &&
+              activeInvoice.status === InvoiceStatus.ISSUED &&
+              new Prisma.Decimal(activeInvoice.paidAmount ?? 0).eq(0) &&
+              typeof (tx as any).invoice?.update === "function"
+            ) {
+              await (tx as any).invoice.update({
+                where: { id: activeInvoice.id },
+                data: {
+                  subtotalAmount: totals.subtotalAmount,
+                  taxAmount: totals.taxAmount,
+                  discountAmount: totals.discountAmount,
+                  totalAmount: totals.totalAmount,
+                  balanceAmount: totals.totalAmount,
+                },
+              });
+            }
           }
         }
       }

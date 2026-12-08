@@ -105,7 +105,8 @@ function getVoucherStatusLabel(status?: string | null): string {
 }
 
 export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfile }>) {
-  const { transition, verifyVoucher } = useServicePortal({ queries: [] });
+  const { transition, verifyVoucher, financialSummary } = useServicePortal({ queries: ["financialSummary"] });
+  const financial = financialSummary.data;
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [selectedOrder, setSelectedOrder] = useState<MarketplaceOrder | null>(null);
@@ -156,10 +157,10 @@ export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfil
 
     const res = await SwalVietSage.fire({
       icon: isCancel ? "warning" : "question",
-      title: `${isCancel ? "Hủy" : "Cập nhật"} đơn hàng ${order.orderNumber}?`,
-      text: `Bạn có chắc chắn muốn chuyển đơn sang trạng thái "${next.label}" không?`,
+      title: `${isCancel ? "Hủy" : "Cập nhật"} đơn #${order.orderNumber}?`,
+      text: `Chuyển sang "${next.label}"`,
       showCancelButton: true,
-      confirmButtonText: isCancel ? "Xác nhận hủy" : "Xác nhận chuyển",
+      confirmButtonText: isCancel ? "Hủy đơn" : "Xác nhận",
       cancelButtonText: "Đóng",
     });
 
@@ -407,6 +408,34 @@ export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfil
         </div>
       </header>
 
+      {/* Compact Financial & Settlement Summary */}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+          <p className="text-xs font-semibold text-slate-500">Doanh số hoàn thành</p>
+          <p className="mt-1 text-lg font-extrabold text-slate-900">
+            {(financial?.grossSalesAmount ?? 0).toLocaleString("vi-VN")} VND
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+          <p className="text-xs font-semibold text-slate-500">Khách sạn thu hộ</p>
+          <p className="mt-1 text-lg font-extrabold text-indigo-700">
+            {(financial?.hotelCollectedAmount ?? 0).toLocaleString("vi-VN")} VND
+          </p>
+        </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5 shadow-2xs">
+          <p className="text-xs font-semibold text-amber-800">Chờ khách sạn đối soát</p>
+          <p className="mt-1 text-lg font-extrabold text-amber-700">
+            {(financial?.outstandingAmount ?? 0).toLocaleString("vi-VN")} VND
+          </p>
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5 shadow-2xs">
+          <p className="text-xs font-semibold text-emerald-800">Đã quyết toán</p>
+          <p className="mt-1 text-lg font-extrabold text-emerald-700">
+            {(financial?.settledAmount ?? 0).toLocaleString("vi-VN")} VND
+          </p>
+        </div>
+      </section>
+
       {/* Filter Tabs & Search Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -528,19 +557,15 @@ export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfil
               return (
                 <div className="rounded-2xl border-2 border-emerald-600/30 bg-gradient-to-br from-emerald-50/70 via-white to-amber-50/30 p-5 shadow-xs space-y-4">
                   <div className="flex items-center justify-between gap-2 border-b border-emerald-900/10 pb-3">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-3 py-1 text-xs font-extrabold text-white tracking-wide shadow-2xs">
-                      <VsIcon name="room_service" className="text-xs" />
-                      <span>DỊCH VỤ THUỘC QUYỀN ĐỐI TÁC</span>
-                    </span>
-                    <span className="font-mono text-xs font-bold text-slate-500">
-                      Mã đơn: #{visibleOrderDetail.orderNumber}
+                    <span className="font-mono text-xs font-bold text-slate-700">
+                      Đơn #{visibleOrderDetail.orderNumber}
                     </span>
                   </div>
 
                   {/* List of authorized items */}
                   <div className="space-y-2">
                     <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      Hạng mục dịch vụ ủy quyền ({authorizedItems.length}):
+                      Hạng mục ({authorizedItems.length})
                     </p>
                     <div className="border border-emerald-800/10 rounded-xl overflow-hidden bg-white/90">
                       <table className="w-full text-xs text-left">
@@ -566,28 +591,26 @@ export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfil
                     </div>
                   </div>
 
-                  {/* Pricing & Financial Breakdown (Hides Hotel Fee) */}
+                  {/* Pricing & Financial Breakdown */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-white/90 p-4 border border-emerald-800/10 shadow-2xs">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Doanh thu đối tác</p>
                       <p className="text-xl font-black text-emerald-700 mt-0.5">{financials.partnerSubtotal.toLocaleString("vi-VN")} {financials.currency}</p>
-                      <span className="text-xs text-slate-500 font-medium">Doanh thu thực nhận của đối tác</span>
                     </div>
 
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Trạng thái quyết toán</p>
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Quyết toán</p>
                       <div className="mt-1">
                         {visibleOrderDetail.settlement?.status === "SETTLED" ? (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                            ✓ Đã nhận quyết toán
+                            ✓ Đã quyết toán
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-                            ⌛ Chờ khách sạn quyết toán
+                            ⌛ Chờ quyết toán
                           </span>
                         )}
                       </div>
-                      <span className="text-xs text-slate-500 font-medium mt-0.5 block">Hạch toán công nợ từ khách sạn</span>
                     </div>
                   </div>
 
@@ -607,7 +630,7 @@ export function ServiceOrdersView({ profile }: Readonly<{ profile: ServiceProfil
 
             {/* SECONDARY CARD: Khách hàng & Khách sạn */}
             <div className="rounded-xl bg-slate-50 p-4 border border-slate-200 space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Thông tin Phục vụ Khách hàng</p>
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Khách hàng & Phòng</p>
 
               <div className="grid gap-3 sm:grid-cols-2 text-xs">
                 <div>

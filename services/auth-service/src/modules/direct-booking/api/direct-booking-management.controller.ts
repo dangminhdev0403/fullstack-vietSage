@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
@@ -9,11 +9,13 @@ import { DirectBookingManagementService } from "../application/direct-booking-ma
 import {
   adminDirectBookingOverviewQuerySchema,
   adminPublishHotelBodySchema,
+  deleteDirectBookingMediaSchema,
   directBookingHotelIdParamSchema,
   directBookingRoomTypeIdParamSchema,
   listDirectBookingOrdersQuerySchema,
   updateDirectBookingConfigSchema,
   updateDirectBookingRoomTypeSchema,
+  uploadDirectBookingMediaSchema,
 } from "../domain/schemas/direct-booking.schema";
 
 @ApiTags("channel-manager-direct-booking")
@@ -76,6 +78,44 @@ export class DirectBookingManagementController {
     const parsed = parseWithZod(updateDirectBookingRoomTypeSchema, body);
     await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.updateHotelRoomType(hotelId, roomTypeId, parsed);
+  }
+
+  @Post("hotels/:hotelId/direct-booking/media")
+  @RequirePermission([
+    "hotel.profile.manage",
+    "hotel.channels.manage",
+    "hotel.rooms.manage",
+    "platform.hotels.manage",
+  ])
+  @SuccessMessage("Tải hình ảnh lên thành công")
+  async uploadHotelMedia(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsed = parseWithZod(uploadDirectBookingMediaSchema, body);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.uploadHotelMedia(hotelId, parsed);
+  }
+
+  @Delete("hotels/:hotelId/direct-booking/media")
+  @RequirePermission([
+    "hotel.profile.manage",
+    "hotel.channels.manage",
+    "hotel.rooms.manage",
+    "platform.hotels.manage",
+  ])
+  @SuccessMessage("Xóa hình ảnh thành công")
+  async deleteHotelMedia(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsed = parseWithZod(deleteDirectBookingMediaSchema, body);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.deleteHotelMedia(hotelId, parsed);
   }
 
   @Get("hotels/:hotelId/direct-booking/bookings")

@@ -181,6 +181,12 @@ export class HotelsService {
       await this.googleSheetsSyncService.validateSpreadsheet(dto.googleSheetUrl);
     }
 
+    const normalizedHotlinePhone =
+      dto.hotlinePhone === undefined ? undefined : dto.hotlinePhone?.trim() || null;
+    const normalizedProvince =
+      dto.province === undefined ? undefined : dto.province?.trim() || null;
+    const normalizedArea = dto.area === undefined ? undefined : dto.area?.trim() || null;
+
     const data = {
       name: dto.name?.trim(),
       timezone: dto.timezone !== undefined ? resolveTimeZone(dto.timezone) : undefined,
@@ -189,6 +195,9 @@ export class HotelsService {
           ? Prisma.JsonNull
           : (dto.brandSettings as Prisma.InputJsonValue | undefined),
       status: dto.status,
+      province: normalizedProvince,
+      area: normalizedArea,
+      hotlinePhone: normalizedHotlinePhone,
       googleSheetId: dto.googleSheetUrl === null ? null : dto.googleSheetUrl,
       googleMapsUrl: dto.googleMapsUrl,
       latitude: dto.latitude,
@@ -283,6 +292,9 @@ export class HotelsService {
       code: row.code,
       timezone: resolveTimeZone(row.timezone),
       status: row.status,
+      province: row.province ?? null,
+      area: row.area ?? null,
+      hotlinePhone: row.hotlinePhone ?? null,
       brandSettings: row.brandSettings,
       googleSheetId: row.googleSheetId,
       googleMapsUrl: row.googleMapsUrl,
