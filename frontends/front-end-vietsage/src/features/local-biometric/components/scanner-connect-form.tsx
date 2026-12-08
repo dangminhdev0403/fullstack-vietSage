@@ -1,17 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SwalVietSage } from "@/libs/swal";
+import { workstationRepository } from "../repositories/workstation-repository";
 import { buildScannerLoopbackUrl } from "../utils/loopback-uri";
 import {
   SCANNER_CONNECT_TIMEOUT_SECONDS,
   useScannerConnectGuardStore,
 } from "../store/scanner-connect-guard-store";
 
+export type WorkstationStatusInfo = {
+  bound: boolean;
+  online: boolean;
+  linkedBy?: { email: string; roleName: string };
+};
+
 export type AccessibleHotelItem = {
   id: string;
   name: string;
   code?: string | null;
   address?: string | null;
+  workstationStatus?: WorkstationStatusInfo;
 };
 
 export type ScannerConnectFormProps = {
@@ -46,6 +55,15 @@ export function ScannerConnectForm({
   const [selectedHotelId, setSelectedHotelId] = useState<string>(
     hotels.length === 1 ? hotels[0].id : "",
   );
+  const [hotelStatuses, setHotelStatuses] = useState<
+    Record<string, WorkstationStatusInfo>
+  >(() =>
+    Object.fromEntries(
+      hotels
+        .filter((hotel) => hotel.workstationStatus)
+        .map((hotel) => [hotel.id, hotel.workstationStatus!]),
+    ),
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
@@ -57,6 +75,8 @@ export function ScannerConnectForm({
   const submittingLockRef = useRef(false);
 
   const selectedHotel = hotels.find((hotel) => hotel.id === selectedHotelId);
+  const selectedStatus = selectedHotelId ? hotelStatuses[selectedHotelId] : undefined;
+  const isSelectedBound = Boolean(selectedStatus?.bound);
 
   useEffect(() => {
     const syncSession = () => {
@@ -100,9 +120,61 @@ export function ScannerConnectForm({
   const isExpired = remainingSeconds <= 0;
   const isPreviouslyConsumed =
     !isCompleted && (isConsumedBeforeMount || Boolean(storedSession?.consumedAt));
+  const isBusy = isSubmitting;
+
+  const pairSelectedHotel = async (hotelId: string) => {
+    const response = await fetch(
+      `/api/biometric-workstations/hotels/${encodeURIComponent(hotelId)}/pairing`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ challenge }),
+      },
+    );
+
+    if (!response.ok) {
+      const errorData = (await response.json().catch(() => null)) as {
+        code?: string;
+        error?: string;
+      } | null;
+
+      if (response.status === 409 && errorData?.code === "CHALLENGE_ALREADY_USED") {
+        markConsumed(sessionKey, selectedHotel?.name);
+        setIsConsumedBeforeMount(true);
+        window.history.replaceState(null, "", "/scanner/connect?status=done");
+        return;
+      }
+
+      if (response.status === 409) {
+        setHotelStatuses((prev) => ({
+          ...prev,
+          [hotelId]: {
+            bound: true,
+            online: prev[hotelId]?.online ?? false,
+            linkedBy: prev[hotelId]?.linkedBy,
+          },
+        }));
+      }
+
+      throw new Error(
+        errorData?.error ?? "Không thể cấp quyền kết nối. Vui lòng thử lại sau.",
+      );
+    }
+
+    const data = (await response.json()) as { code: string };
+    const loopbackUri = buildScannerLoopbackUrl(port, data.code, state);
+
+    markConsumed(sessionKey, selectedHotel?.name);
+    setRedirectUrl(loopbackUri);
+    setIsCompleted(true);
+    window.history.replaceState(null, "", "/scanner/connect?status=done");
+
+    // Perform loopback redirect to approved desktop scanner app
+    window.location.href = loopbackUri;
+  };
 
   const handleConfirm = async () => {
-    if (submittingLockRef.current || isSubmitting || isExpired || isPreviouslyConsumed) {
+    if (submittingLockRef.current || isBusy || isExpired || isPreviouslyConsumed) {
       return;
     }
     if (!selectedHotelId) {
@@ -115,49 +187,54 @@ export function ScannerConnectForm({
     setErrorMessage(null);
 
     try {
-      const response = await fetch(
-        `/api/biometric-workstations/hotels/${encodeURIComponent(selectedHotelId)}/pairing`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ challenge }),
-        },
-      );
-
-      if (!response.ok) {
-        const errorData = (await response.json().catch(() => null)) as {
-          code?: string;
-          error?: string;
-        } | null;
-
-        if (response.status === 409 && errorData?.code === "CHALLENGE_ALREADY_USED") {
-          markConsumed(sessionKey, selectedHotel?.name);
-          setIsConsumedBeforeMount(true);
-          window.history.replaceState(null, "", "/scanner/connect?status=done");
-          return;
-        }
-
-        throw new Error(
-          errorData?.error ?? "Không thể cấp quyền kết nối. Vui lòng thử lại sau.",
-        );
-      }
-
-      const data = (await response.json()) as { code: string };
-      const loopbackUri = buildScannerLoopbackUrl(port, data.code, state);
-
-      markConsumed(sessionKey, selectedHotel?.name);
-      setRedirectUrl(loopbackUri);
-      setIsCompleted(true);
-      window.history.replaceState(null, "", "/scanner/connect?status=done");
-
-      // Perform loopback redirect to approved desktop scanner app
-      window.location.href = loopbackUri;
+      await pairSelectedHotel(selectedHotelId);
     } catch (err) {
       submittingLockRef.current = false;
       setErrorMessage(
         err instanceof Error
           ? err.message
           : "Đã xảy ra lỗi khi kết nối. Vui lòng thử lại.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleReplaceStation = async () => {
+    if (submittingLockRef.current || isBusy || isExpired || isPreviouslyConsumed || !selectedHotelId) {
+      return;
+    }
+
+    const confirm = await SwalVietSage.fire({
+      title: "Thay thế bằng trạm mới?",
+      text: selectedStatus?.online
+        ? "Trạm cũ đang trực tuyến sẽ bị ngắt kết nối và máy này sẽ trở thành trạm lễ tân của khách sạn."
+        : "Trạm cũ sẽ bị ngắt kết nối và máy này sẽ được ghép làm trạm lễ tân mới.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Thay trạm mới",
+      cancelButtonText: "Hủy bỏ",
+      reverseButtons: false,
+    });
+    if (!confirm.isConfirmed) return;
+
+    submittingLockRef.current = true;
+    setIsSubmitting(true);
+    setErrorMessage(null);
+
+    try {
+      await workstationRepository.disconnect(selectedHotelId);
+      setHotelStatuses((prev) => ({
+        ...prev,
+        [selectedHotelId]: { bound: false, online: false },
+      }));
+      await pairSelectedHotel(selectedHotelId);
+    } catch (err) {
+      submittingLockRef.current = false;
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Đã xảy ra lỗi khi thay thế trạm. Vui lòng thử lại.",
       );
     } finally {
       setIsSubmitting(false);
@@ -330,14 +407,19 @@ export function ScannerConnectForm({
                 <select
                   id="scanner-hotel-select"
                   value={selectedHotelId}
-                  onChange={(e) => setSelectedHotelId(e.target.value)}
-                  disabled={isSubmitting}
+                  onChange={(e) => {
+                    setSelectedHotelId(e.target.value);
+                    setErrorMessage(null);
+                  }}
+                  disabled={isBusy}
                   className="min-h-[48px] w-full appearance-none rounded-xl border border-outline-variant/75 bg-surface-container-lowest py-2.5 pl-4 pr-11 text-base sm:text-lg font-semibold text-on-surface shadow-xs transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60"
                 >
                   <option value="" disabled>Chọn khách sạn</option>
                   {hotels.map((hotel) => (
                     <option key={hotel.id} value={hotel.id}>
-                      {hotel.name}
+                      {hotelStatuses[hotel.id]?.bound
+                        ? `${hotel.name} (Đã có trạm)`
+                        : hotel.name}
                     </option>
                   ))}
                 </select>
@@ -364,6 +446,41 @@ export function ScannerConnectForm({
         </div>
       </div>
 
+      {isSelectedBound && selectedStatus ? (
+        <div
+          role="status"
+          className="rounded-2xl border border-secondary/30 bg-secondary-fixed/40 px-4 py-4 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-base font-bold text-on-surface text-balance">
+              Khách sạn đã có trạm lễ tân
+            </p>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/50 bg-surface-container-lowest px-3 py-1 text-sm font-semibold text-on-surface-variant whitespace-nowrap">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  selectedStatus.online ? "bg-emerald-500" : "bg-amber-400"
+                }`}
+              />
+              {selectedStatus.online ? "Đang trực tuyến" : "Ngoại tuyến"}
+            </span>
+          </div>
+          <p className="text-sm sm:text-base leading-relaxed text-on-surface-variant text-pretty">
+            Nếu hai bên chưa đồng bộ hoặc muốn đổi máy quầy, bạn có thể thay bằng máy này.
+          </p>
+          {selectedStatus.linkedBy ? (
+            <p className="text-sm text-on-surface-variant text-pretty">
+              Liên kết bởi:{" "}
+              <span className="font-semibold text-on-surface">
+                {selectedStatus.linkedBy.email}
+              </span>
+              {selectedStatus.linkedBy.roleName
+                ? ` (${selectedStatus.linkedBy.roleName})`
+                : ""}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {errorMessage ? (
         <div
           role="alert"
@@ -387,54 +504,105 @@ export function ScannerConnectForm({
       ) : null}
 
       <div className="space-y-3 pt-1">
-        <button
-          type="button"
-          disabled={isSubmitting || !selectedHotelId}
-          onClick={handleConfirm}
-          className="inline-flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-primary px-6 py-3.5 text-base sm:text-lg font-semibold text-on-primary shadow-[0_12px_28px_-10px_rgba(28,84,67,0.55)] transition-all duration-200 hover:bg-primary-container active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap motion-reduce:transition-none motion-reduce:active:scale-100"
-        >
-          {isSubmitting ? (
-            <>
-              <svg
-                className="h-5 w-5 animate-spin motion-reduce:animate-none"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
+        {isSelectedBound ? (
+          <button
+            type="button"
+            disabled={isBusy || !selectedHotelId}
+            onClick={handleReplaceStation}
+            className="inline-flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-primary px-6 py-3.5 text-base sm:text-lg font-semibold text-on-primary shadow-[0_12px_28px_-10px_rgba(28,84,67,0.55)] transition-all duration-200 hover:bg-primary-container active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap motion-reduce:transition-none motion-reduce:active:scale-100"
+          >
+            {isSubmitting ? (
+              <>
+                <svg
+                  className="h-5 w-5 animate-spin motion-reduce:animate-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="3.5"
+                  />
+                  <path
+                    className="opacity-85"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8v3.5a4.5 4.5 0 00-4.5 4.5H4z"
+                  />
+                </svg>
+                <span>Đang thay trạm mới…</span>
+              </>
+            ) : (
+              <>
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  fill="none"
+                  viewBox="0 0 24 24"
                   stroke="currentColor"
-                  strokeWidth="3.5"
-                />
-                <path
-                  className="opacity-85"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8v3.5a4.5 4.5 0 00-4.5 4.5H4z"
-                />
-              </svg>
-              <span>Đang ghép trạm…</span>
-            </>
-          ) : (
-            <>
-              <svg
-                className="h-5 w-5 shrink-0"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2.1}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
-                />
-              </svg>
-              <span>Ghép trạm</span>
-            </>
-          )}
-        </button>
+                  strokeWidth={2.1}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"
+                  />
+                </svg>
+                <span>Thay trạm mới</span>
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={isBusy || !selectedHotelId}
+            onClick={handleConfirm}
+            className="inline-flex min-h-[54px] w-full items-center justify-center gap-2.5 rounded-2xl bg-primary px-6 py-3.5 text-base sm:text-lg font-semibold text-on-primary shadow-[0_12px_28px_-10px_rgba(28,84,67,0.55)] transition-all duration-200 hover:bg-primary-container active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap motion-reduce:transition-none motion-reduce:active:scale-100"
+          >
+            {isSubmitting ? (
+              <>
+                <svg
+                  className="h-5 w-5 animate-spin motion-reduce:animate-none"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="3.5"
+                  />
+                  <path
+                    className="opacity-85"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8v3.5a4.5 4.5 0 00-4.5 4.5H4z"
+                  />
+                </svg>
+                <span>Đang ghép trạm…</span>
+              </>
+            ) : (
+              <>
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2.1}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
+                  />
+                </svg>
+                <span>Ghép trạm</span>
+              </>
+            )}
+          </button>
+        )}
 
         <div className="flex items-center justify-center gap-2 text-sm text-on-surface-variant">
           <svg

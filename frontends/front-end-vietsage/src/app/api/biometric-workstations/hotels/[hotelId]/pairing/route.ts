@@ -73,7 +73,7 @@ async function context(
 
 export async function POST(request: Request, routeContext: Context) {
   try {
-    const authorized = await context(request, routeContext, true);
+    const authorized = await context(request, routeContext, false);
     if ("response" in authorized) return authorized.response;
 
     const now = Date.now();
