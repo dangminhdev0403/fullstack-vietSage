@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 
 function formatYmdToDmy(ymd: string): string {
@@ -50,12 +50,6 @@ export function ViDateInput({
   const [focused, setFocused] = useState(false);
   const pickerRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!focused) {
-      setDraft(formatYmdToDmy(value));
-    }
-  }, [value, focused]);
-
   function handleTextChange(raw: string) {
     setDraft(raw);
     const parsed = parseDmyToYmd(raw);
@@ -101,8 +95,11 @@ export function ViDateInput({
         required={required}
         aria-label={ariaLabel}
         placeholder="dd/mm/yyyy"
-        value={draft}
-        onFocus={() => setFocused(true)}
+        value={focused ? draft : formatYmdToDmy(value)}
+        onFocus={() => {
+          setDraft(formatYmdToDmy(value));
+          setFocused(true);
+        }}
         onBlur={handleBlur}
         onChange={(e) => handleTextChange(e.target.value)}
         className="w-[7.25rem] bg-transparent py-2 pl-3 pr-1 text-sm font-medium tabular-nums text-slate-900 placeholder:text-slate-400 focus:outline-none dark:text-white"
