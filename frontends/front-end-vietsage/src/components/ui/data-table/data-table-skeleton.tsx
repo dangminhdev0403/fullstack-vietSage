@@ -36,7 +36,7 @@ export function DataTableSkeleton<TData>({
               else if (colIndex === 0) widthStyle = "w-16";
 
               return (
-                <td key={`col-${column.id}`} className={pyClass}>
+                <td key={column.id ?? column.key ?? `col-${colIndex}`} className={pyClass}>
                   <div className={`h-4 rounded bg-slate-200/80 ${widthStyle}`} />
                 </td>
               );

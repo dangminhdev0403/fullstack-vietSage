@@ -105,6 +105,7 @@ type RequestQueueClientProps = {
   initialFilters: Record<string, string>;
   basePath?: string;
   serviceCatalogPath?: string;
+  canManageServices?: boolean;
   ownerApiBasePath?: string;
   labels?: Partial<RequestQueueLabels>;
   detailMode?: "page" | "modal";
@@ -324,6 +325,7 @@ export function RequestQueueClient({
   initialFilters,
   basePath = `/hotels/${hotelId}/requests`,
   serviceCatalogPath = `/hotels/${hotelId}/services`,
+  canManageServices = true,
   ownerApiBasePath,
   labels,
   page,
@@ -1197,20 +1199,22 @@ export function RequestQueueClient({
   ];
 
   function requestTableHeader(external: boolean) {
-    const partnersPath = basePath.startsWith("/owner/hotels/")
-      ? `/owner/hotels/${hotelId}/partners`
-      : `/hotels/${hotelId}/partners`;
+    const isOwnerScope = basePath.startsWith("/owner/hotels/");
+    const partnersPath = isOwnerScope ? `/owner/hotels/${hotelId}/partners` : null;
+    const actionHref = external ? partnersPath : canManageServices ? serviceCatalogPath : null;
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <p className="text-sm font-semibold text-slate-600">
           {external ? `${externalTotal ?? 0} đơn đối tác` : `${total} yêu cầu nội bộ`}
         </p>
-        <Link
-          href={external ? partnersPath : serviceCatalogPath}
-          className="text-sm font-semibold text-primary hover:underline"
-        >
-          {external ? "Quản lý đối tác" : mergedLabels.manageCatalog}
-        </Link>
+        {actionHref ? (
+          <Link
+            href={actionHref}
+            className="text-sm font-semibold text-primary hover:underline"
+          >
+            {external ? "Quản lý đối tác" : mergedLabels.manageCatalog}
+          </Link>
+        ) : null}
       </div>
     );
   }

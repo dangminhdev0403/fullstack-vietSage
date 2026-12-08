@@ -384,6 +384,17 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await showErrorAlert("Không thể hủy khoản", errorMessage(error));
     }
   }
+  async function appendAccountNote(entry: RevenueBookEntry, addition: string) {
+    const current = entry.notes?.trim() ?? "";
+    if (current.includes(addition)) return;
+    const nextNote = current ? `${current} · ${addition}` : addition;
+    await query.updateNote(
+      entry.id,
+      nextNote,
+      entry.roomId,
+      entry.notes ?? null,
+    );
+  }
   async function handleDeferDebt(entry: RevenueBookEntry) {
     if (!book) return;
     const sourceMonth = book.to.slice(0, 7);
@@ -409,6 +420,10 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         amount,
         roomId: entry.roomId,
       });
+      await appendAccountNote(
+        entry,
+        `Chuyển công nợ sang T${formatMonthLabel(targetMonth)}`,
+      );
       setSelectedId(null);
       await showSuccessAlert(
         `Đã chuyển công nợ sang tháng ${formatMonthLabel(targetMonth)}`,
@@ -416,6 +431,37 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       );
     } catch (error) {
       await showErrorAlert("Không thể chuyển công nợ", errorMessage(error));
+    }
+  }
+  async function handleSettleReceivable(entry: RevenueBookEntry) {
+    if (!book || !entry.receivableId) return;
+    const amount = Math.max(0, entry.carryForwardBalance ?? entry.closingBalance);
+    if (amount <= 0) return;
+    const confirmation = await showConfirmDialog({
+      title: "Xác nhận tất toán công nợ",
+      confirmText: "Tất toán ngay",
+      cancelText: "Hủy",
+      details: [
+        { label: "Diễn giải", value: entry.description },
+        { label: "Phòng", value: entry.roomNumber || "Không gắn phòng" },
+        { label: "Chứng từ", value: entry.documentNumber || "—" },
+        { label: "Số tiền tất toán", value: money(amount, currency) },
+      ],
+    });
+    if (!confirmation.isConfirmed) return;
+    try {
+      await query.collectReceivable(entry.receivableId, {
+        collectedAmount: amount,
+        paymentMethod: "CASH",
+      });
+      await appendAccountNote(entry, "Đã tất toán công nợ");
+      setSelectedId(null);
+      await showSuccessAlert(
+        "Đã tất toán công nợ",
+        `${entry.description} (${money(amount, currency)})`,
+      );
+    } catch (error) {
+      await showErrorAlert("Không thể tất toán công nợ", errorMessage(error));
     }
   }
   async function handleCancelDeferDebt(entry: RevenueBookEntry) {
@@ -443,6 +489,34 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await query.updateNote(accountKey, notes, roomId, expectedPriorNote);
     } catch (error) {
       await showErrorAlert("Không thể lưu ghi chú", errorMessage(error));
+      await query.refetch();
+    }
+  }
+  async function handleUpdateDescription(
+    entry: RevenueBookEntry,
+    description: string,
+  ) {
+    if (
+      entry.source !== "MANUAL" ||
+      typeof entry.version !== "number" ||
+      !entry.category ||
+      typeof entry.amount !== "number"
+    ) {
+      return;
+    }
+    try {
+      await query.updateEntry(entry.id, {
+        date: entry.date,
+        description,
+        category: entry.category as "ROOM" | "MINIBAR" | "LAUNDRY" | "OTHER",
+        amount: entry.amount,
+        roomId: entry.roomId ?? null,
+        documentNumber: entry.documentNumber ?? null,
+        notes: entry.notes ?? null,
+        version: entry.version,
+      });
+    } catch (error) {
+      await showErrorAlert("Không thể cập nhật diễn giải", errorMessage(error));
       await query.refetch();
     }
   }
@@ -793,6 +867,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             canManage={Boolean(book.canManage)}
             onSelectEntry={(id) => setSelectedId(id)}
             onUpdateNote={handleUpdateNote}
+            onUpdateDescription={handleUpdateDescription}
           />
           <dl
             aria-label="Cơ cấu phương thức thu tiền"
@@ -879,6 +954,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           onVoid={(reason) => void cancelEntry(selected, reason)}
           onDeferDebt={() => void handleDeferDebt(selected)}
           onCancelDeferDebt={() => void handleCancelDeferDebt(selected)}
+          onSettleReceivable={() => void handleSettleReceivable(selected)}
         />
       )}
       {book && editor && (
@@ -891,7 +967,21 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           onClose={() => setEditor(null)}
           onCreate={query.createEntry}
           onUpdate={query.updateEntry}
-          onCollect={query.collectEntry}
+          onCollect={async (id, body) => {
+            await query.collectEntry(id, body);
+            if (editor.entry) {
+              const remaining =
+                editor.entry.carryForwardBalance ?? editor.entry.closingBalance;
+              const paid =
+                body.amount ??
+                (body.splits?.reduce((sum, leg) => sum + leg.amount, 0) ?? 0);
+              const label =
+                paid >= remaining
+                  ? "Đã tất toán công nợ"
+                  : "Đã thu công nợ";
+              await appendAccountNote(editor.entry, label);
+            }
+          }}
         />
       )}
     </section>
@@ -908,6 +998,7 @@ function RevenueEntryDetail({
   onVoid,
   onDeferDebt,
   onCancelDeferDebt,
+  onSettleReceivable,
 }: {
   book: RevenueBook;
   entry: RevenueBookEntry;
@@ -918,6 +1009,7 @@ function RevenueEntryDetail({
   onVoid: (reason: string) => void;
   onDeferDebt: () => void;
   onCancelDeferDebt: () => void;
+  onSettleReceivable: () => void;
 }) {
   const [reason, setReason] = useState("");
   const editable =
@@ -930,12 +1022,15 @@ function RevenueEntryDetail({
   const sourceMonth = book.to.slice(0, 7);
   const nextMonth = nextYearMonth(sourceMonth);
   const canActOnDebt =
-    book.canManage && !entry.voidedAt && remainingDebt > 0 && entry.source !== "DEPOSIT";
+    book.canManage &&
+    !entry.voidedAt &&
+    (remainingDebt > 0 || Boolean(entry.deferredToMonth)) &&
+    entry.source !== "DEPOSIT";
   const showRevenueBreakdown =
     entry.revenueTotal !== 0 && entry.source !== "DEPOSIT";
   const pathname = usePathname();
   const billingHref = pathname?.startsWith("/owner/hotels/")
-    ? `/owner/hotels/${encodeURIComponent(book.hotelId)}/billing`
+    ? `/owner/hotels/${encodeURIComponent(book.hotelId)}/checkout`
     : `/hotels/${encodeURIComponent(book.hotelId)}/billing`;
   const balanceStatus =
     remainingDebt < 0
@@ -1052,29 +1147,52 @@ function RevenueEntryDetail({
       {canActOnDebt && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
           <div>
-            <p className="text-xs font-medium text-slate-600">Số tiền còn nợ</p>
-            <p className="text-lg font-bold tabular-nums text-rose-700">
-              {money(remainingDebt, book.currency)}
-            </p>
+            {remainingDebt > 0 ? (
+              <>
+                <p className="text-xs font-medium text-slate-600">Số tiền còn nợ</p>
+                <p className="text-lg font-bold tabular-nums text-rose-700">
+                  {money(remainingDebt, book.currency)}
+                </p>
+              </>
+            ) : entry.deferredToMonth ? (
+              <>
+                <p className="text-xs font-medium text-amber-800">
+                  Đã chuyển sang T{formatMonthLabel(entry.deferredToMonth)}
+                </p>
+                <p className="text-lg font-bold tabular-nums text-amber-900">
+                  {money(entry.deferredOutAmount ?? 0, book.currency)}
+                </p>
+              </>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {entry.source === "MANUAL" ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onEdit("collect")}
-                className={revenuePrimaryClass}
-              >
-                Tất toán số nợ
-              </button>
-            ) : (
-              <Link
-                href={billingHref}
-                className={revenuePrimaryClass}
-              >
-                Tất toán tại Thu ngân
-              </Link>
-            )}
+            {remainingDebt > 0 &&
+              (entry.source === "MANUAL" ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onEdit("collect")}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán số nợ
+                </button>
+              ) : entry.receivableId ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onSettleReceivable}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán số nợ
+                </button>
+              ) : (
+                <Link
+                  href={billingHref}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán tại Thu ngân
+                </Link>
+              ))}
             {entry.deferredToMonth ? (
               <button
                 type="button"
@@ -1217,10 +1335,7 @@ function RevenueEntryDetail({
             <button
               type="button"
               disabled={busy || !reason.trim()}
-              onClick={(event) => {
-                event.currentTarget.closest("dialog")?.close();
-                onVoid(reason.trim());
-              }}
+              onClick={() => onVoid(reason.trim())}
               className={`${revenueButtonClass} text-red-700`}
             >
               Hủy khoản

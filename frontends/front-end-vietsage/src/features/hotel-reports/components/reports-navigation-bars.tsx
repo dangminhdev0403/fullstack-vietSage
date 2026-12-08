@@ -3,6 +3,7 @@
 import { useId, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "./vi-date-input";
 
 export type ReportQuickRange = "7d" | "this_month" | "last_month" | "this_year";
 
@@ -127,13 +128,12 @@ export function ReportsWorkspaceHeader({
           >
             Từ
           </label>
-          <input
+          <ViDateInput
             id={fromInputId}
             required
-            type="date"
+            ariaLabel="Từ ngày (dd/mm/yyyy)"
             value={fromValue}
-            onChange={(e) => onFromChange(e.target.value)}
-            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-emerald-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            onChange={onFromChange}
           />
           <label
             htmlFor={toInputId}
@@ -141,13 +141,12 @@ export function ReportsWorkspaceHeader({
           >
             đến
           </label>
-          <input
+          <ViDateInput
             id={toInputId}
             required
-            type="date"
+            ariaLabel="Đến ngày (dd/mm/yyyy)"
             value={toValue}
-            onChange={(e) => onToChange(e.target.value)}
-            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-emerald-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            onChange={onToChange}
           />
           <button
             type="submit"

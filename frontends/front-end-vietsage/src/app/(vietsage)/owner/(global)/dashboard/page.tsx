@@ -501,9 +501,9 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
               </div>
 
               {/* Doanh thu tháng này */}
-              <div className="rounded-2xl border border-[#e8dfcf] bg-[#fdfbf6] p-5">
+              <div className="min-w-0 rounded-2xl border border-[#e8dfcf] bg-[#fdfbf6] p-5">
                 <p className="text-sm font-extrabold uppercase tracking-wider text-[#65726a]">Doanh thu tháng này</p>
-                <p className="mt-2 text-2xl lg:text-3xl font-extrabold tracking-tight text-[#17382F]">
+                <p className="mt-2 text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums text-[#17382F]">
                   {monthlyPnlReport
                     ? formatVnd(monthlyPnlReport.summary.totalRevenue)
                     : dashboard.revenue.available
@@ -518,9 +518,9 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
               </div>
 
               {/* Tổng chi phí tháng này */}
-              <div className="rounded-2xl border border-[#e8dfcf] bg-[#fdfbf6] p-5">
+              <div className="min-w-0 rounded-2xl border border-[#e8dfcf] bg-[#fdfbf6] p-5">
                 <p className="text-sm font-extrabold uppercase tracking-wider text-[#65726a]">Chi phí tháng này</p>
-                <p className="mt-2 text-2xl lg:text-3xl font-extrabold tracking-tight text-rose-700">
+                <p className="mt-2 text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums text-rose-700">
                   {monthlyPnlReport ? formatVnd(monthlyPnlReport.summary.totalExpense ?? 0) : "Chưa có dữ liệu"}
                 </p>
                 <p className="mt-2 text-sm font-semibold text-[#5a6860]">
@@ -532,7 +532,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
 
               {/* Lợi nhuận ròng tháng này */}
               <div
-                className={`rounded-2xl border p-5 ${
+                className={`min-w-0 rounded-2xl border p-5 ${
                   (monthlyPnlReport?.summary.netProfit ?? 0) >= 0
                     ? "border-emerald-300 bg-emerald-50/70"
                     : "border-rose-300 bg-rose-50/70"
@@ -542,7 +542,7 @@ export default async function OwnerDashboardPage({ searchParams }: PageProps) {
                   Lãi / Lỗ ròng tháng này
                 </p>
                 <p
-                  className={`mt-2 text-2xl lg:text-3xl font-extrabold tracking-tight ${
+                  className={`mt-2 text-xl xl:text-2xl font-extrabold tracking-tight tabular-nums ${
                     (monthlyPnlReport?.summary.netProfit ?? 0) >= 0
                       ? "text-[#174e38]"
                       : "text-rose-700"

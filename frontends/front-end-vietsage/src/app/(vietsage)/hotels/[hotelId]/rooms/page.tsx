@@ -159,6 +159,7 @@ export default async function StaffRoomsPage({
       <HousekeepingWorkspace
         hotelId={hotelId}
         initialRoomsPage={roomsPage}
+        canViewRequests={context.permissions.includes("hotel.requests.view")}
         currentUser={
           session?.user
             ? {

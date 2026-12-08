@@ -3,7 +3,10 @@
 import { Fragment, useMemo, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
-import type { RevenueBook } from "../types/revenue-book-contract";
+import type {
+  RevenueBook,
+  RevenueBookEntry,
+} from "../types/revenue-book-contract";
 import {
   activityRefundAmount,
   addMoney,
@@ -45,6 +48,10 @@ interface RevenueBookSpreadsheetProps {
     notes: string,
     roomId?: string | null,
     expectedPriorNote?: string | null,
+  ) => Promise<void>;
+  onUpdateDescription?: (
+    entry: RevenueBookEntry,
+    description: string,
   ) => Promise<void>;
 }
 
@@ -140,6 +147,7 @@ export function RevenueBookSpreadsheet({
   canManage,
   onSelectEntry,
   onUpdateNote,
+  onUpdateDescription,
 }: RevenueBookSpreadsheetProps) {
   const showChannelRevenue = useRevenueBookCustomStore((state) =>
     Boolean(state.showChannelRevenueByHotel[book.hotelId]),
@@ -191,10 +199,13 @@ export function RevenueBookSpreadsheet({
     declaration: false,
   });
 
-  // Active inline editor state for durable notes only.
+  // Active inline editor state for durable notes and manual descriptions.
   const [activeNoteKey, setActiveNoteKey] = useState<string | null>(null);
   const [tempNoteInput, setTempNoteInput] = useState("");
   const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
+  const [activeDescKey, setActiveDescKey] = useState<string | null>(null);
+  const [tempDescInput, setTempDescInput] = useState("");
+  const [savingDescKey, setSavingDescKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
 
@@ -432,6 +443,33 @@ export function RevenueBookSpreadsheet({
     (showDeferredOut ? 1 : 0) +
     (visibleColumns.declaration ? 1 : 0) +
     1;
+
+  function startEditingDescription(entry: RevenueBookEntry) {
+    if (
+      !canManage ||
+      entry.source !== "MANUAL" ||
+      Boolean(entry.voidedAt) ||
+      !onUpdateDescription
+    ) {
+      return;
+    }
+    setActiveDescKey(entry.id);
+    setTempDescInput(entry.description ?? "");
+  }
+
+  async function commitDescriptionCell(entry: RevenueBookEntry) {
+    const trimmed = tempDescInput.trim();
+    setActiveDescKey(null);
+    if (!trimmed || trimmed === (entry.description ?? "")) return;
+    if (onUpdateDescription) {
+      try {
+        setSavingDescKey(entry.id);
+        await onUpdateDescription(entry, trimmed);
+      } finally {
+        setSavingDescKey(null);
+      }
+    }
+  }
 
   function startEditingNote(accountKey: string, currentNote: string) {
     if (!canManage) return;
@@ -674,7 +712,7 @@ export function RevenueBookSpreadsheet({
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs max-h-[75vh]">
+      <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-xs">
         <table className="w-full min-w-[1200px] border-collapse text-xs text-left">
           {/* Header 4 Tiers */}
           <thead className="sticky top-0 z-20 bg-slate-100 text-slate-800 shadow-xs">
@@ -951,43 +989,47 @@ export function RevenueBookSpreadsheet({
                           <td className="px-2 py-2 font-medium">
                             <div className="group/desc flex items-center justify-between gap-1 w-full">
                               <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                <span
-                                  className="text-slate-800 truncate"
-                                  title={entry.description}
-                                >
-                                  {entry.description || "—"}
-                                </span>
-                                {entry.deferredFromMonth && (
-                                  <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap">
-                                    Nợ T{formatMonthLabel(entry.deferredFromMonth)}
+                                {activeDescKey === entry.id ? (
+                                  <input
+                                    type="text"
+                                    autoFocus
+                                    value={tempDescInput}
+                                    onFocus={(e) => e.target.select()}
+                                    onChange={(e) => setTempDescInput(e.target.value)}
+                                    onBlur={() => void commitDescriptionCell(entry)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        void commitDescriptionCell(entry);
+                                      }
+                                      if (e.key === "Escape") {
+                                        setActiveDescKey(null);
+                                      }
+                                    }}
+                                    placeholder="Nhập diễn giải..."
+                                    className="w-full min-w-[140px] rounded border border-emerald-500 bg-white px-1.5 py-0.5 text-xs text-slate-900 shadow-xs outline-none ring-2 ring-emerald-300"
+                                  />
+                                ) : savingDescKey === entry.id ? (
+                                  <span className="text-xs text-emerald-700 italic animate-pulse">
+                                    Đang lưu...
                                   </span>
-                                )}
-                                {entry.source === "MANUAL" && (
-                                  <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap">
-                                    {entry.voidedAt ? "Đã hủy" : "Bổ sung"}
-                                  </span>
-                                )}
-                                {entry.hasOpenReceivable && entry.closingBalance > 0 && (
-                                  <span
-                                    title={entry.receivableNotes || undefined}
-                                    className="inline-block rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-800 whitespace-nowrap"
+                                ) : canManage &&
+                                  entry.source === "MANUAL" &&
+                                  !entry.voidedAt &&
+                                  onUpdateDescription ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingDescription(entry)}
+                                    className="min-w-0 flex-1 rounded px-1 py-0.5 text-left text-slate-800 truncate hover:bg-emerald-50 cursor-pointer transition-colors"
+                                    title="Click để sửa diễn giải"
                                   >
-                                    {entry.receivableNotes?.toLowerCase().includes("không trả tiền")
-                                      ? "Khách không trả tiền"
-                                      : "Công nợ"}
-                                  </span>
-                                )}
-                                {amounts.refund > 0 && (
-                                  <span className="inline-block rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800 whitespace-nowrap">
-                                    Trả lại khách
-                                  </span>
-                                )}
-                                {entry.closingBalance < 0 && entry.source !== "DEPOSIT" && (
+                                    {entry.description || "—"}
+                                  </button>
+                                ) : (
                                   <span
-                                    title="Khách đã trả trước hoặc dư cọc — Khách sạn cần trả lại"
-                                    className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap"
+                                    className="text-slate-800 truncate"
+                                    title={entry.description}
                                   >
-                                    KS nợ khách
+                                    {entry.description || "—"}
                                   </span>
                                 )}
                               </div>
@@ -1140,7 +1182,20 @@ export function RevenueBookSpreadsheet({
                                   {money(act.closing, currency)}
                                 </button>
                               ) : (
-                                money(act.closing, currency)
+                                (
+                                  entry.deferredToMonth ||
+                                  (entry.deferredOutAmount ?? 0) > 0
+                                ) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectEntry(entry.id)}
+                                    className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-semibold text-slate-700 hover:bg-slate-100 hover:underline cursor-pointer focus-visible:outline-2"
+                                  >
+                                    {money(act.closing, currency)}
+                                  </button>
+                                ) : (
+                                  money(act.closing, currency)
+                                )
                               )
                             ) : (
                               "—"

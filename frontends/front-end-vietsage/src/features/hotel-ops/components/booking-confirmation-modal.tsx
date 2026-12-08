@@ -439,14 +439,14 @@ export function HotelConfirmationTemplateForm({
               <button
                 type="button"
                 onClick={() => setFooterNotes("Cảm ơn quý khách đã tin tưởng và đồng hành cùng khách sạn.")}
-                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-900 transition cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-900 transition cursor-pointer"
               >
                 Cảm ơn quý khách đã tin tưởng và đồng hành cùng khách sạn.
               </button>
               <button
                 type="button"
                 onClick={() => setFooterNotes("Kính chúc quý khách có kỳ nghỉ thoải mái và trọn vẹn!")}
-                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-900 transition cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-xs font-medium text-slate-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-900 transition cursor-pointer"
               >
                 Kính chúc quý khách có kỳ nghỉ thoải mái và trọn vẹn!
               </button>

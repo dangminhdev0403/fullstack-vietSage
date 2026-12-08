@@ -9,14 +9,15 @@ import { HousekeepingRealtimeNotifier } from "./housekeeping-realtime-notifier";
 type Props = {
   hotelId: string;
   roomId: string;
+  canViewRequests?: boolean;
   currentUser?: { id?: string; name?: string | null; email?: string | null };
 };
 
-export function HousekeepingRoomDetail({ hotelId, roomId, currentUser }: Props) {
+export function HousekeepingRoomDetail({ hotelId, roomId, canViewRequests = true, currentUser }: Props) {
   const {
     assignmentScope, allRooms, detailCard: card, isLoading, hasRoomsError,
     isFetching, handleRefresh, confirmRoomReady, isConfirming,
-  } = useHousekeeping({ hotelId, roomId, currentUser });
+  } = useHousekeeping({ hotelId, roomId, canViewRequests, currentUser });
   const state = card ? HOUSEKEEPING_ROOM_STATES[card.effectiveStatus] : undefined;
   const assignedToAnother = card?.effectiveStatus === "cleaning" && !card.isClaimedByMe;
   const canComplete = card && (card.effectiveStatus === "processing" || card.effectiveStatus === "cleaning") && !assignedToAnother;

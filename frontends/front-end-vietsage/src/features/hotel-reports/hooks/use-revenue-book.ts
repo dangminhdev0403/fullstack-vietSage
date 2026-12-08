@@ -26,6 +26,9 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const create = useMutation(resource.mutations.create.options());
   const update = useMutation(resource.mutations.update.options());
   const collect = useMutation(resource.mutations.collect.options());
+  const collectReceivable = useMutation(
+    resource.mutations.collectReceivable.options(),
+  );
   const cancel = useMutation(resource.mutations.void.options());
   const note = useMutation(resource.mutations.updateNote.options());
   const defer = useMutation(resource.mutations.deferDebt.options());
@@ -36,6 +39,7 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       create.isPending ||
       update.isPending ||
       collect.isPending ||
+      collectReceivable.isPending ||
       cancel.isPending ||
       note.isPending ||
       defer.isPending ||
@@ -48,6 +52,15 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
     },
     async collectEntry(id: string, body: CollectRevenueInput) {
       await collect.mutateAsync({ id, body });
+    },
+    async collectReceivable(
+      receivableId: string,
+      body: {
+        collectedAmount: number;
+        paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+      },
+    ) {
+      await collectReceivable.mutateAsync({ receivableId, body });
     },
     async voidEntry(id: string, body: VoidRevenueEntryInput) {
       await cancel.mutateAsync({ id, body });

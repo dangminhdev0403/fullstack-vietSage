@@ -21,13 +21,13 @@ export function useKbttAutoSubmitEnabled(hotelId: string) {
   return useQuery(options);
 }
 
-export function useKbttAutoSubmit(hotelId: string) {
+export function useKbttAutoSubmit(hotelId: string, enabled = true) {
   const queryClient = useQueryClient();
   const resource = useMemo(() => kbttResource.bind({ hotelId }), [hotelId]);
   const autoSubmitOptions = useMemo(
     () => ({
       ...resource.queries.autoSubmitConfig.options(undefined),
-      enabled: Boolean(hotelId),
+      enabled: Boolean(hotelId) && enabled,
       refetchInterval: (query: Query<KbttAutoSubmitState>) => {
         const data = query.state.data;
         const isRunning =

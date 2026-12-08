@@ -2990,8 +2990,8 @@ export function StaffBillingWorkspaceClient({
                               onClick={() => setSurchargeReportCategory("ROOM")}
                               className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 surchargeReportCategory === "ROOM"
-                                  ? "bg-[#d4af37] text-[#1c1204]"
-                                  : "text-[#ffe270]/80 hover:text-[#ffe270]"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#ffe270]/85 hover:text-[#ffe270]"
                               }`}
                             >
                               Tiền phòng
@@ -3002,8 +3002,8 @@ export function StaffBillingWorkspaceClient({
                               onClick={() => setSurchargeReportCategory("OTHER")}
                               className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 surchargeReportCategory === "OTHER"
-                                  ? "bg-[#d4af37] text-[#1c1204]"
-                                  : "text-[#ffe270]/80 hover:text-[#ffe270]"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#ffe270]/85 hover:text-[#ffe270]"
                               }`}
                             >
                               Dịch vụ khác
@@ -3115,8 +3115,8 @@ export function StaffBillingWorkspaceClient({
                               onClick={() => setDiscountReportCategory("ROOM")}
                               className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 discountReportCategory === "ROOM"
-                                  ? "bg-[#d4af37] text-[#1c1204]"
-                                  : "text-[#fef08a]/80 hover:text-[#fef08a]"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#fef08a]/85 hover:text-[#fef08a]"
                               }`}
                             >
                               Tiền phòng
@@ -3127,8 +3127,8 @@ export function StaffBillingWorkspaceClient({
                               onClick={() => setDiscountReportCategory("OTHER")}
                               className={`rounded-md px-2 py-0.5 text-xs font-bold whitespace-nowrap transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 discountReportCategory === "OTHER"
-                                  ? "bg-[#d4af37] text-[#1c1204]"
-                                  : "text-[#fef08a]/80 hover:text-[#fef08a]"
+                                  ? "!bg-[#fbbf24] !text-[#1c1204] shadow-sm"
+                                  : "!bg-transparent text-[#fef08a]/85 hover:text-[#fef08a]"
                               }`}
                             >
                               Dịch vụ khác

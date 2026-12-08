@@ -80,6 +80,27 @@ export const revenueBookResource = createResource<Scope>()({
         ),
       invalidates: [{ type: "query", operation: "list" }],
     }),
+    collectReceivable: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        Scope,
+        {
+          receivableId: string;
+          body: {
+            collectedAmount: number;
+            paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+          };
+        }
+      >) =>
+        revenueBookRepository.collectReceivable(
+          scope.hotelId,
+          variables.receivableId,
+          variables.body,
+        ),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
     void: defineMutation({
       mutationFn: ({
         scope,

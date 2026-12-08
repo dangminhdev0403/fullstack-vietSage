@@ -34,9 +34,10 @@ export const REVENUE_METHODS: Record<RevenuePaymentMethod, string> = {
 };
 export const revenueInputClass =
   "min-h-11 w-full rounded-xl border border-[var(--outline-variant)] bg-white px-3 py-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] disabled:bg-slate-100";
-export const revenueButtonClass =
-  "inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-[var(--outline-variant)] px-4 py-2 text-base font-medium hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50";
-export const revenuePrimaryClass = `${revenueButtonClass} border-transparent bg-[var(--primary)] text-white hover:opacity-90 hover:bg-[var(--primary)]`;
+const revenueButtonBaseClass =
+  "inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] disabled:cursor-not-allowed disabled:opacity-50";
+export const revenueButtonClass = `${revenueButtonBaseClass} border-[var(--outline-variant)] hover:bg-slate-50`;
+export const revenuePrimaryClass = `${revenueButtonBaseClass} border-transparent bg-[var(--primary)] text-white hover:opacity-90`;
 
 export function RevenueEntryDialog({
   book,
