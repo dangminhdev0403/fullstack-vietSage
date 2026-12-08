@@ -17344,6 +17344,107 @@
         ]
       }
     },
+    "/biometric-workstations/service-alerts": {
+      "get": {
+        "operationId": "StationServiceAlertsController_list",
+        "parameters": [
+          {
+            "name": "afterId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "alerts",
+                    "nextCursor"
+                  ],
+                  "properties": {
+                    "alerts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "createdAt",
+                          "roomNumber",
+                          "urgent"
+                        ],
+                        "properties": {
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "roomNumber": {
+                            "type": "string"
+                          },
+                          "urgent": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "nextCursor": {
+                      "type": "object",
+                      "required": [
+                        "createdAt",
+                        "id"
+                      ],
+                      "properties": {
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Vị trí đồng bộ không hợp lệ"
+          },
+          "401": {
+            "description": "Thông tin kết nối trạm không hợp lệ"
+          }
+        },
+        "security": [
+          {
+            "workstation": []
+          }
+        ],
+        "summary": "Trạm lễ tân đồng bộ yêu cầu dịch vụ mới từ khách",
+        "tags": [
+          "biometric-workstations"
+        ]
+      }
+    },
     "/biometric-workstations/enroll": {
       "post": {
         "operationId": "BiometricWorkstationsController_enroll",

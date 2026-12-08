@@ -10,6 +10,7 @@ export function useRequestQueueActions(basePath: string, hotelId: string) {
   return {
     status: useMutation(requests.mutations.status.options()),
     acknowledgeOrder: useMutation(partners.mutations.acknowledgeOrder.options()),
+    completeOrder: useMutation(partners.mutations.completeOrder.options()),
     cancelOrder: useMutation(partners.mutations.cancelOrder.options()),
   };
 }

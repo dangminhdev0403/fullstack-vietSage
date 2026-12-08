@@ -239,9 +239,31 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         router.refresh();
       },
       onExternalOrderStatusChanged: (event: unknown) => {
-        const raw = event as { orderId?: string } | null;
+        const raw = event as {
+          orderId?: string;
+          orderNumber?: string;
+          status?: string;
+          serviceName?: string;
+          roomNumber?: string;
+        } | null;
         if (raw?.orderId) {
           toast.dismiss(`hotel-ops-ext-order-${raw.orderId}`);
+        }
+        if (raw?.status === "ACKNOWLEDGED") {
+          const orderNum = raw.orderNumber ? ` #${raw.orderNumber}` : "";
+          const roomLabel = raw.roomNumber ? ` · Phòng ${raw.roomNumber}` : "";
+          toast.info(`Đối tác đã tiếp nhận đơn${orderNum}${roomLabel}`, {
+            id: `hotel-ops-ext-ack-${raw.orderId ?? "latest"}`,
+            description: raw.serviceName ?? "Dịch vụ ngoài",
+            duration: 5000,
+          });
+        } else if (raw?.status === "REJECTED") {
+          const orderNum = raw.orderNumber ? ` #${raw.orderNumber}` : "";
+          toast.warning(`Đối tác đã từ chối đơn${orderNum}`, {
+            id: `hotel-ops-ext-rej-${raw.orderId ?? "latest"}`,
+            description: raw.serviceName ?? "Dịch vụ ngoài",
+            duration: 5000,
+          });
         }
         void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
         router.refresh();

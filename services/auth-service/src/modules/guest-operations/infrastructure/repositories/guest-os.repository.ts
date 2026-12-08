@@ -394,6 +394,21 @@ export class GuestOsRepository {
     });
   }
 
+  async listNewStationRequests(hotelId: string, after: Date, afterId: string, limit: number) {
+    return this.prisma.guestRequest.findMany({
+      where: {
+        hotelId,
+        status: GuestRequestStatus.PENDING,
+        sessionId: { not: null },
+        createdAt: { gte: after },
+        OR: [{ createdAt: { gt: after } }, { createdAt: after, id: { gt: afterId } }],
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: limit,
+      select: { id: true, createdAt: true, priority: true, room: { select: { roomNumber: true } } },
+    });
+  }
+
   async listRequests(where: Prisma.GuestRequestWhereInput, skip: number, take: number) {
     if (!this.prisma.guestRequest && typeof this.prisma.$transaction === "function") {
       return this.prisma.$transaction(async (tx) => {

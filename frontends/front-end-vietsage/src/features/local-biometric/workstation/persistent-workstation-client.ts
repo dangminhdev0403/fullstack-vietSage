@@ -2,6 +2,7 @@ import "server-only";
 
 import { unwrapApiEnvelope } from "@/core/http/api-envelope";
 import { getBackendApiBaseUrl } from "@/core/http/backend-api-config";
+import type { paths } from "@/generated/openapi/v1";
 
 export type PersistentWorkstationError = Error & {
   status: number;
@@ -49,6 +50,16 @@ export function enrollPersistentWorkstation(code: string, verifier: string) {
 export function authenticatePersistentWorkstation(token: string) {
   return request<{ id: string; hotelId: string; enabledFeatures?: string[] }>("/biometric-workstations/authenticate", {
     method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+type StationServiceAlerts =
+  paths["/biometric-workstations/service-alerts"]["get"]["responses"][200]["content"]["application/json"];
+
+export function fetchStationServiceAlerts(token: string, searchParams: URLSearchParams) {
+  return request<StationServiceAlerts>(`/biometric-workstations/service-alerts?${searchParams}`, {
+    method: "GET",
     headers: { Authorization: `Bearer ${token}` },
   });
 }

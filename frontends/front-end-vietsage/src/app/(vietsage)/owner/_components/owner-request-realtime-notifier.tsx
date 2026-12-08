@@ -221,9 +221,31 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
         router.refresh();
       },
       onExternalOrderStatusChanged: (event: unknown) => {
-        const raw = event as { orderId?: string } | null;
+        const raw = event as {
+          orderId?: string;
+          orderNumber?: string;
+          status?: string;
+          serviceName?: string;
+          roomNumber?: string;
+        } | null;
         if (raw?.orderId) {
           toast.dismiss(`owner-ext-order-${raw.orderId}`);
+        }
+        if (raw?.status === "ACKNOWLEDGED") {
+          const orderNum = raw.orderNumber ? ` #${raw.orderNumber}` : "";
+          const roomLabel = raw.roomNumber ? ` · Phòng ${raw.roomNumber}` : "";
+          toast.info(`Đối tác đã tiếp nhận đơn${orderNum}${roomLabel}`, {
+            id: `owner-ext-ack-${raw.orderId ?? "latest"}`,
+            description: raw.serviceName ?? "Dịch vụ ngoài",
+            duration: 5000,
+          });
+        } else if (raw?.status === "REJECTED") {
+          const orderNum = raw.orderNumber ? ` #${raw.orderNumber}` : "";
+          toast.warning(`Đối tác đã từ chối đơn${orderNum}`, {
+            id: `owner-ext-rej-${raw.orderId ?? "latest"}`,
+            description: raw.serviceName ?? "Dịch vụ ngoài",
+            duration: 5000,
+          });
         }
         void invalidateHotelRequestRealtimeQueries(queryClient, hotelId);
         router.refresh();

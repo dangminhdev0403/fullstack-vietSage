@@ -638,11 +638,11 @@ export function RequestQueueClient({
     router.refresh();
   }
 
-  const { status: statusMutation, acknowledgeOrder, cancelOrder } = useRequestQueueActions(
+  const { status: statusMutation, completeOrder, cancelOrder } = useRequestQueueActions(
     ownerApiBasePath || `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/requests`,
     hotelId,
   );
-  const isMutating = statusMutation.isPending;
+  const isMutating = statusMutation.isPending || completeOrder.isPending || cancelOrder.isPending;
 
   function updateFilter(key: string, value: string) {
     const nextFilters = { ...filters, [key]: value };
@@ -846,9 +846,9 @@ export function RequestQueueClient({
     },
   ];
 
-  async function acknowledgeExternalOrder(order: HotelMarketplaceOrder) {
+  async function completeExternalOrder(order: HotelMarketplaceOrder) {
     if (isTerminalOrderStatus(order.status)) {
-      toast.error("Đơn hàng đã ở trạng thái kết thúc, không thể tiếp nhận.");
+      toast.error("Đơn hàng đã ở trạng thái kết thúc.");
       return;
     }
 
@@ -856,28 +856,26 @@ export function RequestQueueClient({
     const financials = calculateOrderFinancials(order, items);
 
     const isConfirmed = await showConfirmDialog({
-      title: `Tiếp nhận đơn #${order.orderNumber}?`,
+      title: `Hoàn thành đơn #${order.orderNumber}?`,
       icon: "question",
       details: [
         { label: "Dịch vụ", value: `${order.serviceNameSnapshot}${items.length > 1 ? ` (+${items.length - 1} mục)` : ""}` },
         { label: "Khách / Phòng", value: `${order.stay?.guestDisplayName ?? "Khách lưu trú"} · P.${order.stay?.room?.roomNumber ?? "—"}` },
         { label: "Đối tác", value: order.serviceTenant?.serviceProfile?.displayName },
+        { label: "Tạm tính đối tác", value: `${financials.partnerSubtotal.toLocaleString("vi-VN")} ${financials.currency}` },
         { label: "Tổng thu khách", value: `${financials.customerTotal.toLocaleString("vi-VN")} ${financials.currency}` },
       ],
-      text: `Giá đối tác: ${financials.partnerSubtotal.toLocaleString("vi-VN")} ${financials.currency} · Phí khách sạn: ${financials.hotelFee.toLocaleString("vi-VN")} ${financials.currency}`,
-      confirmText: "Tiếp nhận đơn",
+      confirmText: "Hoàn thành",
       cancelText: "Quay lại",
     });
 
     if (!isConfirmed.isConfirmed) return;
 
     try {
-      await acknowledgeOrder.mutateAsync({ orderId: order.id });
-      toast.success(
-        `Đã tiếp nhận đơn dịch vụ #${order.orderNumber}! Mã phiếu dịch vụ đã tạo thành công.`,
-      );
+      await completeOrder.mutateAsync({ orderId: order.id });
+      toast.success(`Đã hoàn thành đơn dịch vụ #${order.orderNumber} và ghi nhận vào hóa đơn phòng.`);
     } catch (error) {
-      toast.error(getHttpErrorMessage(error, "Không thể tiếp nhận đơn hàng"));
+      toast.error(getHttpErrorMessage(error, "Không thể hoàn thành đơn hàng"));
     }
   }
 
@@ -954,9 +952,6 @@ export function RequestQueueClient({
 
   function openExternalOrderDetailModal(order: HotelMarketplaceOrder) {
     const statusMeta = getExternalOrderStatusLabel(order.status);
-    const isHotelAcknowledged =
-      order.hotelCoordinationStatus === "ACKNOWLEDGED" ||
-      order.hotelCoordinationStatus === "VOUCHER_ISSUED";
     const items = getCanonicalOrderItems(order);
     const financials = calculateOrderFinancials(order, items);
 
@@ -997,7 +992,7 @@ export function RequestQueueClient({
       html: `
         <div style="text-align:left;font-size:13px;color:#334155;line-height:1.6;display:grid;gap:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
-            <span style="display:inline-block;padding:3px 10px;border-radius:12px;background:#fef3c7;color:#92400e;font-weight:800;font-size:12px">🌐 Đơn hàng dịch vụ đối tác liên kết</span>
+            <span style="color:#0369a1;font-weight:700;font-size:12px">${statusMeta.label}</span>
             <span style="font-size:12px;color:#64748b">${formatOpsDateTime(order.createdAt)}</span>
           </div>
 
@@ -1013,11 +1008,11 @@ export function RequestQueueClient({
           </div>
 
           <div>
-            <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:#475569;letter-spacing:0.04em">Danh sách hạng mục dịch vụ (${items.length} món):</span>
+            <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:#475569;letter-spacing:0.04em">Hạng mục (${items.length})</span>
             ${itemsTableHtml}
           </div>
 
-          <!-- Pricing breakdown card (Read-only for hotel) -->
+          <!-- Pricing breakdown card -->
           <div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:12px;padding:12px 14px;display:grid;gap:4px;font-size:13px">
             <div style="display:flex;justify-content:space-between;align-items:center;color:#334155">
               <span>Tạm tính đối tác:</span>
@@ -1028,17 +1023,9 @@ export function RequestQueueClient({
               <span style="font-weight:700;font-family:monospace">+${financials.hotelFee.toLocaleString("vi-VN")} ${financials.currency}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;border-top:1.5px solid #86efac;padding-top:6px;margin-top:2px;font-size:14px">
-              <span style="font-weight:800;color:#065f46">Tổng tiền khách thanh toán:</span>
+              <span style="font-weight:800;color:#065f46">Tổng thu khách:</span>
               <span style="font-weight:900;font-family:monospace;color:#047857;font-size:16px">${financials.customerTotal.toLocaleString("vi-VN")} ${financials.currency}</span>
             </div>
-            <div style="font-size:12px;color:#64748b;margin-top:2px;font-style:italic">
-              * Khách sạn ghi nhận toàn bộ hạng mục và không điều chỉnh trực tiếp đơn giá dịch vụ của đối tác.
-            </div>
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px">
-            <div><b>Trạng thái đối tác:</b> <span style="color:#0369a1;font-weight:700">${statusMeta.label}</span></div>
-            <div><b>Tiếp nhận khách sạn:</b> <span style="color:${isHotelAcknowledged ? "#047857" : "#b45309"};font-weight:700">${isHotelAcknowledged ? "Đã tiếp nhận" : "Chờ tiếp nhận"}</span></div>
           </div>
 
           ${order.guestNote ? `<p style="margin:2px 0 0;padding:8px 10px;background:#fffbeb;border-radius:8px;font-style:italic;border:1px solid #fef3c7;font-size:12px;color:#92400e">Ghi chú của khách: &quot;${escapeHtml(order.guestNote)}&quot;</p>` : ""}
@@ -1101,40 +1088,41 @@ export function RequestQueueClient({
       sortable: true,
       header: "Trạng thái",
       cell: (order) => {
-        const isHotelAcknowledged =
-          order.hotelCoordinationStatus === "ACKNOWLEDGED" ||
-          order.hotelCoordinationStatus === "VOUCHER_ISSUED";
-
-        if (order.status === "CANCELLED" || order.status === "REJECTED") {
+        if (order.status === "CANCELLED") {
           return (
-            <span className="inline-flex items-center rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200">
+            <span className="inline-flex items-center rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200 whitespace-nowrap">
               Đã hủy
+            </span>
+          );
+        }
+
+        if (order.status === "REJECTED") {
+          return (
+            <span className="inline-flex items-center rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700 border border-rose-200 whitespace-nowrap">
+              Đối tác từ chối
             </span>
           );
         }
 
         if (order.status === "COMPLETED") {
           return (
-            <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
+            <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200 whitespace-nowrap">
               Hoàn thành
             </span>
           );
         }
 
-        if (!isHotelAcknowledged) {
+        if (order.status === "PENDING") {
           return (
-            <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 border border-amber-200">
-              Chờ tiếp nhận
+            <span className="inline-flex items-center rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700 border border-amber-200 whitespace-nowrap">
+              Chờ đối tác duyệt
             </span>
           );
         }
 
-        const partnerMeta = getExternalOrderStatusLabel(order.status);
         return (
-          <span
-            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-extrabold border ${partnerMeta.className}`}
-          >
-            {partnerMeta.label}
+          <span className="inline-flex items-center rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700 border border-blue-200 whitespace-nowrap">
+            Đối tác đã tiếp nhận
           </span>
         );
       },
@@ -1153,9 +1141,6 @@ export function RequestQueueClient({
           return <span className="text-xs font-medium text-slate-400">-</span>;
         }
 
-        const isHotelAcknowledged =
-          order.hotelCoordinationStatus === "ACKNOWLEDGED" ||
-          order.hotelCoordinationStatus === "VOUCHER_ISSUED";
         const isVoucherIssued = Boolean(
           order.voucher?.voucherNumber ||
           order.hotelCoordinationStatus === "VOUCHER_ISSUED",
@@ -1166,52 +1151,45 @@ export function RequestQueueClient({
             className="flex items-center gap-1.5 py-1"
             onClick={(e) => e.stopPropagation()}
           >
-            {!isHotelAcknowledged ? (
-              <>
-                <button
-                  type="button"
-                  disabled={isMutating || isTerminalOrderStatus(order.status)}
-                  onClick={() => {
-                    void acknowledgeExternalOrder(order);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 active:scale-[0.97] transition-all disabled:opacity-50"
-                  title="Tiếp nhận đơn hàng và khởi tạo mã dịch vụ"
-                >
-                  <VsIcon name="check_circle" className="text-xs" />
-                  <span>Tiếp nhận</span>
-                </button>
-
-                {order.status === "PENDING" ? (
-                  <button
-                    type="button"
-                    disabled={isMutating || isTerminalOrderStatus(order.status)}
-                    onClick={() => {
-                      void cancelExternalOrder(order);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 hover:border-rose-400 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50"
-                    title="Hủy đơn hàng"
-                  >
-                    <VsIcon name="close" className="text-xs" />
-                    <span>Hủy</span>
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                {isVoucherIssued ? (
-                  <button
-                    type="button"
-                    disabled={isMutating}
-                    onClick={() => openVoucherModal(order)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50"
-                    title="Xem mã phiếu dịch vụ"
-                  >
-                    <VsIcon name="confirmation_number" className="text-xs" />
-                    <span>Xem phiếu</span>
-                  </button>
-                ) : null}
-              </>
-            )}
+            {order.status === "ACKNOWLEDGED" ? (
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => {
+                  void completeExternalOrder(order);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 active:scale-[0.97] transition-all disabled:opacity-50 whitespace-nowrap"
+                title="Xác nhận đã nhận bàn giao từ đối tác và hoàn thành đơn"
+              >
+                <VsIcon name="task_alt" className="text-xs" />
+                <span>Hoàn thành</span>
+              </button>
+            ) : order.status === "PENDING" ? (
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => {
+                  void cancelExternalOrder(order);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 hover:border-rose-400 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50 whitespace-nowrap"
+                title="Hủy đơn hàng"
+              >
+                <VsIcon name="close" className="text-xs" />
+                <span>Hủy</span>
+              </button>
+            ) : null}
+            {isVoucherIssued ? (
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => openVoucherModal(order)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 active:scale-[0.97] transition-all shadow-2xs disabled:opacity-50 whitespace-nowrap"
+                title="Xem mã phiếu dịch vụ"
+              >
+                <VsIcon name="confirmation_number" className="text-xs" />
+                <span>Xem phiếu</span>
+              </button>
+            ) : null}
           </div>
         );
       },

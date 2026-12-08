@@ -2673,6 +2673,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/biometric-workstations/service-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Trạm lễ tân đồng bộ yêu cầu dịch vụ mới từ khách */
+        get: operations["StationServiceAlertsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/biometric-workstations/enroll": {
         parameters: {
             query?: never;
@@ -13635,6 +13652,55 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    StationServiceAlertsController_list: {
+        parameters: {
+            query?: {
+                afterId?: string;
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alerts: {
+                            /** Format: date-time */
+                            createdAt: string;
+                            id: string;
+                            roomNumber: string;
+                            urgent: boolean;
+                        }[];
+                        nextCursor: {
+                            /** Format: date-time */
+                            createdAt: string;
+                            id: string;
+                        };
+                    };
+                };
+            };
+            /** @description Vị trí đồng bộ không hợp lệ */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Thông tin kết nối trạm không hợp lệ */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
