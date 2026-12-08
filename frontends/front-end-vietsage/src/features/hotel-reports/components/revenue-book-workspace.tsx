@@ -1019,7 +1019,10 @@ function RevenueEntryDetail({
   const sourceMonth = book.to.slice(0, 7);
   const nextMonth = nextYearMonth(sourceMonth);
   const canActOnDebt =
-    book.canManage && !entry.voidedAt && remainingDebt > 0 && entry.source !== "DEPOSIT";
+    book.canManage &&
+    !entry.voidedAt &&
+    (remainingDebt > 0 || Boolean(entry.deferredToMonth)) &&
+    entry.source !== "DEPOSIT";
   const showRevenueBreakdown =
     entry.revenueTotal !== 0 && entry.source !== "DEPOSIT";
   const pathname = usePathname();
@@ -1141,38 +1144,52 @@ function RevenueEntryDetail({
       {canActOnDebt && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
           <div>
-            <p className="text-xs font-medium text-slate-600">Số tiền còn nợ</p>
-            <p className="text-lg font-bold tabular-nums text-rose-700">
-              {money(remainingDebt, book.currency)}
-            </p>
+            {remainingDebt > 0 ? (
+              <>
+                <p className="text-xs font-medium text-slate-600">Số tiền còn nợ</p>
+                <p className="text-lg font-bold tabular-nums text-rose-700">
+                  {money(remainingDebt, book.currency)}
+                </p>
+              </>
+            ) : entry.deferredToMonth ? (
+              <>
+                <p className="text-xs font-medium text-amber-800">
+                  Đã chuyển sang T{formatMonthLabel(entry.deferredToMonth)}
+                </p>
+                <p className="text-lg font-bold tabular-nums text-amber-900">
+                  {money(entry.deferredOutAmount ?? 0, book.currency)}
+                </p>
+              </>
+            ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {entry.source === "MANUAL" ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onEdit("collect")}
-                className={revenuePrimaryClass}
-              >
-                Tất toán số nợ
-              </button>
-            ) : entry.receivableId ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onSettleReceivable}
-                className={revenuePrimaryClass}
-              >
-                Tất toán số nợ
-              </button>
-            ) : (
-              <Link
-                href={billingHref}
-                className={revenuePrimaryClass}
-              >
-                Tất toán tại Thu ngân
-              </Link>
-            )}
+            {remainingDebt > 0 &&
+              (entry.source === "MANUAL" ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onEdit("collect")}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán số nợ
+                </button>
+              ) : entry.receivableId ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onSettleReceivable}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán số nợ
+                </button>
+              ) : (
+                <Link
+                  href={billingHref}
+                  className={revenuePrimaryClass}
+                >
+                  Tất toán tại Thu ngân
+                </Link>
+              ))}
             {entry.deferredToMonth ? (
               <button
                 type="button"

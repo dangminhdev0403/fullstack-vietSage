@@ -704,8 +704,18 @@ export class HotelRevenueBookService {
             deferredOut && entry.carryForwardBalance > 0
               ? Math.min(Number(deferredOut.amount), entry.carryForwardBalance)
               : 0;
+          const remainingCarryForward =
+            deferredOutAmount > 0
+              ? Math.max(0, decimal(entry.carryForwardBalance).sub(deferredOutAmount).toNumber())
+              : entry.carryForwardBalance;
+          const remainingClosing =
+            deferredOutAmount > 0 && entry.closingBalance > 0
+              ? Math.max(0, decimal(entry.closingBalance).sub(deferredOutAmount).toNumber())
+              : entry.closingBalance;
           return {
             ...entry,
+            closingBalance: remainingClosing,
+            carryForwardBalance: remainingCarryForward,
             deferredFromMonth: deferredIn?.sourceMonth ?? null,
             deferredToMonth: deferredOut?.targetMonth ?? null,
             deferredOutAmount,

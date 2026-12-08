@@ -1182,7 +1182,20 @@ export function RevenueBookSpreadsheet({
                                   {money(act.closing, currency)}
                                 </button>
                               ) : (
-                                money(act.closing, currency)
+                                (
+                                  entry.deferredToMonth ||
+                                  (entry.deferredOutAmount ?? 0) > 0
+                                ) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSelectEntry(entry.id)}
+                                    className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-semibold text-slate-700 hover:bg-slate-100 hover:underline cursor-pointer focus-visible:outline-2"
+                                  >
+                                    {money(act.closing, currency)}
+                                  </button>
+                                ) : (
+                                  money(act.closing, currency)
+                                )
                               )
                             ) : (
                               "—"
