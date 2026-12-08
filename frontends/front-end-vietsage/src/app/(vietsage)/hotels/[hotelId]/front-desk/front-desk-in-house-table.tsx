@@ -100,6 +100,15 @@ function RoomCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   );
 }
 
+function CheckedInCell({ row }: CellContext<HotelRoomSummary, unknown>) {
+  const stay = row.original.activeStay;
+  return (
+    <span className="text-sm font-medium text-slate-700 tabular-nums">
+      {formatDateTime(stay?.checkedInAt ?? stay?.plannedCheckInAt)}
+    </span>
+  );
+}
+
 function PlannedCheckOutCell({ row, table }: CellContext<HotelRoomSummary, unknown>) {
   const meta = table.options.meta as FrontDeskInHouseTableMeta | undefined;
   const stay = row.original.activeStay;
@@ -171,6 +180,15 @@ const IN_HOUSE_COLUMNS: ColumnDef<HotelRoomSummary>[] = [
       cellClassName: "px-2 py-3 sm:px-4 align-middle whitespace-nowrap",
     } satisfies InHouseColumnMeta,
     cell: RoomCell,
+  },
+  {
+    id: "checkedIn",
+    header: "Nhận phòng",
+    meta: {
+      headerClassName: "px-2 py-3 sm:px-4 whitespace-nowrap",
+      cellClassName: "px-2 py-3 sm:px-4 align-middle whitespace-nowrap",
+    } satisfies InHouseColumnMeta,
+    cell: CheckedInCell,
   },
   {
     id: "plannedCheckOut",
