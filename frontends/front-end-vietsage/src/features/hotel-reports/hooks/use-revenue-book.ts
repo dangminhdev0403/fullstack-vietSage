@@ -5,6 +5,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { revenueBookResource } from "../resources/revenue-book-resource";
 import type { ExcelImportFileInput } from "../types/inventory-ledger-contract";
 import type {
+  BulkDeferRevenueDebtInput,
+  BulkSettleRevenueDebtInput,
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
@@ -34,6 +36,8 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const note = useMutation(resource.mutations.updateNote.options());
   const defer = useMutation(resource.mutations.deferDebt.options());
   const cancelDefer = useMutation(resource.mutations.cancelDeferDebt.options());
+  const bulkDefer = useMutation(resource.mutations.bulkDeferDebt.options());
+  const bulkSettle = useMutation(resource.mutations.bulkSettleDebt.options());
   const downloadTemplate = useMutation(
     resource.mutations.downloadImportTemplate.options(),
   );
@@ -54,6 +58,8 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       note.isPending ||
       defer.isPending ||
       cancelDefer.isPending ||
+      bulkDefer.isPending ||
+      bulkSettle.isPending ||
       downloadTemplate.isPending ||
       previewExcel.isPending ||
       commitExcel.isPending,
@@ -91,6 +97,12 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
     },
     async cancelDeferDebt(body: CancelDeferRevenueDebtInput) {
       await cancelDefer.mutateAsync(body);
+    },
+    bulkDeferDebt(body: BulkDeferRevenueDebtInput) {
+      return bulkDefer.mutateAsync(body);
+    },
+    bulkSettleDebt(body: BulkSettleRevenueDebtInput) {
+      return bulkSettle.mutateAsync(body);
     },
     downloadImportTemplate() {
       return downloadTemplate.mutateAsync(undefined);

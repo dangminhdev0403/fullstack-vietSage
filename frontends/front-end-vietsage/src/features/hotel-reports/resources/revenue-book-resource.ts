@@ -8,6 +8,8 @@ import {
 import { revenueBookRepository } from "../repositories/revenue-book-repository";
 import type { ExcelImportFileInput } from "../types/inventory-ledger-contract";
 import type {
+  BulkDeferRevenueDebtInput,
+  BulkSettleRevenueDebtInput,
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
@@ -143,6 +145,22 @@ export const revenueBookResource = createResource<Scope>()({
         variables,
       }: ResourceMutationContext<Scope, CancelDeferRevenueDebtInput>) =>
         revenueBookRepository.cancelDeferDebt(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    bulkDeferDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, BulkDeferRevenueDebtInput>) =>
+        revenueBookRepository.bulkDeferDebt(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    bulkSettleDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, BulkSettleRevenueDebtInput>) =>
+        revenueBookRepository.bulkSettleDebt(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "list" }],
     }),
     upsertTarget: defineMutation({

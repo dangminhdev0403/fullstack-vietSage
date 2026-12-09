@@ -4,6 +4,10 @@ import type {
   ReportExcelTemplateResponse,
 } from "../types/inventory-ledger-contract";
 import type {
+  BulkDeferRevenueDebtInput,
+  BulkDeferRevenueDebtResult,
+  BulkSettleRevenueDebtInput,
+  BulkSettleRevenueDebtResult,
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
@@ -135,6 +139,28 @@ export const revenueBookRepository = {
       await requestInternalApiEnvelope<unknown>(
         path(hotelId, "/debt-carryover"),
         { method: "DELETE", body },
+      )
+    ).data;
+  },
+  async bulkDeferDebt(
+    hotelId: string,
+    body: BulkDeferRevenueDebtInput,
+  ): Promise<BulkDeferRevenueDebtResult> {
+    return (
+      await requestInternalApiEnvelope<BulkDeferRevenueDebtResult>(
+        path(hotelId, "/debt-carryover/bulk"),
+        { method: "POST", body },
+      )
+    ).data;
+  },
+  async bulkSettleDebt(
+    hotelId: string,
+    body: BulkSettleRevenueDebtInput,
+  ): Promise<BulkSettleRevenueDebtResult> {
+    return (
+      await requestInternalApiEnvelope<BulkSettleRevenueDebtResult>(
+        path(hotelId, "/debts/settle-bulk"),
+        { method: "POST", body },
       )
     ).data;
   },

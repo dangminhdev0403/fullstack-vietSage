@@ -17,6 +17,8 @@ import { HotelRevenueBookExcelService } from "../application/hotel-revenue-book-
 import { HotelRevenueBookService } from "../application/hotel-revenue-book.service";
 import { excelImportFileSchema } from "../domain/report-excel-utils";
 import {
+  bulkDeferRevenueDebtSchema,
+  bulkSettleRevenueDebtSchema,
   cancelDeferRevenueDebtSchema,
   collectRevenueEntrySchema,
   createRevenueEntrySchema,
@@ -487,6 +489,66 @@ export class HotelRevenueBookController {
       request.user.roleId,
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(cancelDeferRevenueDebtSchema, body),
+    );
+  }
+
+  @Post("debt-carryover/bulk")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã chuyển toàn bộ công nợ sang tháng sau")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["from", "to"],
+      properties: {
+        from: { type: "string", format: "date" },
+        to: { type: "string", format: "date" },
+        accountKeys: {
+          type: "array",
+          items: { type: "string", maxLength: 160 },
+          description: "Giới hạn theo các dòng đang hiển thị; bỏ trống để xử lý mọi khoản nợ trong kỳ",
+        },
+      },
+    },
+  })
+  bulkDeferDebt(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.bulkDeferDebt(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bulkDeferRevenueDebtSchema, body),
+    );
+  }
+
+  @Post("debts/settle-bulk")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã tất toán công nợ")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["from", "to", "method", "idempotencyKey"],
+      properties: {
+        from: { type: "string", format: "date" },
+        to: { type: "string", format: "date" },
+        accountKeys: { type: "array", items: { type: "string", maxLength: 160 } },
+        method: { type: "string", enum: ["CASH", "BANK_TRANSFER", "OTHER"] },
+        idempotencyKey: { type: "string", maxLength: 80 },
+      },
+    },
+  })
+  bulkSettleDebt(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.bulkSettleDebt(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(bulkSettleRevenueDebtSchema, body),
     );
   }
 

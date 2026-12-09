@@ -505,28 +505,15 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     if (!confirmation.isConfirmed) return;
     try {
       setBulkBusy(true);
-      for (const entry of entries) {
-        const amount = Math.max(
-          0,
-          entry.carryForwardBalance ?? entry.closingBalance,
-        );
-        if (amount <= 0) continue;
-        await query.deferDebt({
-          accountKey: entry.id,
-          sourceMonth,
-          targetMonth,
-          amount,
-          roomId: entry.roomId,
-        });
-        await appendAccountNote(
-          entry,
-          `Chuyển công nợ sang T${formatMonthLabel(targetMonth)}`,
-        );
-      }
+      const result = await query.bulkDeferDebt({
+        from: book.from,
+        to: book.to,
+        ...(filter.trim() ? { accountKeys: entries.map((e) => e.id) } : {}),
+      });
       setBulkDebtEntries(null);
       await showSuccessAlert(
-        `Đã chuyển ${entries.length} khoản nợ sang tháng ${formatMonthLabel(targetMonth)}`,
-        `Tổng số tiền: ${money(totalAmount, currency)}`,
+        `Đã chuyển ${result.count} khoản nợ sang tháng ${formatMonthLabel(result.targetMonth)}`,
+        `Tổng số tiền: ${money(result.totalAmount, currency)}`,
       );
     } catch (error) {
       await showErrorAlert("Không thể chuyển công nợ hàng loạt", errorMessage(error));
@@ -541,14 +528,12 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
   ) {
     if (!book || entries.length === 0) return;
     const eligible = entries.filter(
-      (e) =>
-        (e.source === "MANUAL" && e.version != null) || Boolean(e.receivableId),
+      (e) => e.source === "MANUAL" && e.version != null,
     );
-    const skippedCount = entries.length - eligible.length;
     if (eligible.length === 0) {
       await showErrorAlert(
         "Chưa thể tất toán hàng loạt",
-        "Các khoản nợ này thuộc Folio lưu trú chưa kết sổ công nợ. Vui lòng tất toán tại màn hình Thu ngân.",
+        "Các khoản nợ này thuộc Folio lưu trú. Vui lòng tất toán tại màn hình Thu ngân.",
       );
       return;
     }
@@ -570,37 +555,19 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     if (!confirmation.isConfirmed) return;
     try {
       setBulkBusy(true);
-      const receivedAt = Temporal.Now.zonedDateTimeISO(book.timeZone)
-        .toInstant()
-        .toString();
-      for (const entry of eligible) {
-        const amount = Math.max(
-          0,
-          entry.carryForwardBalance ?? entry.closingBalance,
-        );
-        if (amount <= 0) continue;
-        if (entry.source === "MANUAL" && entry.version != null) {
-          await query.collectEntry(entry.id, {
-            amount,
-            method,
-            receivedAt,
-            version: entry.version,
-            idempotencyKey: crypto.randomUUID(),
-          });
-        } else if (entry.receivableId) {
-          await query.collectReceivable(entry.receivableId, {
-            collectedAmount: amount,
-            paymentMethod: method === "OTHER" ? "MANUAL" : method,
-          });
-        }
-        await appendAccountNote(entry, "Đã tất toán công nợ");
-      }
+      const result = await query.bulkSettleDebt({
+        from: book.from,
+        to: book.to,
+        ...(filter.trim() ? { accountKeys: entries.map((e) => e.id) } : {}),
+        method,
+        idempotencyKey: crypto.randomUUID(),
+      });
       setBulkDebtEntries(null);
       await showSuccessAlert(
-        `Đã tất toán ${eligible.length} khoản công nợ`,
-        skippedCount > 0
-          ? `Tổng thu: ${money(settleTotal, currency)} (${skippedCount} hồ sơ lưu trú cần tất toán tại Thu ngân)`
-          : `Tổng thu: ${money(settleTotal, currency)}`,
+        `Đã tất toán ${result.settledCount} khoản công nợ`,
+        result.skipped.length > 0
+          ? `Tổng thu: ${money(result.totalAmount, currency)} (${result.skipped.length} hồ sơ lưu trú cần tất toán tại Thu ngân)`
+          : `Tổng thu: ${money(result.totalAmount, currency)}`,
       );
     } catch (error) {
       await showErrorAlert("Không thể tất toán hàng loạt", errorMessage(error));

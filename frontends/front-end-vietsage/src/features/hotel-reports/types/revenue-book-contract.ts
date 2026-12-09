@@ -103,6 +103,34 @@ export type CancelDeferRevenueDebtInput = {
   accountKey: string;
   sourceMonth: string;
 };
+export type BulkDeferRevenueDebtInput = {
+  from: string;
+  to: string;
+  accountKeys?: string[];
+};
+export type BulkDeferRevenueDebtResult = {
+  sourceMonth: string;
+  targetMonth: string;
+  count: number;
+  totalAmount: number;
+};
+export type BulkSettleRevenueDebtInput = {
+  from: string;
+  to: string;
+  accountKeys?: string[];
+  method: RevenuePaymentMethod;
+  idempotencyKey: string;
+};
+export type BulkSettleRevenueDebtResult = {
+  settledCount: number;
+  totalAmount: number;
+  skipped: Array<{
+    accountKey: string;
+    description: string;
+    amount: number;
+    reason: string;
+  }>;
+};
 
 export interface RevenueExcelPreviewRow {
   action: "create" | "skipped";

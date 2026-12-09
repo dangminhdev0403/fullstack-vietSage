@@ -170,6 +170,24 @@ export const cancelDeferRevenueDebtSchema = z
     sourceMonth: yearMonth,
   })
   .strict();
+const bulkDebtFields = {
+  from: date,
+  to: date,
+  accountKeys: z.array(text(160)).min(1).max(2000).optional(),
+};
+const bulkDebtRange = (value: { from: string; to: string }) => value.from <= value.to;
+export const bulkDeferRevenueDebtSchema = z
+  .object(bulkDebtFields)
+  .strict()
+  .refine(bulkDebtRange, "Ngày bắt đầu không được sau ngày kết thúc");
+export const bulkSettleRevenueDebtSchema = z
+  .object({
+    ...bulkDebtFields,
+    method: z.enum(["CASH", "BANK_TRANSFER", "OTHER"]),
+    idempotencyKey: text(80),
+  })
+  .strict()
+  .refine(bulkDebtRange, "Ngày bắt đầu không được sau ngày kết thúc");
 export const revenueEntryIdSchema = text(120);
 export type RevenueBookCategory = z.infer<typeof revenueBookCategorySchema>;
 export type RevenueBookCategoryFilter = z.infer<typeof revenueBookCategoryFilterSchema>;
@@ -186,3 +204,5 @@ export type VoidRevenueEntry = z.infer<typeof voidRevenueEntrySchema>;
 export type UpdateRevenueNote = z.infer<typeof updateRevenueNoteSchema>;
 export type DeferRevenueDebt = z.infer<typeof deferRevenueDebtSchema>;
 export type CancelDeferRevenueDebt = z.infer<typeof cancelDeferRevenueDebtSchema>;
+export type BulkDeferRevenueDebt = z.infer<typeof bulkDeferRevenueDebtSchema>;
+export type BulkSettleRevenueDebt = z.infer<typeof bulkSettleRevenueDebtSchema>;
