@@ -334,7 +334,9 @@ export class ReservationsRepository {
 
       let overdueStays: Array<{ id: string; roomId: string | null }> = [];
       const now = new Date();
-      if (input.checkInDate <= now && tx.guestStay) {
+      const checkInYmd = toYmd(input.checkInDate, VIETNAM_TIME_ZONE);
+      const todayYmd = toYmd(now, VIETNAM_TIME_ZONE);
+      if (checkInYmd <= todayYmd && tx.guestStay) {
         if (tx.guestStay.findMany) {
           overdueStays = await tx.guestStay.findMany({
             where: {

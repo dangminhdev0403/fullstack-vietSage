@@ -953,13 +953,9 @@ export function showWarningAlert(
   const content = resolveAlertContent(messageOrHtml);
   const isHtml = "html" in content;
   const timer =
-    options?.timer === false
+    options?.timer === false || options?.timer === undefined
       ? undefined
-      : options?.timer !== undefined
-        ? options.timer
-        : isHtml
-          ? 4000
-          : 2500;
+      : options.timer;
   const timerProgressBar = timer !== undefined;
   return SwalVietSage.fire({
     titleText: preventOrphans(title),

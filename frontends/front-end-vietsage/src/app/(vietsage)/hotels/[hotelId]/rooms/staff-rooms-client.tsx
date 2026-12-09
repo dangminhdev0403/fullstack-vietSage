@@ -1361,6 +1361,7 @@ export function StaffRoomsClient({
   useEffect(() => {
     if (!isBulkModalOpen) return;
     function handleKeyDown(e: KeyboardEvent) {
+      if (SwalVietSage.isVisible()) return;
       if (e.key === "Escape" && !isBulkSubmitting) {
         setIsBulkModalOpen(false);
       }
@@ -1634,6 +1635,7 @@ export function StaffRoomsClient({
         payload,
       );
 
+      let depositWarning: string | null = null;
       if (reservationDepositNumeric > 0 && createdReservation?.id) {
         try {
           await createBookingPaymentMutation.mutateAsync({
@@ -1655,7 +1657,7 @@ export function StaffRoomsClient({
               : {}),
           });
         } catch (depositErr) {
-          console.error("Lỗi ghi nhận tiền cọc đặt phòng:", depositErr);
+          depositWarning = formatFriendlyHotelOpsError(depositErr) || "Chưa ghi nhận được tiền cọc. Vui lòng ghi nhận lại trong chi tiết đặt phòng.";
         }
       }
 
@@ -1703,6 +1705,11 @@ export function StaffRoomsClient({
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
                 <span id="swal-single-copy-label">Sao chép</span>
               </button>
+            </div>
+            ` : ""}
+            ${depositWarning ? `
+            <div style="padding:10px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;text-align:left;font-size:13px;color:#92400e;line-height:1.5;">
+              <strong>Lưu ý tiền cọc:</strong> ${escapeHtml(depositWarning)}
             </div>
             ` : ""}
             ${createdReservationId ? `
@@ -2840,6 +2847,29 @@ export function StaffRoomsClient({
     arrivalsList,
     otaBookings,
   ]);
+
+  useEffect(() => {
+    if (!isBulkModalOpen || bulkSelectedRoomIds.size === 0) return;
+    const selectableIds = new Set(
+      bulkCandidateRooms.filter((item) => item.isSelectable).map((item) => item.room.id),
+    );
+    let hasInvalid = false;
+    for (const id of bulkSelectedRoomIds) {
+      if (!selectableIds.has(id)) {
+        hasInvalid = true;
+        break;
+      }
+    }
+    if (hasInvalid) {
+      setBulkSelectedRoomIds((prev) => {
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (selectableIds.has(id)) next.add(id);
+        }
+        return next;
+      });
+    }
+  }, [isBulkModalOpen, bulkCandidateRooms, bulkSelectedRoomIds]);
 
   const roomTypeSummaryList = useMemo(() => {
     const map = new Map<
@@ -4211,6 +4241,7 @@ export function StaffRoomsClient({
 
       const result = await bulkReservationsMutation.mutateAsync(payload);
 
+      let bulkDepositWarning: string | null = null;
       if (bulkDepositNumeric > 0 && result.groupCode) {
         try {
           await createBookingPaymentMutation.mutateAsync({
@@ -4232,7 +4263,7 @@ export function StaffRoomsClient({
               : {}),
           });
         } catch (depositErr) {
-          console.error("Lỗi ghi nhận tiền cọc đoàn:", depositErr);
+          bulkDepositWarning = formatFriendlyHotelOpsError(depositErr) || "Chưa ghi nhận được tiền cọc đoàn. Vui lòng ghi nhận lại trong chi tiết đoàn.";
         }
       }
 
@@ -4286,6 +4317,11 @@ export function StaffRoomsClient({
                 <span id="swal-copy-label">Sao chép</span>
               </button>
             </div>
+            ${bulkDepositWarning ? `
+            <div style="padding:10px 12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;text-align:left;font-size:13px;color:#92400e;line-height:1.5;">
+              <strong>Lưu ý tiền cọc:</strong> ${escapeHtml(bulkDepositWarning)}
+            </div>
+            ` : ""}
             ${canCheckInStay ? `
             <button id="swal-btn-check-in-group" type="button" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:10px 16px;border-radius:12px;background:#7e22ce;color:#ffffff;font-weight:700;font-size:13px;cursor:pointer;border:none;box-shadow:0 1px 3px rgba(0,0,0,0.1);transition:background 0.15s ease;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
@@ -11156,11 +11192,11 @@ export function StaffRoomsClient({
           const targetRoom =
             selectedContextRoom ?? rooms.find((r) => r.id === arr?.roomId);
           if (!targetRoom) {
-            void showWarningAlert(
+            await showWarningAlert(
               "Chưa gán phòng",
               "Vui lòng gán phòng cho khách trước khi làm thủ tục nhận phòng.",
             );
-            return;
+            return false;
           }
           setSelectedContextRoom(null);
           openUnifiedCheckInModal({
