@@ -77,6 +77,16 @@ describe("Channel Manager RBAC Contract Specification", () => {
         ChannelManagerController.prototype.getSimulatedBookings,
       );
       expect(perms).toEqual(["hotel.reservations.view", "platform.hotels.view"]);
+
+      const paginatedPerms = Reflect.getMetadata(
+        REQUIRED_PERMISSION_KEY,
+        ChannelManagerController.prototype.listOtaBookings,
+      );
+      expect(paginatedPerms).toEqual([
+        "hotel.reservations.view",
+        "hotel.channels.view",
+        "platform.hotels.view",
+      ]);
     });
 
     it("restricts synthetic booking create/cancel tools to platform.hotels.manage", () => {

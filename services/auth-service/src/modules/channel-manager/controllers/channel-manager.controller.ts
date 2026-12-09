@@ -815,7 +815,7 @@ export class ChannelManagerController {
   }
 
   @ApiDescript("Danh sách đặt phòng OTA có tìm kiếm, lọc và phân trang")
-  @RequirePermission(["hotel.channels.view", "platform.hotels.view"])
+  @RequirePermission(["hotel.reservations.view", "hotel.channels.view", "platform.hotels.view"])
   @SuccessMessage("Lấy danh sách đặt phòng OTA thành công")
   @ApiQuery({ name: "page", required: false, type: Number })
   @ApiQuery({ name: "limit", required: false, type: Number })
