@@ -16,17 +16,25 @@ async function forward(request: Request, context: Context) {
 
   const isValid =
     request.method === "GET"
-      ? segments.length === 0
+      ? segments.length === 0 ||
+        (segments.length === 2 &&
+          first === "import-excel" &&
+          second === "template")
       : request.method === "POST"
         ? (segments.length === 1 &&
             (first === "items" ||
               first === "categories" ||
               first === "transactions")) ||
-          (segments.length === 2 && first === "transactions" && second === "batch") ||
+          (segments.length === 2 &&
+            first === "transactions" &&
+            second === "batch") ||
+          (segments.length === 2 &&
+            first === "import-excel" &&
+            (second === "preview" || second === "commit")) ||
           (segments.length === 3 &&
             first === "transactions" &&
             Boolean(second) &&
-            third === "void")
+            (third === "void" || third === "restore"))
         : request.method === "PATCH"
           ? segments.length === 2 &&
             (first === "items" ||
@@ -80,6 +88,9 @@ async function forward(request: Request, context: Context) {
             type: url.searchParams.get("type") || undefined,
             includeInactive:
               url.searchParams.get("includeInactive") || undefined,
+            includeAllLedgers:
+              url.searchParams.get("includeAllLedgers") || undefined,
+            periodMonth: url.searchParams.get("periodMonth") || undefined,
           },
           body,
         }),

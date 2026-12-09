@@ -15,7 +15,10 @@ async function forward(request: Request, context: Context) {
   const [entries, id, action] = segments;
   const valid =
     request.method === "GET"
-      ? segments.length === 0
+      ? segments.length === 0 ||
+        (segments.length === 2 &&
+          entries === "import-excel" &&
+          id === "template")
       : request.method === "PATCH"
         ? (segments.length === 2 && entries === "entries" && Boolean(id)) ||
           (segments.length === 1 && entries === "notes")
@@ -23,6 +26,9 @@ async function forward(request: Request, context: Context) {
           ? segments.length === 1 && entries === "debt-carryover"
           : request.method === "POST" &&
             ((segments.length === 1 && entries === "debt-carryover") ||
+              (segments.length === 2 &&
+                entries === "import-excel" &&
+                (id === "preview" || id === "commit")) ||
               (entries === "entries" &&
                 (segments.length === 1 ||
                   (segments.length === 3 &&

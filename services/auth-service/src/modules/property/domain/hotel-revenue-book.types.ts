@@ -94,4 +94,5 @@ export interface RevenueBook {
   serviceCategories: RevenueBookServiceCategory[];
   rooms: Array<{ id: string; number: string }>;
   canManage: boolean;
+  canImportExcel: boolean;
 }

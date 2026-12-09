@@ -29,6 +29,7 @@ import {
   type ReportQuickRange,
 } from "./reports-navigation-bars";
 import { addMoney, otherServiceAmount } from "../utils/revenue-book-export";
+import { ReportExcelImportDialog } from "./report-excel-import-dialog";
 import { RevenueBookDialog } from "./revenue-book-dialog";
 import { RevenueBookSpreadsheet } from "./revenue-book-spreadsheet";
 import {
@@ -210,6 +211,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     entry?: RevenueBookEntry;
   } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [importExcelOpen, setImportExcelOpen] = useState(false);
   const [rangeError, setRangeError] = useState("");
   const selected = book?.entries.find((entry) => entry.id === selectedId);
   const currency = book?.currency ?? "VND";
@@ -623,6 +625,17 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
               <VsIcon name="download" className="text-lg" />
               {exporting ? "Đang xuất…" : "Xuất Excel"}
             </button>
+            {book?.canImportExcel && (
+              <button
+                type="button"
+                disabled={query.busy || query.isFetching}
+                onClick={() => setImportExcelOpen(true)}
+                className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-700 bg-emerald-50/70 px-4 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              >
+                <VsIcon name="upload_file" className="text-lg" />
+                Nhập Excel
+              </button>
+            )}
             {book?.canManage && (
               <button
                 type="button"
@@ -940,6 +953,16 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
               await appendAccountNote(editor.entry, label);
             }
           }}
+        />
+      )}
+      {book && importExcelOpen && book.canImportExcel && (
+        <ReportExcelImportDialog
+          mode="revenue"
+          open={importExcelOpen}
+          onClose={() => setImportExcelOpen(false)}
+          onDownloadTemplate={query.downloadImportTemplate}
+          onPreview={query.previewExcelImport}
+          onCommit={query.commitExcelImport}
         />
       )}
     </section>

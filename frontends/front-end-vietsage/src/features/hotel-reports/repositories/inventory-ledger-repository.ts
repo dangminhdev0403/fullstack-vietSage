@@ -3,8 +3,12 @@ import type {
   CreateInventoryBatchInput,
   CreateInventoryCategoryInput,
   CreateInventoryItemInput,
+  ExcelImportFileInput,
+  InventoryExcelCommitResponse,
+  InventoryExcelPreviewResponse,
   InventoryLedgerQuery,
   InventoryLedgerResponse,
+  ReportExcelTemplateResponse,
   RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
   UpdateInventoryItemInput,
@@ -159,6 +163,45 @@ export const inventoryLedgerRepository = {
       await requestInternalApiEnvelope<unknown>(
         path(hotelId, "/opening-balance"),
         { method: "PUT", body },
+      )
+    ).data;
+  },
+
+  async downloadImportTemplate(
+    hotelId: string,
+    periodMonth?: string,
+  ): Promise<ReportExcelTemplateResponse> {
+    const qs = periodMonth
+      ? `?periodMonth=${encodeURIComponent(periodMonth)}`
+      : "";
+    return (
+      await requestInternalApiEnvelope<ReportExcelTemplateResponse>(
+        path(hotelId, `/import-excel/template${qs}`),
+        { method: "GET" },
+      )
+    ).data;
+  },
+
+  async previewExcelImport(
+    hotelId: string,
+    body: ExcelImportFileInput,
+  ): Promise<InventoryExcelPreviewResponse> {
+    return (
+      await requestInternalApiEnvelope<InventoryExcelPreviewResponse>(
+        path(hotelId, "/import-excel/preview"),
+        { method: "POST", body },
+      )
+    ).data;
+  },
+
+  async commitExcelImport(
+    hotelId: string,
+    body: ExcelImportFileInput,
+  ): Promise<InventoryExcelCommitResponse> {
+    return (
+      await requestInternalApiEnvelope<InventoryExcelCommitResponse>(
+        path(hotelId, "/import-excel/commit"),
+        { method: "POST", body },
       )
     ).data;
   },

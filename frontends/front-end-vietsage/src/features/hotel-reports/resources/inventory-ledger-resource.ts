@@ -10,6 +10,7 @@ import type {
   CreateInventoryBatchInput,
   CreateInventoryCategoryInput,
   CreateInventoryItemInput,
+  ExcelImportFileInput,
   InventoryLedgerQuery,
   RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
@@ -170,6 +171,31 @@ export const inventoryLedgerResource = createResource<Scope>()({
           scope.hotelId,
           variables,
         ),
+      invalidates: [{ type: "query", operation: "getLedger" }],
+    }),
+    downloadImportTemplate: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, string | undefined>) =>
+        inventoryLedgerRepository.downloadImportTemplate(
+          scope.hotelId,
+          variables,
+        ),
+    }),
+    previewExcelImport: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, ExcelImportFileInput>) =>
+        inventoryLedgerRepository.previewExcelImport(scope.hotelId, variables),
+    }),
+    commitExcelImport: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, ExcelImportFileInput>) =>
+        inventoryLedgerRepository.commitExcelImport(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "getLedger" }],
     }),
   },

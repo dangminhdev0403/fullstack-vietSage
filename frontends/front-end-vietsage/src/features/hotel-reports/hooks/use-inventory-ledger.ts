@@ -7,6 +7,7 @@ import type {
   CreateInventoryBatchInput,
   CreateInventoryCategoryInput,
   CreateInventoryItemInput,
+  ExcelImportFileInput,
   InventoryLedgerQuery,
   RestoreInventoryTransactionInput,
   UpdateInventoryCategoryInput,
@@ -44,6 +45,15 @@ export function useInventoryLedger(
   const upsertOpening = useMutation(
     resource.mutations.upsertOpeningBalance.options(),
   );
+  const downloadTemplate = useMutation(
+    resource.mutations.downloadImportTemplate.options(),
+  );
+  const previewExcel = useMutation(
+    resource.mutations.previewExcelImport.options(),
+  );
+  const commitExcel = useMutation(
+    resource.mutations.commitExcelImport.options(),
+  );
 
   return {
     ...query,
@@ -58,7 +68,10 @@ export function useInventoryLedger(
       updateTx.isPending ||
       voidTx.isPending ||
       restoreTx.isPending ||
-      upsertOpening.isPending,
+      upsertOpening.isPending ||
+      downloadTemplate.isPending ||
+      previewExcel.isPending ||
+      commitExcel.isPending,
     createCategory: (body: CreateInventoryCategoryInput) =>
       createCategory.mutateAsync(body),
     updateCategory: (categoryId: string, body: UpdateInventoryCategoryInput) =>
@@ -79,5 +92,11 @@ export function useInventoryLedger(
       restoreTx.mutateAsync({ txId, body }),
     upsertOpeningBalance: (body: UpsertInventoryOpeningBalanceInput) =>
       upsertOpening.mutateAsync(body),
+    downloadImportTemplate: (periodMonth?: string) =>
+      downloadTemplate.mutateAsync(periodMonth),
+    previewExcelImport: (body: ExcelImportFileInput) =>
+      previewExcel.mutateAsync(body),
+    commitExcelImport: (body: ExcelImportFileInput) =>
+      commitExcel.mutateAsync(body),
   };
 }

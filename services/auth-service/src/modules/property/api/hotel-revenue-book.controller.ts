@@ -13,7 +13,9 @@ import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import type { AuthenticatedUser } from "../../../shared/security";
+import { HotelRevenueBookExcelService } from "../application/hotel-revenue-book-excel.service";
 import { HotelRevenueBookService } from "../application/hotel-revenue-book.service";
+import { excelImportFileSchema } from "../domain/report-excel-utils";
 import {
   cancelDeferRevenueDebtSchema,
   collectRevenueEntrySchema,
@@ -116,6 +118,7 @@ const bookResponse = successEnvelopeSchema(
       "serviceCategories",
       "rooms",
       "canManage",
+      "canImportExcel",
     ],
     properties: {
       hotelId: { type: "string" },
@@ -125,6 +128,7 @@ const bookResponse = successEnvelopeSchema(
       from: { type: "string", format: "date" },
       to: { type: "string", format: "date" },
       canManage: { type: "boolean" },
+      canImportExcel: { type: "boolean" },
       serviceCategories: {
         type: "array",
         items: {
@@ -245,7 +249,10 @@ const bookResponse = successEnvelopeSchema(
 @ApiParam({ name: "hotelId", type: String })
 @Controller("hotels/:hotelId/reports/revenue-book")
 export class HotelRevenueBookController {
-  constructor(private readonly service: HotelRevenueBookService) {}
+  constructor(
+    private readonly service: HotelRevenueBookService,
+    private readonly excelService: HotelRevenueBookExcelService,
+  ) {}
 
   @Get()
   @RequirePermission("hotel.billing.view")
@@ -480,6 +487,69 @@ export class HotelRevenueBookController {
       request.user.roleId,
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(cancelDeferRevenueDebtSchema, body),
+    );
+  }
+
+  @Get("import-excel/template")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã tạo file Excel mẫu sổ doanh thu")
+  downloadImportTemplate(@Req() request: RevenueRequest, @Param("hotelId") hotelId: string) {
+    return this.excelService.generateTemplate(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+    );
+  }
+
+  @Post("import-excel/preview")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã phân tích file Excel sổ doanh thu")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["fileName", "fileBase64"],
+      properties: {
+        fileName: { type: "string", maxLength: 200 },
+        fileBase64: { type: "string" },
+      },
+    },
+  })
+  previewExcelImport(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.excelService.previewImport(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(excelImportFileSchema, body),
+    );
+  }
+
+  @Post("import-excel/commit")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã nhập dữ liệu Excel vào sổ doanh thu")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["fileName", "fileBase64"],
+      properties: {
+        fileName: { type: "string", maxLength: 200 },
+        fileBase64: { type: "string" },
+      },
+    },
+  })
+  commitExcelImport(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.excelService.commitImport(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(excelImportFileSchema, body),
     );
   }
 }

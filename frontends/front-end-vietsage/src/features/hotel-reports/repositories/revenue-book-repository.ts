@@ -1,11 +1,17 @@
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type {
+  ExcelImportFileInput,
+  ReportExcelTemplateResponse,
+} from "../types/inventory-ledger-contract";
+import type {
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
   DeferRevenueDebtInput,
   RevenueBook,
   RevenueBookQuery,
+  RevenueExcelCommitResponse,
+  RevenueExcelPreviewResponse,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
   UpsertRevenueTargetResponse,
@@ -143,6 +149,38 @@ export const revenueBookRepository = {
           method: "PUT",
           body,
         },
+      )
+    ).data;
+  },
+  async downloadImportTemplate(
+    hotelId: string,
+  ): Promise<ReportExcelTemplateResponse> {
+    return (
+      await requestInternalApiEnvelope<ReportExcelTemplateResponse>(
+        path(hotelId, "/import-excel/template"),
+        { method: "GET" },
+      )
+    ).data;
+  },
+  async previewExcelImport(
+    hotelId: string,
+    body: ExcelImportFileInput,
+  ): Promise<RevenueExcelPreviewResponse> {
+    return (
+      await requestInternalApiEnvelope<RevenueExcelPreviewResponse>(
+        path(hotelId, "/import-excel/preview"),
+        { method: "POST", body },
+      )
+    ).data;
+  },
+  async commitExcelImport(
+    hotelId: string,
+    body: ExcelImportFileInput,
+  ): Promise<RevenueExcelCommitResponse> {
+    return (
+      await requestInternalApiEnvelope<RevenueExcelCommitResponse>(
+        path(hotelId, "/import-excel/commit"),
+        { method: "POST", body },
       )
     ).data;
   },

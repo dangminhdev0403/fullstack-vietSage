@@ -24,6 +24,10 @@ import {
   useToggleAdminDirectBookingPublish,
 } from "@/features/channel-manager/admin/hooks/use-admin-channel-manager-overview";
 
+import {
+  AdminHotelExcelImportModal,
+  type AdminExcelImportTarget,
+} from "@/features/hotel-reports/components/admin-hotel-excel-import-modal";
 import { VsIcon } from "../../_components/vs-icon";
 
 type HotelsAdminClientProps = {
@@ -61,7 +65,7 @@ const emptyHotelForm: HotelFormState = {
 };
 
 type FormMode = "create" | "edit";
-type HotelDialogTab = "basic" | "features";
+type HotelDialogTab = "basic" | "features" | "reports";
 
 const createHotelFormSchema = z.object({
   tenantId: z.string().trim().min(1, "Vui lòng chọn tổ chức."),
@@ -213,13 +217,21 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
   const [form, setForm] = useState(emptyHotelForm);
   const [isSaving, setIsSaving] = useState(false);
   const [loadingHotelId, setLoadingHotelId] = useState<string | null>(null);
+  const [excelImportState, setExcelImportState] = useState<{
+    open: boolean;
+    hotelId: string | null;
+    mode: AdminExcelImportTarget;
+  }>({ open: false, hotelId: null, mode: "revenue" });
   const basicTabRef = useRef<HTMLButtonElement | null>(null);
   const featuresTabRef = useRef<HTMLButtonElement | null>(null);
+  const reportsTabRef = useRef<HTMLButtonElement | null>(null);
   const updateGoogleSheetConfig = useAdminGoogleSheetConfig(
     editingHotel?.id ?? "not-selected",
   );
   const showFeaturesTab =
     formMode === "edit" && canManageFeatures && Boolean(editingHotel);
+  const showReportsTab = formMode === "edit" && Boolean(editingHotel);
+  const showDialogTabs = showFeaturesTab || showReportsTab;
 
   const tenantOptions = useMemo(() => buildTenantOptions(initialTenantOwners), [initialTenantOwners]);
   const hasTenantOptions = tenantOptions.length > 0;
@@ -284,20 +296,31 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
     }
 
     event.preventDefault();
+    const visibleTabs: HotelDialogTab[] = [
+      "basic",
+      ...(showFeaturesTab ? (["features"] as const) : []),
+      ...(showReportsTab ? (["reports"] as const) : []),
+    ];
+    const currentIndex = visibleTabs.indexOf(activeTab);
     let nextTab: HotelDialogTab;
     if (event.key === "Home") {
-      nextTab = "basic";
+      nextTab = visibleTabs[0];
     } else if (event.key === "End") {
-      nextTab = "features";
+      nextTab = visibleTabs[visibleTabs.length - 1];
+    } else if (event.key === "ArrowRight") {
+      nextTab = visibleTabs[(currentIndex + 1) % visibleTabs.length];
     } else {
-      nextTab = activeTab === "basic" ? "features" : "basic";
+      nextTab =
+        visibleTabs[(currentIndex - 1 + visibleTabs.length) % visibleTabs.length];
     }
 
     setActiveTab(nextTab);
     if (nextTab === "basic") {
       basicTabRef.current?.focus();
-    } else {
+    } else if (nextTab === "features") {
       featuresTabRef.current?.focus();
+    } else {
+      reportsTabRef.current?.focus();
     }
   }
 
@@ -450,15 +473,32 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
               className="w-full rounded-xl border border-[#e2d7c5] bg-[#faf6ef] pl-11 pr-4 py-3 text-sm font-semibold text-[#17201b] outline-none transition-all focus:border-[#24473d] focus:bg-white focus:ring-2 focus:ring-[#24473d]/20"
             />
           </form>
-          <button
-            type="button"
-            onClick={openCreateDialog}
-            disabled={!hasTenantOptions || isSaving}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#24473d] px-5 py-3 text-sm font-semibold text-[#fff8e8] shadow-md shadow-[#24473d]/20 transition-all hover:bg-[#1a352d] active:scale-98 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <VsIcon name="hotel" className="text-lg text-[#e8b363]" />
-            Tạo khách sạn
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setExcelImportState({
+                  open: true,
+                  hotelId: initialHotels[0]?.id ?? null,
+                  mode: "revenue",
+                })
+              }
+              disabled={initialHotels.length === 0 || isSaving}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[#24473d]/30 bg-white px-5 py-3 text-sm font-semibold text-[#24473d] transition-all hover:bg-[#faf6ef] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <VsIcon name="upload_file" className="text-lg" />
+              Nhập Excel
+            </button>
+            <button
+              type="button"
+              onClick={openCreateDialog}
+              disabled={!hasTenantOptions || isSaving}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[#24473d] px-5 py-3 text-sm font-semibold text-[#fff8e8] shadow-md shadow-[#24473d]/20 transition-all hover:bg-[#1a352d] active:scale-98 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <VsIcon name="hotel" className="text-lg text-[#e8b363]" />
+              Tạo khách sạn
+            </button>
+          </div>
         </div>
       </section>
 
@@ -552,11 +592,11 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
         >
           <div
             className={`flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900 ${
-              showFeaturesTab ? "sm:h-[min(760px,90vh)]" : ""
+              showDialogTabs ? "sm:h-[min(760px,90vh)]" : ""
             }`}
           >
             <div className="shrink-0 border-b border-slate-200 bg-white px-6 pt-6 dark:border-slate-800 dark:bg-slate-900 sm:px-8">
-              <div className={`flex items-start justify-between gap-4 ${showFeaturesTab ? "pb-4" : "pb-5"}`}>
+              <div className={`flex items-start justify-between gap-4 ${showDialogTabs ? "pb-4" : "pb-5"}`}>
                 <div className="min-w-0">
                   <h2
                     id="hotel-dialog-title"
@@ -588,7 +628,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                 </button>
               </div>
 
-              {showFeaturesTab ? (
+              {showDialogTabs ? (
                 <div
                   role="tablist"
                   aria-label="Phân mục cập nhật khách sạn"
@@ -613,25 +653,48 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                     <VsIcon name="hotel" className="text-lg" />
                     Thông tin cơ bản
                   </button>
-                  <button
-                    ref={featuresTabRef}
-                    id="hotel-dialog-tab-features"
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === "features"}
-                    aria-controls="hotel-dialog-panel-features"
-                    tabIndex={activeTab === "features" ? 0 : -1}
-                    onClick={() => setActiveTab("features")}
-                    onKeyDown={handleTabKeyDown}
-                    className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#24473d]/40 sm:text-base ${
-                      activeTab === "features"
-                        ? "border-[#24473d] bg-[#24473d]/[0.06] text-[#24473d] dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-300"
-                        : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-                    }`}
-                  >
-                    <VsIcon name="tune" className="text-lg" />
-                    Tính năng
-                  </button>
+                  {showFeaturesTab ? (
+                    <button
+                      ref={featuresTabRef}
+                      id="hotel-dialog-tab-features"
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "features"}
+                      aria-controls="hotel-dialog-panel-features"
+                      tabIndex={activeTab === "features" ? 0 : -1}
+                      onClick={() => setActiveTab("features")}
+                      onKeyDown={handleTabKeyDown}
+                      className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#24473d]/40 sm:text-base ${
+                        activeTab === "features"
+                          ? "border-[#24473d] bg-[#24473d]/[0.06] text-[#24473d] dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-300"
+                          : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                      }`}
+                    >
+                      <VsIcon name="tune" className="text-lg" />
+                      Tính năng
+                    </button>
+                  ) : null}
+                  {showReportsTab ? (
+                    <button
+                      ref={reportsTabRef}
+                      id="hotel-dialog-tab-reports"
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "reports"}
+                      aria-controls="hotel-dialog-panel-reports"
+                      tabIndex={activeTab === "reports" ? 0 : -1}
+                      onClick={() => setActiveTab("reports")}
+                      onKeyDown={handleTabKeyDown}
+                      className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#24473d]/40 sm:text-base ${
+                        activeTab === "reports"
+                          ? "border-[#24473d] bg-[#24473d]/[0.06] text-[#24473d] dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-300"
+                          : "border-transparent text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:border-slate-700 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                      }`}
+                    >
+                      <VsIcon name="upload_file" className="text-lg" />
+                      Sổ &amp; Nhập Excel
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -639,10 +702,10 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
             <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
               <div
                 id="hotel-dialog-panel-basic"
-                role={showFeaturesTab ? "tabpanel" : undefined}
-                aria-labelledby={showFeaturesTab ? "hotel-dialog-tab-basic" : undefined}
-                hidden={showFeaturesTab && activeTab !== "basic"}
-                className={showFeaturesTab && activeTab !== "basic" ? "hidden" : undefined}
+                role={showDialogTabs ? "tabpanel" : undefined}
+                aria-labelledby={showDialogTabs ? "hotel-dialog-tab-basic" : undefined}
+                hidden={showDialogTabs && activeTab !== "basic"}
+                className={showDialogTabs && activeTab !== "basic" ? "hidden" : undefined}
               >
                 <form
                   id="hotel-admin-form"
@@ -743,13 +806,97 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                   />
                 </div>
               ) : null}
+
+              {showReportsTab && editingHotel ? (
+                <div
+                  id="hotel-dialog-panel-reports"
+                  role="tabpanel"
+                  aria-labelledby="hotel-dialog-tab-reports"
+                  hidden={activeTab !== "reports"}
+                  className={activeTab !== "reports" ? "hidden" : "grid gap-4 sm:grid-cols-2"}
+                >
+                  <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5 dark:border-slate-700 dark:bg-slate-800/40">
+                    <div className="space-y-1.5">
+                      <h3 className="text-balance text-base font-bold text-slate-900 dark:text-white">
+                        Sổ doanh thu
+                      </h3>
+                      <p className="text-pretty text-sm text-slate-600 dark:text-slate-300">
+                        Đồng bộ khoản phát sinh bổ sung từ file mẫu hoặc file xuất Sổ doanh thu mà không ảnh hưởng luồng nhận/trả phòng.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = editingHotel.id;
+                          closeDialog();
+                          setExcelImportState({
+                            open: true,
+                            hotelId: targetId,
+                            mode: "revenue",
+                          });
+                        }}
+                        className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-800 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-900"
+                      >
+                        <VsIcon name="upload_file" className="text-lg" />
+                        Nhập Excel doanh thu
+                      </button>
+                      <Link
+                        href={`/hotels/${encodeURIComponent(editingHotel.id)}/reports?tab=book`}
+                        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <span>Mở sổ</span>
+                        <VsIcon name="north_east" className="text-base" />
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5 dark:border-slate-700 dark:bg-slate-800/40">
+                    <div className="space-y-1.5">
+                      <h3 className="text-balance text-base font-bold text-slate-900 dark:text-white">
+                        Sổ xuất nhập kho
+                      </h3>
+                      <p className="text-pretty text-sm text-slate-600 dark:text-slate-300">
+                        Đồng bộ danh mục mặt hàng, tồn đầu kỳ và phiếu nhập/xuất từ file mẫu hoặc file xuất Sổ kho (S2d-HKD).
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetId = editingHotel.id;
+                          closeDialog();
+                          setExcelImportState({
+                            open: true,
+                            hotelId: targetId,
+                            mode: "inventory",
+                          });
+                        }}
+                        className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-800 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-900"
+                      >
+                        <VsIcon name="upload_file" className="text-lg" />
+                        Nhập Excel kho hàng
+                      </button>
+                      <Link
+                        href={`/hotels/${encodeURIComponent(editingHotel.id)}/reports?tab=inventory`}
+                        className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                      >
+                        <span>Mở sổ</span>
+                        <VsIcon name="north_east" className="text-base" />
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="shrink-0 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/90 sm:px-8">
-              {showFeaturesTab && activeTab === "features" ? (
+              {showDialogTabs && activeTab !== "basic" ? (
                 <div className="flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
                   <p className="text-pretty text-sm text-slate-500 dark:text-slate-400">
-                    Thay đổi tính năng được áp dụng ngay sau khi xác nhận.
+                    {activeTab === "features"
+                      ? "Thay đổi tính năng được áp dụng ngay sau khi xác nhận."
+                      : "Mọi dữ liệu nhập Excel đều được kiểm tra xem trước trước khi ghi sổ."}
                   </p>
                   <button
                     type="button"
@@ -782,6 +929,23 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
             </div>
           </div>
         </div>
+      ) : null}
+
+      {excelImportState.open ? (
+        <AdminHotelExcelImportModal
+          key={`${excelImportState.hotelId ?? "first"}:${excelImportState.mode}`}
+          open={excelImportState.open}
+          onClose={() =>
+            setExcelImportState((current) => ({ ...current, open: false }))
+          }
+          hotels={initialHotels.map((hotel) => ({
+            id: hotel.id,
+            name: hotel.name,
+            code: hotel.code,
+          }))}
+          initialHotelId={excelImportState.hotelId}
+          initialMode={excelImportState.mode}
+        />
       ) : null}
     </div>
   );

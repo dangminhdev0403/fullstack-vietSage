@@ -59,6 +59,7 @@ export interface InventoryLedgerResponse {
   canManageItems: boolean;
   canLockPeriod: boolean;
   canInsertTransactions: boolean;
+  canImportExcel: boolean;
   selectedItemId: string | null;
   categories: InventoryCategorySummary[];
   items: InventoryItemSummary[];
@@ -300,6 +301,7 @@ export class HotelInventoryLedgerService {
       const canManage =
         actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true;
       const canLock = this.isManagerOrOwner(actor);
+      const canImportExcel = actor.isSuperAdmin || actor.isTenantOwner;
 
       return {
         hotelId,
@@ -312,6 +314,7 @@ export class HotelInventoryLedgerService {
         canManageItems: canManage,
         canLockPeriod: canLock,
         canInsertTransactions: canManage,
+        canImportExcel,
         selectedItemId: selectedItem?.id ?? null,
         categories: categories.map((c) => ({
           id: c.id,

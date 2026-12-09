@@ -146,3 +146,8 @@ export const upsertInventoryOpeningBalanceSchema = z.object({
 export type UpsertInventoryOpeningBalanceInput = z.infer<
   typeof upsertInventoryOpeningBalanceSchema
 >;
+
+export const inventoryExcelTemplateQuerySchema = z.object({
+  periodMonth: z.string().regex(ymRegex, "Kỳ sổ phải có định dạng YYYY-MM").optional(),
+});
+export type InventoryExcelTemplateQuery = z.infer<typeof inventoryExcelTemplateQuerySchema>;
