@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { BrandedRoomQr } from "@/features/hotel-ops/components/branded-room-qr";
 import {
   showConfirmDialog,
@@ -448,13 +449,13 @@ export function RoomTypeRoomsModal({
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Ngày kiểm tra:
             </span>
-            <input
-              type="date"
+            <ViDateInput
+              ariaLabel="Ngày kiểm tra"
               value={currentDate}
-              onChange={(e) => {
-                if (e.target.value) { setUserDate(e.target.value); setPage(1); }
+              onChange={(nextDate) => {
+                if (nextDate) { setUserDate(nextDate); setPage(1); }
               }}
-              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 shadow-2xs transition focus:outline-none focus:ring-2 focus:ring-emerald-600/30 cursor-pointer"
+              className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-800 shadow-2xs transition focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/30 cursor-pointer"
             />
             {isToday ? (
               <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-xs font-black uppercase tracking-wider text-emerald-800">

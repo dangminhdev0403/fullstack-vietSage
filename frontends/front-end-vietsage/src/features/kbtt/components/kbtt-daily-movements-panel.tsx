@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { exportToExcel } from "@/libs/excel-export";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { kbttResource } from "../resources/kbtt-resource";
 import {
   getVietnamTodayDate,
@@ -229,12 +230,13 @@ export function KbttDailyMovementsPanel({
           <label htmlFor="kbtt-movement-date" className="text-sm font-semibold text-slate-700 whitespace-nowrap">
             Ngày chọn:
           </label>
-          <input
+          <ViDateInput
             id="kbtt-movement-date"
-            type="date"
+            ariaLabel="Ngày chọn"
+            required
             value={selectedDate}
-            onChange={(e) => handleDateChange(e.target.value)}
-            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 outline-none transition-all focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
+            onChange={handleDateChange}
+            className="min-h-11 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 outline-none transition-all focus-within:border-emerald-700 focus-within:ring-2 focus-within:ring-emerald-700/15"
           />
         </div>
 

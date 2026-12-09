@@ -8,6 +8,7 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { useKbttCccdExceptions } from "../hooks/use-kbtt-submission-config";
 import {
   BCA_APPROVAL_STATUS_META,
@@ -472,12 +473,12 @@ export function KbttCccdExceptionsSection({ hotelId, canManage }: Props) {
               <label htmlFor="bca-exc-exp" className="mb-1.5 block text-sm font-semibold text-slate-700">
                 Ngày hết hạn (không bắt buộc)
               </label>
-              <input
+              <ViDateInput
                 id="bca-exc-exp"
-                type="date"
+                ariaLabel="Ngày hết hạn"
                 value={expiresDate}
-                onChange={(e) => setExpiresDate(e.target.value)}
-                className="min-h-11 w-full rounded-xl border border-slate-200 px-3.5 text-sm text-slate-900 focus:border-[#0f6756] focus:outline-none focus:ring-1 focus:ring-[#0f6756]"
+                onChange={setExpiresDate}
+                className="min-h-11 w-full rounded-xl border border-slate-200 px-3.5 text-sm text-slate-900 focus-within:border-[#0f6756] focus-within:outline-none focus-within:ring-1 focus-within:ring-[#0f6756]"
               />
             </div>
 

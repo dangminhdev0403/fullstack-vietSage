@@ -21,12 +21,21 @@ export type OwnerRealtimeHandlers = {
   onHousekeepingTaskBlocked?: (event: unknown) => void;
   onHousekeepingTaskCompleted?: (event: unknown) => void;
   onHousekeepingTaskReopened?: (event: unknown) => void;
+  onMobileIntakeReceived?: (event: unknown) => void;
+  onDisconnect?: () => void;
   onReconnect?: () => void;
   onError?: (error: unknown) => void;
 };
 
+export type MobileIntakeTarget = {
+  targetLabel: string;
+  targetContext: string;
+};
+
 type ManagedSocket = {
+  connected?: boolean;
   on(event: string, handler: (value?: unknown) => void): void;
+  emit?(event: string, payload?: unknown): void;
   connect(): void;
   disconnect(): void;
 };
@@ -34,6 +43,7 @@ type ManagedSocket = {
 type Entry = {
   subscribers: Set<OwnerRealtimeHandlers>;
   socket?: ManagedSocket;
+  isReady: boolean;
   generation: number;
   pending?: Promise<void>;
   cancelReconnect?: () => void;
@@ -72,6 +82,34 @@ export function createOwnerConnectionManager(deps: {
   scheduleReconnect?: (callback: () => void, attempt: number) => () => void;
 }) {
   const entries = new Map<string, Entry>();
+  const mobileIntakeTargets = new Map<string, Map<symbol, MobileIntakeTarget>>();
+
+  function getLatestMobileIntakeTarget(hotelId: string): MobileIntakeTarget | undefined {
+    const targets = mobileIntakeTargets.get(hotelId);
+    if (!targets || targets.size === 0) return undefined;
+    let latest: MobileIntakeTarget | undefined;
+    for (const target of targets.values()) {
+      latest = target;
+    }
+    return latest;
+  }
+
+  function emitMobileIntakeEnter(hotelId: string, target: MobileIntakeTarget) {
+    const entry = entries.get(hotelId);
+    if (!entry?.socket) return;
+    if (entry.socket.connected === false) return;
+    entry.socket.emit?.("mobile_intake.enter", {
+      targetLabel: target.targetLabel,
+      targetContext: target.targetContext,
+    });
+  }
+
+  function emitMobileIntakeLeave(hotelId: string) {
+    const entry = entries.get(hotelId);
+    if (!entry?.socket) return;
+    if (entry.socket.connected === false) return;
+    entry.socket.emit?.("mobile_intake.leave");
+  }
 
   function scheduleRetry(hotelId: string, entry: Entry) {
     if (entry.cancelReconnect || entry.subscribers.size === 0) return;
@@ -121,6 +159,7 @@ export function createOwnerConnectionManager(deps: {
         const socket = deps.createSocket({ mode: "owner", ticket });
         let terminal = false;
         entry.socket = socket;
+        entry.isReady = false;
 
         const seenEventIds = new Set<string>();
         const isDuplicateEvent = (evt: unknown): boolean => {
@@ -129,6 +168,7 @@ export function createOwnerConnectionManager(deps: {
           const id =
             (typeof e.eventId === "string" && e.eventId) ||
             (typeof e.id === "string" && e.id) ||
+            (typeof e.transferId === "string" && e.transferId) ||
             (typeof e.taskId === "string" && `${e.taskId}:${e.status ?? ""}`) ||
             (typeof e.bookingId === "string" && `${e.bookingId}:${e.status ?? ""}`) ||
             (typeof e.orderId === "string" && `${e.orderId}:${e.status ?? ""}`);
@@ -166,7 +206,18 @@ export function createOwnerConnectionManager(deps: {
           entry.everConnected = true;
         });
 
-        socket.on("request_realtime.ready", fanout("onReady"));
+        socket.on("request_realtime.ready", (scope) => {
+          if (entry.socket !== socket) return;
+          entry.isReady = true;
+          const latestTarget = getLatestMobileIntakeTarget(hotelId);
+          if (latestTarget) {
+            socket.emit?.("mobile_intake.enter", {
+              targetLabel: latestTarget.targetLabel,
+              targetContext: latestTarget.targetContext,
+            });
+          }
+          fanout("onReady")(scope);
+        });
         socket.on("guest_request.created", fanout("onCreated"));
         socket.on("guest_request.updated", fanout("onUpdated"));
         socket.on("guest_request.answered", fanout("onAnswered"));
@@ -187,6 +238,7 @@ export function createOwnerConnectionManager(deps: {
         socket.on("housekeeping_task.blocked", fanoutRaw("onHousekeepingTaskBlocked"));
         socket.on("housekeeping_task.completed", fanoutRaw("onHousekeepingTaskCompleted"));
         socket.on("housekeeping_task.reopened", fanoutRaw("onHousekeepingTaskReopened"));
+        socket.on("mobile_intake.received", fanoutRaw("onMobileIntakeReceived"));
         socket.on("request_realtime.error", (error) => {
           terminal = isTerminalRealtimeError(error);
           fanout("onError")(error);
@@ -194,8 +246,10 @@ export function createOwnerConnectionManager(deps: {
         const reconnect = () => {
           if (entry.socket !== socket || entry.subscribers.size === 0) return;
           entry.socket = undefined;
+          entry.isReady = false;
           entry.consecutiveFailures += 1;
           entry.lastFailureAt = Date.now();
+          notifySubscribers(entry.subscribers, "onDisconnect");
           if (terminal) return;
 
           entry.generation += 1;
@@ -224,7 +278,13 @@ export function createOwnerConnectionManager(deps: {
     subscribe(hotelId: string, handlers: OwnerRealtimeHandlers) {
       let entry = entries.get(hotelId);
       if (!entry) {
-        entry = { subscribers: new Set(), generation: 0, consecutiveFailures: 0, everConnected: false };
+        entry = {
+          subscribers: new Set(),
+          isReady: false,
+          generation: 0,
+          consecutiveFailures: 0,
+          everConnected: false,
+        };
         entries.set(hotelId, entry);
       }
       entry.subscribers.add(handlers);
@@ -238,10 +298,71 @@ export function createOwnerConnectionManager(deps: {
           entry!.cancelReconnect = undefined;
           const socket = entry!.socket;
           entry!.socket = undefined;
+          entry!.isReady = false;
           socket?.disconnect();
           entries.delete(hotelId);
         }
       };
+    },
+    enterMobileIntake(hotelId: string, target: MobileIntakeTarget): () => void {
+      let targets = mobileIntakeTargets.get(hotelId);
+      if (!targets) {
+        targets = new Map<symbol, MobileIntakeTarget>();
+        mobileIntakeTargets.set(hotelId, targets);
+      }
+      const token = Symbol("mobile-intake-target");
+      const normalized: MobileIntakeTarget = {
+        targetLabel: target.targetLabel,
+        targetContext: target.targetContext,
+      };
+      targets.set(token, normalized);
+      emitMobileIntakeEnter(hotelId, normalized);
+
+      let disposed = false;
+      return () => {
+        if (disposed) return;
+        disposed = true;
+        const current = mobileIntakeTargets.get(hotelId);
+        if (!current) return;
+        current.delete(token);
+        if (current.size === 0) {
+          mobileIntakeTargets.delete(hotelId);
+          emitMobileIntakeLeave(hotelId);
+        } else {
+          const remaining = getLatestMobileIntakeTarget(hotelId);
+          if (remaining) {
+            emitMobileIntakeEnter(hotelId, remaining);
+          }
+        }
+      };
+    },
+    touchMobileIntake(hotelId: string, target?: MobileIntakeTarget): void {
+      const targets = mobileIntakeTargets.get(hotelId);
+      if (target) {
+        const normalized: MobileIntakeTarget = {
+          targetLabel: target.targetLabel,
+          targetContext: target.targetContext,
+        };
+        if (targets && targets.size > 0) {
+          let lastKey: symbol | undefined;
+          for (const key of targets.keys()) {
+            lastKey = key;
+          }
+          if (lastKey) {
+            targets.set(lastKey, normalized);
+          }
+        }
+        emitMobileIntakeEnter(hotelId, normalized);
+        return;
+      }
+      const latest = getLatestMobileIntakeTarget(hotelId);
+      if (latest) {
+        emitMobileIntakeEnter(hotelId, latest);
+      }
+    },
+    isReady(hotelId: string): boolean {
+      const entry = entries.get(hotelId);
+      return Boolean(entry?.socket && entry.isReady && entry.socket.connected !== false);
     },
     settled(hotelId: string) {
       return entries.get(hotelId)?.pending ?? Promise.resolve();

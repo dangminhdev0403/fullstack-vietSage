@@ -175,6 +175,7 @@ export function PriorityRoomsControlSection({
   const [selectedBucket, setSelectedBucket] = useState<FilterBucket>("all");
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [showAll, setShowAll] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const handleToggleCollapsed = () => {
     setIsCollapsed((prev) => {
@@ -204,13 +205,26 @@ export function PriorityRoomsControlSection({
     return { overdue, urgent, due };
   }, [items]);
 
-  const effectiveBucket: FilterBucket =
-    selectedBucket !== "all" && counts[selectedBucket] === 0 ? "all" : selectedBucket;
+  const effectiveBucket: FilterBucket = selectedBucket;
 
   const filteredItems = useMemo(() => {
-    if (effectiveBucket === "all") return items;
-    return items.filter((item) => item.bucket === effectiveBucket);
-  }, [items, effectiveBucket]);
+    const byBucket =
+      effectiveBucket === "all"
+        ? items
+        : items.filter((item) => item.bucket === effectiveBucket);
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return byBucket;
+    return byBucket.filter((item) => {
+      const haystacks = [
+        item.guestName,
+        item.guestPhone,
+        item.code,
+        item.groupCode,
+        item.roomNumber,
+      ];
+      return haystacks.some((val) => val && val.toLowerCase().includes(q));
+    });
+  }, [items, effectiveBucket, searchQuery]);
 
   if (items.length === 0) {
     return null;
@@ -261,14 +275,49 @@ export function PriorityRoomsControlSection({
       : []),
   ];
 
-  const filterTabs: Array<{ id: FilterBucket; label: string; count: number; badgeClass: string }> = [
+  const filterTabs: Array<{
+    id: FilterBucket;
+    label: string;
+    count: number;
+    badgeClass: string;
+    activeClass: string;
+  }> = [
     {
       id: "all",
       label: "Tất cả",
       count: items.length,
-      badgeClass: "bg-slate-900 text-white",
+      badgeClass: "bg-blue-600 text-white",
+      activeClass: "border-blue-600 bg-blue-50 text-blue-800 ring-2 ring-blue-500/15 shadow-2xs",
     },
-    ...summaryBuckets,
+    ...(counts.overdue > 0
+      ? [
+          {
+            id: "overdue" as const,
+            label: "Quá hạn",
+            count: counts.overdue,
+            badgeClass: "bg-rose-600 text-white",
+            activeClass: "border-rose-600 bg-rose-50 text-rose-800 ring-2 ring-rose-500/15 shadow-2xs",
+          },
+        ]
+      : []),
+    ...(counts.urgent > 0
+      ? [
+          {
+            id: "urgent" as const,
+            label: "Cần xử lý trước",
+            count: counts.urgent,
+            badgeClass: "bg-amber-600 text-white",
+            activeClass: "border-amber-600 bg-amber-50 text-amber-900 ring-2 ring-amber-500/15 shadow-2xs",
+          },
+        ]
+      : []),
+    {
+      id: "due" as const,
+      label: "Đặt trước đến ngày",
+      count: counts.due,
+      badgeClass: counts.due > 0 ? "bg-purple-700 text-white" : "bg-slate-200 text-slate-600",
+      activeClass: "border-purple-600 bg-purple-50 text-purple-800 ring-2 ring-purple-500/15 shadow-2xs",
+    },
   ];
 
   return (
@@ -351,15 +400,13 @@ export function PriorityRoomsControlSection({
                     }}
                     className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20 ${
                       active
-                        ? "border-slate-900 bg-slate-900 text-white shadow-2xs"
+                        ? tab.activeClass
                         : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                     }`}
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums leading-none whitespace-nowrap ${
-                        active ? "bg-white/20 text-white" : tab.badgeClass
-                      }`}
+                      className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums leading-none whitespace-nowrap ${tab.badgeClass}`}
                     >
                       {tab.count}
                     </span>
@@ -384,6 +431,52 @@ export function PriorityRoomsControlSection({
 
       {!isCollapsed ? (
         <div id={panelId}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-3 py-2">
+            <div className="relative w-full sm:max-w-xs">
+              <VsIcon
+                name="search"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowAll(false);
+                }}
+                aria-label="Tìm theo tên khách, SĐT, mã đặt phòng hoặc số phòng"
+                placeholder="Tìm tên khách, SĐT, mã đặt phòng..."
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-8 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setShowAll(false);
+                  }}
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                >
+                  <VsIcon name="close" className="text-sm" />
+                </button>
+              ) : null}
+            </div>
+            {searchQuery.trim() ? (
+              <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                Tìm thấy {filteredItems.length} mục phù hợp
+              </span>
+            ) : null}
+          </div>
+
+          {visibleItems.length === 0 ? (
+            <div className="px-4 py-8 text-center text-sm text-slate-500">
+              {searchQuery.trim()
+                ? `Không có khách nào khớp với "${searchQuery.trim()}".`
+                : "Chưa có mục nào trong nhóm này."}
+            </div>
+          ) : (
+            <>
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
@@ -560,6 +653,8 @@ export function PriorityRoomsControlSection({
               </button>
             </div>
           ) : null}
+            </>
+          )}
         </div>
       ) : null}
     </section>

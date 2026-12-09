@@ -4,6 +4,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateTimeInput } from "@/components/ui/vi-date-input";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import type {
@@ -1166,19 +1167,19 @@ function CheckoutSettlementForm({
                         >
                           Mốc giờ trả phòng ghi nhận
                         </label>
-                        <input
+                        <ViDateTimeInput
                           id="hourly-custom-checkout-time"
-                          type="datetime-local"
+                          ariaLabel="Mốc giờ trả phòng ghi nhận"
                           value={
                             hourlyCustomTimeInput ||
                             toVietnamDateTimeLocalValue(referenceCheckOutDate)
                           }
-                          onChange={(e) => {
+                          onChange={(nextVal) => {
                             paymentAttempt.current = null;
-                            setHourlyCustomTimeInput(e.target.value);
+                            setHourlyCustomTimeInput(nextVal);
                           }}
                           disabled={isSubmitting}
-                          className="h-10 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
+                          className="h-10 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold tabular-nums text-slate-900 outline-none focus-within:border-blue-600 focus-within:ring-2 focus-within:ring-blue-600/20"
                         />
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">

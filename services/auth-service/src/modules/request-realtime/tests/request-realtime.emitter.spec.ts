@@ -247,4 +247,131 @@ describe("RequestRealtimeEmitter", () => {
       expect(emitAction).toHaveBeenCalledTimes(1); // not called again for failed transaction
     });
   });
+
+  describe("Mobile intake push routing & socket pruning", () => {
+    const samplePayload = {
+      eventId: "evt-1",
+      transferId: "tx-1",
+      hotelId: "hotel-1",
+      senderUserId: "user-1",
+      scope: "SELF" as const,
+      capturedAt: "2026-12-08T10:00:00.000Z",
+      guests: [
+        {
+          displayName: "NGUYEN VAN A",
+          identityNumber: "079095001234",
+          dateOfBirth: "1995-08-15",
+          missingBcaFields: [] as Array<"displayName" | "identityNumber" | "dateOfBirth">,
+        },
+      ],
+    };
+
+    afterEach(() => {
+      RequestRealtimeEmitter.clearMobileIntakeTargets();
+      RequestRealtimeEmitter.bind(null as never);
+    });
+
+    it("builds canonical check-in sub-room names and clears stale targets on bind()", () => {
+      expect(RequestRealtimeEmitter.ownerUserCheckInRoom("hotel-1", "user-1")).toBe(
+        "owner:hotel:hotel-1:user:user-1:checkin",
+      );
+      expect(RequestRealtimeEmitter.ownerHotelCheckInRoom("hotel-1")).toBe(
+        "owner:hotel:hotel-1:checkin",
+      );
+
+      RequestRealtimeEmitter.registerMobileIntakeTarget({
+        socketId: "stale-sock",
+        hotelId: "hotel-1",
+        userId: "user-1",
+      });
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(1);
+
+      RequestRealtimeEmitter.bind({ to: jest.fn(() => ({ emit: jest.fn() })) } as never);
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(0);
+    });
+
+    it("prunes disconnected sockets using serverRef.sockets Map and delivers only to live most-recent target", () => {
+      const emit = jest.fn();
+      const liveSockets = new Map<string, unknown>([
+        ["sock-live-1", {}],
+        ["sock-live-2", {}],
+      ]);
+      const server = {
+        sockets: liveSockets,
+        to: jest.fn(() => ({ emit })),
+      };
+      RequestRealtimeEmitter.bind(server as never);
+
+      RequestRealtimeEmitter.registerMobileIntakeTarget({
+        socketId: "sock-live-1",
+        hotelId: "hotel-1",
+        userId: "user-1",
+        targetLabel: "Tab 1",
+      });
+      RequestRealtimeEmitter.registerMobileIntakeTarget({
+        socketId: "sock-live-2",
+        hotelId: "hotel-1",
+        userId: "user-1",
+        targetLabel: "Tab 2",
+      });
+      RequestRealtimeEmitter.registerMobileIntakeTarget({
+        socketId: "sock-dead-3",
+        hotelId: "hotel-1",
+        userId: "user-1",
+        targetLabel: "Tab Dead",
+      });
+      // Target in another hotel must never receive pushes for hotel-1
+      RequestRealtimeEmitter.registerMobileIntakeTarget({
+        socketId: "sock-other-hotel",
+        hotelId: "hotel-2",
+        userId: "user-1",
+        targetLabel: "Other Hotel",
+      });
+
+      const status = RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1");
+      expect(status.activeCheckInBoxes).toBe(2);
+      expect(status.selfActiveCheckInBoxes).toBe(2);
+
+      const delivery = RequestRealtimeEmitter.emitMobileIntakePush({
+        hotelId: "hotel-1",
+        userId: "user-1",
+        scope: "SELF",
+        payload: samplePayload,
+      });
+
+      expect(delivery).toEqual({
+        delivered: true,
+        deliveredCount: 1,
+        targetLabel: "Tab 2",
+        targetContext: null,
+      });
+      expect(server.to).toHaveBeenCalledTimes(1);
+      expect(server.to).toHaveBeenCalledWith("sock-live-2");
+      expect(emit).toHaveBeenCalledWith("mobile_intake.received", samplePayload);
+
+      // Disconnect remaining sockets -> returns delivered: false and emits nothing
+      liveSockets.clear();
+      server.to.mockClear();
+      emit.mockClear();
+
+      const miss = RequestRealtimeEmitter.emitMobileIntakePush({
+        hotelId: "hotel-1",
+        userId: "user-1",
+        scope: "HOTEL_DESK",
+        payload: { ...samplePayload, scope: "HOTEL_DESK" },
+      });
+      expect(miss).toEqual({
+        delivered: false,
+        deliveredCount: 0,
+        targetLabel: null,
+        targetContext: null,
+      });
+      expect(server.to).not.toHaveBeenCalled();
+      expect(emit).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -13,6 +13,7 @@ import type {
 } from "../types/channel-manager.types";
 import { formatChannexBlockersExplanation } from "../types/channel-manager.types";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 
 interface BulkUpdateModalProps {
   isOpen: boolean;
@@ -737,12 +738,12 @@ export function BulkUpdateModal({
                 <span className="block text-sm font-semibold text-slate-700 mb-1">
                   Từ ngày
                 </span>
-                <input
-                  type="date"
+                <ViDateInput
+                  ariaLabel="Từ ngày"
                   value={dateFrom}
                   min={todayStr}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="w-full h-11 px-4 rounded-2xl border border-slate-200 bg-white text-slate-900 text-base font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                  onChange={setDateFrom}
+                  className="w-full h-11 px-4 rounded-2xl border border-slate-200 bg-white text-slate-900 text-base font-medium focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:border-transparent transition-all"
                   required
                 />
               </div>
@@ -750,12 +751,12 @@ export function BulkUpdateModal({
                 <span className="block text-sm font-semibold text-slate-700 mb-1">
                   Đến ngày
                 </span>
-                <input
-                  type="date"
+                <ViDateInput
+                  ariaLabel="Đến ngày"
                   value={dateTo}
                   min={dateFrom || todayStr}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="w-full h-11 px-4 rounded-2xl border border-slate-200 bg-white text-slate-900 text-base font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                  onChange={setDateTo}
+                  className="w-full h-11 px-4 rounded-2xl border border-slate-200 bg-white text-slate-900 text-base font-medium focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-500 focus-within:border-transparent transition-all"
                   required
                 />
               </div>

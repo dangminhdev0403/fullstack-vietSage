@@ -44,6 +44,7 @@ type Handlers = {
   onHousekeepingTaskBlocked?: (event: HousekeepingTaskRealtimeEvent) => void;
   onHousekeepingTaskCompleted?: (event: HousekeepingTaskRealtimeEvent) => void;
   onHousekeepingTaskReopened?: (event: HousekeepingTaskRealtimeEvent) => void;
+  onMobileIntakeReceived?: (event: unknown) => void;
   onReconnect?: () => void;
 };
 
@@ -75,6 +76,7 @@ export function useOwnerRequestRealtime(hotelId: string, handlers: Handlers, opt
       onHousekeepingTaskBlocked: (value) => ref.current.onHousekeepingTaskBlocked?.(value as HousekeepingTaskRealtimeEvent),
       onHousekeepingTaskCompleted: (value) => ref.current.onHousekeepingTaskCompleted?.(value as HousekeepingTaskRealtimeEvent),
       onHousekeepingTaskReopened: (value) => ref.current.onHousekeepingTaskReopened?.(value as HousekeepingTaskRealtimeEvent),
+      onMobileIntakeReceived: (value) => ref.current.onMobileIntakeReceived?.(value),
       onReconnect: () => ref.current.onReconnect?.(),
       onError: (error) => {
         if (options.showConnectionToasts) {

@@ -17,6 +17,10 @@ test("uses exclusive end dates for arrival queries", () => {
     from: "2026-10-14",
     to: "2026-10-21",
   });
+  assert.deepEqual(getArrivalDateRange("upcoming", "2026-10-14"), {
+    from: "2026-10-14",
+    to: "2027-10-14",
+  });
 });
 
 test("adds calendar days across month and leap-year boundaries", () => {

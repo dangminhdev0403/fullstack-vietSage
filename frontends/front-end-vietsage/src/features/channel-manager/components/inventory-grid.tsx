@@ -17,6 +17,7 @@ import { RoomTypeRoomsModal } from "./room-type-rooms-modal";
 
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import {
   addDaysYmd as addDays,
   dayOfWeekYmd,
@@ -517,14 +518,14 @@ export function InventoryGrid({
               <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
                 Từ:
               </span>
-              <input
-                type="date"
+              <ViDateInput
+                ariaLabel="Từ ngày"
                 value={startDate}
                 disabled={isSavingChanges || isLoading}
-                onChange={(event) => {
-                  if (event.target.value) setStartDate(event.target.value);
+                onChange={(nextDate) => {
+                  if (nextDate) setStartDate(nextDate);
                 }}
-                className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-2xs focus:outline-none focus:ring-2 focus:ring-emerald-600/30 transition cursor-pointer disabled:opacity-50"
+                className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800 shadow-2xs focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/30 transition cursor-pointer disabled:opacity-50"
               />
             </div>
           </div>

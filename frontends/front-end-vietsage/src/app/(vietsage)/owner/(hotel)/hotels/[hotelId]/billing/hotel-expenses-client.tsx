@@ -10,6 +10,7 @@ import {
   type ColumnDef,
 } from "@tanstack/react-table";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { formatMoney } from "@/features/billing/utils/money";
 import { generateExpenseIdempotencyKey } from "@/features/billing/utils/idempotency";
 import { useHotelExpenses } from "@/features/billing/hooks/use-hotel-expenses";
@@ -606,19 +607,17 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
             >
               Tháng trước
             </button>
-            <input
-              type="date"
+            <ViDateInput
               value={from}
-              onChange={(e) => { setFrom(e.target.value); setPage(1); }}
-              aria-label="Từ ngày"
+              onChange={(next) => { setFrom(next); setPage(1); }}
+              ariaLabel="Từ ngày"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             />
             <span className="text-sm font-bold text-slate-400">–</span>
-            <input
-              type="date"
+            <ViDateInput
               value={to}
-              onChange={(e) => { setTo(e.target.value); setPage(1); }}
-              aria-label="Đến ngày"
+              onChange={(next) => { setTo(next); setPage(1); }}
+              ariaLabel="Đến ngày"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             />
           </div>
@@ -756,11 +755,11 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                   <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">
                     Ngày phát sinh *
                   </label>
-                  <input
-                    type="date"
+                  <ViDateInput
                     required
+                    ariaLabel="Ngày phát sinh"
                     value={form.expenseDate}
-                    onChange={(e) => setForm((prev) => ({ ...prev, expenseDate: e.target.value }))}
+                    onChange={(next) => setForm((prev) => ({ ...prev, expenseDate: next }))}
                     className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
@@ -1142,10 +1141,10 @@ export function HotelExpensesClient({ hotelId }: HotelExpensesClientProps) {
                   <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">
                     Ngày thực chi
                   </label>
-                  <input
-                    type="date"
+                  <ViDateInput
+                    ariaLabel="Ngày thực chi"
                     value={payDateInput}
-                    onChange={(e) => setPayDateInput(e.target.value)}
+                    onChange={setPayDateInput}
                     className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>

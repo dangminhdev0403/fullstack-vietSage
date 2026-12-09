@@ -12,6 +12,9 @@ import { FrontDeskArrivalDetailPanel } from "@/features/hotel-ops/components/fro
 import type { HotelArrival } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import { getArrivalStatusDisplay } from "@/features/hotel-ops/utils/hotel-ops-display";
+import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
+import type { PriorityRoomAlertItem } from "@/features/hotel-ops/utils/priority-room-alerts";
+import { toVietnamYmd } from "@/libs/vietnam-temporal";
 
 export type FrontDeskArrivalsTableProps = {
   hotelId: string;
@@ -42,6 +45,81 @@ function formatDateTime(value?: string | null): string {
   }).format(date);
 }
 
+function buildArrivalPriorityItems(arrivals: HotelArrival[], todayYmd: string): PriorityRoomAlertItem[] {
+  const items: PriorityRoomAlertItem[] = [];
+  for (const arrival of arrivals) {
+    if (arrival.status !== "CONFIRMED" && arrival.status !== "ARRIVAL_READY") continue;
+    const checkInMs = new Date(arrival.plannedCheckInAt).getTime();
+    if (Number.isNaN(checkInMs)) continue;
+    const checkInYmd = toVietnamYmd(arrival.plannedCheckInAt);
+    if (checkInYmd > todayYmd) continue;
+
+    const hasRoom = Boolean(arrival.roomId);
+    const isOverdue = checkInYmd < todayYmd;
+    const schedule = formatDateTime(arrival.plannedCheckInAt);
+    const common = {
+      roomId: arrival.roomId,
+      roomNumber: arrival.room?.roomNumber ?? null,
+      floorLabel: null,
+      roomTypeName: arrival.room?.type ?? null,
+      guestName: arrival.guestDisplayName,
+      guestPhone: arrival.guestPhone,
+      guestCount: arrival.guestCount ?? null,
+      code: arrival.reservationCode,
+      groupCode: arrival.groupCode ?? null,
+      sourceLabel: null,
+      scheduleText: schedule,
+      sortTimestamp: checkInMs,
+      reservationId: arrival.id,
+      room: null,
+      arrival,
+      otaBooking: null,
+      fallbackReservation: null,
+    } as const;
+
+    if (isOverdue) {
+      items.push({
+        ...common,
+        id: `arrival-overdue-${arrival.id}`,
+        bucket: "overdue",
+        priorityRank: 1,
+        badgeLabel: "Quá hạn nhận phòng",
+        reasonText: `Lịch nhận ${schedule}`,
+        readinessLabel: hasRoom ? `Phòng ${arrival.room?.roomNumber ?? "--"}` : "Chưa gán số phòng",
+        actionKind: "resolve-overdue",
+        actionLabel: "Xử lý quá hạn",
+      });
+    } else if (!hasRoom) {
+      items.push({
+        ...common,
+        id: `arrival-unassigned-${arrival.id}`,
+        bucket: "urgent",
+        priorityRank: 2,
+        badgeLabel: "Chưa gán phòng",
+        reasonText: `Đơn đến ${schedule} chưa được xếp số phòng`,
+        readinessLabel: "Chờ gán phòng trống phù hợp",
+        actionKind: "assign-room",
+        actionLabel: "Gán phòng",
+      });
+    } else {
+      items.push({
+        ...common,
+        id: `arrival-due-${arrival.id}`,
+        bucket: "due",
+        priorityRank: 3,
+        badgeLabel: "Đặt trước đến ngày",
+        reasonText: `Lịch nhận ${schedule}`,
+        readinessLabel: `Phòng ${arrival.room?.roomNumber ?? "--"}`,
+        actionKind: "check-in",
+        actionLabel: "Nhận phòng",
+      });
+    }
+  }
+  return items.sort((a, b) =>
+    a.priorityRank !== b.priorityRank ? a.priorityRank - b.priorityRank : a.sortTimestamp - b.sortTimestamp,
+  );
+}
+
 export function FrontDeskArrivalsTable({
   hotelId,
   arrivals,
@@ -55,6 +133,18 @@ export function FrontDeskArrivalsTable({
 }: FrontDeskArrivalsTableProps) {
   const [selectedArrival, setSelectedArrival] = useState<HotelArrival | null>(null);
   const lastFocusedTriggerRef = useRef<HTMLElement | null>(null);
+  const canAssignRoom = Boolean(canManageReservations || canOperateArrivals);
+
+  const priorityItems = useMemo(
+    () => buildArrivalPriorityItems(arrivals, todayYmd),
+    [arrivals, todayYmd],
+  );
+
+  const openArrivalFromPriority = (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => {
+    if (!item.arrival) return;
+    lastFocusedTriggerRef.current = triggerEl;
+    setSelectedArrival(item.arrival);
+  };
 
   const columns = useMemo<ColumnDef<HotelArrival>[]>(
     () => [
@@ -98,9 +188,23 @@ export function FrontDeskArrivalsTable({
               Phòng {arrival.room.roomNumber}
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ">
-              Chưa gán phòng
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center whitespace-nowrap rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ">
+                Chưa gán phòng
+              </span>
+              {canAssignRoom && !arrival.roomId ? (
+                <button
+                  type="button"
+                  className="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  onClick={(event) => {
+                    lastFocusedTriggerRef.current = event.currentTarget;
+                    setSelectedArrival(arrival);
+                  }}
+                >
+                  Gán phòng
+                </button>
+              ) : null}
+            </div>
           );
         },
       },
@@ -133,7 +237,7 @@ export function FrontDeskArrivalsTable({
         },
       },
     ],
-    [todayYmd],
+    [todayYmd, canAssignRoom],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -146,6 +250,20 @@ export function FrontDeskArrivalsTable({
 
   return (
     <>
+      {priorityItems.length > 0 ? (
+        <div className="mt-3">
+          <PriorityRoomsControlSection
+            items={priorityItems}
+            targetDateLabel={todayYmd.split("-").reverse().join("/")}
+            isFutureDate={false}
+            canCheckInStay={canCheckInStay}
+            canManageRooms={false}
+            canManageReservations={canAssignRoom}
+            onInspectItem={openArrivalFromPriority}
+            onPrimaryAction={openArrivalFromPriority}
+          />
+        </div>
+      ) : null}
       <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 shadow-2xs">
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">

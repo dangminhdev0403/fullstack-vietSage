@@ -1,13 +1,16 @@
 import type { JwtService } from "@nestjs/jwt";
+import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
 import { RequestRealtimeGateway } from "../../../request-realtime.gateway";
 
-function socket(auth: unknown) {
+function socket(auth: unknown, id = "socket-1") {
   return {
-    id: "socket-1",
+    id,
     handshake: { auth },
     emit: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined),
+    leave: jest.fn().mockResolvedValue(undefined),
     disconnect: jest.fn(),
+    data: undefined as Record<string, unknown> | undefined,
   };
 }
 
@@ -32,6 +35,7 @@ describe("RequestRealtimeGateway handshake", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    RequestRealtimeEmitter.clearMobileIntakeTargets();
     hotelAccess.resolveRoomScope.mockResolvedValue({ allowedRoomId: null });
   });
 
@@ -250,5 +254,90 @@ describe("RequestRealtimeGateway handshake", () => {
       retryable: false,
     });
     expect(disabled.disconnect).toHaveBeenCalledWith(true);
+  });
+
+  describe("mobile_intake check-in sub-room lifecycle", () => {
+    it("sets owner socket.data during handshake, registers target on mobile_intake.enter, and cleans up on leave & disconnect", async () => {
+      (jwt.verifyAsync as jest.Mock).mockResolvedValue({
+        sub: "user-1",
+        roleId: "role-1",
+        hotelId: "hotel-1",
+        type: "request_realtime_owner",
+        jti: "jti-1",
+      });
+      const client = socket({ mode: "owner", ticket: "ticket" }, "sock-checkin-1");
+      await gateway.handleConnection(client as never);
+
+      expect(client.data).toEqual({
+        mode: "owner",
+        hotelId: "hotel-1",
+        userId: "user-1",
+        roleId: "role-1",
+      });
+
+      await gateway.handleMobileIntakeEnter(client as never, {
+        targetLabel: "  Phòng 405 - Check-in  ",
+        targetContext: "  stay-405  ",
+      });
+
+      expect(client.join).toHaveBeenCalledWith("owner:hotel:hotel-1:user:user-1:checkin");
+      expect(client.join).toHaveBeenCalledWith("owner:hotel:hotel-1:checkin");
+      expect(RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1")).toEqual({
+        activeCheckInBoxes: 1,
+        selfActiveCheckInBoxes: 1,
+        activeTargets: [
+          {
+            targetLabel: "Phòng 405 - Check-in",
+            targetContext: "stay-405",
+            ownSession: true,
+          },
+        ],
+      });
+
+      await gateway.handleMobileIntakeLeave(client as never);
+      expect(client.leave).toHaveBeenCalledWith("owner:hotel:hotel-1:user:user-1:checkin");
+      expect(client.leave).toHaveBeenCalledWith("owner:hotel:hotel-1:checkin");
+      expect(RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1")).toEqual({
+        activeCheckInBoxes: 0,
+        selfActiveCheckInBoxes: 0,
+        activeTargets: [],
+      });
+
+      // Re-enter and verify disconnect also unregisters target
+      await gateway.handleMobileIntakeEnter(client as never, {
+        targetLabel: "Walk-in Box",
+      });
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(1);
+
+      gateway.handleDisconnect(client as never);
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(0);
+    });
+
+    it("ignores mobile_intake.enter from non-owner or unauthenticated sockets", async () => {
+      const guestClient = socket({ mode: "guest", sessionToken: "tok" }, "sock-guest-1");
+      guestClient.data = { mode: "guest", hotelId: "hotel-1", userId: "user-1" };
+
+      await gateway.handleMobileIntakeEnter(guestClient as never, {
+        targetLabel: "Spoofed Box",
+      });
+
+      expect(guestClient.join).not.toHaveBeenCalled();
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(0);
+
+      const unauthClient = socket({}, "sock-unauth-1");
+      await gateway.handleMobileIntakeEnter(unauthClient as never, {
+        targetLabel: "Unauth Box",
+      });
+      expect(unauthClient.join).not.toHaveBeenCalled();
+      expect(
+        RequestRealtimeEmitter.getMobileIntakeStatus("hotel-1", "user-1").activeCheckInBoxes,
+      ).toBe(0);
+    });
   });
 });

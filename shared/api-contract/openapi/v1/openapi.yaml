@@ -10121,6 +10121,11 @@ paths:
                       quantity:
                         type: integer
                         default: 1
+                      reportCategory:
+                        type: string
+                        enum:
+                          - ROOM
+                          - OTHER
                 effectiveCheckOutAt:
                   type: string
                   format: date-time
@@ -10427,63 +10432,6 @@ paths:
       responses:
         "200":
           description: Chi tiết công nợ
-      tags: *a48
-  /hotels/{hotelId}/billing/cash-movements:
-    get:
-      operationId: PaymentController_getCashMovements
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: q
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: pageSize
-          required: false
-          in: query
-          schema:
-            type: number
-        - name: page
-          required: false
-          in: query
-          schema:
-            type: number
-        - name: movementType
-          required: false
-          in: query
-          schema:
-            enum:
-              - ALL
-              - RECEIPT
-              - DISBURSEMENT
-            type: string
-        - name: destinationAccount
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: paymentMethod
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: to
-          required: false
-          in: query
-          schema:
-            type: string
-        - name: from
-          required: false
-          in: query
-          schema:
-            type: string
-      responses:
-        "200":
-          description: Danh sách và tổng hợp CashMovements
       tags: *a48
   /hotels/{hotelId}/billing/stays/{stayId}/transfer-to-receivable:
     post:
@@ -11452,117 +11400,6 @@ paths:
         "201":
           description: Đã tạo sự kiện yêu cầu của khách
       tags: *a50
-  /hotels/{hotelId}/notification-routes:
-    get:
-      operationId: HotelNotificationRoutesController_list
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      tags: &a51
-        - hotel-notification-routes
-    post:
-      operationId: HotelNotificationRoutesController_create
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "201":
-          description: ""
-      tags: *a51
-  /hotels/{hotelId}/notification-routes/{routeId}:
-    patch:
-      operationId: HotelNotificationRoutesController_update
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: routeId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-      tags: *a51
-  /emergency/guest/calls:
-    post:
-      operationId: EmergencyController_createGuestEmergencyCall
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        "201":
-          description: Emergency call event accepted and linked to an incident
-      tags:
-        - emergency
-  /hotels/{hotelId}/request-realtime-ticket:
-    post:
-      operationId: RequestRealtimeController_issue
-      parameters:
-        - name: hotelId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        "200":
-          description: ""
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                  - status
-                  - error
-                  - message
-                  - data
-                properties:
-                  status:
-                    type: integer
-                    example: 200
-                  error:
-                    nullable: true
-                    example: null
-                  message:
-                    type: string
-                    example: OK
-                  data:
-                    type: object
-                    required:
-                      - ticket
-                      - expiresAt
-                    properties:
-                      ticket:
-                        type: string
-                      expiresAt:
-                        type: string
-                        format: date-time
-      tags: &a52
-        - request-realtime
-  /hotels/service-portal/request-realtime-ticket:
-    post:
-      operationId: RequestRealtimeController_issueServiceTenantTicket
-      parameters: []
-      responses:
-        "201":
-          description: ""
-      tags: *a52
   /biometric-workstations/service-alerts:
     get:
       operationId: StationServiceAlertsController_list
@@ -11626,6 +11463,50 @@ paths:
       summary: Trạm lễ tân đồng bộ yêu cầu dịch vụ mới từ khách
       tags:
         - biometric-workstations
+  /hotels/{hotelId}/notification-routes:
+    get:
+      operationId: HotelNotificationRoutesController_list
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: &a53
+        - hotel-notification-routes
+    post:
+      operationId: HotelNotificationRoutesController_create
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a53
+  /hotels/{hotelId}/notification-routes/{routeId}:
+    patch:
+      operationId: HotelNotificationRoutesController_update
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: routeId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a53
   /biometric-workstations/enroll:
     post:
       operationId: BiometricWorkstationsController_enroll
@@ -11670,7 +11551,7 @@ paths:
         "409":
           description: Khách sạn đã có trạm máy quét
       summary: Đăng ký trạm sinh trắc học bền vững bằng mã kết nối và PKCE verifier
-      tags: &a53
+      tags: &a54
         - biometric-workstations
   /biometric-workstations/authenticate:
     post:
@@ -11698,7 +11579,7 @@ paths:
       security:
         - bearer: []
       summary: Xác thực credential trạm sinh trắc học
-      tags: *a53
+      tags: *a54
   /auth/scanner/account/workstation/bind:
     post:
       operationId: BiometricWorkstationsController_bindForAccount
@@ -11709,7 +11590,7 @@ paths:
       security:
         - bearer: []
       summary: Kết nối trạm lễ tân trực tiếp từ phiên tài khoản desktop
-      tags: *a53
+      tags: *a54
   /biometric-workstations/current:
     delete:
       operationId: BiometricWorkstationsController_revokeCurrent
@@ -11738,7 +11619,7 @@ paths:
       security:
         - bearer: []
       summary: Thu hồi kết nối trạm sinh trắc học hiện tại
-      tags: *a53
+      tags: *a54
   /hotels/{hotelId}/biometric-workstations/pairing:
     post:
       operationId: BiometricWorkstationsController_issuePairing
@@ -11781,7 +11662,7 @@ paths:
       security:
         - bearer: []
       summary: Cấp mã ghép nối trạm sinh trắc học
-      tags: *a53
+      tags: *a54
   /hotels/{hotelId}/biometric-workstations/status:
     get:
       operationId: BiometricWorkstationsController_status
@@ -11809,7 +11690,7 @@ paths:
       security:
         - bearer: []
       summary: Kiểm tra trạng thái trạm sinh trắc học
-      tags: *a53
+      tags: *a54
   /hotels/{hotelId}/biometric-workstations:
     delete:
       operationId: BiometricWorkstationsController_disconnect
@@ -11834,7 +11715,245 @@ paths:
       security:
         - bearer: []
       summary: Thu hồi kết nối trạm sinh trắc học theo khách sạn
-      tags: *a53
+      tags: *a54
+  /emergency/guest/calls:
+    post:
+      operationId: EmergencyController_createGuestEmergencyCall
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "201":
+          description: Emergency call event accepted and linked to an incident
+      tags:
+        - emergency
+  /hotels/{hotelId}/request-realtime-ticket:
+    post:
+      operationId: RequestRealtimeController_issue
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - error
+                  - message
+                  - data
+                properties:
+                  status:
+                    type: integer
+                    example: 200
+                  error:
+                    nullable: true
+                    example: null
+                  message:
+                    type: string
+                    example: OK
+                  data:
+                    type: object
+                    required:
+                      - ticket
+                      - expiresAt
+                    properties:
+                      ticket:
+                        type: string
+                      expiresAt:
+                        type: string
+                        format: date-time
+      tags: &a55
+        - request-realtime
+  /hotels/service-portal/request-realtime-ticket:
+    post:
+      operationId: RequestRealtimeController_issueServiceTenantTicket
+      parameters: []
+      responses:
+        "201":
+          description: ""
+      tags: *a55
+  /mobile-intake/hotels/{hotelId}/push:
+    post:
+      operationId: MobileIntakeController_push
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          description: ID khách sạn
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                transferId:
+                  type: string
+                  maxLength: 128
+                scope:
+                  type: string
+                  enum:
+                    - SELF
+                    - HOTEL_DESK
+                  default: SELF
+                deviceName:
+                  type: string
+                  maxLength: 120
+                capturedAt:
+                  type: string
+                rawQr:
+                  type: string
+                  maxLength: 4096
+                guest:
+                  type: object
+                  properties:
+                    displayName:
+                      type: string
+                    identityNumber:
+                      type: string
+                    dateOfBirth:
+                      type: string
+                    gender:
+                      type: string
+                    nationality:
+                      type: string
+                    residencePlace:
+                      type: string
+                    identityIssueDate:
+                      type: string
+                    identityExpiryDate:
+                      type: string
+                    race:
+                      type: string
+                    documentKind:
+                      type: string
+                      enum:
+                        - cccd
+                        - cmnd
+                        - passport
+                        - visa
+                        - other
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    properties:
+                      rawQr:
+                        type: string
+                      guest:
+                        type: object
+      responses:
+        "200":
+          description: Kết quả chuyển tiếp dữ liệu quét tới hộp Check-in đang mở
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  transferId:
+                    type: string
+                  delivered:
+                    type: boolean
+                  deliveredCount:
+                    type: number
+                  targetLabel:
+                    type: string
+                    nullable: true
+                  targetContext:
+                    type: string
+                    nullable: true
+                  reason:
+                    type: string
+                    nullable: true
+                    enum:
+                      - NO_ACTIVE_CHECKIN_BOX
+                      - null
+                  guestCount:
+                    type: number
+                  guests:
+                    type: array
+                    items:
+                      type: object
+                required:
+                  - transferId
+                  - delivered
+                  - deliveredCount
+                  - targetLabel
+                  - targetContext
+                  - reason
+                  - guestCount
+                  - guests
+        "400":
+          description: Dữ liệu yêu cầu không hợp lệ hoặc không có thông tin khách
+        "422":
+          description: Mã QR động VNeID không chứa thông tin CCCD
+      security: &a56
+        - bearer: []
+      summary: Đẩy dữ liệu quét giấy tờ từ ứng dụng di động sang hộp Check-in đang mở
+      tags: &a57
+        - mobile-intake
+  /mobile-intake/hotels/{hotelId}/status:
+    get:
+      operationId: MobileIntakeController_status
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          description: ID khách sạn
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Trạng thái các hộp Check-in đang mở
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activeCheckInBoxes:
+                    type: number
+                  selfActiveCheckInBoxes:
+                    type: number
+                  activeTargets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        targetLabel:
+                          type: string
+                          nullable: true
+                        targetContext:
+                          type: string
+                          nullable: true
+                        ownSession:
+                          type: boolean
+                      required:
+                        - targetLabel
+                        - targetContext
+                        - ownSession
+                required:
+                  - activeCheckInBoxes
+                  - selfActiveCheckInBoxes
+                  - activeTargets
+        "400":
+          description: Mã khách sạn không hợp lệ
+      security: *a56
+      summary: Kiểm tra số hộp Check-in đang sẵn sàng nhận dữ liệu quét di động
+      tags: *a57
   /camera-events/batch:
     post:
       operationId: CameraController_ingestBatch
@@ -11880,7 +11999,7 @@ paths:
         "401":
           description: Thông tin kết nối trạm camera không hợp lệ
       summary: Gửi đợt sự kiện camera (tự động đếm kể cả phòng trống)
-      tags: &a54
+      tags: &a58
         - camera
   /camera-inventory/sync:
     post:
@@ -11959,7 +12078,7 @@ paths:
       security:
         - workstation: []
       summary: Đồng bộ danh sách và tình trạng camera từ trạm đã ghép nối
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/camera/events:
     get:
       operationId: CameraController_getSummary
@@ -11999,7 +12118,7 @@ paths:
       security:
         - bearer: []
       summary: Thống kê lượt camera và danh sách sự kiện
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/cameras:
     get:
       operationId: CameraController_listCameras
@@ -12081,7 +12200,7 @@ paths:
       security:
         - bearer: []
       summary: Danh sách cấu hình camera
-      tags: *a54
+      tags: *a58
     patch:
       operationId: CameraController_assignRooms
       parameters:
@@ -12142,7 +12261,7 @@ paths:
       security:
         - bearer: []
       summary: Lưu gán phòng hoặc khu vực chung cho các camera
-      tags: *a54
+      tags: *a58
     post:
       operationId: CameraController_registerCamera
       parameters:
@@ -12157,7 +12276,7 @@ paths:
       security:
         - bearer: []
       summary: Thêm hoặc cập nhật camera
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/cameras/{cameraId}:
     delete:
       operationId: CameraController_deleteCamera
@@ -12178,7 +12297,7 @@ paths:
       security:
         - bearer: []
       summary: Xóa cấu hình camera
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/cameras/{cameraId}/live-sessions:
     post:
       operationId: CameraController_createLiveSession
@@ -12199,7 +12318,7 @@ paths:
       security:
         - bearer: []
       summary: Tạo phiên xem trực tiếp camera qua WebRTC
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}:
     get:
       operationId: CameraController_getLiveSession
@@ -12225,7 +12344,7 @@ paths:
       security:
         - bearer: []
       summary: Lấy trạng thái và answer SDP của phiên xem trực tiếp
-      tags: *a54
+      tags: *a58
     delete:
       operationId: CameraController_closeLiveSession
       parameters:
@@ -12250,7 +12369,7 @@ paths:
       security:
         - bearer: []
       summary: Đóng phiên xem trực tiếp camera
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/cameras/{cameraId}/live-sessions/{sessionId}/renew:
     post:
       operationId: CameraController_renewLiveSession
@@ -12276,7 +12395,7 @@ paths:
       security:
         - bearer: []
       summary: Gia hạn thời gian sống của phiên xem trực tiếp
-      tags: *a54
+      tags: *a58
   /camera-live/station/sessions:
     get:
       operationId: CameraController_getStationLiveSessions
@@ -12287,7 +12406,7 @@ paths:
       security:
         - workstation: []
       summary: Trạm lấy danh sách phiên xem camera trực tiếp mong muốn
-      tags: *a54
+      tags: *a58
   /camera-live/station/sessions/{sessionId}/answer:
     post:
       operationId: CameraController_submitStationAnswer
@@ -12303,7 +12422,7 @@ paths:
       security:
         - workstation: []
       summary: Trạm gửi answer SDP hoặc mã lỗi cho phiên xem camera
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/camera/events/{eventId}/photo-ticket:
     post:
       operationId: CameraController_createPhotoTicket
@@ -12333,7 +12452,7 @@ paths:
       security:
         - bearer: []
       summary: Tạo vé xác thực một lần để xem ảnh sự kiện camera trên trạm lễ tân
-      tags: *a54
+      tags: *a58
   /camera-events/photo-tickets/redeem:
     post:
       operationId: CameraController_redeemPhotoTicket
@@ -12367,7 +12486,7 @@ paths:
       security:
         - workstation: []
       summary: Trạm lễ tân xác thực và tiêu thụ vé xem ảnh sự kiện camera
-      tags: *a54
+      tags: *a58
   /camera-events/photo:
     post:
       operationId: CameraController_uploadEventPhoto
@@ -12378,7 +12497,7 @@ paths:
       security:
         - workstation: []
       summary: Trạm lễ tân đẩy ảnh sự kiện camera để gửi về Telegram
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/camera/telegram-route:
     get:
       operationId: CameraController_getTelegramRoute
@@ -12394,7 +12513,7 @@ paths:
       security:
         - bearer: []
       summary: Lấy cấu hình Telegram nhận ảnh sự kiện camera
-      tags: *a54
+      tags: *a58
     put:
       operationId: CameraController_upsertTelegramRoute
       parameters:
@@ -12409,7 +12528,7 @@ paths:
       security:
         - bearer: []
       summary: Lưu cấu hình Telegram nhận ảnh sự kiện camera
-      tags: *a54
+      tags: *a58
   /hotels/{hotelId}/camera/telegram-route/test:
     post:
       operationId: CameraController_testTelegramRoute
@@ -12425,7 +12544,7 @@ paths:
       security:
         - bearer: []
       summary: Gửi tin nhắn kiểm tra tới nhóm Telegram camera
-      tags: *a54
+      tags: *a58
   /platform-billing/dashboard/summary:
     get:
       operationId: PlatformBillingController_getDashboardSummary
@@ -12433,10 +12552,10 @@ paths:
       responses:
         "200":
           description: ""
-      security: &a55
+      security: &a59
         - bearer: []
       summary: Get platform billing dashboard summary
-      tags: &a56
+      tags: &a60
         - platform-billing
   /platform-billing/contracts:
     get:
@@ -12445,18 +12564,18 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: List platform billing contracts for admin
-      tags: *a56
+      tags: *a60
     post:
       operationId: PlatformBillingController_createContract
       parameters: []
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Onboard new platform billing contract for hotel
-      tags: *a56
+      tags: *a60
   /platform-billing/contracts/{contractId}/periods:
     get:
       operationId: PlatformBillingController_listPeriods
@@ -12469,9 +12588,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: List billing periods for contract
-      tags: *a56
+      tags: *a60
   /platform-billing/periods:
     get:
       operationId: PlatformBillingController_listAllPeriods
@@ -12479,9 +12598,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: List all platform billing periods across contracts
-      tags: *a56
+      tags: *a60
   /platform-billing/batch-finalize:
     post:
       operationId: PlatformBillingController_batchFinalize
@@ -12489,9 +12608,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Batch finalize periods for active contracts
-      tags: *a56
+      tags: *a60
   /platform-billing/periods/{periodId}:
     get:
       operationId: PlatformBillingController_getPeriod
@@ -12504,9 +12623,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: Get period detail with adjustments and settlements
-      tags: *a56
+      tags: *a60
   /platform-billing/contracts/{contractId}/revisions:
     post:
       operationId: PlatformBillingController_addContractRevision
@@ -12519,9 +12638,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Add contract price revision
-      tags: *a56
+      tags: *a60
   /platform-billing/contracts/{contractId}/status:
     patch:
       operationId: PlatformBillingController_updateContractStatus
@@ -12534,9 +12653,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: Update contract status
-      tags: *a56
+      tags: *a60
   /platform-billing/contracts/{contractId}/finalize:
     post:
       operationId: PlatformBillingController_finalizePeriod
@@ -12549,9 +12668,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Finalize period snapshot idempotently
-      tags: *a56
+      tags: *a60
   /platform-billing/periods/{periodId}/settlement:
     post:
       operationId: PlatformBillingController_recordSettlement
@@ -12564,9 +12683,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Record settlement for finalized period
-      tags: *a56
+      tags: *a60
   /platform-billing/contracts/{contractId}/adjustments:
     post:
       operationId: PlatformBillingController_createAdjustment
@@ -12579,9 +12698,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Create append-only adjustment record
-      tags: *a56
+      tags: *a60
   /platform-billing/owner/analytics/{hotelId}:
     get:
       operationId: PlatformBillingController_getOwnerAnalytics
@@ -12594,9 +12713,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: Get revenue protection analytics for hotel owner
-      tags: *a56
+      tags: *a60
   /platform-billing/periods/{periodId}/debt-notice:
     post:
       operationId: PlatformBillingController_issueDebtNotice
@@ -12609,9 +12728,9 @@ paths:
       responses:
         "201":
           description: ""
-      security: *a55
+      security: *a59
       summary: Record a manual debt reminder for a finalized period
-      tags: *a56
+      tags: *a60
   /platform-billing/periods/{periodId}/statement:
     get:
       operationId: PlatformBillingController_getDebtStatement
@@ -12624,9 +12743,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: Get debt statement for a finalized period (Platform Finance)
-      tags: *a56
+      tags: *a60
   /platform-billing/owner/periods/{periodId}/statement:
     get:
       operationId: PlatformBillingController_getOwnerDebtStatement
@@ -12639,9 +12758,9 @@ paths:
       responses:
         "200":
           description: ""
-      security: *a55
+      security: *a59
       summary: Get debt statement for a finalized period (Hotel Owner)
-      tags: *a56
+      tags: *a60
   /hotels/{hotelId}/local-partners/categories:
     get:
       operationId: LocalPartnersController_categories
@@ -12654,7 +12773,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a57
+      tags: &a61
         - local-partners
   /hotels/{hotelId}/local-partners:
     get:
@@ -12668,7 +12787,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a61
     post:
       operationId: LocalPartnersController_create
       parameters:
@@ -12680,7 +12799,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a57
+      tags: *a61
   /hotels/{hotelId}/local-partners/{partnerId}:
     patch:
       operationId: LocalPartnersController_update
@@ -12698,7 +12817,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a61
   /hotels/{hotelId}/local-partners/{partnerId}/status:
     patch:
       operationId: LocalPartnersController_status
@@ -12716,7 +12835,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a57
+      tags: *a61
   /guest/local-partners/categories:
     get:
       operationId: GuestLocalPartnersController_getCategories
@@ -12724,7 +12843,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a58
+      tags: &a62
         - guest-local-partners
   /guest/local-partners:
     get:
@@ -12733,7 +12852,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a62
   /guest/local-partners/{partnerId}:
     get:
       operationId: GuestLocalPartnersController_getPartner
@@ -12746,7 +12865,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a58
+      tags: *a62
   /admin/marketplace/categories:
     get:
       operationId: MarketplaceAdminController_categories
@@ -12754,7 +12873,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a59
+      tags: &a63
         - MarketplaceAdmin
     post:
       operationId: MarketplaceAdminController_createCategory
@@ -12762,7 +12881,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/pricing-config:
     get:
       operationId: MarketplaceAdminController_pricingConfig
@@ -12770,14 +12889,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
     patch:
       operationId: MarketplaceAdminController_updatePricingConfig
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/categories/import/template:
     get:
       operationId: MarketplaceAdminController_categoryImportTemplate
@@ -12785,7 +12904,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/categories/import/preview:
     post:
       operationId: MarketplaceAdminController_previewCategoryImport
@@ -12793,7 +12912,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/categories/import/commit:
     post:
       operationId: MarketplaceAdminController_commitCategoryImport
@@ -12801,7 +12920,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/categories/{categoryId}:
     patch:
       operationId: MarketplaceAdminController_updateCategory
@@ -12814,7 +12933,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
     delete:
       operationId: MarketplaceAdminController_deleteCategory
       parameters:
@@ -12826,7 +12945,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/service-tenants:
     get:
       operationId: MarketplaceAdminController_serviceTenants
@@ -12834,14 +12953,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
     post:
       operationId: MarketplaceAdminController_createServiceTenant
       parameters: []
       responses:
         "201":
           description: ""
-      tags: *a59
+      tags: *a63
   /admin/marketplace/service-tenants/{tenantId}:
     get:
       operationId: MarketplaceAdminController_serviceTenantDetail
@@ -12854,7 +12973,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
     patch:
       operationId: MarketplaceAdminController_updateServiceTenant
       parameters:
@@ -12866,7 +12985,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a59
+      tags: *a63
   /service-portal/profile:
     get:
       operationId: ServicePortalController_profile
@@ -12874,7 +12993,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a60
+      tags: &a64
         - ServicePortal
     patch:
       operationId: ServicePortalController_updateProfile
@@ -12882,7 +13001,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services:
     get:
       operationId: ServicePortalController_services
@@ -12890,14 +13009,14 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
     post:
       operationId: ServicePortalController_create
       parameters: []
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services/{serviceId}:
     patch:
       operationId: ServicePortalController_update
@@ -12910,7 +13029,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services/{serviceId}/availability:
     patch:
       operationId: ServicePortalController_availability
@@ -12923,7 +13042,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services/import/template:
     get:
       operationId: ServicePortalController_template
@@ -12931,7 +13050,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services/import/preview:
     post:
       operationId: ServicePortalController_previewImport
@@ -12939,7 +13058,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/services/import/commit:
     post:
       operationId: ServicePortalController_commitImport
@@ -12947,7 +13066,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/orders:
     get:
       operationId: ServicePortalController_orderList
@@ -12970,7 +13089,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/orders/{orderId}:
     get:
       operationId: ServicePortalController_order
@@ -12983,7 +13102,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/orders/{orderId}/transitions:
     post:
       operationId: ServicePortalController_transition
@@ -12996,7 +13115,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/vouchers/verify:
     post:
       operationId: ServicePortalController_verifyVoucher
@@ -13004,7 +13123,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/vouchers/redeem:
     post:
       operationId: ServicePortalController_redeemVoucher
@@ -13012,7 +13131,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/financial-summary:
     get:
       operationId: ServicePortalController_financialSummary
@@ -13020,7 +13139,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/settlements:
     get:
       operationId: ServicePortalController_settlements
@@ -13038,7 +13157,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a60
+      tags: *a64
   /service-portal/request-realtime-ticket:
     post:
       operationId: ServicePortalController_issueTicket
@@ -13046,7 +13165,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a60
+      tags: *a64
   /guest/marketplace/categories:
     get:
       operationId: GuestMarketplaceController_categories
@@ -13054,7 +13173,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a61
+      tags: &a65
         - GuestMarketplace
   /guest/marketplace/services:
     get:
@@ -13063,7 +13182,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/services/{serviceId}:
     get:
       operationId: GuestMarketplaceController_detail
@@ -13076,7 +13195,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/cart:
     get:
       operationId: GuestMarketplaceController_getCart
@@ -13084,21 +13203,21 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
     delete:
       operationId: GuestMarketplaceController_clearCart
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
     put:
       operationId: GuestMarketplaceController_syncCart
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/cart/items:
     post:
       operationId: GuestMarketplaceController_addCartItem
@@ -13106,7 +13225,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/cart/items/{itemId}:
     patch:
       operationId: GuestMarketplaceController_updateCartItem
@@ -13119,7 +13238,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
     delete:
       operationId: GuestMarketplaceController_removeCartItem
       parameters:
@@ -13131,7 +13250,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/cart/checkout:
     post:
       operationId: GuestMarketplaceController_checkoutCart
@@ -13139,7 +13258,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/checkout:
     post:
       operationId: GuestMarketplaceController_checkoutDirect
@@ -13147,7 +13266,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/orders:
     post:
       operationId: GuestMarketplaceController_createOrder
@@ -13155,14 +13274,14 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a65
     get:
       operationId: GuestMarketplaceController_ordersList
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/orders/{orderId}:
     get:
       operationId: GuestMarketplaceController_order
@@ -13175,7 +13294,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/orders/{orderId}/payment-session:
     post:
       operationId: GuestMarketplaceController_paymentSession
@@ -13188,7 +13307,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a61
+      tags: *a65
   /guest/marketplace/orders/{orderId}/cancel:
     patch:
       operationId: GuestMarketplaceController_cancelOrder
@@ -13201,7 +13320,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a61
+      tags: *a65
   /hotels/{hotelId}/marketplace/providers:
     get:
       operationId: HotelMarketplaceController_providers
@@ -13214,7 +13333,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a62
+      tags: &a66
         - HotelMarketplace
   /hotels/{hotelId}/marketplace/providers/{serviceTenantId}:
     put:
@@ -13233,7 +13352,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
     delete:
       operationId: HotelMarketplaceController_unlinkProvider
       parameters:
@@ -13250,7 +13369,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/orders:
     get:
       operationId: HotelMarketplaceController_list
@@ -13278,7 +13397,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/orders/{orderId}:
     get:
       operationId: HotelMarketplaceController_order
@@ -13296,7 +13415,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/orders/{orderId}/acknowledge:
     post:
       operationId: HotelMarketplaceController_acknowledge
@@ -13314,7 +13433,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/orders/{orderId}/issue-voucher:
     post:
       operationId: HotelMarketplaceController_issueVoucher
@@ -13332,7 +13451,25 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a62
+      tags: *a66
+  /hotels/{hotelId}/marketplace/orders/{orderId}/complete:
+    post:
+      operationId: HotelMarketplaceController_complete
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: orderId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a66
   /hotels/{hotelId}/marketplace/orders/{orderId}/cancel:
     post:
       operationId: HotelMarketplaceController_cancel
@@ -13350,7 +13487,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/revenue:
     get:
       operationId: HotelMarketplaceController_revenue
@@ -13363,7 +13500,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/settlements:
     get:
       operationId: HotelMarketplaceController_settlements
@@ -13386,7 +13523,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/settlements/{settlementId}/settle:
     post:
       operationId: HotelMarketplaceController_settle
@@ -13404,7 +13541,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a62
+      tags: *a66
   /hotels/{hotelId}/marketplace/settlements/settle-batch:
     post:
       operationId: HotelMarketplaceController_settleBatch
@@ -13417,7 +13554,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a62
+      tags: *a66
   /guest/marketplace/orders/{orderId}/conversation:
     get:
       operationId: GuestMarketplaceConversationController_getConversation
@@ -13430,7 +13567,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a63
+      tags: &a67
         - GuestMarketplaceConversation
   /guest/marketplace/orders/{orderId}/conversation/messages:
     post:
@@ -13444,7 +13581,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a63
+      tags: *a67
   /public/localmate/sessions:
     post:
       operationId: PublicLocalMateController_createSession
@@ -13452,7 +13589,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a64
+      tags: &a68
         - PublicLocalMate
   /public/localmate/session/active:
     get:
@@ -13461,7 +13598,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/proposals:
     post:
       operationId: PublicLocalMateController_listProposals
@@ -13469,7 +13606,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/proposals/{proposalKey}/select:
     post:
       operationId: PublicLocalMateController_selectProposal
@@ -13482,7 +13619,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/orders:
     post:
       operationId: PublicLocalMateController_createOrder
@@ -13490,7 +13627,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/candidates/{candidateKey}:
     get:
       operationId: PublicLocalMateController_getCandidate
@@ -13508,7 +13645,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/orders/{orderId}:
     get:
       operationId: PublicLocalMateController_getOrder
@@ -13521,7 +13658,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/orders/{orderId}/payment-session:
     post:
       operationId: PublicLocalMateController_createPaymentSession
@@ -13534,7 +13671,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/orders/{orderId}/conversation:
     get:
       operationId: PublicLocalMateController_getConversation
@@ -13547,7 +13684,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a64
+      tags: *a68
   /public/localmate/orders/{orderId}/conversation/messages:
     post:
       operationId: PublicLocalMateController_sendMessage
@@ -13560,7 +13697,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a64
+      tags: *a68
   /webhooks/stripe:
     post:
       operationId: StripeWebhookController_handleWebhook[0]
@@ -13568,7 +13705,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a65
+      tags: &a69
         - stripe-webhook
   /payments/webhook/stripe:
     post:
@@ -13577,7 +13714,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a65
+      tags: *a69
   /localmate-admin/guides:
     post:
       operationId: LocalMateAdminController_createGuide
@@ -13660,7 +13797,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a66
+      tags: &a70
         - localmate-admin
     get:
       operationId: LocalMateAdminController_listGuides
@@ -13705,7 +13842,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guide-directory/stats:
     get:
       operationId: LocalMateAdminController_getGuideDirectoryStats
@@ -13713,7 +13850,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guides/{id}:
     get:
       operationId: LocalMateAdminController_getGuide
@@ -13726,7 +13863,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
     patch:
       operationId: LocalMateAdminController_updateGuide
       parameters:
@@ -13807,7 +13944,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guides/{id}/orders:
     get:
       operationId: LocalMateAdminController_listGuideOrders
@@ -13820,7 +13957,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guides/{id}/qualification:
     patch:
       operationId: LocalMateAdminController_updateQualification
@@ -13833,7 +13970,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guides/{id}/telegram-pair:
     post:
       operationId: LocalMateAdminController_createTelegramPairingLink
@@ -13846,7 +13983,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/guides/{id}/telegram-disconnect:
     post:
       operationId: LocalMateAdminController_disconnectTelegram
@@ -13859,7 +13996,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/knowledge/tours:
     post:
       operationId: LocalMateAdminController_createTour
@@ -13923,14 +14060,14 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a66
+      tags: *a70
     get:
       operationId: LocalMateAdminController_listTours
       parameters: []
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/knowledge/tours/{id}:
     patch:
       operationId: LocalMateAdminController_updateTour
@@ -13995,7 +14132,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
     delete:
       operationId: LocalMateAdminController_deleteTour
       parameters:
@@ -14007,7 +14144,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/knowledge/tour-directory:
     get:
       operationId: LocalMateAdminController_listAdminTours
@@ -14049,7 +14186,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/knowledge/tour-directory/stats:
     get:
       operationId: LocalMateAdminController_getTourDirectoryStats
@@ -14057,7 +14194,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/knowledge/tour-directory/{id}:
     get:
       operationId: LocalMateAdminController_getTourById
@@ -14070,7 +14207,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate-admin/pricing-config:
     get:
       operationId: LocalMateAdminController_getPricingConfig
@@ -14078,7 +14215,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
     patch:
       operationId: LocalMateAdminController_updatePricingConfig
       parameters: []
@@ -14099,7 +14236,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a66
+      tags: *a70
   /localmate/knowledge:
     get:
       operationId: LocalMateAiController_getKnowledge
@@ -14160,7 +14297,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: &a67
+      tags: &a71
         - localmate
     post:
       operationId: LocalMateAiController_queryKnowledge
@@ -14213,7 +14350,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: *a67
+      tags: *a71
   /localmate/ai/match:
     post:
       operationId: LocalMateAiController_matchLocalMates
@@ -14231,7 +14368,7 @@ paths:
           description: Invalid or missing knowledge API key
         "429":
           description: Knowledge request rate limit exceeded
-      tags: *a67
+      tags: *a71
   /localmate/guides/{guideCode}:
     get:
       operationId: LocalMateAiController_getGuideByCode
@@ -14244,7 +14381,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a67
+      tags: *a71
   /localmate/tours:
     get:
       operationId: LocalMateAiController_listTours
@@ -14269,7 +14406,7 @@ paths:
           description: Knowledge request rate limit exceeded
         "503":
           description: Knowledge service key unconfigured
-      tags: *a67
+      tags: *a71
   /localmate/booking-candidate/{candidateKey}:
     get:
       operationId: LocalMateAiController_resolveBookingCandidate
@@ -14297,7 +14434,7 @@ paths:
           description: Validation failed or region mismatch
         "404":
           description: Guide or service not found
-      tags: *a67
+      tags: *a71
   /localmate/telegram/pair:
     post:
       operationId: LocalMateTelegramController_createPairingLink
@@ -14305,7 +14442,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a68
+      tags: &a72
         - localmate-telegram
   /localmate/telegram/disconnect:
     post:
@@ -14314,7 +14451,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a68
+      tags: *a72
   /localmate/telegram/status:
     get:
       operationId: LocalMateTelegramController_getStatus
@@ -14322,7 +14459,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a68
+      tags: *a72
   /hotels/{hotelId}/kbtt/connection:
     get:
       operationId: KbttController_get
@@ -14463,18 +14600,18 @@ paths:
                   - error
                   - message
                   - data
-        "401": &a69
+        "401": &a73
           description: Authentication required
-        "403": &a70
+        "403": &a74
           description: Hotel scope or business permission denied
-        "422": &a71
+        "422": &a75
           description: KBTT_AUTH_FAILED; sanitized provider authentication failure
-        "503": &a72
+        "503": &a76
           description: KBTT_UNAVAILABLE; runtime secrets, encryption or storage unavailable
-      security: &a73
+      security: &a77
         - bearer: []
       summary: View saved hotel KBTT connection; never contacts provider
-      tags: &a74
+      tags: &a78
         - hotel-kbtt
     put:
       operationId: KbttController_connect
@@ -14636,13 +14773,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Authenticate and save encrypted hotel credentials only after success
-      tags: *a74
+      tags: *a78
     delete:
       operationId: KbttController_disconnect
       parameters:
@@ -14782,14 +14919,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Clear local tokens and saved credentials immediately; revoke BCA token
         in background with at most two retries 10 seconds apart
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/connection/check:
     post:
       operationId: KbttController_check
@@ -14930,14 +15067,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Manually authenticate saved credentials; refresh near expiry, otherwise
         re-login
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/reconciliation/session:
     post:
       operationId: KbttController_ensureReconciliationSession
@@ -14981,14 +15118,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: "Prepare BCA read session: reuse valid token or refresh near expiry;
         never logs in using saved passwords or submits guests"
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/reconciliation:
     get:
       operationId: KbttController_getReconciliation
@@ -15082,22 +15219,22 @@ paths:
                             - canRetry
                             - draftPayload
                           properties:
-                            occupantId: &a75
+                            occupantId: &a79
                               type: string
                               nullable: true
-                            stayId: *a75
-                            roomId: *a75
-                            roomNumber: *a75
-                            groupCode: *a75
-                            identityNumber: *a75
-                            nationality: *a75
-                            checkedInAt: *a75
-                            plannedCheckOutAt: *a75
-                            checkedOutAt: *a75
-                            reason: *a75
-                            bcaRecordId: *a75
-                            declarationStatus: *a75
-                            providerMessage: *a75
+                            stayId: *a79
+                            roomId: *a79
+                            roomNumber: *a79
+                            groupCode: *a79
+                            identityNumber: *a79
+                            nationality: *a79
+                            checkedInAt: *a79
+                            plannedCheckOutAt: *a79
+                            checkedOutAt: *a79
+                            reason: *a79
+                            bcaRecordId: *a79
+                            declarationStatus: *a79
+                            providerMessage: *a79
                             id:
                               type: string
                             source:
@@ -15129,7 +15266,7 @@ paths:
                               type: object
                               additionalProperties: true
                               nullable: true
-                      checkedAt: *a75
+                      checkedAt: *a79
                       range:
                         type: object
                         additionalProperties: false
@@ -15150,7 +15287,7 @@ paths:
                           - VIETNAMESE
                           - FOREIGN
                         properties:
-                          VIETNAMESE: &a76
+                          VIETNAMESE: &a80
                             type: object
                             additionalProperties: false
                             required:
@@ -15167,7 +15304,7 @@ paths:
                                   - NOT_CONNECTED
                                   - NEEDS_LOGIN
                                   - INCOMPLETE
-                              checkedAt: *a75
+                              checkedAt: *a79
                               error:
                                 type: object
                                 nullable: true
@@ -15180,21 +15317,21 @@ paths:
                                     type: string
                                   message:
                                     type: string
-                          FOREIGN: *a76
+                          FOREIGN: *a80
                 required:
                   - status
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Reconcile in-house guests against BOTH BCA sources; provider failures
         suspend the session, retry reads twice 10 seconds apart, then clear and
         revoke it; never logs in or imports guests
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/daily-movements:
     get:
       operationId: KbttController_getDailyMovements
@@ -15207,13 +15344,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get daily arrivals or departures movement projection
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations:
     get:
       operationId: KbttController_listDeclarations
@@ -15278,13 +15415,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: List active occupants and local background delivery status
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/export-excel/preview:
     get:
       operationId: KbttController_previewExportExcel
@@ -15297,13 +15434,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Preview valid and invalid KBTT declarations for manual BCA Excel export
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/export-excel/download:
     get:
       operationId: KbttController_downloadExportExcel
@@ -15316,14 +15453,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Download BCA-ready .xlsx file containing only valid VietSage
         declarations (VN TBLT or Foreign KBTT)
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/{occupantId}:
     get:
       operationId: KbttController_getDeclaration
@@ -15341,13 +15478,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get occupant profile and latest KBTT declaration
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/draft:
     put:
       operationId: KbttController_saveDraft
@@ -15365,13 +15502,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Create or update KBTT declaration draft
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/submit:
     post:
       operationId: KbttController_submit
@@ -15389,13 +15526,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Start immediate background BCA delivery for a validated declaration
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/{occupantId}/clear:
     post:
       operationId: KbttController_clearDeclaration
@@ -15413,14 +15550,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Clear or resolve a failed declaration (mark submitted, dismiss, or
         delete)
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/catalogs:
     get:
       operationId: KbttController_listCatalogByQuery
@@ -15438,13 +15575,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: List cached KBTT reference catalog items by query
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/catalogs/{kind}:
     get:
       operationId: KbttController_listCatalog
@@ -15469,13 +15606,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: List cached KBTT reference catalog items
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/catalogs/sync:
     post:
       operationId: KbttController_syncCatalogByBody
@@ -15488,14 +15625,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Manually synchronize a reference catalog from provider into local cache
         by payload
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/catalogs/{kind}/sync:
     post:
       operationId: KbttController_syncCatalog
@@ -15520,13 +15657,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Manually synchronize a reference catalog from provider into local cache
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit/enabled:
     get:
       operationId: KbttController_getAutoSubmitEnabled
@@ -15568,13 +15705,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Read the hotel automatic BCA delivery switch without contacting BCA
-      tags: *a74
+      tags: *a78
     put:
       operationId: KbttController_updateAutoSubmitEnabled
       parameters:
@@ -15627,14 +15764,14 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Enable or pause hotel automatic BCA delivery without changing its
         schedule
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit:
     get:
       operationId: KbttController_getAutoSubmitConfig
@@ -15647,14 +15784,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get KBTT auto-submit fixed 12:00/21:00 (Asia/Ho_Chi_Minh) schedule
         configuration and recent runs
-      tags: *a74
+      tags: *a78
     put:
       operationId: KbttController_updateAutoSubmitConfig
       parameters:
@@ -15684,14 +15821,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Update KBTT auto-submit enabled switch; custom autoSubmitTime is
         retired (fixed 12:00 and 21:00 Asia/Ho_Chi_Minh)
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit/test:
     post:
       operationId: KbttController_testAutoSubmit
@@ -15704,13 +15841,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Trigger a test execution of KBTT auto-submit (defaults to dryRun=true)
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit/telegram-test:
     post:
       operationId: KbttController_testTelegram
@@ -15723,13 +15860,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit/summary:
     post:
       operationId: KbttController_sendAutoSubmitSummary
@@ -15742,13 +15879,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/declarations/batch-summary:
     post:
       operationId: KbttController_sendDeclarationsBatchSummary
@@ -15761,13 +15898,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Deprecated compatibility endpoint; Telegram delivery is disabled
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/auto-submit/schedule:
     post:
       operationId: KbttController_scheduleAutoSubmit
@@ -15780,13 +15917,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Schedule one KBTT auto-submit in 5 seconds
-      tags: *a74
+      tags: *a78
     delete:
       operationId: KbttController_cancelScheduledAutoSubmit
       parameters:
@@ -15798,13 +15935,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Cancel the pending one-shot KBTT auto-submit
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submission-config:
     get:
       operationId: KbttController_getSubmissionConfig
@@ -15935,13 +16072,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get tenant-scoped BCA submission configuration and daily usage
-      tags: *a74
+      tags: *a78
     patch:
       operationId: KbttController_patchSubmissionConfig
       parameters:
@@ -16071,13 +16208,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Update tenant-scoped BCA submission configuration
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submissions:
     get:
       operationId: KbttController_listSubmissions
@@ -16146,13 +16283,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: List tenant-scoped persistent BCA submission queue and history
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submissions/statistics:
     get:
       operationId: KbttController_getSubmissionStatistics
@@ -16275,13 +16412,13 @@ paths:
                   - error
                   - message
                   - data
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get daily usage, backlog counts, warnings, and worker statistics
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submissions/{id}:
     get:
       operationId: KbttController_getSubmissionDetail
@@ -16299,13 +16436,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Get detailed BCA submission queue record with audit log timeline
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submissions/{id}/retry:
     post:
       operationId: KbttController_retrySubmission
@@ -16323,13 +16460,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Re-queue or immediately retry an eligible BCA submission record
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/submissions/{id}/reconcile:
     post:
       operationId: KbttController_reconcileSubmission
@@ -16347,13 +16484,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Manually reconcile an expired or ambiguous BCA submission record
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/cccd-exceptions:
     get:
       operationId: KbttController_listCccdExceptions
@@ -16389,13 +16526,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: List tenant-scoped HMAC-hashed CCCD exemption records (masked only)
-      tags: *a74
+      tags: *a78
     post:
       operationId: KbttController_createCccdException
       parameters:
@@ -16407,13 +16544,13 @@ paths:
       responses:
         "201":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Create an auditable, keyed-HMAC CCCD exemption record
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/cccd-exceptions/{id}/approval:
     patch:
       operationId: KbttController_updateCccdExceptionApproval
@@ -16431,13 +16568,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Approve or reject a pending CCCD exemption record
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/cccd-exceptions/{id}:
     delete:
       operationId: KbttController_revokeCccdException
@@ -16455,13 +16592,13 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: Soft-revoke a CCCD exemption record while preserving audit history
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/dev/reset-declarations:
     post:
       operationId: KbttController_devResetDeclarations
@@ -16474,14 +16611,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: "[DEV] Reset all hotel declarations to DRAFT and optionally generate
         new identity numbers"
-      tags: *a74
+      tags: *a78
   /hotels/{hotelId}/kbtt/dev/update-occupants:
     post:
       operationId: KbttController_devUpdateOccupants
@@ -16494,14 +16631,14 @@ paths:
       responses:
         "200":
           description: ""
-        "401": *a69
-        "403": *a70
-        "422": *a71
-        "503": *a72
-      security: *a73
+        "401": *a73
+        "403": *a74
+        "422": *a75
+        "503": *a76
+      security: *a77
       summary: "[DEV] Intervene in DB to update occupant document numbers / details
         and optionally reset to DRAFT"
-      tags: *a74
+      tags: *a78
   /api/v1/channel-manager/admin/overview:
     get:
       operationId: ChannelManagerController_getAdminOverview
@@ -16509,7 +16646,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: &a77
+      tags: &a81
         - channel-manager
   /api/v1/channel-manager/hotels/{hotelId}/connections:
     get:
@@ -16523,7 +16660,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
     post:
       operationId: ChannelManagerController_createConnection
       parameters:
@@ -16535,7 +16672,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/connections/{id}:
     delete:
       operationId: ChannelManagerController_deleteConnection
@@ -16553,7 +16690,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/inventory:
     get:
       operationId: ChannelManagerController_getInventory
@@ -16687,7 +16824,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions:
     post:
       operationId: ChannelManagerController_updateRestrictions
@@ -16750,7 +16887,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/inventory/availability:
     post:
       operationId: ChannelManagerController_updateAvailability
@@ -16813,7 +16950,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update:
     post:
       operationId: ChannelManagerController_bulkUpdate
@@ -16876,7 +17013,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/ical/{token}.ics:
     get:
       operationId: ChannelManagerController_getIcalFeed[0]
@@ -16889,7 +17026,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/ical/{token}:
     get:
       operationId: ChannelManagerController_getIcalFeed[1]
@@ -16902,7 +17039,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now:
     post:
       operationId: ChannelManagerController_syncNow
@@ -16920,7 +17057,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/sync-content:
     post:
       operationId: ChannelManagerController_syncChannexContent
@@ -16933,7 +17070,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/push-ari:
     post:
       operationId: ChannelManagerController_pushChannexAri
@@ -16996,7 +17133,7 @@ paths:
                   - status
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed:
     post:
       operationId: ChannelManagerController_pollChannexFeed
@@ -17009,7 +17146,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/channex/webhook:
     post:
       operationId: ChannelManagerController_channexWebhook
@@ -17023,7 +17160,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/recover:
     post:
       operationId: ChannelManagerController_recoverChannexBookings
@@ -17036,7 +17173,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications:
     get:
       operationId: ChannelManagerController_getPendingChannexModifications
@@ -17049,7 +17186,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve:
     post:
       operationId: ChannelManagerController_resolveChannexModification
@@ -17067,7 +17204,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/doctor:
     get:
       operationId: ChannelManagerController_runChannexDoctor
@@ -17080,7 +17217,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/mappings:
     get:
       operationId: ChannelManagerController_getChannexMappings
@@ -17093,7 +17230,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels:
     get:
       operationId: ChannelManagerController_getChannexChannels
@@ -17106,7 +17243,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
     post:
       operationId: ChannelManagerController_createChannexChannel
       parameters:
@@ -17118,7 +17255,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare:
     post:
       operationId: ChannelManagerController_prepareChannexChannel
@@ -17131,7 +17268,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate:
     post:
       operationId: ChannelManagerController_activateChannexChannel
@@ -17149,7 +17286,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate:
     post:
       operationId: ChannelManagerController_deactivateChannexChannel
@@ -17167,7 +17304,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}:
     get:
       operationId: ChannelManagerController_getChannexChannel
@@ -17185,7 +17322,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
     put:
       operationId: ChannelManagerController_updateChannexChannel
       parameters:
@@ -17202,7 +17339,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
     delete:
       operationId: ChannelManagerController_deleteChannexChannel
       parameters:
@@ -17219,7 +17356,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync:
     post:
       operationId: ChannelManagerController_syncChannexChannel
@@ -17237,7 +17374,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/channel-session:
     post:
       operationId: ChannelManagerController_createChannexChannelSession
@@ -17250,7 +17387,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking:
     post:
       operationId: ChannelManagerController_simulateBooking
@@ -17263,7 +17400,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel:
     post:
       operationId: ChannelManagerController_cancelSimulatedBooking
@@ -17276,7 +17413,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings:
     get:
       operationId: ChannelManagerController_getSimulatedBookings
@@ -17289,7 +17426,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings:
     get:
       operationId: ChannelManagerController_listOtaBookings
@@ -17410,7 +17547,7 @@ paths:
                   - error
                   - message
                   - data
-      tags: *a77
+      tags: *a81
   /api/v1/channel-manager/hotels/{hotelId}/channex/config:
     get:
       operationId: ChannelManagerController_getChannexConfig
@@ -17423,7 +17560,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a77
+      tags: *a81
     post:
       operationId: ChannelManagerController_configureChannexProperty
       parameters:
@@ -17435,7 +17572,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a77
+      tags: *a81
   /channel-manager/direct-booking/holds:
     post:
       operationId: DirectBookingController_createHold[0]
@@ -17443,7 +17580,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: &a78
+      tags: &a82
         - channel-manager-direct-booking
   /api/v1/channel-manager/direct-booking/holds:
     post:
@@ -17452,7 +17589,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/holds/{id}/confirm:
     post:
       operationId: DirectBookingController_confirmHold[0]
@@ -17460,7 +17597,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/holds/confirm:
     post:
       operationId: DirectBookingController_confirmHold[1]
@@ -17468,7 +17605,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/holds/{id}/confirm:
     post:
       operationId: DirectBookingController_confirmHold[2]
@@ -17476,7 +17613,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/holds/confirm:
     post:
       operationId: DirectBookingController_confirmHold[3]
@@ -17484,7 +17621,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/holds/{id}/release:
     post:
       operationId: DirectBookingController_releaseHold[0]
@@ -17492,7 +17629,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/holds/release:
     post:
       operationId: DirectBookingController_releaseHold[1]
@@ -17500,7 +17637,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/holds/{id}/release:
     post:
       operationId: DirectBookingController_releaseHold[2]
@@ -17508,7 +17645,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/holds/release:
     post:
       operationId: DirectBookingController_releaseHold[3]
@@ -17516,7 +17653,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/status:
     get:
       operationId: DirectBookingController_getStatus[0]
@@ -17524,7 +17661,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/status:
     get:
       operationId: DirectBookingController_getStatus[1]
@@ -17532,7 +17669,7 @@ paths:
       responses:
         "200":
           description: ""
-      tags: *a78
+      tags: *a82
   /channel-manager/direct-booking/catalog-export:
     post:
       operationId: DirectBookingController_exportCatalog[0]
@@ -17540,7 +17677,7 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
   /api/v1/channel-manager/direct-booking/catalog-export:
     post:
       operationId: DirectBookingController_exportCatalog[1]
@@ -17548,7 +17685,143 @@ paths:
       responses:
         "201":
           description: ""
-      tags: *a78
+      tags: *a82
+  /api/v1/public/booking/hotels:
+    get:
+      operationId: PublicBookingController_listHotels
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: &a83
+        - public-booking
+  /api/v1/public/booking/hotels/{slug}:
+    get:
+      operationId: PublicBookingController_getHotelBySlug
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}:
+    get:
+      operationId: PublicBookingController_getHeroMedia
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}:
+    get:
+      operationId: PublicBookingController_getRoomTypeMedia
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/quote:
+    post:
+      operationId: PublicBookingController_quote
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/reservations:
+    post:
+      operationId: PublicBookingController_createReservation
+      parameters: []
+      responses:
+        "201":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/lookup:
+    post:
+      operationId: PublicBookingController_lookup
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/public/booking/{code}/cancel:
+    post:
+      operationId: PublicBookingController_cancelByCode
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a83
+  /api/v1/channel-manager/hotels/{hotelId}/direct-booking/config:
+    get:
+      operationId: DirectBookingManagementController_getHotelConfig
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: &a84
+        - channel-manager-direct-booking
+    put:
+      operationId: DirectBookingManagementController_updateHotelConfig
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types:
+    get:
+      operationId: DirectBookingManagementController_listHotelRoomTypes
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}:
+    patch:
+      operationId: DirectBookingManagementController_updateHotelRoomType
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/hotels/{hotelId}/direct-booking/media:
+    post:
+      operationId: DirectBookingManagementController_uploadHotelMedia
+      parameters: []
+      responses:
+        "201":
+          description: ""
+      tags: *a84
+    delete:
+      operationId: DirectBookingManagementController_deleteHotelMedia
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings:
+    get:
+      operationId: DirectBookingManagementController_listHotelDirectBookings
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/admin/direct-booking/overview:
+    get:
+      operationId: DirectBookingManagementController_getAdminOverview
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
+  /api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish:
+    patch:
+      operationId: DirectBookingManagementController_adminPublishHotel
+      parameters: []
+      responses:
+        "200":
+          description: ""
+      tags: *a84
   /hotels/{hotelId}/housekeeping/scope:
     get:
       operationId: HousekeepingController_getScope
@@ -17561,7 +17834,7 @@ paths:
       responses:
         "200":
           description: Phạm vi buồng phòng hiệu lực
-      tags: &a79
+      tags: &a85
         - housekeeping
   /hotels/housekeeping/rooms/by-qr/{qrCode}:
     get:
@@ -17575,7 +17848,7 @@ paths:
       responses:
         "200":
           description: Trạng thái phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/rooms/{roomId}:
     get:
       operationId: HousekeepingController_getRoom
@@ -17593,7 +17866,7 @@ paths:
       responses:
         "200":
           description: Trạng thái phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks:
     get:
       operationId: HousekeepingController_listTasks
@@ -17646,7 +17919,7 @@ paths:
       responses:
         "200":
           description: Danh sách công việc buồng phòng
-      tags: *a79
+      tags: *a85
     post:
       operationId: HousekeepingController_createTask
       parameters:
@@ -17666,7 +17939,7 @@ paths:
       responses:
         "201":
           description: Đã tạo công việc buồng phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/summary:
     get:
       operationId: HousekeepingController_getTasksSummary
@@ -17679,7 +17952,7 @@ paths:
       responses:
         "200":
           description: Tổng quan công việc buồng phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}:
     get:
       operationId: HousekeepingController_getTaskDetail
@@ -17697,7 +17970,7 @@ paths:
       responses:
         "200":
           description: Chi tiết công việc buồng phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/claim:
     post:
       operationId: HousekeepingController_claimTask
@@ -17724,7 +17997,7 @@ paths:
       responses:
         "200":
           description: Đã nhận công việc dọn phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/start:
     post:
       operationId: HousekeepingController_startTask
@@ -17751,7 +18024,7 @@ paths:
       responses:
         "200":
           description: Đã bắt đầu công việc dọn phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/block:
     post:
       operationId: HousekeepingController_blockTask
@@ -17784,7 +18057,7 @@ paths:
       responses:
         "200":
           description: Đã tạm dừng công việc dọn phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/complete:
     post:
       operationId: HousekeepingController_completeTask
@@ -17813,7 +18086,7 @@ paths:
       responses:
         "200":
           description: Đã hoàn thành công việc và cập nhật phòng AVAILABLE
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/tasks/{taskId}/reopen:
     post:
       operationId: HousekeepingController_reopenTask
@@ -17842,7 +18115,7 @@ paths:
       responses:
         "200":
           description: Đã mở lại công việc dọn phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/notifications:
     get:
       operationId: HousekeepingController_listNotifications
@@ -17869,7 +18142,7 @@ paths:
       responses:
         "200":
           description: Danh sách thông báo buồng phòng
-      tags: *a79
+      tags: *a85
   /hotels/{hotelId}/housekeeping/notifications/{notificationId}/read:
     patch:
       operationId: HousekeepingController_markNotificationRead
@@ -17887,7 +18160,7 @@ paths:
       responses:
         "200":
           description: Đã đánh dấu thông báo đã đọc
-      tags: *a79
+      tags: *a85
 info:
   title: VietSage Auth Service API
   description: HTTP API contract for auth, rbac, and hotel-users modules

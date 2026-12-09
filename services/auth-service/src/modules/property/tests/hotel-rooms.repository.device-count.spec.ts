@@ -10,10 +10,57 @@ process.env.JWT_ACCESS_TTL = process.env.JWT_ACCESS_TTL || "15m";
 process.env.JWT_REFRESH_TTL = process.env.JWT_REFRESH_TTL || "30d";
 
 import { ConflictException } from "@nestjs/common";
-import { GuestSessionStatus, RoomStatus } from "@prisma/client";
+import { GuestSessionStatus, GuestStayStatus, ReservationStatus, RoomStatus } from "@prisma/client";
 import { HotelRoomsRepository } from "../infrastructure/repositories/hotel-rooms.repository";
 
 describe("HotelRoomsRepository guest device count", () => {
+  it("includes projected reservations outside an empty page in the scoped room totals", async () => {
+    const where = { hotelId: "hotel-1", id: { in: ["room-1", "room-2", "room-3"] } };
+    const prisma = {
+      room: {
+        count: jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2).mockResolvedValueOnce(2),
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest
+          .fn()
+          .mockResolvedValue([{ status: RoomStatus.RESERVED, _count: { _all: 1 } }]),
+      },
+    };
+    const repository = new HotelRoomsRepository(prisma as never);
+
+    const result = await repository.listRooms({ ...where, status: RoomStatus.OCCUPIED }, 10, 10, {
+      timezone: "Asia/Ho_Chi_Minh",
+    });
+
+    expect(result.items).toEqual([]);
+    expect(result.byStatus.reserved).toBe(3);
+    expect(prisma.room.count).toHaveBeenCalledWith({
+      where: {
+        ...where,
+        status: RoomStatus.AVAILABLE,
+        OR: [
+          {
+            reservations: {
+              some: {
+                status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY] },
+                plannedCheckInAt: { lt: expect.any(Date) },
+                plannedCheckOutAt: { gt: expect.any(Date) },
+              },
+            },
+          },
+          {
+            guestStays: {
+              some: {
+                status: GuestStayStatus.RESERVED,
+                plannedCheckInAt: { lt: expect.any(Date) },
+                plannedCheckOutAt: { gt: expect.any(Date) },
+              },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it("uses distinct unexpired ACTIVE and IDLE devices for the room summary", async () => {
     const room = {
       id: "room-1",
@@ -26,7 +73,7 @@ describe("HotelRoomsRepository guest device count", () => {
     };
     const tx = {
       room: {
-        count: jest.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0),
+        count: jest.fn().mockResolvedValue(0).mockResolvedValueOnce(1),
         findMany: jest
           .fn()
           .mockResolvedValueOnce([room])
@@ -65,7 +112,7 @@ describe("HotelRoomsRepository guest device count", () => {
 
     const result = await repository.listRooms({ hotelId: "hotel-1" }, 0, 100);
 
-    expect(prisma.room.count).toHaveBeenCalledTimes(2);
+    expect(prisma.room.count).toHaveBeenCalledTimes(3);
     expect(prisma.room.findMany).toHaveBeenCalledTimes(3);
     expect(result.items[0]?.activeGuestDeviceCount).toBe(2);
     expect(tx.guestSession.findMany).toHaveBeenCalledWith({

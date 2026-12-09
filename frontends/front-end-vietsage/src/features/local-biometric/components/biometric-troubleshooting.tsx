@@ -24,14 +24,14 @@ const TROUBLESHOOTING_GUIDES: GuideItem[] = [
   },
   {
     id: "guide-mobile-camera",
-    title: "Camera điện thoại không quét được hoặc báo lỗi quyền truy cập",
+    title: "Ứng dụng điện thoại không quét được hoặc báo lỗi quyền Camera",
     category: "Mobile",
     steps: [
-      "Đảm bảo đã cấp quyền 'Cho phép truy cập Camera' trên trình duyệt của điện thoại (Safari trên iPhone, Chrome trên Android).",
-      "Giữ camera vuông góc với mã QR CCCD ở khoảng cách từ 15 đến 20 cm.",
+      "Đảm bảo đã cấp quyền 'Cho phép truy cập Camera' cho ứng dụng VietSage trên điện thoại (iOS/Android).",
+      "Giữ camera vuông góc với mã QR CCCD hoặc vùng MRZ hộ chiếu ở khoảng cách từ 15 đến 20 cm.",
       "Tránh để ánh đèn trần hoặc ánh sáng mạnh phản chiếu trực tiếp lên bề mặt thẻ gây lóa bóng camera.",
     ],
-    recommendedFix: "Bật lại quyền Camera trong Cài đặt > Trình duyệt > Quyền riêng tư.",
+    recommendedFix: "Bật lại quyền Camera trong Cài đặt ứng dụng VietSage trên điện thoại rồi mở lại màn hình quét.",
   },
   {
     id: "guide-chip-failure",
@@ -42,18 +42,18 @@ const TROUBLESHOOTING_GUIDES: GuideItem[] = [
       "Dùng khăn mềm lau nhẹ bề mặt chip rồi áp sát lại vào vùng cảm ứng máy đọc HN-212.",
       "Giữ nguyên thẻ trong ít nhất 2 giây cho đến khi trạm phát tiếng 'Bíp' xác nhận.",
     ],
-    recommendedFix: "Nếu chip bị hỏng vật lý, lễ tân có thể quét mã QR mặt sau để lấy dữ liệu thay thế.",
+    recommendedFix: "Nếu chip bị hỏng vật lý, lễ tân có thể quét mã QR mặt sau trên ứng dụng điện thoại để tự điền thay thế.",
   },
   {
     id: "guide-network-sync",
-    title: "Điện thoại và máy tính không đồng bộ dữ liệu quét tức thì",
+    title: "Ứng dụng điện thoại gửi quét nhưng máy tính chưa tự điền",
     category: "Mobile",
     steps: [
-      "Đảm bảo điện thoại di động và máy tính lễ tân cùng kết nối vào một mạng Wi-Fi nội bộ của khách sạn.",
-      "Kiểm tra điện thoại không bật mạng riêng ảo VPN, Proxy hoặc dữ liệu di động làm gián đoạn kết nối mạng nội bộ.",
-      "Nếu phiên quét bị gián đoạn, bấm 'Tạo QR kết nối điện thoại' để làm mới phiên ghép nối mới.",
+      "Đảm bảo trên máy tính đang mở sẵn hộp Check-in phòng (hoặc hộp Check-in đoàn) trước khi gửi dữ liệu từ điện thoại.",
+      "Kiểm tra ứng dụng điện thoại đã đăng nhập đúng tài khoản lễ tân và chọn đúng khách sạn đang thao tác.",
+      "Nếu máy tính lễ tân đăng nhập tài khoản khác, chuyển chế độ gửi trên ứng dụng sang gửi chung quầy lễ tân.",
     ],
-    recommendedFix: "Tắt VPN trên điện thoại và kiểm tra đang vào đúng mạng Wi-Fi Lễ tân.",
+    recommendedFix: "Mở hộp Check-in trên máy tính, sau đó bấm Gửi lại trên ứng dụng điện thoại.",
   },
 ];
 

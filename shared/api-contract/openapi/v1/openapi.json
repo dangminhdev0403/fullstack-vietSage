@@ -15115,6 +15115,13 @@
                         "quantity": {
                           "type": "integer",
                           "default": 1
+                        },
+                        "reportCategory": {
+                          "type": "string",
+                          "enum": [
+                            "ROOM",
+                            "OTHER"
+                          ]
                         }
                       }
                     }
@@ -15629,98 +15636,6 @@
         "responses": {
           "200": {
             "description": "Chi tiết công nợ"
-          }
-        },
-        "tags": [
-          "billing-payments"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/billing/cash-movements": {
-      "get": {
-        "operationId": "PaymentController_getCashMovements",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "pageSize",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "movementType",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "ALL",
-                "RECEIPT",
-                "DISBURSEMENT"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "destinationAccount",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "paymentMethod",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "to",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "from",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Danh sách và tổng hợp CashMovements"
           }
         },
         "tags": [
@@ -17165,185 +17080,6 @@
         ]
       }
     },
-    "/hotels/{hotelId}/notification-routes": {
-      "get": {
-        "operationId": "HotelNotificationRoutesController_list",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "hotel-notification-routes"
-        ]
-      },
-      "post": {
-        "operationId": "HotelNotificationRoutesController_create",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "hotel-notification-routes"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/notification-routes/{routeId}": {
-      "patch": {
-        "operationId": "HotelNotificationRoutesController_update",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "routeId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "hotel-notification-routes"
-        ]
-      }
-    },
-    "/emergency/guest/calls": {
-      "post": {
-        "operationId": "EmergencyController_createGuestEmergencyCall",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Emergency call event accepted and linked to an incident"
-          }
-        },
-        "tags": [
-          "emergency"
-        ]
-      }
-    },
-    "/hotels/{hotelId}/request-realtime-ticket": {
-      "post": {
-        "operationId": "RequestRealtimeController_issue",
-        "parameters": [
-          {
-            "name": "hotelId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "status",
-                    "error",
-                    "message",
-                    "data"
-                  ],
-                  "properties": {
-                    "status": {
-                      "type": "integer",
-                      "example": 200
-                    },
-                    "error": {
-                      "nullable": true,
-                      "example": null
-                    },
-                    "message": {
-                      "type": "string",
-                      "example": "OK"
-                    },
-                    "data": {
-                      "type": "object",
-                      "required": [
-                        "ticket",
-                        "expiresAt"
-                      ],
-                      "properties": {
-                        "ticket": {
-                          "type": "string"
-                        },
-                        "expiresAt": {
-                          "type": "string",
-                          "format": "date-time"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "tags": [
-          "request-realtime"
-        ]
-      }
-    },
-    "/hotels/service-portal/request-realtime-ticket": {
-      "post": {
-        "operationId": "RequestRealtimeController_issueServiceTenantTicket",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": [
-          "request-realtime"
-        ]
-      }
-    },
     "/biometric-workstations/service-alerts": {
       "get": {
         "operationId": "StationServiceAlertsController_list",
@@ -17442,6 +17178,81 @@
         "summary": "Trạm lễ tân đồng bộ yêu cầu dịch vụ mới từ khách",
         "tags": [
           "biometric-workstations"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/notification-routes": {
+      "get": {
+        "operationId": "HotelNotificationRoutesController_list",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-notification-routes"
+        ]
+      },
+      "post": {
+        "operationId": "HotelNotificationRoutesController_create",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-notification-routes"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/notification-routes/{routeId}": {
+      "patch": {
+        "operationId": "HotelNotificationRoutesController_update",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "routeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-notification-routes"
         ]
       }
     },
@@ -17791,6 +17602,368 @@
         "summary": "Thu hồi kết nối trạm sinh trắc học theo khách sạn",
         "tags": [
           "biometric-workstations"
+        ]
+      }
+    },
+    "/emergency/guest/calls": {
+      "post": {
+        "operationId": "EmergencyController_createGuestEmergencyCall",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Emergency call event accepted and linked to an incident"
+          }
+        },
+        "tags": [
+          "emergency"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/request-realtime-ticket": {
+      "post": {
+        "operationId": "RequestRealtimeController_issue",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "integer",
+                      "example": 200
+                    },
+                    "error": {
+                      "nullable": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "OK"
+                    },
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "ticket",
+                        "expiresAt"
+                      ],
+                      "properties": {
+                        "ticket": {
+                          "type": "string"
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "request-realtime"
+        ]
+      }
+    },
+    "/hotels/service-portal/request-realtime-ticket": {
+      "post": {
+        "operationId": "RequestRealtimeController_issueServiceTenantTicket",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "request-realtime"
+        ]
+      }
+    },
+    "/mobile-intake/hotels/{hotelId}/push": {
+      "post": {
+        "operationId": "MobileIntakeController_push",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "description": "ID khách sạn",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transferId": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "SELF",
+                      "HOTEL_DESK"
+                    ],
+                    "default": "SELF"
+                  },
+                  "deviceName": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "capturedAt": {
+                    "type": "string"
+                  },
+                  "rawQr": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "guest": {
+                    "type": "object",
+                    "properties": {
+                      "displayName": {
+                        "type": "string"
+                      },
+                      "identityNumber": {
+                        "type": "string"
+                      },
+                      "dateOfBirth": {
+                        "type": "string"
+                      },
+                      "gender": {
+                        "type": "string"
+                      },
+                      "nationality": {
+                        "type": "string"
+                      },
+                      "residencePlace": {
+                        "type": "string"
+                      },
+                      "identityIssueDate": {
+                        "type": "string"
+                      },
+                      "identityExpiryDate": {
+                        "type": "string"
+                      },
+                      "race": {
+                        "type": "string"
+                      },
+                      "documentKind": {
+                        "type": "string",
+                        "enum": [
+                          "cccd",
+                          "cmnd",
+                          "passport",
+                          "visa",
+                          "other"
+                        ]
+                      }
+                    }
+                  },
+                  "items": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rawQr": {
+                          "type": "string"
+                        },
+                        "guest": {
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kết quả chuyển tiếp dữ liệu quét tới hộp Check-in đang mở",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "transferId": {
+                      "type": "string"
+                    },
+                    "delivered": {
+                      "type": "boolean"
+                    },
+                    "deliveredCount": {
+                      "type": "number"
+                    },
+                    "targetLabel": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "targetContext": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true,
+                      "enum": [
+                        "NO_ACTIVE_CHECKIN_BOX",
+                        null
+                      ]
+                    },
+                    "guestCount": {
+                      "type": "number"
+                    },
+                    "guests": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "transferId",
+                    "delivered",
+                    "deliveredCount",
+                    "targetLabel",
+                    "targetContext",
+                    "reason",
+                    "guestCount",
+                    "guests"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dữ liệu yêu cầu không hợp lệ hoặc không có thông tin khách"
+          },
+          "422": {
+            "description": "Mã QR động VNeID không chứa thông tin CCCD"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Đẩy dữ liệu quét giấy tờ từ ứng dụng di động sang hộp Check-in đang mở",
+        "tags": [
+          "mobile-intake"
+        ]
+      }
+    },
+    "/mobile-intake/hotels/{hotelId}/status": {
+      "get": {
+        "operationId": "MobileIntakeController_status",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "description": "ID khách sạn",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trạng thái các hộp Check-in đang mở",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "activeCheckInBoxes": {
+                      "type": "number"
+                    },
+                    "selfActiveCheckInBoxes": {
+                      "type": "number"
+                    },
+                    "activeTargets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "targetLabel": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "targetContext": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "ownSession": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "targetLabel",
+                          "targetContext",
+                          "ownSession"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "activeCheckInBoxes",
+                    "selfActiveCheckInBoxes",
+                    "activeTargets"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Mã khách sạn không hợp lệ"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Kiểm tra số hộp Check-in đang sẵn sàng nhận dữ liệu quét di động",
+        "tags": [
+          "mobile-intake"
         ]
       }
     },
@@ -20340,6 +20513,37 @@
     "/hotels/{hotelId}/marketplace/orders/{orderId}/issue-voucher": {
       "post": {
         "operationId": "HotelMarketplaceController_issueVoucher",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "HotelMarketplace"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/marketplace/orders/{orderId}/complete": {
+      "post": {
+        "operationId": "HotelMarketplaceController_complete",
         "parameters": [
           {
             "name": "hotelId",
@@ -27249,6 +27453,240 @@
         "parameters": [],
         "responses": {
           "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/hotels": {
+      "get": {
+        "operationId": "PublicBookingController_listHotels",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/hotels/{slug}": {
+      "get": {
+        "operationId": "PublicBookingController_getHotelBySlug",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}": {
+      "get": {
+        "operationId": "PublicBookingController_getHeroMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}": {
+      "get": {
+        "operationId": "PublicBookingController_getRoomTypeMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/quote": {
+      "post": {
+        "operationId": "PublicBookingController_quote",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/reservations": {
+      "post": {
+        "operationId": "PublicBookingController_createReservation",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/lookup": {
+      "post": {
+        "operationId": "PublicBookingController_lookup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/public/booking/{code}/cancel": {
+      "post": {
+        "operationId": "PublicBookingController_cancelByCode",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "public-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/config": {
+      "get": {
+        "operationId": "DirectBookingManagementController_getHotelConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      },
+      "put": {
+        "operationId": "DirectBookingManagementController_updateHotelConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelRoomTypes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}": {
+      "patch": {
+        "operationId": "DirectBookingManagementController_updateHotelRoomType",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/media": {
+      "post": {
+        "operationId": "DirectBookingManagementController_uploadHotelMedia",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      },
+      "delete": {
+        "operationId": "DirectBookingManagementController_deleteHotelMedia",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings": {
+      "get": {
+        "operationId": "DirectBookingManagementController_listHotelDirectBookings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/admin/direct-booking/overview": {
+      "get": {
+        "operationId": "DirectBookingManagementController_getAdminOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "channel-manager-direct-booking"
+        ]
+      }
+    },
+    "/api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish": {
+      "patch": {
+        "operationId": "DirectBookingManagementController_adminPublishHotel",
+        "parameters": [],
+        "responses": {
+          "200": {
             "description": ""
           }
         },

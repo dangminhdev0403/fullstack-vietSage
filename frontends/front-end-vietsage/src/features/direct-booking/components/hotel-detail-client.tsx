@@ -23,6 +23,7 @@ import {
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { SafeMediaImage } from "./safe-media-image";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import {
   useCreateDirectBooking,
   usePublicHotelDetail,
@@ -1073,13 +1074,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     <Calendar className="h-3.5 w-3.5 text-primary" />
                     <span>Nhận phòng</span>
                   </label>
-                  <input
+                  <ViDateInput
                     id="modal-checkin-date"
-                    type="date"
+                    ariaLabel="Nhận phòng"
                     min={today}
                     value={checkInDate}
-                    onChange={(e) => handleStayCheckInChange(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-outline-variant bg-surface px-3 text-base text-on-surface focus:border-primary focus:outline-none"
+                    onChange={handleStayCheckInChange}
+                    className="h-11 w-full rounded-xl border border-outline-variant bg-surface px-3 text-base text-on-surface focus-within:border-primary focus-within:outline-none"
                   />
                 </div>
 
@@ -1091,13 +1092,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     <Calendar className="h-3.5 w-3.5 text-primary" />
                     <span>Trả phòng</span>
                   </label>
-                  <input
+                  <ViDateInput
                     id="modal-checkout-date"
-                    type="date"
+                    ariaLabel="Trả phòng"
                     min={checkInDate || today}
                     value={checkOutDate}
-                    onChange={(e) => handleStayCheckOutChange(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-outline-variant bg-surface px-3 text-base text-on-surface focus:border-primary focus:outline-none"
+                    onChange={handleStayCheckOutChange}
+                    className="h-11 w-full rounded-xl border border-outline-variant bg-surface px-3 text-base text-on-surface focus-within:border-primary focus-within:outline-none"
                   />
                 </div>
               </div>

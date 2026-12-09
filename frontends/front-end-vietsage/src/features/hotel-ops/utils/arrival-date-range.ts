@@ -2,7 +2,7 @@
 // @ts-expect-error Explicit TypeScript extension is not enabled in tsconfig.
 import { addDaysYmd } from "../../../libs/vietnam-temporal.ts";
 
-export type ArrivalRange = "today" | "tomorrow" | "week";
+export type ArrivalRange = "today" | "tomorrow" | "week" | "upcoming";
 
 export function addCalendarDays(ymd: string, days: number): string {
   return addDaysYmd(ymd, days);
@@ -15,6 +15,13 @@ export function getArrivalDateRange(
   if (range === "tomorrow") {
     const from = addCalendarDays(todayYmd, 1);
     return { from, to: addCalendarDays(from, 1) };
+  }
+
+  if (range === "upcoming") {
+    return {
+      from: todayYmd,
+      to: addCalendarDays(todayYmd, 365),
+    };
   }
 
   return {

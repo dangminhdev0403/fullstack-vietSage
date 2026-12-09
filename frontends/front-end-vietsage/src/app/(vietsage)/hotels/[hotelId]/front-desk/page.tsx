@@ -197,7 +197,9 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
                       : "in-house";
   const rawRange = first(query.range);
   const range: ArrivalRange =
-    rawRange === "tomorrow" || rawRange === "week" ? rawRange : "today";
+    rawRange === "tomorrow" || rawRange === "week" || rawRange === "upcoming"
+      ? rawRange
+      : "today";
   const q = (first(query.q) ?? "").trim().slice(0, 120);
   const page = positivePage(first(query.page));
   const renderedAt = new Date();
@@ -524,6 +526,7 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
                     ["today", "Hôm nay"],
                     ["tomorrow", "Ngày mai"],
                     ["week", "7 ngày tới"],
+                    ["upcoming", "Tất cả sắp tới"],
                   ] as const
                 ).map(([value, label]) => {
                   const isActive = !q && range === value;

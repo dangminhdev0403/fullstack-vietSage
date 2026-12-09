@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { showConfirmDialog, showErrorAlert, showSuccessAlert, showWarningAlert } from "@/libs/swal";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { DebtStatementModal } from "@/app/(vietsage)/_components/debt-statement-modal";
 import { localMateAdminRepository } from "@/features/localmate-admin/repository";
 import { localMateAdminResource } from "@/features/localmate-admin/resource";
@@ -2073,13 +2074,13 @@ export function AdminBillingClient({
                     <VsIcon name="calendar_today" className="text-base text-emerald-600 dark:text-emerald-400" />
                     Ngày bắt đầu tính phí <span className="text-red-500">*</span>
                   </label>
-                  <input
+                  <ViDateInput
                     id="onboard-start-date"
-                    type="date"
+                    ariaLabel="Ngày bắt đầu tính phí"
                     required
                     value={createForm.billingStartedAt}
-                    onChange={(e) => setCreateForm({ ...createForm, billingStartedAt: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    onChange={(next) => setCreateForm({ ...createForm, billingStartedAt: next })}
+                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
                 </div>
 
@@ -2248,13 +2249,13 @@ export function AdminBillingClient({
                 <label htmlFor="finalize-period-start" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
                   Từ ngày <span className="text-red-500">*</span>
                 </label>
-                <input
+                <ViDateInput
                   id="finalize-period-start"
-                  type="date"
+                  ariaLabel="Từ ngày"
                   required
                   value={finalizeForm.periodStart}
-                  onChange={(e) => setFinalizeForm({ ...finalizeForm, periodStart: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  onChange={(next) => setFinalizeForm({ ...finalizeForm, periodStart: next })}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
 
@@ -2262,13 +2263,13 @@ export function AdminBillingClient({
                 <label htmlFor="finalize-period-end" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
                   Đến ngày <span className="text-red-500">*</span>
                 </label>
-                <input
+                <ViDateInput
                   id="finalize-period-end"
-                  type="date"
+                  ariaLabel="Đến ngày"
                   required
                   value={finalizeForm.periodEnd}
-                  onChange={(e) => setFinalizeForm({ ...finalizeForm, periodEnd: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  onChange={(next) => setFinalizeForm({ ...finalizeForm, periodEnd: next })}
+                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
                 <p className="mt-1 text-xs text-slate-500">
                   Hệ thống sẽ chốt các khoản phí check-in phát sinh trong khoảng thời gian này để niêm phong hóa đơn.
@@ -2358,11 +2359,11 @@ export function AdminBillingClient({
                 <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
                   Ngày có hiệu lực
                 </label>
-                <input
-                  type="date"
+                <ViDateInput
+                  ariaLabel="Ngày có hiệu lực"
                   required
                   value={revisionForm.effectiveFrom}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, effectiveFrom: e.target.value })}
+                  onChange={(next) => setRevisionForm({ ...revisionForm, effectiveFrom: next })}
                   className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>

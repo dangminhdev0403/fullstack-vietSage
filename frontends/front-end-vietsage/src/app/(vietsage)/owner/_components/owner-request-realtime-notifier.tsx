@@ -300,7 +300,7 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
           action: {
             label: "Xem sơ đồ",
             onClick: () => {
-              router.push(`/owner/hotels/${hotelId}/rooms`);
+              router.push(`/owner/hotels/${hotelId}/rooms?flow=arrivals&range=upcoming`);
             },
           },
         });

@@ -8,27 +8,29 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { showConfirmDialog, showErrorAlert, SwalVietSage } from "@/libs/swal";
+import { toast } from "sonner";
+import { showConfirmDialog, showErrorAlert } from "@/libs/swal";
 import { parseHotelDatetimeToIso, toVietnamDatetimeLocal } from "@/libs/vietnam-temporal";
 import { filterExtraOccupants } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { kbttResource } from "@/features/kbtt/resources/kbtt-resource";
 import { FRONTDESK_HN2N_CCCD_SCANNER, hasHotelFeature } from "@/features/hotel-features/hotel-features";
-import { intakeGuestV2Schema } from "../intake/intake-contract";
-import { checkInBirthDateError, normalizeCheckInBirthDate, toIsoDate } from "../utils/check-in-validation";
+import { normalizeCheckInBirthDate, toIsoDate } from "../utils/check-in-validation";
 import { matchBcaNationalityCode } from "../utils/identity-document-ocr";
 import {
+  isSameGuestIdentity,
+  normalizeIncomingCapture,
+  validateGuestForBca,
+} from "../utils/bca-capture-validation";
+import {
   resolveScannedIdentityForInsert,
-  shouldValidateAsCccd,
-  validateCccdNumber,
-  validateVietnameseFullName,
 } from "../utils/cccd-validator";
+import { useMobileIntake } from "../hooks/use-mobile-intake";
 import type {
   CheckInWorkspaceProps,
   CheckInStayFields,
 } from "../types/check-in-workspace";
 import { CccdCheckInPanel, type CccdCheckInCapture } from "./cccd-check-in-panel";
-import { MobileCccdScan } from "./mobile-cccd-scan";
-import { DesktopDocumentOcrUpload } from "./desktop-document-ocr-upload";
+import { useIdentityDocumentUpload } from "./desktop-document-ocr-upload";
 import { DeviceConnectionModal } from "./device-connection-modal";
 
 export { toIsoDate } from "../utils/check-in-validation";
@@ -286,7 +288,10 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
     ...kbtt.queries.catalog.options({ kind: "NATIONALITY" }),
     enabled: open,
   });
-  const nationalities = nationalitiesQuery.data ?? [];
+  const nationalities = useMemo(
+    () => nationalitiesQuery.data ?? [],
+    [nationalitiesQuery.data],
+  );
   const [fields, setFields] = useState<CheckInStayFields>({
     guestDisplayName: (initialStayFields?.guestDisplayName || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("vi"),
     guestPhone: initialStayFields?.guestPhone || "",
@@ -317,13 +322,42 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
   const [selectedOccupants, setSelectedOccupants] = useState<Set<number>>(
     new Set(),
   );
-  const [intakeMethod, setIntakeMethod] = useState<
-    "upload" | "mobile" | "scanner"
-  >(isScannerEnabled ? "scanner" : "mobile");
+  const [recentlyFilledSlots, setRecentlyFilledSlots] = useState<Set<number>>(new Set());
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [deviceSetupOpen, setDeviceSetupOpen] = useState(false);
   const [deviceSetupTab, setDeviceSetupTab] = useState<"scanner" | "mobile">("scanner");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dragDepthRef = useRef(0);
+  const fieldsRef = useRef(fields);
+  const occupantsRef = useRef(occupants);
+  const activeGuestIndexRef = useRef(activeGuestIndex);
+  const nationalitiesRef = useRef(nationalities);
+  const highlightTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  useEffect(() => {
+    fieldsRef.current = fields;
+  }, [fields]);
+
+  useEffect(() => {
+    occupantsRef.current = occupants;
+  }, [occupants]);
+
+  useEffect(() => {
+    activeGuestIndexRef.current = activeGuestIndex;
+  }, [activeGuestIndex]);
+
+  useEffect(() => {
+    nationalitiesRef.current = nationalities;
+  }, [nationalities]);
+
+  useEffect(() => {
+    const timers = highlightTimersRef.current;
+    return () => {
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
 
   const [checkoutDate, checkoutTime] = useMemo(() => {
     if (!fields.plannedCheckOutAt) return ["", "12:00"];
@@ -470,297 +504,257 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [handleClose, open]);
 
-  const isSameIdentity = (
-    capture: CccdCheckInCapture,
-    idNumber?: string,
-    name?: string,
-    dob?: string,
-  ): boolean => {
-    const capId = capture.guestIdentityNumber?.trim().toLowerCase();
-    const tgtId = idNumber?.trim().toLowerCase();
-    if (capId && tgtId && capId === tgtId) return true;
+  const flashFilledSlots = useCallback((slots: number[]) => {
+    if (!slots.length) return;
+    setRecentlyFilledSlots((prev) => {
+      const next = new Set(prev);
+      slots.forEach((slot) => next.add(slot));
+      return next;
+    });
+    slots.forEach((slot) => {
+      const existingTimer = highlightTimersRef.current.get(slot);
+      if (existingTimer) clearTimeout(existingTimer);
+      const timer = setTimeout(() => {
+        highlightTimersRef.current.delete(slot);
+        setRecentlyFilledSlots((prev) => {
+          if (!prev.has(slot)) return prev;
+          const next = new Set(prev);
+          next.delete(slot);
+          return next;
+        });
+      }, 1800);
+      highlightTimersRef.current.set(slot, timer);
+    });
+  }, []);
 
-    const capName = capture.guestDisplayName?.trim().toLowerCase();
-    const tgtName = name?.trim().toLowerCase();
-    if (capName && tgtName && capName === tgtName) {
-      if (capture.guestDateOfBirth && dob) {
-        return capture.guestDateOfBirth === dob;
-      }
-      return true;
-    }
-    return false;
-  };
+  const applyCapturesBatch = useCallback(
+    (
+      rawCaptures: CccdCheckInCapture[],
+      meta?: { source?: "mobile" | "scanner" | "upload"; deviceName?: string | null },
+    ) => {
+      const captures = rawCaptures
+        .filter((item): item is CccdCheckInCapture => Boolean(item))
+        .map((cap) => normalizeIncomingCapture(cap));
+      if (!captures.length) return;
 
-  const handleCapture = useCallback(
-    (rawCapture: CccdCheckInCapture | null) => {
-      if (!rawCapture) return;
-      const normalizedCaptureName = rawCapture.guestDisplayName
-        ?.trim()
-        .replace(/\s+/g, " ")
-        .toLocaleUpperCase("vi");
-      const nextCapture: CccdCheckInCapture = normalizedCaptureName
-        ? { ...rawCapture, guestDisplayName: normalizedCaptureName }
-        : rawCapture;
+      let nextFields = { ...fieldsRef.current };
+      const nextOccupants = occupantsRef.current.map((occ) => ({ ...occ }));
+      const touchedSlots: number[] = [];
+      const captureUpdates: Record<number, CccdCheckInCapture> = {};
+      const slotIdentityErrors: Record<number, string | undefined> = {};
+      let lastTargetSlot = activeGuestIndexRef.current;
 
-      // Check if duplicate of primary guest
-      const matchesPrimary = isSameIdentity(
-        nextCapture,
-        fields.guestIdentityNumber,
-        fields.guestDisplayName,
-        fields.guestDateOfBirth,
-      );
-
-      // Check if duplicate of an existing occupant
-      const matchOccIdx = occupants.findIndex((occ) =>
-        isSameIdentity(
-          nextCapture,
-          occ.identityNumber,
-          occ.fullName,
-          occ.dateOfBirth,
-        ),
-      );
-
-      let targetSlot = activeGuestIndex;
-      const isPrimaryEmpty =
-        !fields.guestDisplayName?.trim() && !fields.guestIdentityNumber?.trim();
-
-      if (matchesPrimary) {
-        targetSlot = 0;
-      } else if (matchOccIdx !== -1) {
-        targetSlot = matchOccIdx + 1;
-      } else if (isPrimaryEmpty) {
-        targetSlot = 0;
-      } else {
-        // Primary has data and capture is new ("không trùng"): auto add to new or empty occupant
-        const blankOccIdx = occupants.findIndex(
-          (occ) => !occ.fullName?.trim() && !occ.identityNumber?.trim(),
+      for (const nextCapture of captures) {
+        const isPrimaryEmpty =
+          !nextFields.guestDisplayName?.trim() && !nextFields.guestIdentityNumber?.trim();
+        const matchesPrimary =
+          !isPrimaryEmpty &&
+          isSameGuestIdentity(nextCapture, {
+            identityNumber: nextFields.guestIdentityNumber,
+            fullName: nextFields.guestDisplayName,
+            dateOfBirth: nextFields.guestDateOfBirth,
+          });
+        const matchOccIdx = nextOccupants.findIndex((occ) =>
+          isSameGuestIdentity(nextCapture, {
+            identityNumber: occ.identityNumber,
+            fullName: occ.fullName,
+            dateOfBirth: occ.dateOfBirth,
+          }),
         );
-        if (blankOccIdx !== -1) {
-          targetSlot = blankOccIdx + 1;
+
+        let targetSlot: number;
+        if (matchesPrimary) {
+          targetSlot = 0;
+        } else if (matchOccIdx !== -1) {
+          targetSlot = matchOccIdx + 1;
+        } else if (isPrimaryEmpty) {
+          targetSlot = 0;
         } else {
-          // Auto-add new occupant
-          targetSlot = 1 + occupants.length;
+          const blankOccIdx = nextOccupants.findIndex(
+            (occ) => !occ.fullName?.trim() && !occ.identityNumber?.trim(),
+          );
+          targetSlot = blankOccIdx !== -1 ? blankOccIdx + 1 : 1 + nextOccupants.length;
+        }
+
+        const { identityNumberToInsert, cccdError } =
+          resolveScannedIdentityForInsert(nextCapture);
+        slotIdentityErrors[targetSlot] = cccdError;
+        captureUpdates[targetSlot] = nextCapture;
+        if (!touchedSlots.includes(targetSlot)) {
+          touchedSlots.push(targetSlot);
+        }
+
+        if (targetSlot === 0) {
+          nextFields = {
+            ...nextFields,
+            guestDisplayName:
+              nextCapture.guestDisplayName?.trim() || nextFields.guestDisplayName,
+            guestIdentityNumber:
+              identityNumberToInsert || nextFields.guestIdentityNumber,
+            guestDateOfBirth:
+              nextCapture.guestDateOfBirth?.trim() || nextFields.guestDateOfBirth,
+            guestGender: nextCapture.guestGender?.trim() || nextFields.guestGender,
+            guestNationality:
+              nextCapture.guestNationality?.trim() || nextFields.guestNationality,
+            guestResidencePlace:
+              nextCapture.guestResidencePlace?.trim() || nextFields.guestResidencePlace,
+          };
+        } else {
+          const occupantIdx = targetSlot - 1;
+          while (nextOccupants.length <= occupantIdx) {
+            nextOccupants.push({
+              fullName: "",
+              phone: "",
+              identityNumber: "",
+              nationality: "Việt Nam",
+              gender: "Nam",
+            });
+          }
+          const existing = nextOccupants[occupantIdx];
+          nextOccupants[occupantIdx] = {
+            ...existing,
+            fullName: nextCapture.guestDisplayName?.trim() || existing.fullName,
+            identityNumber: identityNumberToInsert || existing.identityNumber,
+            dateOfBirth: nextCapture.guestDateOfBirth?.trim() || existing.dateOfBirth,
+            gender: nextCapture.guestGender?.trim() || existing.gender,
+            nationality: nextCapture.guestNationality?.trim() || existing.nationality,
+            residencePlace:
+              nextCapture.guestResidencePlace?.trim() || existing.residencePlace,
+          };
+        }
+
+        lastTargetSlot = targetSlot;
+      }
+
+      fieldsRef.current = nextFields;
+      occupantsRef.current = nextOccupants;
+      activeGuestIndexRef.current = lastTargetSlot;
+
+      setFields(nextFields);
+      setOccupants(nextOccupants);
+      setCapturesByGuest((prev) => ({ ...prev, ...captureUpdates }));
+      setActiveGuestIndex(lastTargetSlot);
+      flashFilledSlots(touchedSlots);
+
+      // Immediately validate BCA completeness so missing/invalid required fields show red borders
+      const missingSummarySet = new Set<string>();
+      const bcaFieldUpdates: Record<string, string | undefined> = {};
+      for (const slot of touchedSlots) {
+        const cap = captureUpdates[slot];
+        if (slot === 0) {
+          const bca = validateGuestForBca({
+            fullName: nextFields.guestDisplayName,
+            identityNumber: nextFields.guestIdentityNumber,
+            dateOfBirth: nextFields.guestDateOfBirth,
+            nationality: nextFields.guestNationality,
+            gender: nextFields.guestGender,
+            documentKind: cap?.documentKind,
+            nationalities: nationalitiesRef.current,
+            mode,
+          });
+          bcaFieldUpdates["ciw-name"] = bca.nameError;
+          bcaFieldUpdates["ciw-id"] = slotIdentityErrors[0] ?? bca.idError;
+          bcaFieldUpdates["ciw-dob"] = bca.dobError;
+          bca.missingSummary.forEach((label) => missingSummarySet.add(label));
+        } else {
+          const occ = nextOccupants[slot - 1];
+          const bca = validateGuestForBca({
+            fullName: occ?.fullName,
+            identityNumber: occ?.identityNumber,
+            dateOfBirth: occ?.dateOfBirth,
+            nationality: occ?.nationality,
+            gender: occ?.gender,
+            documentKind: cap?.documentKind,
+            nationalities: nationalitiesRef.current,
+            mode,
+          });
+          bcaFieldUpdates[`occ-name-${slot}`] = bca.nameError;
+          bcaFieldUpdates[`occ-id-${slot}`] = slotIdentityErrors[slot] ?? bca.idError;
+          bcaFieldUpdates[`occ-dob-${slot}`] = bca.dobError;
+          bca.missingSummary.forEach((label) => missingSummarySet.add(label));
         }
       }
 
-      setCapturesByGuest((prev) => ({ ...prev, [targetSlot]: nextCapture }));
-
-      const { identityNumberToInsert, cccdError } =
-        resolveScannedIdentityForInsert(nextCapture);
-      const idFieldKey = targetSlot === 0 ? "ciw-id" : `occ-id-${targetSlot}`;
       setValidationErrors((prev) => {
         const next = { ...prev };
-        if (cccdError) {
-          next[idFieldKey] = cccdError;
-        } else {
-          delete next[idFieldKey];
+        for (const [key, value] of Object.entries(bcaFieldUpdates)) {
+          if (value) next[key] = value;
+          else delete next[key];
         }
         return next;
       });
 
-      if (targetSlot === 0) {
-        setFields((current) => ({
-          ...current,
-          guestDisplayName:
-            nextCapture.guestDisplayName?.trim() || current.guestDisplayName,
-          guestIdentityNumber:
-            identityNumberToInsert || current.guestIdentityNumber,
-          guestDateOfBirth:
-            nextCapture.guestDateOfBirth?.trim() || current.guestDateOfBirth,
-          guestGender: nextCapture.guestGender?.trim() || current.guestGender,
-          guestNationality:
-            nextCapture.guestNationality?.trim() || current.guestNationality,
-          guestResidencePlace:
-            nextCapture.guestResidencePlace?.trim() ||
-            current.guestResidencePlace,
-        }));
-      } else {
-        const occupantIdx = targetSlot - 1;
-        setOccupants((prev) => {
-          const next = [...prev];
-          while (next.length <= occupantIdx) {
-            next.push({ fullName: "", phone: "", identityNumber: "" });
-          }
-          const existing = next[occupantIdx] || {
-            fullName: "",
-            phone: "",
-            identityNumber: "",
-          };
-          next[occupantIdx] = {
-            ...existing,
-            fullName: nextCapture.guestDisplayName?.trim() || existing.fullName,
-            identityNumber: identityNumberToInsert || existing.identityNumber,
-            dateOfBirth:
-              nextCapture.guestDateOfBirth?.trim() || existing.dateOfBirth,
-            gender: nextCapture.guestGender?.trim() || existing.gender,
-            nationality:
-              nextCapture.guestNationality?.trim() || existing.nationality,
-            residencePlace:
-              nextCapture.guestResidencePlace?.trim() ||
-              existing.residencePlace,
-          };
-          return next;
+      const sourceLabel =
+        meta?.source === "mobile"
+          ? meta.deviceName?.trim() || "ứng dụng điện thoại"
+          : meta?.source === "scanner"
+            ? "máy quét HN-212"
+            : "ảnh giấy tờ";
+      const primaryFilledName =
+        captures.length === 1
+          ? captures[0]?.guestDisplayName?.trim() || captures[0]?.guestIdentityNumber?.trim() || "khách"
+          : `${captures.length} khách`;
+      const missingList = [...missingSummarySet];
+      if (missingList.length > 0 && mode !== "draft") {
+        toast.warning(`Đã điền từ ${sourceLabel}: ${primaryFilledName}`, {
+          description: `Cần bổ sung đủ thông tin BCA: ${missingList.join(", ")}.`,
         });
+      } else {
+        toast.success(`Đã tự điền từ ${sourceLabel}: ${primaryFilledName}`);
       }
-
-      setActiveGuestIndex(targetSlot);
     },
-    [activeGuestIndex, fields, occupants],
+    [flashFilledSlots, mode],
+  );
+
+  const handleCapture = useCallback(
+    (rawCapture: CccdCheckInCapture | null) => {
+      if (!rawCapture) return;
+      applyCapturesBatch([rawCapture], { source: "scanner" });
+    },
+    [applyCapturesBatch],
   );
 
   const handleDocumentCaptures = useCallback(
     (rawCaptures: CccdCheckInCapture[]) => {
       if (!rawCaptures.length) return;
-      const captures = rawCaptures.map((cap) => {
-        const normalizedName = cap.guestDisplayName
-          ?.trim()
-          .replace(/\s+/g, " ")
-          .toLocaleUpperCase("vi");
-        return normalizedName ? { ...cap, guestDisplayName: normalizedName } : cap;
-      });
-
-      const primaryEmpty =
-        !fields.guestDisplayName?.trim() && !fields.guestIdentityNumber?.trim();
-      let lastTargetIndex = activeGuestIndex;
-
-      // Check if any incoming capture matches the primary guest
-      const primaryMatchIdx = captures.findIndex(
-        (cap) =>
-          !primaryEmpty &&
-          isSameIdentity(
-            cap,
-            fields.guestIdentityNumber,
-            fields.guestDisplayName,
-            fields.guestDateOfBirth,
-          ),
-      );
-
-      let primaryCapture: CccdCheckInCapture | null = null;
-      let primaryCaptureIndex = -1;
-
-      if (primaryMatchIdx !== -1) {
-        primaryCapture = captures[primaryMatchIdx];
-        primaryCaptureIndex = primaryMatchIdx;
-      } else if (primaryEmpty) {
-        // First passport uploaded into empty form belongs to Primary Guest
-        primaryCapture = captures[0];
-        primaryCaptureIndex = 0;
-      }
-
-      if (primaryCapture) {
-        const cap = primaryCapture;
-        const { identityNumberToInsert, cccdError } =
-          resolveScannedIdentityForInsert(cap);
-        setValidationErrors((prev) => {
-          const next = { ...prev };
-          if (cccdError) next["ciw-id"] = cccdError;
-          else delete next["ciw-id"];
-          return next;
-        });
-        setFields((current) => ({
-          ...current,
-          guestDisplayName:
-            cap.guestDisplayName?.trim() || current.guestDisplayName,
-          guestIdentityNumber:
-            identityNumberToInsert || current.guestIdentityNumber,
-          guestDateOfBirth:
-            cap.guestDateOfBirth?.trim() || current.guestDateOfBirth,
-          guestGender: cap.guestGender?.trim() || current.guestGender,
-          guestNationality:
-            cap.guestNationality?.trim() || current.guestNationality,
-          guestResidencePlace:
-            cap.guestResidencePlace?.trim() || current.guestResidencePlace,
-        }));
-        setCapturesByGuest((prev) => ({ ...prev, [0]: cap }));
-        lastTargetIndex = 0;
-      }
-
-      // Populate occupants only with non-primary captures
-      setOccupants((current) => {
-        const next = [...current];
-
-        captures.forEach((capture, offset) => {
-          // CRITICAL FIX: Never add the primary guest's capture to occupants (prevents duplicate on first upload)
-          if (offset === primaryCaptureIndex) {
-            return;
-          }
-
-          // Also never duplicate primary guest
-          if (
-            !primaryEmpty &&
-            isSameIdentity(
-              capture,
-              fields.guestIdentityNumber,
-              fields.guestDisplayName,
-              fields.guestDateOfBirth,
-            )
-          ) {
-            return;
-          }
-
-          // Deduplicate against existing occupants
-          const occMatchIdx = next.findIndex((occ) =>
-            isSameIdentity(
-              capture,
-              occ.identityNumber,
-              occ.fullName,
-              occ.dateOfBirth,
-            ),
-          );
-
-          let occupantIndex: number;
-          if (occMatchIdx !== -1) {
-            occupantIndex = occMatchIdx;
-          } else {
-            // Find first empty occupant or auto-append new occupant
-            const emptyIdx = next.findIndex(
-              (occ) => !occ.fullName?.trim() && !occ.identityNumber?.trim(),
-            );
-            if (emptyIdx !== -1) {
-              occupantIndex = emptyIdx;
-            } else {
-              occupantIndex = next.length;
-            }
-          }
-
-          while (next.length <= occupantIndex) {
-            next.push({ fullName: "", phone: "", identityNumber: "" });
-          }
-          const existing = next[occupantIndex];
-          const { identityNumberToInsert, cccdError } =
-            resolveScannedIdentityForInsert(capture);
-          const occIdKey = `occ-id-${occupantIndex + 1}`;
-          setValidationErrors((prev) => {
-            const nextErrs = { ...prev };
-            if (cccdError) nextErrs[occIdKey] = cccdError;
-            else delete nextErrs[occIdKey];
-            return nextErrs;
-          });
-          next[occupantIndex] = {
-            ...existing,
-            fullName: capture.guestDisplayName?.trim() || existing.fullName,
-            identityNumber: identityNumberToInsert || existing.identityNumber,
-            dateOfBirth:
-              capture.guestDateOfBirth?.trim() || existing.dateOfBirth,
-            gender: capture.guestGender?.trim() || existing.gender,
-            nationality:
-              capture.guestNationality?.trim() || existing.nationality,
-            residencePlace:
-              capture.guestResidencePlace?.trim() || existing.residencePlace,
-          };
-
-          const targetSlot = occupantIndex + 1;
-          setCapturesByGuest((prev) => ({ ...prev, [targetSlot]: capture }));
-          lastTargetIndex = targetSlot;
-        });
-
-        return next;
-      });
-
-      setActiveGuestIndex(lastTargetIndex);
+      applyCapturesBatch(rawCaptures, { source: "upload" });
     },
-    [activeGuestIndex, fields],
+    [applyCapturesBatch],
   );
+
+  const {
+    isProcessing: isDocUploading,
+    progress: docUploadProgress,
+    error: docUploadError,
+    fileInputRef: docUploadInputRef,
+    processFiles: processDocumentFiles,
+    handleFileChange: handleDocUploadFileChange,
+    handleClipboardPaste: handleDocClipboardPaste,
+    openFilePicker: openDocFilePicker,
+  } = useIdentityDocumentUpload(hotelId, handleDocumentCaptures, {
+    disabled: submitState === "submitting",
+  });
+
+  const { lastReceived: lastMobileReceived } = useMobileIntake({
+    hotelId,
+    active: open,
+    targetContext: `room:${room.id}`,
+    targetLabel: `Phòng ${room.roomNumber}`,
+    onCaptures: (captures, event) =>
+      applyCapturesBatch(captures, {
+        source: "mobile",
+        deviceName: event.deviceName,
+      }),
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onPaste = (event: ClipboardEvent) => {
+      void handleDocClipboardPaste(event);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [open, handleDocClipboardPaste]);
 
   const handleToggleSelectAll = (checked: boolean) => {
     if (checked) {
@@ -816,8 +810,43 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
     >
       <div
         ref={dialogRef}
-        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50 shadow-2xl md:h-auto md:max-h-[calc(100dvh-48px)] md:w-[calc(100vw-32px)] md:max-w-[1400px] md:rounded-2xl md:border md:border-white/70"
+        onDragEnter={(event) => {
+          if (event.dataTransfer?.types?.includes("Files")) {
+            event.preventDefault();
+            dragDepthRef.current += 1;
+            setIsDraggingFile(true);
+          }
+        }}
+        onDragOver={(event) => {
+          if (event.dataTransfer?.types?.includes("Files")) {
+            event.preventDefault();
+          }
+        }}
+        onDragLeave={() => {
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setIsDraggingFile(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          dragDepthRef.current = 0;
+          setIsDraggingFile(false);
+          const dropped = Array.from(event.dataTransfer.files || []);
+          if (dropped.length) void processDocumentFiles(dropped);
+        }}
+        className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50 shadow-2xl md:h-auto md:max-h-[calc(100dvh-48px)] md:w-[calc(100vw-32px)] md:max-w-[1400px] md:rounded-2xl md:border md:border-white/70"
       >
+        {isDraggingFile ? (
+          <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-blue-600 bg-blue-50/90 backdrop-blur-[1px]">
+            <div className="rounded-2xl bg-white px-6 py-4 text-center shadow-lg border border-blue-200">
+              <p className="text-base font-bold text-blue-900 text-balance">
+                Thả ảnh CCCD hoặc hộ chiếu để tự động điền
+              </p>
+              <p className="mt-1 text-xs text-slate-600 text-pretty">
+                Hỗ trợ chọn nhiều ảnh cùng lúc (JPG, PNG, WEBP tối đa 15MB)
+              </p>
+            </div>
+          </div>
+        ) : null}
         {/* TOP HEADER: Clean Title + Status Badge (No room duplication!) */}
         <header className="z-10 shrink-0 border-b border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5">
           <div className="flex items-center justify-between gap-4">
@@ -1081,154 +1110,84 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                 </button>
               </div>
 
-              {/* Right: Segmented Mode Switch */}
-              <div className="flex items-center gap-2">
-                {/* Segmented Mode Switch */}
-                <div className="inline-flex items-center rounded-xl bg-slate-200/80 p-1 text-xs sm:text-sm font-bold shadow-2xs">
-                  {isScannerEnabled ? <button
-                    type="button"
-                    onClick={() => setIntakeMethod("scanner")}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold transition-all ${
-                      intakeMethod === "scanner"
-                        ? "bg-white text-blue-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                    aria-pressed={intakeMethod === "scanner"}
-                  >
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
-                      />
-                    </svg>
-                    <span>Máy quét CCCD</span>
-                  </button> : null}
-                  <button
-                    type="button"
-                    onClick={() => setIntakeMethod("mobile")}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold transition-all ${
-                      intakeMethod === "mobile"
-                        ? "bg-white text-blue-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                    aria-pressed={intakeMethod === "mobile"}
-                  >
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <rect
-                        x="5"
-                        y="2"
-                        width="14"
-                        height="20"
-                        rx="3"
-                        strokeWidth={2}
-                      />
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M12 18h.01"
-                      />
-                    </svg>
-                    <span>Quét bằng điện thoại</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIntakeMethod("upload")}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold transition-all ${
-                      intakeMethod === "upload"
-                        ? "bg-white text-blue-700 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                    aria-pressed={intakeMethod === "upload"}
-                  >
-                    <svg
-                      className="h-4 w-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
-                      />
-                    </svg>
-                    <span>Chọn file</span>
-                  </button>
-
-                  <div className="h-4 w-[1px] bg-slate-200 mx-1 hidden sm:block" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeviceSetupTab(intakeMethod === "mobile" ? "mobile" : "scanner");
-                      setDeviceSetupOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-                    title="Thiết lập kết nối máy quét hoặc điện thoại"
-                  >
-                    <svg className="h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                    </svg>
-                    <span className="whitespace-nowrap">Thiết lập thiết bị</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Active intake action banner */}
-            <div className="w-full">
-              {isScannerEnabled ? <div className={intakeMethod === "scanner" ? "block" : "hidden"}>
-                <CccdCheckInPanel
-                  hotelId={hotelId}
-                  active={open && intakeMethod === "scanner"}
-                  onCapture={handleCapture}
-                  activeGuestLabel={`Phòng ${room.roomNumber} — Khách ${activeGuestIndex + 1}`}
-                  autoRequestScanKey={activeGuestIndex}
-                  onOpenDeviceSetup={() => {
-                    setDeviceSetupTab("scanner");
-                    setDeviceSetupOpen(true);
-                  }}
-                />
-              </div> : null}
-
-              <div className={intakeMethod === "mobile" ? "block" : "hidden"}>
-                <section
-                  className="min-w-0"
-                  aria-label="Điện thoại quét QR CCCD"
-                >
-                  <MobileCccdScan
+              {/* Right: Unified Zero-Switch Intake Controls (PC HN-212 + Upload/Drop/Paste; Mobile App listens passively in background) */}
+              <div className="flex flex-wrap items-center gap-2">
+                {isScannerEnabled ? (
+                  <CccdCheckInPanel
                     hotelId={hotelId}
+                    active={open}
+                    continuous
+                    variant="compact-bar"
                     onCapture={handleCapture}
-                    targetContext={`${room.id}:${activeGuestIndex}`}
-                    targetLabel={`Phòng ${room.roomNumber} — Khách ${activeGuestIndex + 1}`}
-                    onOpenSetup={() => {
-                      setDeviceSetupTab("mobile");
+                    activeGuestLabel={`Phòng ${room.roomNumber} — Khách ${activeGuestIndex + 1}`}
+                    onOpenDeviceSetup={() => {
+                      setDeviceSetupTab("scanner");
                       setDeviceSetupOpen(true);
                     }}
                   />
-                </section>
-              </div>
+                ) : null}
 
-              <div className={intakeMethod === "upload" ? "block" : "hidden"}>
-                <DesktopDocumentOcrUpload
-                  hotelId={hotelId}
-                  onCaptures={handleDocumentCaptures}
+                <input
+                  ref={docUploadInputRef}
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleDocUploadFileChange}
+                  className="hidden"
+                  aria-label="Chọn ảnh hộ chiếu hoặc giấy tờ tùy thân"
                 />
+                <button
+                  type="button"
+                  disabled={submitState === "submitting" || isDocUploading}
+                  onClick={openDocFilePicker}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-blue-800 hover:bg-blue-100 transition cursor-pointer disabled:opacity-50 shadow-2xs whitespace-nowrap"
+                  title="Chọn ảnh hộ chiếu/CCCD, kéo thả vào hộp hoặc bấm Ctrl+V để dán ảnh"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"
+                    />
+                  </svg>
+                  <span>{isDocUploading ? (docUploadProgress || "Đang đọc ảnh...") : "Tải ảnh giấy tờ"}</span>
+                </button>
+
+                {lastMobileReceived ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 whitespace-nowrap">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span>Đã nhận từ điện thoại ({lastMobileReceived.count})</span>
+                  </span>
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeviceSetupTab("scanner");
+                    setDeviceSetupOpen(true);
+                  }}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                  title="Thiết lập đầu đọc CCCD hoặc xem trạng thái ứng dụng điện thoại"
+                >
+                  <svg className="h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                  </svg>
+                  <span>Thiết lập thiết bị</span>
+                </button>
               </div>
             </div>
+
+            {docUploadError ? (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs sm:text-sm font-semibold text-red-800">
+                {docUploadError}
+              </p>
+            ) : null}
           </div>
 
           {/* MULTI-GUEST INLINE EDITABLE GRID (No Status Column, Larger Font) */}
@@ -1258,46 +1217,19 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                 dobId: string,
                 isActiveGuest: boolean,
               ) => {
-                const natCode = matchBcaNationalityCode(nationality || "Việt Nam", nationalities);
-                const isForeign = Boolean(natCode && natCode !== "VNM");
-                const cleanName = (fullName ?? "").trim().replace(/\s+/g, " ");
-                if (cleanName) {
-                  if (!isForeign) {
-                    const nameCheck = validateVietnameseFullName(cleanName);
-                    if (!nameCheck.valid) {
-                      errors[nameId] = `${nameCheck.reason} (VD: NGUYỄN VĂN AN)`;
-                    }
-                  } else if (!/^[\p{L}]+(?:[\s'-]+[\p{L}]+)*$/u.test(cleanName)) {
-                    errors[nameId] = "Họ tên khách nước ngoài chỉ gồm chữ cái, khoảng trắng hoặc dấu gạch nối (VD: HAO JIAZHONG).";
-                  }
-                } else if (isActiveGuest && mode !== "draft") {
-                  errors[nameId] = "Họ và tên khách là bắt buộc để check-in và khai báo BCA.";
-                }
-                const number = identity?.trim().replace(/[\s.-]+/g, "").toUpperCase();
-                if (isActiveGuest && mode !== "draft" && !number) {
-                  errors[id] = isForeign
-                    ? "Khách nước ngoài bắt buộc nhập số hộ chiếu để khai báo BCA (VD: EG3688804)."
-                    : "Bắt buộc nhập số CCCD (12 số), CMND (9 số) hoặc hộ chiếu để khai báo BCA.";
-                } else if (number && !intakeGuestV2Schema.shape.identityNumber.safeParse(number).success) {
-                  errors[id] = "Số giấy tờ chỉ gồm chữ và số, tối đa 32 ký tự.";
-                } else if (!isForeign && number && shouldValidateAsCccd(number, nationality)) {
-                  const cccdCheck = validateCccdNumber(number, {
-                    dateOfBirth: birthDate,
-                    gender,
-                  });
-                  if (!cccdCheck.valid) {
-                    errors[id] = cccdCheck.reason;
-                  }
-                } else if (!isForeign && number && !/^\d{9}$|^\d{12}$|^[A-Za-z0-9]{1,20}$/.test(number)) {
-                  errors[id] = "Số giấy tờ Việt Nam không đúng định dạng BCA (CCCD 12 số, CMND 9 số hoặc hộ chiếu tối đa 10 ký tự).";
-                }
-                const requireDob = Boolean(number) || (isActiveGuest && mode !== "draft");
-                const dobError = checkInBirthDateError(birthDate || "", requireDob);
-                if (dobError) {
-                  errors[dobId] = dobError;
-                } else if (!isForeign && birthDate?.trim() && normalizeCheckInBirthDate(birthDate).length === 4) {
-                  errors[dobId] = "Khách Việt Nam cần nhập đầy đủ ngày/tháng/năm sinh (VD: 15/01/1990).";
-                }
+                const result = validateGuestForBca({
+                  fullName,
+                  identityNumber: identity,
+                  dateOfBirth: birthDate,
+                  nationality,
+                  gender,
+                  nationalities,
+                  mode,
+                  requireAllForBca: isActiveGuest && mode !== "draft",
+                });
+                if (result.nameError) errors[nameId] = result.nameError;
+                if (result.idError) errors[id] = result.idError;
+                if (result.dobError) errors[dobId] = result.dobError;
               };
               validateGuest(
                 fields.guestDisplayName,
@@ -1519,7 +1451,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                 <tbody className="divide-y divide-slate-100">
                   {/* Row 1: Primary Guest */}
                   {showPrimary ? (
-                    <tr className="hover:bg-blue-50/20 transition-colors bg-white">
+                    <tr className={`transition-colors ${recentlyFilledSlots.has(0) ? "bg-emerald-50/70" : "hover:bg-blue-50/20 bg-white"}`}>
                       <td className="px-2 py-2 text-center">
                         <span
                           className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-100 text-blue-800 text-xs font-bold"
@@ -1743,7 +1675,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
                     return (
                       <tr
                         key={slotIdx}
-                        className={`hover:bg-slate-50/60 transition-colors ${isChecked ? "bg-blue-50/40" : ""}`}
+                        className={`transition-colors ${recentlyFilledSlots.has(slotIdx) ? "bg-emerald-50/70" : isChecked ? "bg-blue-50/40" : "hover:bg-slate-50/60"}`}
                       >
                         <td className="px-2 py-2 text-center">
                           <input
@@ -1935,7 +1867,7 @@ export function CheckInWorkspace(props: CheckInWorkspaceProps) {
               Hiển thị <strong>{totalGuests} khách</strong>
             </span>
             <span className="sr-only">
-              Dữ liệu giấy tờ chỉ xử lý tạm thời. Không lưu trên VPS.
+              Dữ liệu giấy tờ chỉ xử lý tạm thời, không lưu bản sao ngoài hồ sơ lưu trú.
             </span>
           </div>
 

@@ -1,4 +1,5 @@
 import { Injectable, BadRequestException } from "@nestjs/common";
+import { RoomStatus } from "@prisma/client";
 import { Temporal } from "@js-temporal/polyfill";
 import {
   VIETNAM_TIME_ZONE,
@@ -18,6 +19,15 @@ import {
   ChannexMappingBlocker,
   ChannexMappingReadinessService,
 } from "./channex-mapping-readiness.service";
+
+const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
+  RoomStatus.MAINTENANCE,
+  RoomStatus.OUT_OF_SERVICE,
+  RoomStatus.BLOCKED,
+];
+
+const IN_HOUSE_STAY_STATUSES = ["CHECKED_IN", "ACTIVE", "CHECKOUT_PENDING"] as const;
+const BLOCKING_STAY_STATUSES = ["RESERVED", ...IN_HOUSE_STAY_STATUSES] as const;
 
 export interface DateRangeCollapsed<T> {
   startDate: string;
@@ -115,7 +125,7 @@ export class AriCoreService {
     const [rooms, catalog] = await Promise.all([
       this.prisma.room.findMany({
         where: { hotelId },
-        select: { id: true, type: true, roomTypeId: true },
+        select: { id: true, type: true, roomTypeId: true, status: true },
       }),
       this.prisma.roomType.findMany({
         where: { hotelId },
@@ -125,11 +135,15 @@ export class AriCoreService {
 
     const roomTypeStats = new Map<string, { total: number; basePrice: number | null }>();
     const roomTypeByRoomId = new Map<string, string>();
+    const roomStatusByRoomId = new Map<string, RoomStatus>();
     const roomTypeNameById = new Map<string, string>();
     for (const item of catalog) {
       roomTypeNameById.set(item.id, item.name);
     }
     for (const room of rooms) {
+      if (room.status && NON_SELLABLE_ROOM_STATUSES.includes(room.status)) {
+        continue;
+      }
       const rawType = room.type?.trim();
       const match =
         catalog.find((item) => item.id === room.roomTypeId) ??
@@ -142,6 +156,9 @@ export class AriCoreService {
       const type = match?.name ?? rawType;
       if (!type) continue;
       roomTypeByRoomId.set(room.id, type);
+      if (room.status) {
+        roomStatusByRoomId.set(room.id, room.status);
+      }
       const current = roomTypeStats.get(type) || { total: 0, basePrice: null };
       current.total += 1;
       current.basePrice =
@@ -153,7 +170,10 @@ export class AriCoreService {
 
     const windowStart = startOfPlainDate(startDateStr, VIETNAM_TIME_ZONE);
     const windowEnd = startOfPlainDate(addDaysYmd(endDateStr, 1), VIETNAM_TIME_ZONE);
-    const [reservations, roomBlocks] = await Promise.all([
+    const todayStr = toYmd(new Date(), VIETNAM_TIME_ZONE);
+    const tomorrowStr = addDaysYmd(todayStr, 1);
+
+    const [reservations, guestStays, roomBlocks] = await Promise.all([
       this.prisma.reservation.findMany({
         where: {
           hotelId,
@@ -167,6 +187,7 @@ export class AriCoreService {
           plannedCheckOutAt: { gt: windowStart },
         },
         select: {
+          id: true,
           roomId: true,
           roomTypeId: true,
           roomTypeSnapshot: true,
@@ -174,6 +195,33 @@ export class AriCoreService {
           plannedCheckOutAt: true,
         },
       }),
+      typeof (this.prisma as any).guestStay?.findMany === "function"
+        ? (this.prisma as any).guestStay.findMany({
+            where: {
+              hotelId,
+              status: { in: [...BLOCKING_STAY_STATUSES] },
+              checkedOutAt: null,
+              OR: [
+                {
+                  plannedCheckInAt: { lt: windowEnd },
+                  plannedCheckOutAt: { gt: windowStart },
+                },
+                {
+                  status: { in: [...IN_HOUSE_STAY_STATUSES] },
+                  plannedCheckOutAt: { lte: windowStart },
+                },
+              ],
+            },
+            select: {
+              id: true,
+              reservationId: true,
+              roomId: true,
+              status: true,
+              plannedCheckInAt: true,
+              plannedCheckOutAt: true,
+            },
+          })
+        : Promise.resolve([]),
       typeof (this.prisma as any).roomBlock?.findMany === "function"
         ? (this.prisma as any).roomBlock.findMany({
             where: {
@@ -192,6 +240,11 @@ export class AriCoreService {
     ]);
     const bookedByRoomTypeAndDate = new Map<string, number>();
     const blockedByRoomTypeAndDate = new Map<string, number>();
+    const occupiedRoomIdsOnToday = new Set<string>();
+    const reservationById = new Map<
+      string,
+      { arrivalDate: string; departureDate: string; roomType: string }
+    >();
     const vietnamDate = (value: Date): string => toYmd(value, VIETNAM_TIME_ZONE);
     for (const reservation of reservations) {
       const roomType =
@@ -202,9 +255,73 @@ export class AriCoreService {
       if (!roomType) continue;
       const arrivalDate = vietnamDate(reservation.plannedCheckInAt);
       const departureDate = vietnamDate(reservation.plannedCheckOutAt);
+      if (reservation.id) {
+        reservationById.set(reservation.id, { arrivalDate, departureDate, roomType });
+      }
+      if (reservation.roomId && todayStr >= arrivalDate && todayStr < departureDate) {
+        occupiedRoomIdsOnToday.add(reservation.roomId);
+      }
       for (const date of dates) {
         if (date >= arrivalDate && date < departureDate) {
           const key = `${roomType}__${date}`;
+          bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+        }
+      }
+    }
+
+    // Đồng bộ các lượt lưu trú trực tiếp (walk-in / giữ phòng không qua Reservation) và lượt quá hạn chưa trả phòng
+    for (const stay of guestStays as Array<{
+      id: string;
+      reservationId: string | null;
+      roomId: string;
+      status: string;
+      plannedCheckInAt: Date;
+      plannedCheckOutAt: Date;
+    }>) {
+      const roomType = roomTypeByRoomId.get(stay.roomId);
+      if (!roomType) continue;
+      const isInHouse = (IN_HOUSE_STAY_STATUSES as readonly string[]).includes(stay.status);
+      const arrivalDate = vietnamDate(stay.plannedCheckInAt);
+      const rawDepartureDate = vietnamDate(stay.plannedCheckOutAt);
+      const effectiveDepartureDate =
+        isInHouse && rawDepartureDate < tomorrowStr ? tomorrowStr : rawDepartureDate;
+
+      if (todayStr >= arrivalDate && todayStr < effectiveDepartureDate) {
+        occupiedRoomIdsOnToday.add(stay.roomId);
+      }
+
+      if (stay.reservationId && reservationById.has(stay.reservationId)) {
+        // Reservation đã được tính trong khoảng [arrivalDate, departureDate); chỉ cộng thêm phần quá hạn nếu khách vẫn đang ở
+        const linked = reservationById.get(stay.reservationId)!;
+        if (isInHouse && linked.departureDate < tomorrowStr) {
+          for (const date of dates) {
+            if (date >= linked.departureDate && date < tomorrowStr) {
+              const key = `${roomType}__${date}`;
+              bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+            }
+          }
+        }
+        continue;
+      }
+
+      for (const date of dates) {
+        if (date >= arrivalDate && date < effectiveDepartureDate) {
+          const key = `${roomType}__${date}`;
+          bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+        }
+      }
+    }
+
+    // Đồng bộ trạng thái phòng vật lý hiện tại (OCCUPIED / RESERVED) cho ngày hôm nay nếu chưa có bản ghi Stay/Reservation phủ
+    if (dates.includes(todayStr)) {
+      for (const [roomId, status] of roomStatusByRoomId.entries()) {
+        if (
+          (status === RoomStatus.OCCUPIED || status === RoomStatus.RESERVED) &&
+          !occupiedRoomIdsOnToday.has(roomId)
+        ) {
+          const roomType = roomTypeByRoomId.get(roomId);
+          if (!roomType) continue;
+          const key = `${roomType}__${todayStr}`;
           bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
         }
       }
@@ -295,15 +412,16 @@ export class AriCoreService {
         const avKey = `${roomType}__${d}`;
         const av = availabilityMap.get(avKey);
 
-        const totalRooms = av ? av.totalRooms : stats.total;
+        const totalRooms = stats.total > 0 ? stats.total : av ? av.totalRooms : 0;
         const bookedRooms = bookedByRoomTypeAndDate.get(avKey) ?? 0;
         const liveBlockCount = blockedByRoomTypeAndDate.get(avKey) ?? 0;
         const blockedRooms = Math.max(av?.blockedRooms ?? 0, liveBlockCount);
         const overrideAvailable = av ? av.overrideAvailable : null;
+        const physicalAvailable = Math.max(0, totalRooms - bookedRooms - blockedRooms);
         const availableRooms =
           overrideAvailable !== null
-            ? overrideAvailable
-            : Math.max(0, totalRooms - bookedRooms - blockedRooms);
+            ? Math.min(overrideAvailable, physicalAvailable)
+            : physicalAvailable;
 
         const resKey = `${roomType}__STANDARD__${d}`;
         const res = restrictionMap.get(resKey);

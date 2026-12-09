@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateTimeInput } from "@/components/ui/vi-date-input";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
@@ -56,6 +57,7 @@ export type DailyMovementsModalProps = {
 
 type MovementTab = "arrivals" | "departures" | "groups";
 type ArrivalFilter = "all" | "unassigned" | "assigned" | "checked_in";
+type ArrivalScope = "day" | "upcoming";
 type DepartureFilter = "all" | "due_today" | "overdue" | "checked_out";
 type GroupFilter = "all" | "ready" | "partial" | "completed";
 
@@ -144,6 +146,7 @@ export function DailyMovementsModal({
   const [activeTab, setActiveTab] = useState<MovementTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [arrivalFilter, setArrivalFilter] = useState<ArrivalFilter>("all");
+  const [arrivalScope, setArrivalScope] = useState<ArrivalScope>("day");
   const [departureFilter, setDepartureFilter] = useState<DepartureFilter>("all");
   const [groupFilter, setGroupFilter] = useState<GroupFilter>("all");
   const [arrivalPage, setArrivalPage] = useState(1);
@@ -187,6 +190,7 @@ export function DailyMovementsModal({
 
   const targetDateYmd = businessDate || todayYmd;
   const nextDateYmd = useMemo(() => addDaysYmd(targetDateYmd, 1), [targetDateYmd]);
+  const upcomingEndYmd = useMemo(() => addDaysYmd(targetDateYmd, 365), [targetDateYmd]);
   const groupWindowEndYmd = useMemo(() => addDaysYmd(targetDateYmd, 7), [targetDateYmd]);
   const trimmedSearch = searchQuery.trim();
   const resource = useMemo(() => staffRoomsResource.bind({ hotelId }), [hotelId]);
@@ -194,7 +198,7 @@ export function DailyMovementsModal({
   const arrivalsQuery = useQuery({
     ...resource.queries.arrivals.options({
       from: targetDateYmd,
-      to: nextDateYmd,
+      to: arrivalScope === "upcoming" ? upcomingEndYmd : nextDateYmd,
       arrivalStatus: arrivalFilter === "all" ? undefined : arrivalFilter,
       q: trimmedSearch || undefined,
       page: arrivalPage,
@@ -414,7 +418,7 @@ export function DailyMovementsModal({
                   }`}
                 >
                   <VsIcon name="login" className="text-base text-emerald-600" />
-                  <span>Khách đến trong ngày</span>
+                  <span>{arrivalScope === "upcoming" ? "Khách đặt sắp tới" : "Khách đến trong ngày"}</span>
                   <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-xs font-black tabular-nums">
                     {arrivalsTotal}
                   </span>
@@ -493,19 +497,34 @@ export function DailyMovementsModal({
                 </div>
 
                 {activeTab === "arrivals" ? (
-                  <select
-                    value={arrivalFilter}
-                    onChange={(e) => {
-                      setArrivalFilter(e.target.value as ArrivalFilter);
-                      setArrivalPage(1);
-                    }}
-                    className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs focus:border-sky-600 focus:outline-none"
-                  >
-                    <option value="all">Tất cả trạng thái</option>
-                    <option value="unassigned">Chưa gán phòng</option>
-                    <option value="assigned">Đã gán phòng</option>
-                    <option value="checked_in">Đã nhận phòng (IN)</option>
-                  </select>
+                  <>
+                    <select
+                      aria-label="Phạm vi ngày nhận phòng"
+                      value={arrivalScope}
+                      onChange={(e) => {
+                        setArrivalScope(e.target.value as ArrivalScope);
+                        setArrivalPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs focus:border-sky-600 focus:outline-none"
+                    >
+                      <option value="day">Trong ngày</option>
+                      <option value="upcoming">Tất cả sắp tới</option>
+                    </select>
+                    <select
+                      aria-label="Trạng thái gán phòng"
+                      value={arrivalFilter}
+                      onChange={(e) => {
+                        setArrivalFilter(e.target.value as ArrivalFilter);
+                        setArrivalPage(1);
+                      }}
+                      className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs focus:border-sky-600 focus:outline-none"
+                    >
+                      <option value="all">Tất cả trạng thái</option>
+                      <option value="unassigned">Chưa gán phòng</option>
+                      <option value="assigned">Đã gán phòng</option>
+                      <option value="checked_in">Đã nhận phòng (IN)</option>
+                    </select>
+                  </>
                 ) : activeTab === "groups" ? (
                   <select
                     value={groupFilter}
@@ -1094,24 +1113,24 @@ function EditBookingSubModal({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Thời gian nhận phòng
               </label>
-              <input
-                type="datetime-local"
+              <ViDateTimeInput
+                ariaLabel="Thời gian nhận phòng"
                 value={checkInAt}
-                onChange={(e) => setCheckInAt(e.target.value)}
+                onChange={setCheckInAt}
                 required
-                className="h-10 w-full rounded-xl border border-slate-300 px-2.5 text-xs font-bold text-slate-800 focus:border-sky-600 focus:outline-none"
+                className="h-10 w-full rounded-xl border border-slate-300 px-2.5 text-xs font-bold text-slate-800 focus-within:border-sky-600 focus-within:outline-none"
               />
             </div>
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Thời gian trả phòng
               </label>
-              <input
-                type="datetime-local"
+              <ViDateTimeInput
+                ariaLabel="Thời gian trả phòng"
                 value={checkOutAt}
-                onChange={(e) => setCheckOutAt(e.target.value)}
+                onChange={setCheckOutAt}
                 required
-                className="h-10 w-full rounded-xl border border-slate-300 px-2.5 text-xs font-bold text-slate-800 focus:border-sky-600 focus:outline-none"
+                className="h-10 w-full rounded-xl border border-slate-300 px-2.5 text-xs font-bold text-slate-800 focus-within:border-sky-600 focus-within:outline-none"
               />
             </div>
           </div>

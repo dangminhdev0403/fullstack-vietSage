@@ -48,7 +48,7 @@ export type FrontDeskRoomDetailPanelProps = {
   canCancelReservation?: boolean;
   onOpenQrPreview?: (room: HotelRoomSummary) => void;
   onExtendStay?: (room: HotelRoomSummary) => void;
-  onCheckInReservation?: (reservationId: string, arrival?: unknown) => Promise<void>;
+  onCheckInReservation?: (reservationId: string, arrival?: unknown) => Promise<void | boolean> | void | boolean;
   onCancelReservationComplete?: () => void | Promise<void>;
   onOpenFutureReservation?: (room: HotelRoomSummary) => void;
   onCreateRoomBlock?: (room: HotelRoomSummary) => void;
@@ -896,8 +896,10 @@ export function FrontDeskRoomDetailPanel({
     if (!reservation?.id || !onCheckInReservation) return;
     setIsCheckingIn(true);
     try {
-      await onCheckInReservation(reservation.id, reservation);
-      onClose();
+      const proceeded = await onCheckInReservation(reservation.id, reservation);
+      if (proceeded !== false) {
+        onClose();
+      }
     } finally {
       setIsCheckingIn(false);
     }

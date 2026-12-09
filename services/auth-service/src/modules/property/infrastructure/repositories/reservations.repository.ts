@@ -42,6 +42,7 @@ import {
   ACTIVE_STAY_STATUSES,
   NON_SELLABLE_ROOM_STATUSES,
   activateRoomQr,
+  assertRoomTypeCapacityForUnassignedReservations,
   checkStayHasUnpaidOrPendingFolio,
   closeActiveGuestSessionsForStay,
   findUsableRoomQr,
@@ -333,7 +334,9 @@ export class ReservationsRepository {
 
       let overdueStays: Array<{ id: string; roomId: string | null }> = [];
       const now = new Date();
-      if (input.checkInDate <= now && tx.guestStay) {
+      const checkInYmd = toYmd(input.checkInDate, VIETNAM_TIME_ZONE);
+      const todayYmd = toYmd(now, VIETNAM_TIME_ZONE);
+      if (checkInYmd <= todayYmd && tx.guestStay) {
         if (tx.guestStay.findMany) {
           overdueStays = await tx.guestStay.findMany({
             where: {
@@ -706,6 +709,14 @@ export class ReservationsRepository {
         if (hasBlockOverlap) {
           throw new ConflictException("ROOM_NOT_AVAILABLE");
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId,
+          roomTypeId: input.roomTypeId ?? room.roomTypeId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
 
         const effectiveBaseRate = room.price ?? (room as any)?.roomType?.basePrice ?? null;
         const effectiveNightlyRate =

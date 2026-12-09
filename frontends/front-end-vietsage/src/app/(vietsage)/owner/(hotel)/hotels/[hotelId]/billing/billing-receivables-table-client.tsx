@@ -17,6 +17,7 @@ import {
 } from "@/features/billing/utils/payment-split";
 import { generateReceivableCollectionIdempotencyKey } from "@/features/billing/utils/idempotency";
 import { showErrorAlert, showSuccessAlert, showWarningAlert } from "@/libs/swal";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 
 type BillingReceivablesTableClientProps = {
   hotelId: string;
@@ -458,7 +459,7 @@ function CollectReceivableModal({
       return;
     }
     if (!collectionDate || !/^\d{4}-\d{2}-\d{2}$/.test(collectionDate)) {
-      await showWarningAlert("Ngày thu nợ chưa hợp lệ", "Vui lòng chọn ngày thu tiền hợp lệ định dạng YYYY-MM-DD.");
+      await showWarningAlert("Ngày thu nợ chưa hợp lệ", "Vui lòng chọn ngày thu tiền hợp lệ định dạng dd/mm/yyyy.");
       return;
     }
     if (!splitCheck.ok) {
@@ -611,12 +612,12 @@ function CollectReceivableModal({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Ngày tiền về / Đối soát <span className="text-rose-600">*</span>
               </label>
-              <input
-                type="date"
+              <ViDateInput
                 required
+                ariaLabel="Ngày tiền về / Đối soát"
                 value={collectionDate}
-                onChange={(e) => setCollectionDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus:border-blue-700 focus:outline-hidden"
+                onChange={setCollectionDate}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus-within:border-blue-700 focus-within:outline-hidden"
               />
               <p className="mt-1 text-xs text-slate-400 font-medium">
                 Khớp với ngày tiền thực tế vào tài khoản / két

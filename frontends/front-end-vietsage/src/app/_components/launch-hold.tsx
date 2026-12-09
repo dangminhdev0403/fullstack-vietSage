@@ -1,14 +1,6 @@
-import { Playfair_Display } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { VietSageBrand } from "@/components/brand/vietsage-brand";
-
-const playfairDisplay = Playfair_Display({
-  subsets: ["latin", "vietnamese"],
-  weight: ["600", "700", "800"],
-  style: ["normal", "italic"],
-  display: "swap",
-});
 
 export function LaunchHold() {
   return (
@@ -136,7 +128,8 @@ export function LaunchHold() {
 
           {/* Main Display Heading */}
           <h1
-            className={`${playfairDisplay.className} launch-hero-title mt-5 text-balance text-[clamp(1.6rem,3.8vw,2.75rem)] leading-[1.16] sm:whitespace-nowrap`}
+            style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
+            className="launch-hero-title mt-5 text-balance text-[clamp(1.6rem,3.8vw,2.75rem)] leading-[1.16] sm:whitespace-nowrap"
           >
             <span className="font-bold not-italic">VietSage</span>{" "}
             <span className="font-semibold italic">đang sẵn sàng</span>{" "}

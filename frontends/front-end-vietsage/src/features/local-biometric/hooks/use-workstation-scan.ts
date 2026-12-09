@@ -14,7 +14,33 @@ export type WorkstationScanState =
   | { phase: 'expired' }
   | { phase: 'error'; message: string };
 
-export function useWorkstationScan(hotelId: string) {
+export type UseWorkstationScanOptions = {
+  autoRearm?: boolean;
+  continuous?: boolean;
+  rearmDelayMs?: number;
+  duplicateSuppressMs?: number;
+};
+
+const DEFAULT_REARM_DELAY_MS = 1_500;
+const DEFAULT_DUPLICATE_SUPPRESS_MS = 5_000;
+
+export function useWorkstationScan(
+  hotelId: string,
+  options?: boolean | UseWorkstationScanOptions,
+) {
+  const autoRearm =
+    typeof options === "boolean"
+      ? options
+      : Boolean(options?.autoRearm ?? options?.continuous ?? false);
+  const rearmDelayMs =
+    typeof options === "object" && options?.rearmDelayMs !== undefined
+      ? options.rearmDelayMs
+      : DEFAULT_REARM_DELAY_MS;
+  const duplicateSuppressMs =
+    typeof options === "object" && options?.duplicateSuppressMs !== undefined
+      ? options.duplicateSuppressMs
+      : DEFAULT_DUPLICATE_SUPPRESS_MS;
+
   const [state, setState] = useState<WorkstationScanState>({ phase: "checking" });
   const [workstationStatus, setWorkstationStatus] = useState<{
     hotelId: string;
@@ -25,11 +51,27 @@ export function useWorkstationScan(hotelId: string) {
   
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const scanTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rearmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   
   const currentScanIdRef = useRef<string | null>(null);
   const pollingRef = useRef(false);
   const mountedRef = useRef(true);
   const scanEpochRef = useRef(0);
+  const autoRearmRef = useRef(autoRearm);
+  const rearmDelayMsRef = useRef(rearmDelayMs);
+  const duplicateSuppressMsRef = useRef(duplicateSuppressMs);
+  const lastEmittedCardRef = useRef<{ identityNumber: string; emittedAt: number } | null>(null);
+  const startScanRef = useRef<(isAutoRearm: boolean) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    autoRearmRef.current = autoRearm;
+    rearmDelayMsRef.current = rearmDelayMs;
+    duplicateSuppressMsRef.current = duplicateSuppressMs;
+    if (!autoRearm && rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
+    }
+  }, [autoRearm, duplicateSuppressMs, rearmDelayMs]);
   
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
@@ -39,6 +81,10 @@ export function useWorkstationScan(hotelId: string) {
     if (scanTimerRef.current) {
       clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
+    }
+    if (rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
     }
   }, []);
 
@@ -80,7 +126,7 @@ export function useWorkstationScan(hotelId: string) {
     };
   }, [checkStatus, state.phase]);
 
-  const requestScan = useCallback(async () => {
+  const startScan = useCallback(async (isAutoRearm: boolean) => {
     const epoch = ++scanEpochRef.current;
     try {
       const previousScanId = currentScanIdRef.current;
@@ -89,7 +135,14 @@ export function useWorkstationScan(hotelId: string) {
         clearInterval(scanTimerRef.current);
         scanTimerRef.current = null;
       }
-      setState({ phase: 'checking' });
+      if (rearmTimerRef.current) {
+        clearTimeout(rearmTimerRef.current);
+        rearmTimerRef.current = null;
+      }
+      if (!isAutoRearm) {
+        lastEmittedCardRef.current = null;
+        setState({ phase: 'checking' });
+      }
       if (previousScanId) {
         await workstationRepository.discardScan(previousScanId, hotelId);
       }
@@ -128,14 +181,44 @@ export function useWorkstationScan(hotelId: string) {
           const scan = await workstationRepository.readScan(res.scanRequestId, hotelId);
           if (currentScanIdRef.current !== res.scanRequestId) return;
           if (scan.status === "received" && scan.payload) {
-            setState({ phase: 'received', payload: scan.payload, capturedTransferId: scan.payload.transferId });
             const completedScanId = scan.scanRequestId;
             currentScanIdRef.current = null;
             if (scanTimerRef.current) {
               clearInterval(scanTimerRef.current);
               scanTimerRef.current = null;
             }
+
+            const incomingId = scan.payload.guest.identityNumber.trim().toUpperCase();
+            const now = Date.now();
+            const lastCard = lastEmittedCardRef.current;
+            const isDuplicateRestingCard =
+              autoRearmRef.current &&
+              Boolean(incomingId) &&
+              lastCard !== null &&
+              lastCard.identityNumber === incomingId &&
+              now - lastCard.emittedAt < duplicateSuppressMsRef.current;
+
+            if (!isDuplicateRestingCard) {
+              if (incomingId) {
+                lastEmittedCardRef.current = { identityNumber: incomingId, emittedAt: now };
+              }
+              setState({ phase: 'received', payload: scan.payload, capturedTransferId: scan.payload.transferId });
+            }
+
             await workstationRepository.acknowledgeScan(completedScanId, hotelId);
+
+            if (autoRearmRef.current && mountedRef.current && scanEpochRef.current === epoch) {
+              if (rearmTimerRef.current) {
+                clearTimeout(rearmTimerRef.current);
+              }
+              rearmTimerRef.current = setTimeout(() => {
+                rearmTimerRef.current = null;
+                if (!mountedRef.current || !autoRearmRef.current || scanEpochRef.current !== epoch) {
+                  return;
+                }
+                void startScanRef.current(true);
+              }, rearmDelayMsRef.current);
+            }
           } else if (Date.now() >= scan.expiresAt) {
             expireScan();
           }
@@ -159,7 +242,21 @@ export function useWorkstationScan(hotelId: string) {
     }
   }, [hotelId]);
 
+  useEffect(() => {
+    startScanRef.current = startScan;
+  }, [startScan]);
+
+  const requestScan = useCallback(async () => {
+    await startScan(false);
+  }, [startScan]);
+
   const disconnect = useCallback(async () => {
+    scanEpochRef.current += 1;
+    lastEmittedCardRef.current = null;
+    if (rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
+    }
     await workstationRepository.disconnect(hotelId);
     setWorkstationStatus({ hotelId, bound: false, online: false });
     setState({ phase: "offline" });
@@ -167,11 +264,16 @@ export function useWorkstationScan(hotelId: string) {
 
   const cancelScan = useCallback(async () => {
     scanEpochRef.current += 1;
+    lastEmittedCardRef.current = null;
     const activeScanId = currentScanIdRef.current;
     currentScanIdRef.current = null;
     if (scanTimerRef.current) {
       clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
+    }
+    if (rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
     }
     if (activeScanId) {
       await workstationRepository.discardScan(activeScanId, hotelId);
@@ -186,6 +288,7 @@ export function useWorkstationScan(hotelId: string) {
 
   const reset = useCallback(() => {
     scanEpochRef.current += 1;
+    lastEmittedCardRef.current = null;
     if (currentScanIdRef.current) {
       workstationRepository.discardScan(currentScanIdRef.current, hotelId).catch(() => {});
       currentScanIdRef.current = null;
@@ -193,6 +296,10 @@ export function useWorkstationScan(hotelId: string) {
     if (scanTimerRef.current) {
       clearInterval(scanTimerRef.current);
       scanTimerRef.current = null;
+    }
+    if (rearmTimerRef.current) {
+      clearTimeout(rearmTimerRef.current);
+      rearmTimerRef.current = null;
     }
     setState({ phase: 'checking' });
     checkStatus();

@@ -9,6 +9,7 @@ require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 process.env.TS_NODE_COMPILER_OPTIONS = process.env.TS_NODE_COMPILER_OPTIONS || JSON.stringify({
   module: "commonjs",
   moduleResolution: "node",
+  resolvePackageJsonExports: false,
   target: "ES2021",
   experimentalDecorators: true,
   emitDecoratorMetadata: true,

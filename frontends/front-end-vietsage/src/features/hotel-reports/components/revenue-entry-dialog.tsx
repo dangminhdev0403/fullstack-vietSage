@@ -21,6 +21,7 @@ import type {
 } from "../types/revenue-book-contract";
 import { FormattedNumberInput } from "./formatted-number-input";
 import { RevenueBookDialog } from "./revenue-book-dialog";
+import { ViDateInput, ViDateTimeInput } from "@/components/ui/vi-date-input";
 
 export const REVENUE_CATEGORIES: Partial<Record<RevenueCategory, string>> = {
   ROOM: "Tiền phòng",
@@ -205,12 +206,12 @@ export function RevenueEntryDialog({
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="space-y-1.5">
               <span className="block text-sm font-medium">Ngày phát sinh</span>
-              <input
+              <ViDateInput
                 required
-                type="date"
+                ariaLabel="Ngày phát sinh"
                 disabled={busy || isEdit}
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={setDate}
                 className={revenueInputClass}
               />
             </label>
@@ -358,11 +359,11 @@ export function RevenueEntryDialog({
               <span className="block text-sm font-medium">
                 Thời điểm nhận tiền
               </span>
-              <input
+              <ViDateTimeInput
                 required
-                type="datetime-local"
+                ariaLabel="Thời điểm nhận tiền"
                 value={receivedAt}
-                onChange={(event) => setReceivedAt(event.target.value)}
+                onChange={setReceivedAt}
                 className={revenueInputClass}
               />
             </label>

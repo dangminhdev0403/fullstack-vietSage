@@ -132,7 +132,7 @@ export function mergeDuplicateReconciliationRows(
 const guestColumns: ColumnDef<MergedReconciliationRow>[] = [{ accessorKey: "id" }];
 const emptyRows: KbttReconciliationRow[] = [];
 
-type SortField = "fullName" | "plannedCheckOutAt" | "bcaStatus";
+type SortField = "fullName" | "checkedInAt" | "plannedCheckOutAt" | "bcaStatus";
 type SortDirection = "asc" | "desc";
 
 function SortHeader({
@@ -486,6 +486,11 @@ export function InHouseReconciliation({
       switch (sortField) {
         case "fullName":
           return factor * (a.fullName || "").localeCompare(b.fullName || "", "vi");
+        case "checkedInAt": {
+          const timeA = a.checkedInAt ? new Date(a.checkedInAt).getTime() : 0;
+          const timeB = b.checkedInAt ? new Date(b.checkedInAt).getTime() : 0;
+          return factor * ((Number.isNaN(timeA) ? 0 : timeA) - (Number.isNaN(timeB) ? 0 : timeB));
+        }
         case "plannedCheckOutAt": {
           const timeA = a.plannedCheckOutAt ? new Date(a.plannedCheckOutAt).getTime() : 0;
           const timeB = b.plannedCheckOutAt ? new Date(b.plannedCheckOutAt).getTime() : 0;
@@ -1068,8 +1073,8 @@ export function InHouseReconciliation({
           <span>{query.isError ? "Chưa có dữ liệu để hiển thị." : "Không tìm thấy khách phù hợp với tiêu chí tìm kiếm."}</span>
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 shadow-xs">
-          <table className="w-full table-fixed text-left text-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 shadow-xs">
+          <table className="w-full min-w-[720px] table-fixed text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
               <tr>
                 {canManage ? (
@@ -1087,10 +1092,13 @@ export function InHouseReconciliation({
                     />
                   </th>
                 ) : null}
-                <th scope="col" className="w-[36%] px-2 py-2 sm:px-4">
+                <th scope="col" className="w-[28%] px-2 py-2 sm:px-4">
                   <SortHeader label="Khách" field="fullName" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
-                <th scope="col" className="w-[22%] px-2 py-2 sm:px-4">
+                <th scope="col" className="w-[18%] px-2 py-2 sm:px-4">
+                  <SortHeader label="Nhận phòng" field="checkedInAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
+                </th>
+                <th scope="col" className="w-[18%] px-2 py-2 sm:px-4">
                   <SortHeader label="Trả phòng" field="plannedCheckOutAt" sortField={sortField} sortDirection={sortDirection} onSort={toggleSort} />
                 </th>
                 <th scope="col" className="px-2 py-2 sm:px-4">
@@ -1162,8 +1170,11 @@ export function InHouseReconciliation({
                         ) : null}
                       </button>
                     </td>
-                    <td className="px-2 py-2 tabular-nums sm:px-4">
-                      {row.plannedCheckOutAt ? getVietnamCalendarDate(row.plannedCheckOutAt)?.split("-").reverse().join("/") : "—"}
+                    <td className="px-2 py-2 tabular-nums whitespace-nowrap sm:px-4">
+                      {row.checkedInAt ? (getVietnamCalendarDate(row.checkedInAt)?.split("-").reverse().join("/") ?? "—") : "—"}
+                    </td>
+                    <td className="px-2 py-2 tabular-nums whitespace-nowrap sm:px-4">
+                      {row.plannedCheckOutAt ? (getVietnamCalendarDate(row.plannedCheckOutAt)?.split("-").reverse().join("/") ?? "—") : "—"}
                     </td>
                     <td className="px-2 py-2 sm:px-4">
                       <span className={`inline-block rounded-md border px-1.5 py-0.5 font-medium whitespace-nowrap ${badge?.badgeClass ?? "border-slate-200 bg-slate-50"}`}>

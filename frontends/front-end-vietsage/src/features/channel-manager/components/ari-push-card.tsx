@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import {
   escapeHtml,
   showConfirmDialog,
@@ -341,20 +342,17 @@ export function AriPushCard({
             >
               Từ ngày
             </label>
-            <div className="relative mt-1.5 flex items-center">
-              <span className="pointer-events-none absolute left-3 text-[#735c00]">
-                <VsIcon name="calendar_today" className="text-base" />
-              </span>
-              <input
+            <div className="mt-1.5">
+              <ViDateInput
                 id={startDateInputId}
-                type="date"
+                ariaLabel="Từ ngày"
                 value={startDate}
                 min={today}
-                onChange={(event) => {
-                  setStartDate(event.target.value);
+                onChange={(nextDate) => {
+                  setStartDate(nextDate);
                   setActivePreset(null);
                 }}
-                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white pl-9 pr-3 text-sm font-semibold text-[#17201b] transition focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white px-3 text-sm font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
               />
             </div>
           </div>
@@ -381,20 +379,17 @@ export function AriPushCard({
                 </button>
               )}
             </div>
-            <div className="relative mt-1.5 flex items-center">
-              <span className="pointer-events-none absolute left-3 text-[#735c00]">
-                <VsIcon name="calendar_today" className="text-base" />
-              </span>
-              <input
+            <div className="mt-1.5">
+              <ViDateInput
                 id={endDateInputId}
-                type="date"
+                ariaLabel="Đến ngày"
                 value={endDate}
                 min={startDate || today}
-                onChange={(event) => {
-                  setEndDate(event.target.value);
+                onChange={(nextDate) => {
+                  setEndDate(nextDate);
                   setActivePreset(null);
                 }}
-                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white pl-9 pr-3 text-sm font-semibold text-[#17201b] transition focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                className="h-11 w-full rounded-xl border border-[#dcd3c1] bg-white px-3 text-sm font-semibold text-[#17201b] transition focus-within:border-emerald-600 focus-within:outline-none focus-within:ring-2 focus-within:ring-emerald-600/20"
               />
             </div>
           </div>

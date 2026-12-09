@@ -318,6 +318,39 @@ export class HotelRoomsService {
             },
           ],
         });
+      } else if (query.status === "RESERVED") {
+        const timezone = resolveTimeZone(
+          (scope.hotel as { timezone?: string | null } | undefined)?.timezone,
+        );
+        const now = new Date();
+        const { end: todayEnd } = getDayBounds(todayYmd(timezone), timezone);
+        conditions.push({
+          OR: [
+            { status: RoomStatus.RESERVED },
+            {
+              status: RoomStatus.AVAILABLE,
+              reservations: {
+                some: {
+                  status: {
+                    in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY],
+                  },
+                  plannedCheckInAt: { lt: todayEnd },
+                  plannedCheckOutAt: { gt: now },
+                },
+              },
+            },
+            {
+              status: RoomStatus.AVAILABLE,
+              guestStays: {
+                some: {
+                  status: GuestStayStatus.RESERVED,
+                  plannedCheckInAt: { lt: todayEnd },
+                  plannedCheckOutAt: { gt: now },
+                },
+              },
+            },
+          ],
+        });
       } else if (query.status === "IN_HOUSE") {
         conditions.push({
           guestStays: {

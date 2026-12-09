@@ -27,6 +27,7 @@ import {
   validateVietnameseFullName,
 } from "@/features/local-biometric/utils/cccd-validator";
 import { kbttResource } from "../resources/kbtt-resource";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { getKbttConnectionStatusInfo, useKbttConnection } from "../hooks/use-kbtt-connection";
 import { KbttDailyMovementsPanel } from "./kbtt-daily-movements-panel";
 import { KbttDeliveryStatus } from "./kbtt-delivery-status";
@@ -1511,12 +1512,12 @@ export function KbttDeclarationsPage({
 
         {/* Check-in Date Filter */}
         <div className="w-full sm:w-auto">
-          <input
-            type="date"
+          <ViDateInput
             value={checkInDateFilter}
-            onChange={(e) => { setCheckInDateFilter(e.target.value); setPage(1); }}
+            onChange={(next) => { setCheckInDateFilter(next); setPage(1); }}
             title="Lọc theo ngày check-in"
-            className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-slate-700 outline-none transition-all focus:border-[#064e3b] focus:ring-2 focus:ring-[#064e3b]/15"
+            ariaLabel="Lọc theo ngày check-in"
+            className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-slate-700 outline-none transition-all focus-within:border-[#064e3b] focus-within:ring-2 focus-within:ring-[#064e3b]/15"
           />
         </div>
 
