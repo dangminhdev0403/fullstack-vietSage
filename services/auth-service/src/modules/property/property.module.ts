@@ -88,7 +88,6 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelAccessService,
     HotelStayOccupantsReadService,
     HotelFeatureEntitlementsService,
-    HotelOnboardingExcelService,
     ReservationRoomAllocationService,
     "RESERVATION_ROOM_ALLOCATION_SERVICE",
   ],
