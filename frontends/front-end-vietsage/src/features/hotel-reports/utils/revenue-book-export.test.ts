@@ -636,3 +636,86 @@ test("renders dynamic active serviceCategories columns in Excel and folds hidden
   assert.equal(hiddenTotal.L, 250_000);
   assert.equal(hiddenTotal.M, 1_490_000);
 });
+
+test("resets daily TT sequence to 1 after each day subtotal and counts each check-out separately", () => {
+  const day1Stay1 = account({
+    id: "folio-503-a",
+    date: "2026-12-06",
+    roomId: "room-503",
+    roomNumber: "P.503",
+    revenueLines: [
+      {
+        date: "2026-12-06",
+        roomRevenue: 300_000,
+        channelRevenue: 0,
+        minibarRevenue: 0,
+        laundryRevenue: 0,
+        otherRevenue: 0,
+        serviceCategoryRevenues: {},
+        otherServiceRevenue: 0,
+        revenueTotal: 300_000,
+      },
+    ],
+    collections: [],
+    roomRevenue: 300_000,
+    revenueTotal: 300_000,
+    closingBalance: 300_000,
+  });
+  const day1Stay2 = account({
+    id: "folio-503-b",
+    date: "2026-12-06",
+    roomId: "room-503",
+    roomNumber: "P.503",
+    revenueLines: [
+      {
+        date: "2026-12-06",
+        roomRevenue: 400_000,
+        channelRevenue: 0,
+        minibarRevenue: 0,
+        laundryRevenue: 0,
+        otherRevenue: 0,
+        serviceCategoryRevenues: {},
+        otherServiceRevenue: 0,
+        revenueTotal: 400_000,
+      },
+    ],
+    collections: [],
+    roomRevenue: 400_000,
+    revenueTotal: 400_000,
+    closingBalance: 400_000,
+  });
+  const day2Stay1 = account({
+    id: "folio-202",
+    date: "2026-12-07",
+    roomId: "room-202",
+    roomNumber: "P.202",
+    revenueLines: [
+      {
+        date: "2026-12-07",
+        roomRevenue: 500_000,
+        channelRevenue: 0,
+        minibarRevenue: 0,
+        laundryRevenue: 0,
+        otherRevenue: 0,
+        serviceCategoryRevenues: {},
+        otherServiceRevenue: 0,
+        revenueTotal: 500_000,
+      },
+    ],
+    collections: [],
+    roomRevenue: 500_000,
+    revenueTotal: 500_000,
+    closingBalance: 500_000,
+  });
+
+  const rows = rowsOf(book([day1Stay1, day1Stay2, day2Stay1]));
+  const details = rows.filter((row) => typeof row.A === "number");
+  assert.deepEqual(
+    details.map((row) => [row.A, row.B, row.C]),
+    [
+      [1, "06/12/2026", "P.503"],
+      [2, "06/12/2026", "P.503"],
+      [1, "07/12/2026", "P.202"],
+    ],
+  );
+});

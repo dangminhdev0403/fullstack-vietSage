@@ -394,6 +394,7 @@ function sheetXml(
     if (activity.date !== date) {
       subtotal();
       date = activity.date;
+      sequence = 0;
       dayRevenue = emptyRevenue();
       dayCash = dayBank = dayOther = dayRefund = dayClosing = dayPriorDebt = dayCarryForward = 0;
       hasDayClosing = false;

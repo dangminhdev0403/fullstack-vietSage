@@ -574,8 +574,6 @@ export function RevenueBookSpreadsheet({
     );
   }
 
-  let runningSequence = 0;
-
   return (
     <div className="space-y-3">
       {/* Search & Column Visibility Toolbar */}
@@ -924,9 +922,8 @@ export function RevenueBookSpreadsheet({
 
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
-                    {group.activities.map((act) => {
-                      runningSequence++;
-                      const seq = runningSequence;
+                    {group.activities.map((act, activityIndex) => {
+                      const seq = activityIndex + 1;
                       const { entry, collection, payment } = act;
                       const local = payment
                         ? localParts(payment.receivedAt, book.timeZone)
