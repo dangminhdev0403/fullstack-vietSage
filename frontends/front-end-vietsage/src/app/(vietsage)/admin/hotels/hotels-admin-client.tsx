@@ -16,6 +16,7 @@ import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { runtimeConsole } from "@/core/logging/runtime-console";
 import { HotelFeaturesSection } from "@/features/admin/components/hotel-features-section";
+import { HotelOnboardingExcelModal } from "@/features/admin/components/hotel-onboarding-excel-modal";
 import type { Hotel, TenantOwner, TenantSummary } from "@/features/admin/types/admin-contract";
 import { useAdminGoogleSheetConfig } from "@/features/hotel-ops/queries/use-google-sheet-config";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
@@ -232,6 +233,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
     formMode === "edit" && canManageFeatures && Boolean(editingHotel);
   const showReportsTab = formMode === "edit" && Boolean(editingHotel);
   const showDialogTabs = showFeaturesTab || showReportsTab;
+  const [onboardingExcelOpen, setOnboardingExcelOpen] = useState(false);
 
   const tenantOptions = useMemo(() => buildTenantOptions(initialTenantOwners), [initialTenantOwners]);
   const hasTenantOptions = tenantOptions.length > 0;
@@ -476,6 +478,15 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setOnboardingExcelOpen(true)}
+              disabled={isSaving}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[#24473d]/30 bg-[#faf6ef] px-5 py-3 text-sm font-semibold text-[#24473d] transition-all hover:bg-[#f2e8d7] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <VsIcon name="table_view" className="text-lg text-[#24473d]" />
+              Onboarding Excel
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 setExcelImportState({
                   open: true,
@@ -487,7 +498,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
               className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[#24473d]/30 bg-white px-5 py-3 text-sm font-semibold text-[#24473d] transition-all hover:bg-[#faf6ef] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <VsIcon name="upload_file" className="text-lg" />
-              Nhập Excel
+              Nhập sổ Excel
             </button>
             <button
               type="button"
@@ -945,6 +956,13 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
           }))}
           initialHotelId={excelImportState.hotelId}
           initialMode={excelImportState.mode}
+        />
+      ) : null}
+      {onboardingExcelOpen ? (
+        <HotelOnboardingExcelModal
+          open={onboardingExcelOpen}
+          onClose={() => setOnboardingExcelOpen(false)}
+          onCompleted={() => router.refresh()}
         />
       ) : null}
     </div>

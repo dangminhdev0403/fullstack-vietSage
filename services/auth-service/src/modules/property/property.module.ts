@@ -24,6 +24,7 @@ import { HotelsController } from "./api/hotels.controller";
 import { HotelsRepository } from "./infrastructure/repositories/hotels.repository";
 import { HotelsService } from "./application/hotels.service";
 import { HotelFeatureEntitlementsService } from "./application/hotel-feature-entitlements.service";
+import { HotelOnboardingExcelService } from "./application/hotel-onboarding-excel.service";
 import { GoogleSheetsServiceCatalogSyncService } from "./infrastructure/imports/google-sheets-service-catalog-sync.service";
 import { ServiceCatalogImportAdapter } from "./infrastructure/imports/service-catalog-import.adapter";
 import { HotelCoreRepository } from "./infrastructure/repositories/hotel-core.repository";
@@ -76,6 +77,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelStaffAssignmentsRepository,
     HotelStayOccupantsReadService,
     HotelFeatureEntitlementsService,
+    HotelOnboardingExcelService,
     ReservationRoomAllocationService,
     {
       provide: "RESERVATION_ROOM_ALLOCATION_SERVICE",
@@ -86,6 +88,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelAccessService,
     HotelStayOccupantsReadService,
     HotelFeatureEntitlementsService,
+    HotelOnboardingExcelService,
     ReservationRoomAllocationService,
     "RESERVATION_ROOM_ALLOCATION_SERVICE",
   ],
