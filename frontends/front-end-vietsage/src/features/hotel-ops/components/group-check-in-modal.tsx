@@ -1689,7 +1689,7 @@ function GroupCheckInForm({
     if (hasAnyCccd) {
       const confirm = await showConfirmDialog({
         icon: "warning",
-        title: "Thoát nhận phòng đoàn?",
+        title: roomsState.length > 1 ? "Thoát nhận phòng đoàn?" : "Thoát nhận phòng?",
         text: "Thông tin CCCD/hộ chiếu chưa được lưu.",
         confirmText: "Thoát",
         cancelText: "Nhập tiếp",

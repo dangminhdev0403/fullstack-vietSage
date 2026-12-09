@@ -27,7 +27,7 @@ export function VsBottomNav({ active }: VsBottomNavProps) {
   return (
     <nav
       aria-label="Guest navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 rounded-t-xl border-t border-outline-variant/60 bg-surface-container-lowest/95 px-2 shadow-[0_-12px_36px_rgba(31,61,53,0.1)] backdrop-blur-xl sm:px-4 md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-30 rounded-t-xl border-t border-outline-variant/60 bg-surface-container-lowest/95 px-2 shadow-[0_-12px_36px_rgba(31,61,53,0.1)] backdrop-blur-xl sm:px-4 md:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <ul className="mx-auto grid h-[72px] max-w-[420px] grid-cols-4 items-stretch gap-1 py-1.5">

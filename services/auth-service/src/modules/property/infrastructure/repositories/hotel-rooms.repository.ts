@@ -1280,10 +1280,16 @@ export class HotelRoomsRepository {
           where: {
             ...scopedBaseWhere,
             status: RoomStatus.AVAILABLE,
+            reservations: { none: activeReservationWhere },
             guestStays: {
               none: {
-                status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
-                checkedOutAt: null,
+                OR: [
+                  {
+                    status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+                    checkedOutAt: null,
+                  },
+                  reservedStayWhere,
+                ],
               },
             },
           },
