@@ -505,7 +505,8 @@ export class HotelRevenueBookController {
         accountKeys: {
           type: "array",
           items: { type: "string", maxLength: 160 },
-          description: "Giới hạn theo các dòng đang hiển thị; bỏ trống để xử lý mọi khoản nợ trong kỳ",
+          description:
+            "Giới hạn theo các dòng đang hiển thị; bỏ trống để xử lý mọi khoản nợ trong kỳ",
         },
       },
     },

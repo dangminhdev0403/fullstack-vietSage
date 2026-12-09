@@ -1420,12 +1420,23 @@ export class HotelRevenueBookService {
     const notes = (current ? `${current} · ${addition}` : addition).slice(0, 1000);
     await tx.hotelRevenueNote.upsert({
       where: { hotelId_accountKey: { hotelId, accountKey: entry.id } },
-      create: { hotelId, accountKey: entry.id, roomId: entry.roomId, notes, updatedByUserId: userId },
+      create: {
+        hotelId,
+        accountKey: entry.id,
+        roomId: entry.roomId,
+        notes,
+        updatedByUserId: userId,
+      },
       update: { notes, updatedByUserId: userId },
     });
   }
 
-  async bulkDeferDebt(userId: string, roleId: string, hotelId: string, input: BulkDeferRevenueDebt) {
+  async bulkDeferDebt(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: BulkDeferRevenueDebt,
+  ) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const sourceMonth = input.to.slice(0, 7);
@@ -1455,13 +1466,20 @@ export class HotelRevenueBookService {
             await this.appendNoteInTx(tx, hotelId, userId, debt, noteText);
             total = total.add(remaining);
           }
-          await this.audit(tx, userId, scope.hotel.tenantId, hotelId, "HOTEL_REVENUE_DEBT_BULK_DEFERRED", {
+          await this.audit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
             hotelId,
-            sourceMonth,
-            targetMonth,
-            accountKeys: debts.map((debt) => debt.id),
-            totalAmount: total.toNumber(),
-          });
+            "HOTEL_REVENUE_DEBT_BULK_DEFERRED",
+            {
+              hotelId,
+              sourceMonth,
+              targetMonth,
+              accountKeys: debts.map((debt) => debt.id),
+              totalAmount: total.toNumber(),
+            },
+          );
           return { sourceMonth, targetMonth, count: debts.length, totalAmount: total.toNumber() };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
@@ -1471,7 +1489,12 @@ export class HotelRevenueBookService {
     }
   }
 
-  async bulkSettleDebt(userId: string, roleId: string, hotelId: string, input: BulkSettleRevenueDebt) {
+  async bulkSettleDebt(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: BulkSettleRevenueDebt,
+  ) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const manual = debts.filter((debt) => debt.source === "MANUAL");
@@ -1518,7 +1541,11 @@ export class HotelRevenueBookService {
                 reference: null,
                 destinationAccount: null,
                 idempotencyKey,
-                requestHash: fingerprint({ entryId: entry.id, amount: amount.toString(), method: input.method }),
+                requestHash: fingerprint({
+                  entryId: entry.id,
+                  amount: amount.toString(),
+                  method: input.method,
+                }),
                 createdByUserId: userId,
               },
             });
@@ -1530,12 +1557,19 @@ export class HotelRevenueBookService {
             total = total.add(amount);
             settledCount += 1;
           }
-          await this.audit(tx, userId, scope.hotel.tenantId, hotelId, "HOTEL_REVENUE_DEBT_BULK_SETTLED", {
+          await this.audit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
             hotelId,
-            method: input.method,
-            accountKeys: manual.map((debt) => debt.id),
-            totalAmount: total.toNumber(),
-          });
+            "HOTEL_REVENUE_DEBT_BULK_SETTLED",
+            {
+              hotelId,
+              method: input.method,
+              accountKeys: manual.map((debt) => debt.id),
+              totalAmount: total.toNumber(),
+            },
+          );
           return { settledCount, totalAmount: total.toNumber(), skipped };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
