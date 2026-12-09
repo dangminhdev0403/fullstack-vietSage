@@ -20,6 +20,7 @@ import {
 import { ReservationsRepository } from "../infrastructure/repositories/reservations.repository";
 import {
   assertRoomClearForCheckIn,
+  assertRoomTypeCapacityForUnassignedReservations,
   hasOverdueActiveStayOnRoom,
 } from "../infrastructure/repositories/room-checkin-guard.helper";
 import { ReservationsService } from "../application/reservations.service";
@@ -3133,6 +3134,62 @@ describe("ReservationsRepository transactional lifecycle", () => {
           }),
         }),
       );
+    });
+
+    it("blocks walk-in check-in when remaining rooms are needed for unassigned pre-booked reservations", async () => {
+      const tx = {
+        reservation: {
+          count: jest.fn().mockResolvedValue(1), // 1 unassigned CONFIRMED reservation
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        room: {
+          findMany: jest.fn().mockResolvedValue([{ id: "room-1" }, { id: "room-2" }]),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([{ roomId: "room-2" }]), // room-2 is already occupied
+        },
+        roomBlock: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      };
+
+      await expect(
+        assertRoomTypeCapacityForUnassignedReservations(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          roomTypeId: "rt-deluxe",
+          checkInAt: new Date("2026-12-10T07:00:00.000Z"),
+          checkOutAt: new Date("2026-12-11T05:00:00.000Z"),
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it("allows walk-in check-in when enough other free rooms remain for unassigned reservations", async () => {
+      const tx = {
+        reservation: {
+          count: jest.fn().mockResolvedValue(1), // 1 unassigned CONFIRMED reservation
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        room: {
+          findMany: jest.fn().mockResolvedValue([{ id: "room-1" }, { id: "room-2" }]),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([]), // room-2 is free for the unassigned reservation
+        },
+        roomBlock: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      };
+
+      await expect(
+        assertRoomTypeCapacityForUnassignedReservations(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          roomTypeId: "rt-deluxe",
+          checkInAt: new Date("2026-12-10T07:00:00.000Z"),
+          checkOutAt: new Date("2026-12-11T05:00:00.000Z"),
+        }),
+      ).resolves.toBeUndefined();
     });
 
     it("F8: createReservation rejects direct room booking when room has an overdue active stay", async () => {

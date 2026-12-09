@@ -39,6 +39,7 @@ import {
   NON_SELLABLE_ROOM_STATUSES,
   activateRoomQr,
   assertRoomClearForCheckIn,
+  assertRoomTypeCapacityForUnassignedReservations,
   findOverlappingRoomBlock,
   findUsableRoomQr,
   lockHotelRoomForUpdate,
@@ -2228,6 +2229,14 @@ export class HotelRoomsRepository {
           );
         }
 
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          roomTypeId: room.roomTypeId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
+
         const now = new Date();
         const isFuture = input.plannedCheckInAt > now;
         if (!isFuture && tx.room?.updateMany) {
@@ -2656,6 +2665,14 @@ export class HotelRoomsRepository {
           checkOutAt: input.plannedCheckOutAt,
           conflictErrorMessage: "Phòng đang có lượt lưu trú hoặc công nợ chưa đóng",
           overlapErrorMessage: "Phòng đã có đặt trước trong khoảng thời gian này",
+        });
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          roomTypeId: room.roomTypeId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
         });
 
         const qr = await findUsableRoomQr(

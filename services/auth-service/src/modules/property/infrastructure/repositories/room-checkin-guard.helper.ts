@@ -604,3 +604,125 @@ export async function hasOverlappingRoomBlock(
   const found = await findOverlappingRoomBlock(tx, input);
   return Boolean(found);
 }
+
+/**
+ * Ensures occupying/holding `roomId` during `[checkInAt, checkOutAt]` does not
+ * starve unassigned active reservations (`roomId: null`, CONFIRMED/ARRIVAL_READY)
+ * of the same `roomTypeId`.
+ */
+export async function assertRoomTypeCapacityForUnassignedReservations(
+  tx: Prisma.TransactionClient,
+  input: {
+    hotelId: string;
+    roomId: string;
+    roomTypeId: string | null | undefined;
+    checkInAt: Date;
+    checkOutAt: Date;
+    excludeReservationId?: string;
+    errorMessage?: string;
+  },
+): Promise<void> {
+  if (!input.roomTypeId) return;
+  if (
+    typeof tx.reservation?.count !== "function" ||
+    typeof tx.room?.findMany !== "function"
+  ) {
+    return;
+  }
+
+  const unassignedCount = await tx.reservation.count({
+    where: {
+      hotelId: input.hotelId,
+      roomTypeId: input.roomTypeId,
+      roomId: null,
+      status: { in: ACTIVE_RESERVATION_STATUSES },
+      ...(input.excludeReservationId ? { id: { not: input.excludeReservationId } } : {}),
+      plannedCheckInAt: { lt: input.checkOutAt },
+      plannedCheckOutAt: { gt: input.checkInAt },
+    },
+  });
+
+  if (unassignedCount <= 0) {
+    return;
+  }
+
+  const sellableRooms = await tx.room.findMany({
+    where: {
+      hotelId: input.hotelId,
+      roomTypeId: input.roomTypeId,
+      status: { notIn: NON_SELLABLE_ROOM_STATUSES },
+    },
+    select: { id: true },
+  });
+
+  const otherRoomIds = sellableRooms
+    .map((r) => r.id)
+    .filter((id) => id !== input.roomId);
+
+  if (otherRoomIds.length < unassignedCount) {
+    throw new ConflictException(
+      input.errorMessage ??
+        "Loại phòng này đã có khách đặt trước trong khoảng thời gian này. Không thể nhận thêm khách lẻ vì sẽ thiếu phòng cho khách đặt trước.",
+    );
+  }
+
+  const [stayRooms, reservedRooms, blockedRooms] = await Promise.all([
+    typeof tx.guestStay?.findMany === "function"
+      ? tx.guestStay.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: otherRoomIds },
+            status: { in: ACTIVE_STAY_STATUSES },
+            checkedOutAt: null,
+            plannedCheckInAt: { lt: input.checkOutAt },
+            plannedCheckOutAt: { gt: input.checkInAt },
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+    typeof tx.reservation?.findMany === "function"
+      ? tx.reservation.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: otherRoomIds },
+            status: { in: [...ACTIVE_RESERVATION_STATUSES, ReservationStatus.CHECKED_IN] },
+            ...(input.excludeReservationId ? { id: { not: input.excludeReservationId } } : {}),
+            plannedCheckInAt: { lt: input.checkOutAt },
+            plannedCheckOutAt: { gt: input.checkInAt },
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+    typeof (tx as any).roomBlock?.findMany === "function"
+      ? (tx as any).roomBlock.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: otherRoomIds },
+            releasedAt: null,
+            startAt: { lt: input.checkOutAt },
+            endAt: { gt: input.checkInAt },
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const occupiedOtherRoomIds = new Set<string>();
+  for (const row of stayRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) occupiedOtherRoomIds.add(row.roomId);
+  }
+  for (const row of reservedRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) occupiedOtherRoomIds.add(row.roomId);
+  }
+  for (const row of blockedRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) occupiedOtherRoomIds.add(row.roomId);
+  }
+
+  const freeOtherRooms = otherRoomIds.length - occupiedOtherRoomIds.size;
+  if (freeOtherRooms < unassignedCount) {
+    throw new ConflictException(
+      input.errorMessage ??
+        "Loại phòng này đã có khách đặt trước trong khoảng thời gian này. Không thể nhận thêm khách lẻ vì sẽ thiếu phòng cho khách đặt trước.",
+    );
+  }
+}

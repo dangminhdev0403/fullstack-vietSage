@@ -42,6 +42,7 @@ import {
   ACTIVE_STAY_STATUSES,
   NON_SELLABLE_ROOM_STATUSES,
   activateRoomQr,
+  assertRoomTypeCapacityForUnassignedReservations,
   checkStayHasUnpaidOrPendingFolio,
   closeActiveGuestSessionsForStay,
   findUsableRoomQr,
@@ -706,6 +707,14 @@ export class ReservationsRepository {
         if (hasBlockOverlap) {
           throw new ConflictException("ROOM_NOT_AVAILABLE");
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId,
+          roomTypeId: input.roomTypeId ?? room.roomTypeId,
+          checkInAt: input.plannedCheckInAt,
+          checkOutAt: input.plannedCheckOutAt,
+        });
 
         const effectiveBaseRate = room.price ?? (room as any)?.roomType?.basePrice ?? null;
         const effectiveNightlyRate =
