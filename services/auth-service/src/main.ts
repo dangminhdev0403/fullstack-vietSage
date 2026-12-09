@@ -44,6 +44,10 @@ async function bootstrap() {
     /^\/api\/v1\/channel-manager\/hotels\/[^/]+\/direct-booking\/media$/,
     json({ limit: "8mb" }),
   );
+  app.use(
+    /^\/api\/v1\/hotels\/[^/]+\/reports\/(inventory-ledger|revenue-book)\/import-excel\/(preview|commit)$/,
+    json({ limit: "8mb" }),
+  );
   app.use(json({ limit: "100kb", verify: captureRawBody }));
   app.use(urlencoded({ extended: true, limit: "100kb", verify: captureRawBody }));
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));

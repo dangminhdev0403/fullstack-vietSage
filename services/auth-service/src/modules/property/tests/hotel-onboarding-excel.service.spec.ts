@@ -1,0 +1,299 @@
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
+import ExcelJS from "exceljs";
+import {
+  expandRoomNumbers,
+  HotelOnboardingExcelService,
+} from "../application/hotel-onboarding-excel.service";
+
+async function workbookToBase64(workbook: ExcelJS.Workbook): Promise<string> {
+  const buf = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buf).toString("base64");
+}
+
+function buildSampleWorkbook(options?: {
+  hotelName?: string;
+  includeReceptionist?: boolean;
+  includePriceColumn?: boolean;
+  includeFloor?: boolean;
+  extraBadRoomRow?: boolean;
+}): ExcelJS.Workbook {
+  const {
+    hotelName = "Khách sạn Grand Saigon",
+    includeReceptionist = true,
+    includePriceColumn = true,
+    includeFloor = true,
+    extraBadRoomRow = false,
+  } = options ?? {};
+
+  const wb = new ExcelJS.Workbook();
+
+  const wsHotel = wb.addWorksheet("1_CoSoLuuTru");
+  wsHotel.addRow(["Thông tin", "Giá trị nhập"]);
+  wsHotel.addRow(["Tên cơ sở lưu trú (*)", hotelName]);
+  wsHotel.addRow(["Loại hình", "Khách sạn"]);
+  wsHotel.addRow(["Tỉnh / Thành phố", "TP. Hồ Chí Minh"]);
+  wsHotel.addRow(["Phường / Xã", "Phường Bến Nghé"]);
+  wsHotel.addRow(["Địa chỉ", "123 Đồng Khởi"]);
+  wsHotel.addRow(["Tổng số phòng", 7]);
+  wsHotel.addRow(["Số tầng", 3]);
+
+  const wsAcc = wb.addWorksheet("2_TaiKhoan");
+  wsAcc.addRow(["Vai trò (*)", "Họ và tên (*)", "Điện thoại", "Email (*)"]);
+  wsAcc.addRow(["VD: Chủ sở hữu", "VD: Mẫu bỏ qua", "0900000000", "VD: sample@vietsage.vn"]);
+  wsAcc.addRow(["Chủ sở hữu", "Nguyễn Văn An", "0901234567", "owner@grandsaigon.vn"]);
+  if (includeReceptionist) {
+    wsAcc.addRow(["Lễ tân", "Trần Thị Bình", "0907654321", "frontdesk@grandsaigon.vn"]);
+  }
+
+  const wsRooms = wb.addWorksheet("3_SoDoPhong");
+  if (includePriceColumn) {
+    wsRooms.addRow([
+      "Loại phòng (*)",
+      "Tầng",
+      "Số hiệu các phòng (*)",
+      "Số lượng",
+      "Giá / đêm (VNĐ)",
+      "Sức chứa tối đa",
+    ]);
+    wsRooms.addRow(["VD: Phòng đôi", "2", "201, 202", 2, 450000, 2]);
+    wsRooms.addRow(["Phòng đôi", includeFloor ? "2" : "", "201, 202, 203", 3, 450000, 2]);
+    wsRooms.addRow(["Phòng gia đình", includeFloor ? "3" : "", "301-304", 4, 650000, 4]);
+    if (extraBadRoomRow) {
+      wsRooms.addRow(["", "4", "401, 402", 2, 500000, 2]);
+    }
+  } else {
+    wsRooms.addRow(["Loại phòng", "Số hiệu các phòng"]);
+    wsRooms.addRow(["Phòng đôi", "201, 202"]);
+  }
+
+  return wb;
+}
+
+describe("HotelOnboardingExcelService", () => {
+  const createMocks = (opts?: { isTenantOwner?: boolean; existingEmails?: string[] }) => {
+    let seq = 0;
+    const tx = {
+      role: {
+        findFirst: jest.fn(({ where }: { where: { code: string } }) =>
+          Promise.resolve({ id: `role-${where.code}` }),
+        ),
+      },
+      tenant: {
+        create: jest.fn(({ data }) =>
+          Promise.resolve({ id: "tenant-1", code: data.code, name: data.name }),
+        ),
+      },
+      hotel: {
+        create: jest.fn(({ data }) =>
+          Promise.resolve({
+            id: "hotel-1",
+            code: data.code,
+            name: data.name,
+            province: data.province ?? null,
+            area: data.area ?? null,
+            hotlinePhone: data.hotlinePhone ?? null,
+          }),
+        ),
+      },
+      user: {
+        create: jest.fn(({ data }) => {
+          seq += 1;
+          return Promise.resolve({
+            id: `user-${seq}`,
+            email: data.email,
+            fullName: data.fullName,
+          });
+        }),
+      },
+      tenantUser: { create: jest.fn().mockResolvedValue({}) },
+      userRole: { create: jest.fn().mockResolvedValue({}) },
+      hotelStaffAssignment: { create: jest.fn().mockResolvedValue({}) },
+      roomType: {
+        create: jest.fn(({ data }) => {
+          seq += 1;
+          return Promise.resolve({
+            id: `rt-${seq}`,
+            name: data.name,
+            basePrice: data.basePrice,
+          });
+        }),
+      },
+      room: {
+        create: jest.fn(({ data }) => {
+          seq += 1;
+          return Promise.resolve({ id: `room-${seq}`, roomNumber: data.roomNumber });
+        }),
+      },
+      roomQRCode: { create: jest.fn().mockResolvedValue({}) },
+    };
+
+    const prisma = {
+      user: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue((opts?.existingEmails ?? []).map((email) => ({ email }))),
+      },
+      $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    };
+
+    let codeCounter = 0;
+    const codesService = {
+      generateEntityCode: jest.fn((prefix: string) => {
+        codeCounter += 1;
+        return Promise.resolve(`VSH_${prefix}_${String(codeCounter).padStart(4, "0")}`);
+      }),
+    };
+
+    const hotelAccessService = {
+      loadActorContext: jest.fn().mockResolvedValue({
+        userId: "admin-1",
+        isSuperAdmin: !opts?.isTenantOwner,
+        isTenantOwner: Boolean(opts?.isTenantOwner),
+      }),
+    };
+
+    const logger = {
+      info: jest.fn(),
+      warn: jest.fn(),
+      error: jest.fn(),
+    };
+
+    const service = new HotelOnboardingExcelService(
+      prisma as never,
+      codesService as never,
+      hotelAccessService as never,
+      logger as never,
+    );
+
+    return { service, prisma, tx, codesService };
+  };
+
+  it("expands comma lists and room ranges accurately", () => {
+    const res = expandRoomNumbers("201, 202; 301-303, P401-P402");
+    expect(res.invalidTokens).toEqual([]);
+    expect(res.rooms).toEqual(["201", "202", "301", "302", "303", "P401", "P402"]);
+  });
+
+  it("generates a valid 3-sheet onboarding Excel template", async () => {
+    const { service } = createMocks();
+    const tpl = await service.generateTemplate("admin-1", "role-admin");
+
+    expect(tpl.fileName).toBe("VietSage_Phieu_Onboarding_KhachSan_Mau.xlsx");
+    expect(tpl.base64.length).toBeGreaterThan(100);
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(tpl.base64, "base64") as never);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual([
+      "1_CoSoLuuTru",
+      "2_TaiKhoan",
+      "3_SoDoPhong",
+    ]);
+  });
+
+  it("previews and commits a complete valid workbook atomically", async () => {
+    const { service, tx } = createMocks();
+    const fileBase64 = await workbookToBase64(buildSampleWorkbook());
+
+    const preview = await service.previewImport("admin-1", "role-admin", {
+      fileName: "onboarding.xlsx",
+      fileBase64,
+    });
+
+    expect(preview.summary.errorCount).toBe(0);
+    expect(preview.summary.canCommitAll).toBe(true);
+    expect(preview.summary.ownerCount).toBe(1);
+    expect(preview.summary.receptionistCount).toBe(1);
+    expect(preview.summary.roomTypeCount).toBe(2);
+    expect(preview.summary.totalRooms).toBe(7);
+
+    const commit = await service.commitImport("admin-1", "role-admin", {
+      payload: preview.payload,
+      skipInvalidRoomRows: false,
+    });
+
+    expect(commit.hotel.name).toBe("Khách sạn Grand Saigon");
+    expect(commit.summary.accountsCreated).toBe(2);
+    expect(commit.summary.roomTypesCreated).toBe(2);
+    expect(commit.summary.roomsCreated).toBe(7);
+    expect(commit.createdAccounts).toHaveLength(2);
+    expect(commit.createdAccounts[0].temporaryPassword.length).toBeGreaterThanOrEqual(8);
+    expect(tx.hotelStaffAssignment.create).toHaveBeenCalledTimes(1);
+    expect(tx.room.create).toHaveBeenCalledTimes(7);
+    expect(tx.roomQRCode.create).toHaveBeenCalledTimes(7);
+  });
+
+  it("handles missing optional columns/cells with warnings and still allows commit", async () => {
+    const { service } = createMocks();
+    const wb = buildSampleWorkbook({
+      includeReceptionist: false,
+      includePriceColumn: false,
+      includeFloor: false,
+    });
+    const fileBase64 = await workbookToBase64(wb);
+
+    const preview = await service.previewImport("admin-1", "role-admin", {
+      fileName: "partial-optional.xlsx",
+      fileBase64,
+    });
+
+    expect(preview.summary.errorCount).toBe(0);
+    expect(preview.summary.warningCount).toBeGreaterThan(0);
+    expect(preview.summary.canCommitAll).toBe(true);
+    // Floor inferred from "201", "202" -> "2"
+    expect(preview.expandedRooms[0].floor).toBe("2");
+    expect(preview.expandedRooms[0].pricePerNight).toBeNull();
+  });
+
+  it("flags missing required fields and existing emails, and supports skipInvalidRoomRows", async () => {
+    const { service } = createMocks({ existingEmails: ["owner@grandsaigon.vn"] });
+    const wb = buildSampleWorkbook({
+      hotelName: "",
+      extraBadRoomRow: true,
+    });
+    const fileBase64 = await workbookToBase64(wb);
+
+    const preview = await service.previewImport("admin-1", "role-admin", {
+      fileName: "with-errors.xlsx",
+      fileBase64,
+    });
+
+    expect(preview.summary.canCommitAll).toBe(false);
+    expect(preview.issues.some((i) => i.code === "MISSING_HOTEL_NAME")).toBe(true);
+    expect(preview.issues.some((i) => i.code === "EMAIL_ALREADY_EXISTS")).toBe(true);
+    expect(preview.issues.some((i) => i.code === "MISSING_ROOM_TYPE")).toBe(true);
+
+    // Now test skipInvalidRoomRows when hotel & accounts are valid
+    const { service: service2 } = createMocks();
+    const wb2 = buildSampleWorkbook({ extraBadRoomRow: true });
+    const preview2 = await service2.previewImport("admin-1", "role-admin", {
+      fileName: "bad-room-row.xlsx",
+      fileBase64: await workbookToBase64(wb2),
+    });
+
+    expect(preview2.summary.canCommitAll).toBe(false);
+    expect(preview2.summary.canCommitPartial).toBe(true);
+
+    await expect(
+      service2.commitImport("admin-1", "role-admin", {
+        payload: preview2.payload,
+        skipInvalidRoomRows: false,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    const partialCommit = await service2.commitImport("admin-1", "role-admin", {
+      payload: preview2.payload,
+      skipInvalidRoomRows: true,
+    });
+
+    expect(partialCommit.summary.roomsCreated).toBe(7);
+    expect(partialCommit.summary.skippedRoomRowsCount).toBe(1);
+    expect(partialCommit.skippedRoomRows[0].roomNumbersRaw).toBe("401, 402");
+  });
+
+  it("forbids TENANT_OWNER from using platform onboarding Excel", async () => {
+    const { service } = createMocks({ isTenantOwner: true });
+    await expect(service.generateTemplate("owner-1", "role-owner")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+});

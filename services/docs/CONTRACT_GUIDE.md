@@ -191,3 +191,14 @@ Profile snapshots live in the existing session cache and are scoped by hotel, cr
 
 ### In-house BCA reconciliation
 GET /hotels/:hotelId/kbtt/reconciliation always reads both Vietnamese and foreign active lists and history (typeDate=2, range from oldest local active check-in through today). Country tabs only filter the combined result. localOnly=true returns local guests without provider access; force=true refreshes both groups with concurrent-request coalescing. GET never authenticates/refreshes/revokes a BCA session. Provider reads share a 10-second deadline and complete-page bounds; partial or malformed evidence is explicit, never NOT_FOUND. Session/credential/accommodation changes invalidate reuse. Restricted room scopes are applied in SQL and exclude BCA-only rows. BCA-only rows require active-list evidence and are never imported. No migration or database/provider write is performed by reconciliation.
+
+### Hotel Reports Excel Import (Inventory Ledger & Revenue Book)
+
+- **Inventory Ledger (`POST/GET /hotels/:hotelId/reports/inventory-ledger/import-excel/{template,preview,commit}`)**:
+  - Requires `hotel.billing.manage` plus `TENANT_OWNER` or `SUPER_ADMIN` (`HOTEL_FRONTDESK` is rejected with `403` and receives `canImportExcel: false` in `GET /inventory-ledger`).
+  - Supports both the generated `.xlsx` template (`Danh_muc_Ton_dau_ky` + `Phat_sinh_nhap_xuat`) and VietSage's S2d-HKD exported `.xlsx` workbook.
+  - Enforces period lock (`isLocked`), deterministic `idempotencyKey` deduplication, 5 MB / 2,000-row bounds, atomic commit transaction, and `AuditLog` (`HOTEL_INVENTORY_EXCEL_IMPORTED`). No DB migration required.
+- **Revenue Book (`POST/GET /hotels/:hotelId/reports/revenue-book/import-excel/{template,preview,commit}`)**:
+  - Strictly restricted to `SUPER_ADMIN` (`TENANT_OWNER` and `HOTEL_FRONTDESK` are rejected with `403` and receive `canImportExcel: false` in `GET /revenue-book`).
+  - Writes exclusively to `HotelRevenueEntry` (`MANUAL`) and `HotelRevenueCollection` inside an atomic transaction with `AuditLog` (`HOTEL_REVENUE_EXCEL_IMPORTED`); never mutates `Folio`, `Stay`, `Reservation`, `Payment`, or live PMS check-out flows.
+  - Supports both the generated `.xlsx` template (`So_doanh_thu_nhap`) and VietSage's Revenue Book exported `.xlsx` workbook, automatically skipping duplicate manual rows and PMS Folio-matching rows on re-import.

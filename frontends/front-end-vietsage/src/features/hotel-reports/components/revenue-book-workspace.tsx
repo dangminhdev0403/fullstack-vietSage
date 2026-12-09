@@ -29,6 +29,7 @@ import {
   type ReportQuickRange,
 } from "./reports-navigation-bars";
 import { addMoney, otherServiceAmount } from "../utils/revenue-book-export";
+import { ReportExcelImportDialog } from "./report-excel-import-dialog";
 import { RevenueBookDialog } from "./revenue-book-dialog";
 import { RevenueBookSpreadsheet } from "./revenue-book-spreadsheet";
 import {
@@ -210,6 +211,11 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     entry?: RevenueBookEntry;
   } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [importExcelOpen, setImportExcelOpen] = useState(false);
+  const [bulkDebtEntries, setBulkDebtEntries] = useState<
+    RevenueBookEntry[] | null
+  >(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [rangeError, setRangeError] = useState("");
   const selected = book?.entries.find((entry) => entry.id === selectedId);
   const currency = book?.currency ?? "VND";
@@ -479,6 +485,97 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     }
   }
 
+  async function handleBulkDeferDebt(entries: RevenueBookEntry[]) {
+    if (!book || entries.length === 0) return;
+    const sourceMonth = book.to.slice(0, 7);
+    const targetMonth = nextYearMonth(sourceMonth);
+    const totalAmount = entries.reduce(
+      (sum, e) => addMoney(sum, Math.max(0, e.carryForwardBalance ?? e.closingBalance)),
+      0,
+    );
+    const confirmation = await showConfirmDialog({
+      title: `Chuyển toàn bộ công nợ sang tháng ${formatMonthLabel(targetMonth)}`,
+      confirmText: `Chuyển ${entries.length} khoản sang ${formatMonthLabel(targetMonth)}`,
+      cancelText: "Hủy",
+      details: [
+        { label: "Số khoản nợ", value: `${entries.length} khoản` },
+        { label: "Tổng số tiền chuyển", value: money(totalAmount, currency) },
+      ],
+    });
+    if (!confirmation.isConfirmed) return;
+    try {
+      setBulkBusy(true);
+      const result = await query.bulkDeferDebt({
+        from: book.from,
+        to: book.to,
+        ...(filter.trim() ? { accountKeys: entries.map((e) => e.id) } : {}),
+      });
+      setBulkDebtEntries(null);
+      await showSuccessAlert(
+        `Đã chuyển ${result.count} khoản nợ sang tháng ${formatMonthLabel(result.targetMonth)}`,
+        `Tổng số tiền: ${money(result.totalAmount, currency)}`,
+      );
+    } catch (error) {
+      await showErrorAlert("Không thể chuyển công nợ hàng loạt", errorMessage(error));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkSettleDebt(
+    entries: RevenueBookEntry[],
+    method: RevenuePaymentMethod,
+  ) {
+    if (!book || entries.length === 0) return;
+    const eligible = entries.filter(
+      (e) => e.source === "MANUAL" && e.version != null,
+    );
+    if (eligible.length === 0) {
+      await showErrorAlert(
+        "Chưa thể tất toán hàng loạt",
+        "Các khoản nợ này thuộc Folio lưu trú. Vui lòng tất toán tại màn hình Thu ngân.",
+      );
+      return;
+    }
+    const settleTotal = eligible.reduce(
+      (sum, e) => addMoney(sum, Math.max(0, e.carryForwardBalance ?? e.closingBalance)),
+      0,
+    );
+    const methodLabel = REVENUE_METHODS[method] ?? method;
+    const confirmation = await showConfirmDialog({
+      title: "Xác nhận tất toán toàn bộ công nợ",
+      confirmText: "Tất toán ngay",
+      cancelText: "Hủy",
+      details: [
+        { label: "Số khoản tất toán", value: `${eligible.length} khoản` },
+        { label: "Phương thức", value: methodLabel },
+        { label: "Tổng tiền thu", value: money(settleTotal, currency) },
+      ],
+    });
+    if (!confirmation.isConfirmed) return;
+    try {
+      setBulkBusy(true);
+      const result = await query.bulkSettleDebt({
+        from: book.from,
+        to: book.to,
+        ...(filter.trim() ? { accountKeys: entries.map((e) => e.id) } : {}),
+        method,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setBulkDebtEntries(null);
+      await showSuccessAlert(
+        `Đã tất toán ${result.settledCount} khoản công nợ`,
+        result.skipped.length > 0
+          ? `Tổng thu: ${money(result.totalAmount, currency)} (${result.skipped.length} hồ sơ lưu trú cần tất toán tại Thu ngân)`
+          : `Tổng thu: ${money(result.totalAmount, currency)}`,
+      );
+    } catch (error) {
+      await showErrorAlert("Không thể tất toán hàng loạt", errorMessage(error));
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function handleUpdateNote(
     accountKey: string,
     notes: string,
@@ -623,6 +720,17 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
               <VsIcon name="download" className="text-lg" />
               {exporting ? "Đang xuất…" : "Xuất Excel"}
             </button>
+            {book?.canImportExcel && (
+              <button
+                type="button"
+                disabled={query.busy || query.isFetching}
+                onClick={() => setImportExcelOpen(true)}
+                className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-700 bg-emerald-50/70 px-4 py-2 text-sm font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+              >
+                <VsIcon name="upload_file" className="text-lg" />
+                Nhập Excel
+              </button>
+            )}
             {book?.canManage && (
               <button
                 type="button"
@@ -893,6 +1001,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             onFilterChange={setFilter}
             canManage={Boolean(book.canManage)}
             onSelectEntry={(id) => setSelectedId(id)}
+            onClickGrandDebtTotal={(entries) => setBulkDebtEntries(entries)}
             onUpdateNote={handleUpdateNote}
             onUpdateDescription={handleUpdateDescription}
           />
@@ -940,6 +1049,26 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
               await appendAccountNote(editor.entry, label);
             }
           }}
+        />
+      )}
+      {book && importExcelOpen && book.canImportExcel && (
+        <ReportExcelImportDialog
+          mode="revenue"
+          open={importExcelOpen}
+          onClose={() => setImportExcelOpen(false)}
+          onDownloadTemplate={query.downloadImportTemplate}
+          onPreview={query.previewExcelImport}
+          onCommit={query.commitExcelImport}
+        />
+      )}
+      {book && bulkDebtEntries && (
+        <BulkDebtDialog
+          book={book}
+          entries={bulkDebtEntries}
+          busy={bulkBusy || query.busy}
+          onClose={() => setBulkDebtEntries(null)}
+          onDeferAll={() => void handleBulkDeferDebt(bulkDebtEntries)}
+          onSettleAll={(method) => void handleBulkSettleDebt(bulkDebtEntries, method)}
         />
       )}
     </section>
@@ -1302,6 +1431,145 @@ function RevenueEntryDetail({
         </div>
       )}
       <footer className="mt-6 flex justify-end">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClose}
+          className={revenueButtonClass}
+        >
+          Đóng
+        </button>
+      </footer>
+    </RevenueBookDialog>
+  );
+}
+
+function BulkDebtDialog({
+  book,
+  entries,
+  busy,
+  onClose,
+  onDeferAll,
+  onSettleAll,
+}: {
+  book: RevenueBook;
+  entries: RevenueBookEntry[];
+  busy: boolean;
+  onClose: () => void;
+  onDeferAll: () => void;
+  onSettleAll: (method: RevenuePaymentMethod) => void;
+}) {
+  const [method, setMethod] = useState<RevenuePaymentMethod>("CASH");
+  const totalDebt = entries.reduce(
+    (sum, entry) =>
+      addMoney(sum, Math.max(0, entry.carryForwardBalance ?? entry.closingBalance)),
+    0,
+  );
+  const nextMonth = nextYearMonth(book.to.slice(0, 7));
+
+  return (
+    <RevenueBookDialog
+      title="Xử lý toàn bộ công nợ trong kỳ"
+      busy={busy}
+      onClose={onClose}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+          <div className="text-xs font-medium text-slate-600">
+            Số khoản đang nợ
+          </div>
+          <div className="mt-1 text-lg font-bold text-slate-900 tabular-nums">
+            {entries.length} khoản
+          </div>
+        </div>
+        <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3">
+          <div className="text-xs font-medium text-rose-800">
+            Tổng công nợ cần xử lý
+          </div>
+          <div className="mt-1 text-lg font-bold text-rose-700 tabular-nums">
+            {money(totalDebt, book.currency)}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-4 max-h-64 overflow-y-auto rounded-xl border border-slate-200">
+        <table className="w-full text-left text-xs">
+          <thead className="sticky top-0 bg-slate-100 text-slate-700">
+            <tr className="border-b border-slate-200">
+              <th className="px-3 py-2 font-semibold">Ngày</th>
+              <th className="px-3 py-2 font-semibold">Phòng</th>
+              <th className="px-3 py-2 font-semibold">Diễn giải</th>
+              <th className="px-3 py-2 font-semibold text-right">Còn nợ</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {entries.map((entry) => {
+              const amount = Math.max(
+                0,
+                entry.carryForwardBalance ?? entry.closingBalance,
+              );
+              return (
+                <tr key={entry.id} className="hover:bg-slate-50">
+                  <td className="px-3 py-2 tabular-nums whitespace-nowrap text-slate-600">
+                    {entry.date}
+                  </td>
+                  <td className="px-3 py-2 font-medium whitespace-nowrap text-slate-900">
+                    {entry.roomNumber || "—"}
+                  </td>
+                  <td className="px-3 py-2 text-slate-900">{entry.description}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums whitespace-nowrap text-rose-700">
+                    {money(amount, book.currency)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <label className="block text-xs font-semibold text-slate-700">
+            Phương thức tất toán toàn bộ
+            <select
+              value={method}
+              disabled={busy}
+              onChange={(event) =>
+                setMethod(event.target.value as RevenuePaymentMethod)
+              }
+              className={`${revenueInputClass} mt-1 min-w-44`}
+            >
+              {(Object.entries(REVENUE_METHODS) as Array<[RevenuePaymentMethod, string]>).map(
+                ([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onDeferAll}
+              className={`${revenueButtonClass} border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 whitespace-nowrap`}
+            >
+              Chuyển tất cả sang tháng {formatMonthLabel(nextMonth)}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onSettleAll(method)}
+              className={`${revenuePrimaryClass} whitespace-nowrap`}
+            >
+              Tất toán toàn bộ ({money(totalDebt, book.currency)})
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <footer className="mt-5 flex justify-end">
         <button
           type="button"
           disabled={busy}

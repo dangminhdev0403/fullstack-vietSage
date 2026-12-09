@@ -3,7 +3,10 @@
 import { useMemo } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { revenueBookResource } from "../resources/revenue-book-resource";
+import type { ExcelImportFileInput } from "../types/inventory-ledger-contract";
 import type {
+  BulkDeferRevenueDebtInput,
+  BulkSettleRevenueDebtInput,
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
@@ -33,6 +36,17 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const note = useMutation(resource.mutations.updateNote.options());
   const defer = useMutation(resource.mutations.deferDebt.options());
   const cancelDefer = useMutation(resource.mutations.cancelDeferDebt.options());
+  const bulkDefer = useMutation(resource.mutations.bulkDeferDebt.options());
+  const bulkSettle = useMutation(resource.mutations.bulkSettleDebt.options());
+  const downloadTemplate = useMutation(
+    resource.mutations.downloadImportTemplate.options(),
+  );
+  const previewExcel = useMutation(
+    resource.mutations.previewExcelImport.options(),
+  );
+  const commitExcel = useMutation(
+    resource.mutations.commitExcelImport.options(),
+  );
   return {
     ...query,
     busy:
@@ -43,7 +57,12 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       cancel.isPending ||
       note.isPending ||
       defer.isPending ||
-      cancelDefer.isPending,
+      cancelDefer.isPending ||
+      bulkDefer.isPending ||
+      bulkSettle.isPending ||
+      downloadTemplate.isPending ||
+      previewExcel.isPending ||
+      commitExcel.isPending,
     async createEntry(body: CreateRevenueEntryInput) {
       await create.mutateAsync(body);
     },
@@ -78,6 +97,21 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
     },
     async cancelDeferDebt(body: CancelDeferRevenueDebtInput) {
       await cancelDefer.mutateAsync(body);
+    },
+    bulkDeferDebt(body: BulkDeferRevenueDebtInput) {
+      return bulkDefer.mutateAsync(body);
+    },
+    bulkSettleDebt(body: BulkSettleRevenueDebtInput) {
+      return bulkSettle.mutateAsync(body);
+    },
+    downloadImportTemplate() {
+      return downloadTemplate.mutateAsync(undefined);
+    },
+    previewExcelImport(body: ExcelImportFileInput) {
+      return previewExcel.mutateAsync(body);
+    },
+    commitExcelImport(body: ExcelImportFileInput) {
+      return commitExcel.mutateAsync(body);
     },
   };
 }

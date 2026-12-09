@@ -9,8 +9,10 @@ import { HotelDashboardService } from "./application/hotel-dashboard.service";
 import { HotelReportsController } from "./api/hotel-reports.controller";
 import { HotelReportsService } from "./application/hotel-reports.service";
 import { HotelRevenueBookController } from "./api/hotel-revenue-book.controller";
+import { HotelRevenueBookExcelService } from "./application/hotel-revenue-book-excel.service";
 import { HotelRevenueBookService } from "./application/hotel-revenue-book.service";
 import { HotelInventoryLedgerController } from "./api/hotel-inventory-ledger.controller";
+import { HotelInventoryExcelService } from "./application/hotel-inventory-excel.service";
 import { HotelInventoryLedgerService } from "./application/hotel-inventory-ledger.service";
 import { HotelExpenseController } from "./api/hotel-expense.controller";
 import { HotelExpenseService } from "./application/hotel-expense.service";
@@ -22,6 +24,7 @@ import { HotelsController } from "./api/hotels.controller";
 import { HotelsRepository } from "./infrastructure/repositories/hotels.repository";
 import { HotelsService } from "./application/hotels.service";
 import { HotelFeatureEntitlementsService } from "./application/hotel-feature-entitlements.service";
+import { HotelOnboardingExcelService } from "./application/hotel-onboarding-excel.service";
 import { GoogleSheetsServiceCatalogSyncService } from "./infrastructure/imports/google-sheets-service-catalog-sync.service";
 import { ServiceCatalogImportAdapter } from "./infrastructure/imports/service-catalog-import.adapter";
 import { HotelCoreRepository } from "./infrastructure/repositories/hotel-core.repository";
@@ -57,7 +60,9 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelDashboardService,
     HotelReportsService,
     HotelRevenueBookService,
+    HotelRevenueBookExcelService,
     HotelInventoryLedgerService,
+    HotelInventoryExcelService,
     HotelExpenseService,
     HotelAccessService,
     HotelCoreRepository,
@@ -72,6 +77,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelStaffAssignmentsRepository,
     HotelStayOccupantsReadService,
     HotelFeatureEntitlementsService,
+    HotelOnboardingExcelService,
     ReservationRoomAllocationService,
     {
       provide: "RESERVATION_ROOM_ALLOCATION_SERVICE",

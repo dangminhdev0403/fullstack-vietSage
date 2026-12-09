@@ -5697,6 +5697,7 @@ paths:
                       - serviceCategories
                       - rooms
                       - canManage
+                      - canImportExcel
                     properties:
                       hotelId:
                         type: string
@@ -5715,6 +5716,8 @@ paths:
                         type: string
                         format: date
                       canManage:
+                        type: boolean
+                      canImportExcel:
                         type: boolean
                       serviceCategories:
                         type: array
@@ -6445,6 +6448,75 @@ paths:
         "200":
           description: ""
       tags: *a22
+  /hotels/{hotelId}/reports/revenue-book/import-excel/template:
+    get:
+      operationId: HotelRevenueBookController_downloadImportTemplate
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a22
+  /hotels/{hotelId}/reports/revenue-book/import-excel/preview:
+    post:
+      operationId: HotelRevenueBookController_previewExcelImport
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fileName
+                - fileBase64
+              properties:
+                fileName:
+                  type: string
+                  maxLength: 200
+                fileBase64:
+                  type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a22
+  /hotels/{hotelId}/reports/revenue-book/import-excel/commit:
+    post:
+      operationId: HotelRevenueBookController_commitExcelImport
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - fileName
+                - fileBase64
+              properties:
+                fileName:
+                  type: string
+                  maxLength: 200
+                fileBase64:
+                  type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a22
   /hotels/{hotelId}/reports/inventory-ledger:
     get:
       operationId: HotelInventoryLedgerController_getLedger
@@ -6646,6 +6718,45 @@ paths:
             type: string
       responses:
         "200":
+          description: ""
+      tags: *a23
+  /hotels/{hotelId}/reports/inventory-ledger/import-excel/template:
+    get:
+      operationId: HotelInventoryLedgerController_downloadImportTemplate
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ""
+      tags: *a23
+  /hotels/{hotelId}/reports/inventory-ledger/import-excel/preview:
+    post:
+      operationId: HotelInventoryLedgerController_previewExcelImport
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
+          description: ""
+      tags: *a23
+  /hotels/{hotelId}/reports/inventory-ledger/import-excel/commit:
+    post:
+      operationId: HotelInventoryLedgerController_commitExcelImport
+      parameters:
+        - name: hotelId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        "201":
           description: ""
       tags: *a23
   /hotels/{hotelId}/expenses:

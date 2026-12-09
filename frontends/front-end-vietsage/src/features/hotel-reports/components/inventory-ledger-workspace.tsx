@@ -20,6 +20,7 @@ import { exportS2dLedgerExcel } from "../utils/inventory-ledger-export";
 import { InventoryItemDialog } from "./inventory-item-dialog";
 import { S2dLedgerTable } from "./inventory-ledger-table";
 import { InventoryTxDialog } from "./inventory-tx-dialog";
+import { ReportExcelImportDialog } from "./report-excel-import-dialog";
 import {
   ReportsPrimaryMobileNav,
   ReportsWorkspaceHeader,
@@ -82,6 +83,7 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
 
   const [itemDialogOpen, setItemDialogOpen] = useState(false);
   const [txDialogOpen, setTxDialogOpen] = useState(false);
+  const [importExcelOpen, setImportExcelOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] =
     useState<InventoryTransactionType>("EXPORT_SALE");
   const [editingRow, setEditingRow] = useState<InventoryLedgerRow | null>(null);
@@ -112,6 +114,9 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
     voidTransaction,
     restoreTransaction,
     upsertOpeningBalance,
+    downloadImportTemplate,
+    previewExcelImport,
+    commitExcelImport,
   } = useInventoryLedger(hotelId, {
     from,
     to,
@@ -407,6 +412,17 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
                 <span>Mặt hàng &amp; Đầu kỳ</span>
               </button>
             )}
+            {data?.canImportExcel && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setImportExcelOpen(true)}
+                className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-emerald-700 bg-emerald-50/70 px-4 py-2 text-sm font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200 dark:hover:bg-emerald-950/70"
+              >
+                <VsIcon name="upload_file" className="text-lg" />
+                <span>Nhập Excel</span>
+              </button>
+            )}
             {data && (data.items.length > 0 || data.ledger) && (
               <button
                 type="button"
@@ -596,6 +612,17 @@ export function InventoryLedgerWorkspace({ hotelId }: { hotelId: string }) {
               busy={busy}
               onCreateBatch={createBatchTransactions}
               onUpdateTx={updateTransaction}
+            />
+          )}
+          {importExcelOpen && data?.canImportExcel && (
+            <ReportExcelImportDialog
+              mode="inventory"
+              open={importExcelOpen}
+              onClose={() => setImportExcelOpen(false)}
+              periodMonth={data.periodMonth}
+              onDownloadTemplate={downloadImportTemplate}
+              onPreview={previewExcelImport}
+              onCommit={commitExcelImport}
             />
           )}
         </>

@@ -40,7 +40,12 @@ import { RequirePermission } from "../../../shared/decorators/require-permission
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import type { AuthenticatedUser } from "../../../shared/security";
 import { HotelFeatureEntitlementsService } from "../application/hotel-feature-entitlements.service";
+import { HotelOnboardingExcelService } from "../application/hotel-onboarding-excel.service";
 import { HotelsService } from "../application/hotels.service";
+import {
+  onboardingExcelCommitBodySchema,
+  onboardingExcelPreviewBodySchema,
+} from "../domain/schemas/hotel-onboarding-excel.schema";
 import {
   createHotelBodySchema,
   hotelFeatureParamsSchema,
@@ -61,7 +66,45 @@ export class HotelsController {
   constructor(
     private readonly hotelsService: HotelsService,
     private readonly hotelFeatureEntitlementsService: HotelFeatureEntitlementsService,
+    private readonly hotelOnboardingExcelService: HotelOnboardingExcelService,
   ) {}
+
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã tạo file Excel mẫu onboarding khách sạn")
+  @ApiDescript("Tải file Excel mẫu thu thập thông tin onboarding khách sạn")
+  @Get("onboarding-excel/template")
+  async downloadOnboardingExcelTemplate(@Req() request: RequestWithUser) {
+    return this.hotelOnboardingExcelService.generateTemplate(
+      request.user.userId,
+      request.user.roleId,
+    );
+  }
+
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã phân tích file Excel onboarding khách sạn")
+  @ApiDescript("Xem trước và kiểm tra dữ liệu file Excel onboarding khách sạn")
+  @Post("onboarding-excel/preview")
+  async previewOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {
+    const dto = parseWithZod(onboardingExcelPreviewBodySchema, body);
+    return this.hotelOnboardingExcelService.previewImport(
+      request.user.userId,
+      request.user.roleId,
+      dto,
+    );
+  }
+
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã khởi tạo khách sạn từ file Excel onboarding")
+  @ApiDescript("Khởi tạo khách sạn, tài khoản và sơ đồ phòng từ file Excel onboarding")
+  @Post("onboarding-excel/commit")
+  async commitOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {
+    const dto = parseWithZod(onboardingExcelCommitBodySchema, body);
+    return this.hotelOnboardingExcelService.commitImport(
+      request.user.userId,
+      request.user.roleId,
+      dto,
+    );
+  }
 
   @RequirePermission("platform.hotels.manage")
   @SuccessMessage("Tạo khách sạn thành công")

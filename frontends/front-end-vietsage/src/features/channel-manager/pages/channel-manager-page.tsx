@@ -69,24 +69,13 @@ function ChannelManagerContent({
     ? hasHotelFeature(currentHotel.enabledFeatures, HOTEL_CHANNEL_MANAGER)
     : true;
 
-  const access = useMemo(() => {
-    const res = resolveChannelManagerAccess(permissions, {
-      allowPlatformAdmin: roleScope === "admin",
-    });
-    if (roleScope === "owner" && res.canViewInventory) {
-      const visibleTabs = [...res.visibleTabs];
-      if (!visibleTabs.includes("CHANNELS")) {
-        visibleTabs.push("CHANNELS");
-      }
-      return {
-        ...res,
-        canViewChannels: true,
-        canManageChannels: res.canManageInventory ? true : res.canManageChannels,
-        visibleTabs,
-      };
-    }
-    return res;
-  }, [permissions, roleScope]);
+  const access = useMemo(
+    () =>
+      resolveChannelManagerAccess(permissions, {
+        allowPlatformAdmin: roleScope === "admin",
+      }),
+    [permissions, roleScope],
+  );
 
   const { visibleTabs } = access;
 

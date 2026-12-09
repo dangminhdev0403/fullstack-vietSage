@@ -16,6 +16,13 @@ import type {
   HotelFeatureItem,
   UpdateHotelFeatureStatusPayload,
 } from "@/features/admin/types/admin-contract";
+import type {
+  OnboardingExcelCommitInput,
+  OnboardingExcelCommitResponse,
+  OnboardingExcelPreviewInput,
+  OnboardingExcelPreviewResponse,
+  OnboardingExcelTemplateResponse,
+} from "@/features/admin/types/hotel-onboarding-excel-contract";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
 
 export type AdminServiceOptions = {
@@ -219,6 +226,46 @@ export class AdminService {
     });
 
     return unwrapApiEnvelope<HotelFeatureItem>(payload).data;
+  }
+
+  async downloadHotelOnboardingExcelTemplate(
+    accessToken?: string,
+  ): Promise<OnboardingExcelTemplateResponse> {
+    const payload = await this.authenticatedRequest<unknown>({
+      method: "GET",
+      path: "/hotels/onboarding-excel/template",
+      accessToken,
+    });
+
+    return unwrapApiEnvelope<OnboardingExcelTemplateResponse>(payload).data;
+  }
+
+  async previewHotelOnboardingExcel(
+    body: OnboardingExcelPreviewInput,
+    accessToken?: string,
+  ): Promise<OnboardingExcelPreviewResponse> {
+    const payload = await this.authenticatedRequest<unknown, OnboardingExcelPreviewInput>({
+      method: "POST",
+      path: "/hotels/onboarding-excel/preview",
+      body,
+      accessToken,
+    });
+
+    return unwrapApiEnvelope<OnboardingExcelPreviewResponse>(payload).data;
+  }
+
+  async commitHotelOnboardingExcel(
+    body: OnboardingExcelCommitInput,
+    accessToken?: string,
+  ): Promise<OnboardingExcelCommitResponse> {
+    const payload = await this.authenticatedRequest<unknown, OnboardingExcelCommitInput>({
+      method: "POST",
+      path: "/hotels/onboarding-excel/commit",
+      body,
+      accessToken,
+    });
+
+    return unwrapApiEnvelope<OnboardingExcelCommitResponse>(payload).data;
   }
 }
 

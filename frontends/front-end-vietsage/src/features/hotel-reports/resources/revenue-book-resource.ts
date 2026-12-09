@@ -6,7 +6,10 @@ import {
   type ResourceMutationContext,
 } from "@dangminhdev04032005/query-resource";
 import { revenueBookRepository } from "../repositories/revenue-book-repository";
+import type { ExcelImportFileInput } from "../types/inventory-ledger-contract";
 import type {
+  BulkDeferRevenueDebtInput,
+  BulkSettleRevenueDebtInput,
   CancelDeferRevenueDebtInput,
   CollectRevenueInput,
   CreateRevenueEntryInput,
@@ -144,12 +147,47 @@ export const revenueBookResource = createResource<Scope>()({
         revenueBookRepository.cancelDeferDebt(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "list" }],
     }),
+    bulkDeferDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, BulkDeferRevenueDebtInput>) =>
+        revenueBookRepository.bulkDeferDebt(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    bulkSettleDebt: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, BulkSettleRevenueDebtInput>) =>
+        revenueBookRepository.bulkSettleDebt(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
     upsertTarget: defineMutation({
       mutationFn: ({
         scope,
         variables,
       }: ResourceMutationContext<Scope, UpsertRevenueTargetInput>) =>
         revenueBookRepository.upsertTarget(scope.hotelId, variables),
+    }),
+    downloadImportTemplate: defineMutation({
+      mutationFn: ({ scope }: ResourceMutationContext<Scope, void>) =>
+        revenueBookRepository.downloadImportTemplate(scope.hotelId),
+    }),
+    previewExcelImport: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, ExcelImportFileInput>) =>
+        revenueBookRepository.previewExcelImport(scope.hotelId, variables),
+    }),
+    commitExcelImport: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, ExcelImportFileInput>) =>
+        revenueBookRepository.commitExcelImport(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
     }),
   },
 });

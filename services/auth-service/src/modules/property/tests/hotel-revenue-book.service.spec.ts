@@ -1542,4 +1542,74 @@ describe("hotel revenue book workflows", () => {
     });
     expect(filteredByLaundry.entries).toHaveLength(0);
   });
+
+  it("bulk-defers all open debts in one transaction using server-calculated balances", async () => {
+    const { service, tx, entry } = setup();
+    const secondEntry = {
+      ...entryFixture(),
+      id: "entry-2",
+      amount: D(250),
+      date: new Date("2026-11-14T00:00:00Z"),
+      description: "Phụ thu",
+    };
+    const carryovers: Array<Record<string, unknown>> = [];
+    tx.hotelRevenueEntry.findMany.mockResolvedValue([entry, secondEntry]);
+    (tx.hotelRevenueDebtCarryover as Record<string, unknown>).findUnique = jest
+      .fn()
+      .mockResolvedValue(null);
+    (tx.hotelRevenueDebtCarryover as Record<string, unknown>).upsert = jest
+      .fn()
+      .mockImplementation(async ({ create }: { create: Record<string, unknown> }) => {
+        carryovers.push(create);
+        return create;
+      });
+
+    const result = await service.bulkDeferDebt("user-a", "role-a", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+
+    expect(result).toEqual({
+      sourceMonth: "2026-11",
+      targetMonth: "2026-12",
+      count: 2,
+      totalAmount: 350,
+    });
+    expect(carryovers).toHaveLength(2);
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "HOTEL_REVENUE_DEBT_BULK_DEFERRED",
+        }),
+      }),
+    );
+  });
+
+  it("bulk-settles manual debts atomically with idempotency replay protection", async () => {
+    const { service, tx, entry } = setup();
+    tx.hotelRevenueEntry.findMany.mockResolvedValue([entry]);
+
+    const first = await service.bulkSettleDebt("user-a", "role-a", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+      method: "BANK_TRANSFER",
+      idempotencyKey: "bulk-settle-1",
+    });
+    expect(first).toEqual({
+      settledCount: 1,
+      totalAmount: 100,
+      skipped: [],
+    });
+    expect(tx.hotelRevenueCollection.create).toHaveBeenCalledTimes(1);
+
+    // Replaying with the same idempotencyKey must not collect twice
+    const replay = await service.bulkSettleDebt("user-a", "role-a", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+      method: "BANK_TRANSFER",
+      idempotencyKey: "bulk-settle-1",
+    });
+    expect(replay.settledCount).toBe(0);
+    expect(tx.hotelRevenueCollection.create).toHaveBeenCalledTimes(1);
+  });
 });

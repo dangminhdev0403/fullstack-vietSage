@@ -10,6 +10,8 @@ export type InventoryLedgerBackendQuery = {
   itemId?: string;
   type?: string;
   includeInactive?: string;
+  includeAllLedgers?: string;
+  periodMonth?: string;
 };
 
 export async function requestInventoryLedgerBackend(

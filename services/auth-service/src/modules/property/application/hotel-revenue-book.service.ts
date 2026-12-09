@@ -29,6 +29,8 @@ import {
 } from "../domain/hotel-revenue-book";
 import type { RevenueBook } from "../domain/hotel-revenue-book.types";
 import type {
+  BulkDeferRevenueDebt,
+  BulkSettleRevenueDebt,
   CancelDeferRevenueDebt,
   CollectRevenueEntry,
   CreateRevenueEntry,
@@ -751,6 +753,7 @@ export class HotelRevenueBookService {
         serviceCategories: data.serviceCategories,
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
         canManage: actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true,
+        canImportExcel: actor.isSuperAdmin === true,
       };
     } catch (error) {
       return this.storageError(error);
@@ -1376,6 +1379,200 @@ export class HotelRevenueBookService {
           return { accountKey: input.accountKey, sourceMonth: input.sourceMonth, cancelled: true };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      return this.storageError(error);
+    }
+  }
+
+  /** Open debts of the period, computed by the same projection as the book (never from client amounts). */
+  private async openDebts(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: { from: string; to: string; accountKeys?: string[] },
+  ) {
+    const book = await this.getBook(userId, roleId, hotelId, { from: input.from, to: input.to });
+    const wanted = input.accountKeys ? new Set(input.accountKeys) : null;
+    const debts = book.entries.filter(
+      (entry) =>
+        (entry.source === "FOLIO" || entry.source === "MANUAL") &&
+        !entry.voidedAt &&
+        entry.carryForwardBalance > 0 &&
+        (!wanted || wanted.has(entry.id)),
+    );
+    return debts;
+  }
+
+  private async appendNoteInTx(
+    tx: Prisma.TransactionClient,
+    hotelId: string,
+    userId: string,
+    entry: { id: string; roomId: string | null; notes: string | null },
+    addition: string,
+  ) {
+    const existing = await tx.hotelRevenueNote.findUnique({
+      where: { hotelId_accountKey: { hotelId, accountKey: entry.id } },
+      select: { notes: true },
+    });
+    const current = (existing ? existing.notes : entry.notes)?.trim() ?? "";
+    if (current.includes(addition)) return;
+    const notes = (current ? `${current} · ${addition}` : addition).slice(0, 1000);
+    await tx.hotelRevenueNote.upsert({
+      where: { hotelId_accountKey: { hotelId, accountKey: entry.id } },
+      create: {
+        hotelId,
+        accountKey: entry.id,
+        roomId: entry.roomId,
+        notes,
+        updatedByUserId: userId,
+      },
+      update: { notes, updatedByUserId: userId },
+    });
+  }
+
+  async bulkDeferDebt(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: BulkDeferRevenueDebt,
+  ) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const debts = await this.openDebts(userId, roleId, hotelId, input);
+    const sourceMonth = input.to.slice(0, 7);
+    const [year, month] = sourceMonth.split("-").map(Number);
+    const targetMonth = `${month === 12 ? year + 1 : year}-${String(month === 12 ? 1 : month + 1).padStart(2, "0")}`;
+    const noteText = `Chuyển công nợ sang T${targetMonth.slice(5)}/${targetMonth.slice(0, 4)}`;
+    if (!debts.length) return { sourceMonth, targetMonth, count: 0, totalAmount: 0 };
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          let total = new Prisma.Decimal(0);
+          for (const debt of debts) {
+            this.access.assertRoomAccess(scope, debt.roomId);
+            const remaining = new Prisma.Decimal(debt.carryForwardBalance);
+            const key = { hotelId, accountKey: debt.id, sourceMonth };
+            const existing = await tx.hotelRevenueDebtCarryover.findUnique({
+              where: { hotelId_accountKey_sourceMonth: key },
+              select: { amount: true },
+            });
+            // carryForwardBalance is already net of an earlier deferral, so extend it instead of replacing it.
+            const amount = remaining.add(existing?.amount ?? 0);
+            await tx.hotelRevenueDebtCarryover.upsert({
+              where: { hotelId_accountKey_sourceMonth: key },
+              create: { ...key, targetMonth, roomId: debt.roomId, amount, createdByUserId: userId },
+              update: { targetMonth, roomId: debt.roomId, amount, createdByUserId: userId },
+            });
+            await this.appendNoteInTx(tx, hotelId, userId, debt, noteText);
+            total = total.add(remaining);
+          }
+          await this.audit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            hotelId,
+            "HOTEL_REVENUE_DEBT_BULK_DEFERRED",
+            {
+              hotelId,
+              sourceMonth,
+              targetMonth,
+              accountKeys: debts.map((debt) => debt.id),
+              totalAmount: total.toNumber(),
+            },
+          );
+          return { sourceMonth, targetMonth, count: debts.length, totalAmount: total.toNumber() };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
+      );
+    } catch (error) {
+      return this.storageError(error);
+    }
+  }
+
+  async bulkSettleDebt(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: BulkSettleRevenueDebt,
+  ) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const debts = await this.openDebts(userId, roleId, hotelId, input);
+    const manual = debts.filter((debt) => debt.source === "MANUAL");
+    const skipped = debts
+      .filter((debt) => debt.source !== "MANUAL")
+      .map((debt) => ({
+        accountKey: debt.id,
+        description: debt.description,
+        amount: debt.carryForwardBalance,
+        reason: "Hồ sơ lưu trú cần tất toán tại Thu ngân",
+      }));
+    if (!manual.length) return { settledCount: 0, totalAmount: 0, skipped };
+    const receivedAt = new Date();
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          let total = new Prisma.Decimal(0);
+          let settledCount = 0;
+          for (const debt of manual) {
+            const entry = await this.lockedEntry(tx, scope, debt.id);
+            if (entry.voidedAt) continue;
+            const idempotencyKey = `bulk:${input.idempotencyKey}:${entry.id}`.slice(0, 120);
+            const replay = await tx.hotelRevenueCollection.findUnique({
+              where: { hotelId_idempotencyKey: { hotelId, idempotencyKey } },
+            });
+            if (replay) continue;
+            const collected = entry.collections.reduce(
+              (sum, value) => sum.add(value.amount),
+              new Prisma.Decimal(0),
+            );
+            // Re-read under row lock; never collect more than the locked remainder or the book's open debt.
+            const amount = Prisma.Decimal.min(
+              entry.amount.sub(collected),
+              new Prisma.Decimal(debt.carryForwardBalance),
+            );
+            if (amount.lte(0)) continue;
+            await tx.hotelRevenueCollection.create({
+              data: {
+                hotelId,
+                entryId: entry.id,
+                amount,
+                method: input.method,
+                receivedAt,
+                reference: null,
+                destinationAccount: null,
+                idempotencyKey,
+                requestHash: fingerprint({
+                  entryId: entry.id,
+                  amount: amount.toString(),
+                  method: input.method,
+                }),
+                createdByUserId: userId,
+              },
+            });
+            await tx.hotelRevenueEntry.update({
+              where: { id: entry.id },
+              data: { version: { increment: 1 } },
+            });
+            await this.appendNoteInTx(tx, hotelId, userId, debt, "Đã tất toán công nợ");
+            total = total.add(amount);
+            settledCount += 1;
+          }
+          await this.audit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            hotelId,
+            "HOTEL_REVENUE_DEBT_BULK_SETTLED",
+            {
+              hotelId,
+              method: input.method,
+              accountKeys: manual.map((debt) => debt.id),
+              totalAmount: total.toNumber(),
+            },
+          );
+          return { settledCount, totalAmount: total.toNumber(), skipped };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
       );
     } catch (error) {
       return this.storageError(error);

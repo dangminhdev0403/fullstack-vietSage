@@ -43,6 +43,7 @@ interface RevenueBookSpreadsheetProps {
   onFilterChange?: (value: string) => void;
   canManage: boolean;
   onSelectEntry: (id: string) => void;
+  onClickGrandDebtTotal?: (entries: RevenueBookEntry[]) => void;
   onUpdateNote?: (
     accountKey: string,
     notes: string,
@@ -146,6 +147,7 @@ export function RevenueBookSpreadsheet({
   onFilterChange,
   canManage,
   onSelectEntry,
+  onClickGrandDebtTotal,
   onUpdateNote,
   onUpdateDescription,
 }: RevenueBookSpreadsheetProps) {
@@ -319,6 +321,21 @@ export function RevenueBookSpreadsheet({
     }
     return groups;
   }, [filteredActivities, showChannelRevenue, visibleServiceCategoryIds]);
+
+  const openDebtEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const list: RevenueBookEntry[] = [];
+    for (const act of filteredActivities) {
+      const e = act.entry;
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      const remaining = e.carryForwardBalance ?? e.closingBalance;
+      if (remaining > 0) {
+        list.push(e);
+      }
+    }
+    return list;
+  }, [filteredActivities]);
 
   // Period totals: authoritative backend summary when unfiltered; exact filtered sum when searching.
   const grandTotals = useMemo(() => {
@@ -573,8 +590,6 @@ export function RevenueBookSpreadsheet({
       </button>
     );
   }
-
-  let runningSequence = 0;
 
   return (
     <div className="space-y-3">
@@ -924,9 +939,8 @@ export function RevenueBookSpreadsheet({
 
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
-                    {group.activities.map((act) => {
-                      runningSequence++;
-                      const seq = runningSequence;
+                    {group.activities.map((act, activityIndex) => {
+                      const seq = activityIndex + 1;
                       const { entry, collection, payment } = act;
                       const local = payment
                         ? localParts(payment.receivedAt, book.timeZone)
@@ -1310,7 +1324,9 @@ export function RevenueBookSpreadsheet({
                           className={`px-2 py-1.5 text-right tabular-nums font-extrabold ${
                             sub.hasClosing && sub.closingBalance < 0
                               ? "text-amber-800"
-                              : ""
+                              : sub.hasClosing && sub.closingBalance > 0
+                                ? "text-rose-700"
+                                : ""
                           }`}
                         >
                           {sub.hasClosing
@@ -1404,13 +1420,35 @@ export function RevenueBookSpreadsheet({
                 </td>
               )}
               <td
+                title={
+                  canManage &&
+                  grandTotals.closingBalance > 0 &&
+                  openDebtEntries.length > 0
+                    ? "Click để chuyển tất cả công nợ sang tháng sau hoặc tất toán toàn bộ"
+                    : undefined
+                }
                 className={`px-2 py-2.5 text-right tabular-nums font-black ${
                   grandTotals.closingBalance < 0
                     ? "text-amber-800"
-                    : "text-slate-950"
+                    : grandTotals.closingBalance > 0
+                      ? "text-rose-700"
+                      : "text-slate-950"
                 }`}
               >
-                {money(grandTotals.closingBalance, currency)}
+                {canManage &&
+                grandTotals.closingBalance > 0 &&
+                onClickGrandDebtTotal &&
+                openDebtEntries.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => onClickGrandDebtTotal(openDebtEntries)}
+                    className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-black text-rose-700 hover:bg-rose-100 hover:underline cursor-pointer focus-visible:outline-2"
+                  >
+                    {money(grandTotals.closingBalance, currency)}
+                  </button>
+                ) : (
+                  money(grandTotals.closingBalance, currency)
+                )}
               </td>
               {showPriorDebt && (
                 <td className="px-2 py-2.5 text-right tabular-nums font-black text-emerald-800">

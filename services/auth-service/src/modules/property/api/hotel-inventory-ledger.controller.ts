@@ -5,13 +5,16 @@ import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { RequirePermission } from "../../../shared/decorators/require-permission.decorator";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import type { AuthenticatedUser } from "../../../shared/security";
+import { HotelInventoryExcelService } from "../application/hotel-inventory-excel.service";
 import { HotelInventoryLedgerService } from "../application/hotel-inventory-ledger.service";
+import { excelImportFileSchema } from "../domain/report-excel-utils";
 import {
   createInventoryBatchSchema,
   createInventoryCategorySchema,
   createInventoryItemSchema,
   createInventoryTransactionSchema,
   inventoryCategoryIdParamSchema,
+  inventoryExcelTemplateQuerySchema,
   inventoryItemIdParamSchema,
   inventoryLedgerQuerySchema,
   inventoryTxIdParamSchema,
@@ -32,7 +35,10 @@ interface InventoryRequest extends Request {
 @ApiParam({ name: "hotelId", type: String })
 @Controller("hotels/:hotelId/reports/inventory-ledger")
 export class HotelInventoryLedgerController {
-  constructor(private readonly service: HotelInventoryLedgerService) {}
+  constructor(
+    private readonly service: HotelInventoryLedgerService,
+    private readonly excelService: HotelInventoryExcelService,
+  ) {}
 
   @Get()
   @RequirePermission("hotel.billing.view")
@@ -249,6 +255,55 @@ export class HotelInventoryLedgerController {
       request.user.roleId,
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(upsertInventoryOpeningBalanceSchema, body),
+    );
+  }
+
+  @Get("import-excel/template")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã tạo file Excel mẫu sổ xuất nhập kho")
+  downloadImportTemplate(
+    @Req() request: InventoryRequest,
+    @Param("hotelId") hotelId: string,
+    @Query() query: unknown,
+  ) {
+    const parsedQuery = parseWithZod(inventoryExcelTemplateQuerySchema, query);
+    return this.excelService.generateTemplate(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parsedQuery.periodMonth,
+    );
+  }
+
+  @Post("import-excel/preview")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã phân tích file Excel sổ xuất nhập kho")
+  previewExcelImport(
+    @Req() request: InventoryRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.excelService.previewImport(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(excelImportFileSchema, body),
+    );
+  }
+
+  @Post("import-excel/commit")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã nhập dữ liệu Excel vào sổ xuất nhập kho")
+  commitExcelImport(
+    @Req() request: InventoryRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.excelService.commitImport(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(excelImportFileSchema, body),
     );
   }
 }

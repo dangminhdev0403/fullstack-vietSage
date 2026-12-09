@@ -841,6 +841,16 @@ function iconGlyph(name: string): ReactNode {
         </>
       );
 
+    case "upload":
+    case "upload_file":
+      return (
+        <>
+          <path d="M12 15V3" />
+          <path d="m7 8 5-5 5 5" />
+          <path d="M5 20h14" />
+        </>
+      );
+
     case "handshake":
       return (
         <>

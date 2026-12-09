@@ -92,6 +92,7 @@ export interface InventoryLedgerResponse {
   canManageItems: boolean;
   canLockPeriod: boolean;
   canInsertTransactions: boolean;
+  canImportExcel?: boolean;
   selectedItemId: string | null;
   categories: InventoryCategorySummary[];
   items: InventoryItemSummary[];
@@ -179,4 +180,66 @@ export interface UpsertInventoryOpeningBalanceInput {
   openingQty: number;
   openingAmount: number;
   isLocked?: boolean;
+}
+
+export interface ReportExcelTemplateResponse {
+  fileName: string;
+  mimeType: string;
+  base64: string;
+}
+
+export interface ReportExcelIssue {
+  severity: "error" | "warning";
+  sheet: string;
+  row?: number;
+  column?: string;
+  code: string;
+  message: string;
+}
+
+export interface ExcelImportFileInput {
+  fileName: string;
+  fileBase64: string;
+}
+
+export interface InventoryExcelPreviewRow {
+  kind: "ITEM" | "OPENING_BALANCE" | "TRANSACTION";
+  action: "create" | "update" | "skipped";
+  sheet: string;
+  rowNumber: number;
+  itemCode: string;
+  itemName: string;
+  dateOrPeriod: string;
+  typeLabel: string;
+  quantity: number | null;
+  amount: number | null;
+  description: string;
+}
+
+export interface InventoryExcelImportSummary {
+  create: number;
+  update: number;
+  skipped: number;
+  errors: number;
+  warnings: number;
+  itemsCreate: number;
+  itemsUpdate: number;
+  openingBalancesUpsert: number;
+  transactionsCreate: number;
+  transactionsSkipped: number;
+}
+
+export interface InventoryExcelPreviewResponse {
+  detectedFormat: "TEMPLATE" | "VIETSAGE_S2D_EXPORT";
+  fileName: string;
+  summary: InventoryExcelImportSummary;
+  issues: ReportExcelIssue[];
+  previewRows: InventoryExcelPreviewRow[];
+  totalPreviewRows: number;
+}
+
+export interface InventoryExcelCommitResponse {
+  detectedFormat: "TEMPLATE" | "VIETSAGE_S2D_EXPORT";
+  fileName: string;
+  summary: InventoryExcelImportSummary;
 }

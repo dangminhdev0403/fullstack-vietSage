@@ -31,9 +31,13 @@ export type RevenueBookTotals = RawRevenueBook["summary"] & {
   carryForwardBalance?: number;
   deferredOutTotal?: number;
 };
-export type RevenueBook = Omit<RawRevenueBook, "entries" | "summary"> & {
+export type RevenueBook = Omit<
+  RawRevenueBook,
+  "entries" | "summary" | "canImportExcel"
+> & {
   entries: RevenueBookEntry[];
   summary: RevenueBookTotals;
+  canImportExcel?: boolean;
 };
 export type RevenueBookRevenueLine = RevenueBookEntry["revenueLines"][number];
 export type RevenueBookServiceCategory = RevenueBook["serviceCategories"][number];
@@ -99,3 +103,79 @@ export type CancelDeferRevenueDebtInput = {
   accountKey: string;
   sourceMonth: string;
 };
+export type BulkDeferRevenueDebtInput = {
+  from: string;
+  to: string;
+  accountKeys?: string[];
+};
+export type BulkDeferRevenueDebtResult = {
+  sourceMonth: string;
+  targetMonth: string;
+  count: number;
+  totalAmount: number;
+};
+export type BulkSettleRevenueDebtInput = {
+  from: string;
+  to: string;
+  accountKeys?: string[];
+  method: RevenuePaymentMethod;
+  idempotencyKey: string;
+};
+export type BulkSettleRevenueDebtResult = {
+  settledCount: number;
+  totalAmount: number;
+  skipped: Array<{
+    accountKey: string;
+    description: string;
+    amount: number;
+    reason: string;
+  }>;
+};
+
+export interface RevenueExcelPreviewRow {
+  action: "create" | "skipped";
+  sheet: string;
+  rowNumber: number;
+  date: string;
+  roomNumber: string | null;
+  categoryLabel: string;
+  description: string;
+  amount: number;
+  collectedAmount: number;
+  unpaidAmount: number;
+  note: string | null;
+}
+
+export interface RevenueExcelImportSummary {
+  create: number;
+  update: number;
+  skipped: number;
+  errors: number;
+  warnings: number;
+  totalRevenueToAdd: number;
+  totalCollectedToAdd: number;
+  totalUnpaidToAdd: number;
+  pmsOverlapSkipped: number;
+}
+
+export interface RevenueExcelPreviewResponse {
+  detectedFormat: "TEMPLATE" | "VIETSAGE_REVENUE_EXPORT";
+  fileName: string;
+  summary: RevenueExcelImportSummary;
+  issues: Array<{
+    severity: "error" | "warning";
+    sheet: string;
+    row?: number;
+    column?: string;
+    code: string;
+    message: string;
+  }>;
+  previewRows: RevenueExcelPreviewRow[];
+  totalPreviewRows: number;
+}
+
+export interface RevenueExcelCommitResponse {
+  detectedFormat: "TEMPLATE" | "VIETSAGE_REVENUE_EXPORT";
+  fileName: string;
+  summary: RevenueExcelImportSummary;
+}
