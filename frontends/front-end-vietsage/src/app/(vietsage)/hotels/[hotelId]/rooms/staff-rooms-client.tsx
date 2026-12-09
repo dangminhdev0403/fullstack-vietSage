@@ -6226,14 +6226,14 @@ export function StaffRoomsClient({
     );
 
     // Phân loại trạng thái lưu trú vận hành theo yêu cầu của lễ tân
-    const stayCheckInYmd = toVietnamDateString(
-      stay?.checkedInAt ?? stay?.plannedCheckInAt,
-    );
+    const stayStartAt = stay?.checkedInAt ?? stay?.plannedCheckInAt;
+    const stayCheckInYmd = toVietnamDateString(stayStartAt);
+    const stayStartMs = stayStartAt ? new Date(stayStartAt).getTime() : Number.NaN;
     const parseYmdUtc = (ymd: string) => {
       const [y, m, d] = ymd.split("-").map(Number);
       return Date.UTC(y, (m || 1) - 1, d || 1);
     };
-    const stayDays =
+    const calendarStayDays =
       stayCheckInYmd && targetYmd
         ? Math.max(
             0,
@@ -6242,6 +6242,16 @@ export function StaffRoomsClient({
             ),
           )
         : 0;
+    const elapsedStayMs =
+      !isFutureDate && priorityClockMs !== null && !Number.isNaN(stayStartMs)
+        ? Math.max(0, priorityClockMs - stayStartMs)
+        : 0;
+    const isOccupiedLong = isFutureDate
+      ? calendarStayDays > 1
+      : elapsedStayMs > 86_400_000;
+    const stayDays = isFutureDate
+      ? calendarStayDays
+      : Math.floor(elapsedStayMs / 86_400_000);
 
     let stateCategory:
       | "available"
@@ -6255,10 +6265,7 @@ export function StaffRoomsClient({
     if (isOverdue) {
       stateCategory = "overdue_checkout";
     } else if (hasActiveStay || effectiveStatus === "occupied") {
-      stateCategory =
-        stayCheckInYmd && stayCheckInYmd < targetYmd
-          ? "occupied_long"
-          : "occupied";
+      stateCategory = isOccupiedLong ? "occupied_long" : "occupied";
     } else if (
       physicalStatus === "blocked" ||
       physicalStatus === "maintenance" ||
@@ -6401,7 +6408,7 @@ export function StaffRoomsClient({
               {stateCategory === "occupied_long" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <span className="size-2 rounded-full bg-violet-200" />
-                  <span>Ở trên 1 ngày ({stayDays + 1}N)</span>
+                  <span>Ở trên 1 ngày ({stayDays}N)</span>
                 </div>
               ) : stateCategory === "occupied" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-700 text-white border border-blue-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
@@ -7049,7 +7056,7 @@ export function StaffRoomsClient({
         "bg-violet-700 text-white border-violet-800",
         turnaroundTiming ||
           (stayStartText
-            ? `${stayDays + 1}N · Từ ${stayStartText}`
+            ? `${stayDays}N · Từ ${stayStartText}`
             : departure
               ? `Trả ${departure}`
               : undefined),
