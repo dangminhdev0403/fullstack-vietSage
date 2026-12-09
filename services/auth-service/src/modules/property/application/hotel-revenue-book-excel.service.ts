@@ -176,6 +176,8 @@ export interface RevenueExcelCommitResponse {
 
 interface PlannedRevenueImport {
   detectedFormat: RevenueExcelDetectedFormat;
+  minDate: string | null;
+  maxDate: string | null;
   issues: ReportExcelIssue[];
   entriesToCreate: Array<{
     sheet: string;
@@ -375,6 +377,19 @@ export class HotelRevenueBookExcelService {
 
     await this.prisma.$transaction(
       async (tx) => {
+        // Full-overwrite mode: replace all existing manual entries in the imported date range
+        if (plan.minDate && plan.maxDate) {
+          await tx.hotelRevenueEntry.deleteMany({
+            where: {
+              hotelId,
+              date: {
+                gte: plainDate(plan.minDate),
+                lte: plainDate(plan.maxDate),
+              },
+            },
+          });
+        }
+
         for (const item of plan.entriesToCreate) {
           const existing = await tx.hotelRevenueEntry.findUnique({
             where: {
@@ -572,6 +587,26 @@ export class HotelRevenueBookExcelService {
     ]);
 
     const roomByNumber = new Map(rooms.map((r) => [r.roomNumber.trim().toLowerCase(), r]));
+    const normalizeRoomAlias = (value: string) =>
+      value
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .toLowerCase()
+        .replace(/^(phong|p\.?)\s*/i, "")
+        .trim();
+    const roomByAlias = new Map<string, (typeof rooms)[number] | null>();
+    for (const r of rooms) {
+      const alias = normalizeRoomAlias(r.roomNumber);
+      if (!alias) continue;
+      roomByAlias.set(alias, roomByAlias.has(alias) ? null : r);
+    }
+    const resolveRoomMatch = (rawRoom: string) => {
+      const exact = roomByNumber.get(rawRoom.trim().toLowerCase());
+      if (exact) return exact;
+      const alias = normalizeRoomAlias(rawRoom);
+      return alias ? (roomByAlias.get(alias) ?? undefined) : undefined;
+    };
     const existingIdemKeys = new Set(existingManualEntries.map((e) => e.idempotencyKey));
     const existingManualFpCount = new Map<string, number>();
     for (const entry of existingManualEntries) {
@@ -618,21 +653,10 @@ export class HotelRevenueBookExcelService {
       let roomId: string | null = null;
       let roomNumberSnapshot: string | null = null;
       if (row.roomNumber) {
-        const room = roomByNumber.get(row.roomNumber.trim().toLowerCase());
+        const room = resolveRoomMatch(row.roomNumber);
         if (!room) {
-          if (detectedFormat === "TEMPLATE") {
-            issues.push({
-              severity: "error",
-              sheet: row.sheet,
-              row: row.rowNumber,
-              column: "Số phòng",
-              code: "ROOM_NOT_FOUND",
-              message: `Dòng ${row.rowNumber}: Không tìm thấy phòng "${row.roomNumber}" trong khách sạn.`,
-            });
-            continue;
-          }
-          // In exported sheet mode, room may have been renamed/deleted; preserve snapshot with warning
-          roomNumberSnapshot = row.roomNumber.slice(0, 40);
+          // Preserve room number snapshot with non-blocking warning so metadata differences never block financial sync
+          roomNumberSnapshot = row.roomNumber.trim().slice(0, 40);
           issues.push({
             severity: "warning",
             sheet: row.sheet,
@@ -709,40 +733,6 @@ export class HotelRevenueBookExcelService {
       fileOccurrenceCounter.set(baseKey, occ);
 
       const idempotencyKey = `excel-rev-v1:${sha256Hex([hotelId, baseKey, occ]).slice(0, 48)}`;
-      let isDuplicate = existingIdemKeys.has(idempotencyKey);
-      if (!isDuplicate) {
-        const fp = this.buildManualFingerprint(
-          row.date,
-          roomNumberSnapshot ?? "",
-          row.category,
-          roundMoney(row.amount),
-          row.description,
-        );
-        const existingCnt = existingManualFpCount.get(fp) ?? 0;
-        const usedCnt = consumedManualFp.get(fp) ?? 0;
-        if (usedCnt < existingCnt) {
-          consumedManualFp.set(fp, usedCnt + 1);
-          isDuplicate = true;
-        }
-      }
-
-      if (isDuplicate) {
-        skippedCount += 1;
-        previewRows.push({
-          action: "skipped",
-          sheet: row.sheet,
-          rowNumber: row.rowNumber,
-          date: row.date,
-          roomNumber: roomNumberSnapshot,
-          categoryLabel: categoryLabel(row.category),
-          description: `${row.description} (đã tồn tại — bỏ qua)`,
-          amount: row.amount,
-          collectedAmount: collectedSum,
-          unpaidAmount: unpaid,
-          note: row.notes,
-        });
-        continue;
-      }
 
       const requestHash = fingerprint({
         hotelId,
@@ -794,6 +784,8 @@ export class HotelRevenueBookExcelService {
 
     return {
       detectedFormat,
+      minDate,
+      maxDate,
       issues,
       entriesToCreate,
       previewRows,

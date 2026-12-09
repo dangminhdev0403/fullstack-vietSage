@@ -429,6 +429,7 @@ describe("HotelRevenueBookExcelService", () => {
     const tx = {
       hotelRevenueEntry: {
         findUnique: jest.fn().mockResolvedValue(null),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
         create: jest.fn().mockImplementation(({ data }) => {
           createdEntries.push(data);
           return Promise.resolve({ id: `rev_${createdEntries.length}` });
@@ -489,7 +490,7 @@ describe("HotelRevenueBookExcelService", () => {
   });
 
   it("allows SUPER_ADMIN to round-trip Revenue template and writes only to HotelRevenueEntry without touching Folio", async () => {
-    const { prisma, createdEntries, audits } = createRevenuePrismaMock();
+    const { prisma, tx, createdEntries, audits } = createRevenuePrismaMock();
     const service = new HotelRevenueBookExcelService(
       prisma as never,
       buildAccessMock({ isSuperAdmin: true, isTenantOwner: false }) as never,
@@ -512,8 +513,18 @@ describe("HotelRevenueBookExcelService", () => {
       fileBase64: tpl.base64,
     });
     expect(commit.summary.create).toBe(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(createdEntries).toHaveLength(1);
     expect(audits).toHaveLength(1);
+
+    // Re-importing in full-overwrite mode clears the date range and recreates without skipping
+    const reimport = await service.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+      fileName: tpl.fileName,
+      fileBase64: tpl.base64,
+    });
+    expect(reimport.summary.create).toBe(1);
+    expect(reimport.summary.skipped).toBe(0);
+    expect(tx.hotelRevenueEntry.deleteMany).toHaveBeenCalledTimes(2);
   });
 
   it("auto-detects VietSage Revenue Book export, splits multi-bucket rows, and skips rows already on PMS Folio", async () => {
