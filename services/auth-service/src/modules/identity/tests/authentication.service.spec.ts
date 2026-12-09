@@ -394,10 +394,16 @@ describe("AuthService", () => {
     await expect(service.validateJwtPayload(accessPayload(), true)).resolves.toMatchObject({
       sessionId: "s1",
     });
+    await expect(service.validateJwtPayload(accessPayload(), "any")).resolves.toMatchObject({
+      sessionId: "s1",
+    });
 
     repository.findAuthSessionById.mockResolvedValue(activeSession());
     await expect(service.validateJwtPayload(accessPayload(), true)).rejects.toMatchObject({
       status: 403,
+    });
+    await expect(service.validateJwtPayload(accessPayload(), "any")).resolves.toMatchObject({
+      sessionId: "s1",
     });
   });
 
