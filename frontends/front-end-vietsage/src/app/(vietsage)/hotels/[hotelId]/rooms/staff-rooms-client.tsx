@@ -2861,12 +2861,14 @@ export function StaffRoomsClient({
       }
     }
     if (hasInvalid) {
-      setBulkSelectedRoomIds((prev) => {
-        const next = new Set<string>();
-        for (const id of prev) {
-          if (selectableIds.has(id)) next.add(id);
-        }
-        return next;
+      queueMicrotask(() => {
+        setBulkSelectedRoomIds((prev) => {
+          const next = new Set<string>();
+          for (const id of prev) {
+            if (selectableIds.has(id)) next.add(id);
+          }
+          return next;
+        });
       });
     }
   }, [isBulkModalOpen, bulkCandidateRooms, bulkSelectedRoomIds]);

@@ -623,10 +623,7 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
   },
 ): Promise<void> {
   if (!input.roomTypeId) return;
-  if (
-    typeof tx.reservation?.count !== "function" ||
-    typeof tx.room?.findMany !== "function"
-  ) {
+  if (typeof tx.reservation?.count !== "function" || typeof tx.room?.findMany !== "function") {
     return;
   }
 

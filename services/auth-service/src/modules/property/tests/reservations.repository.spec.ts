@@ -3143,12 +3143,10 @@ describe("ReservationsRepository transactional lifecycle", () => {
           findMany: jest.fn().mockResolvedValue([]),
         },
         room: {
-          findMany: jest
-            .fn()
-            .mockResolvedValue([
-              { id: "room-1", status: RoomStatus.AVAILABLE },
-              { id: "room-2", status: RoomStatus.OCCUPIED },
-            ]),
+          findMany: jest.fn().mockResolvedValue([
+            { id: "room-1", status: RoomStatus.AVAILABLE },
+            { id: "room-2", status: RoomStatus.OCCUPIED },
+          ]),
         },
         guestStay: {
           findMany: jest.fn().mockResolvedValue([{ roomId: "room-2" }]), // room-2 is already occupied
@@ -3179,12 +3177,10 @@ describe("ReservationsRepository transactional lifecycle", () => {
           findMany: jest.fn().mockResolvedValue([]),
         },
         room: {
-          findMany: jest
-            .fn()
-            .mockResolvedValue([
-              { id: "room-1", status: RoomStatus.AVAILABLE },
-              { id: "room-2", status: RoomStatus.OCCUPIED },
-            ]),
+          findMany: jest.fn().mockResolvedValue([
+            { id: "room-1", status: RoomStatus.AVAILABLE },
+            { id: "room-2", status: RoomStatus.OCCUPIED },
+          ]),
         },
         guestStay: {
           findMany: jest.fn().mockResolvedValue([]),
