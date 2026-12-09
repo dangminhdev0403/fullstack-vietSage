@@ -125,7 +125,10 @@ function readCellText(cell: ExcelJS.Cell | undefined): string {
   const raw = readCellRawValue(cell);
   if (raw === null || raw === undefined) return "";
   if (raw instanceof Date) return raw.toISOString().slice(0, 10);
-  return String(raw).trim();
+  if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+    return String(raw).trim();
+  }
+  return "";
 }
 
 function parseNullableNumber(raw: unknown): number | null {
@@ -133,7 +136,8 @@ function parseNullableNumber(raw: unknown): number | null {
   if (typeof raw === "number") {
     return Number.isFinite(raw) ? raw : null;
   }
-  const text = String(raw).trim();
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
   if (!text) return null;
   // Handle Vietnamese thousand separators like "450.000" or "450,000" or "450.000đ"
   const stripped = text.replace(/[^\d.,-]/g, "");
@@ -156,7 +160,7 @@ function parseNullableInt(raw: unknown): number | null {
 }
 
 function isExampleMarker(text: string): boolean {
-  return /^(vd|vi du|example)\s*[:\-]/i.test(text.trim());
+  return /^(vd|vi du|example)\s*[:-]/i.test(text.trim());
 }
 
 function parseAccountRole(raw: string): OnboardingAccountRole | null {
@@ -263,10 +267,7 @@ function generateTemporaryPassword(): string {
   return chars.join("");
 }
 
-function matchAlias<T extends string>(
-  rawHeader: string,
-  aliasMap: Record<T, string[]>,
-): T | null {
+function matchAlias<T extends string>(rawHeader: string, aliasMap: Record<T, string[]>): T | null {
   const normalized = normalizeHeaderKey(rawHeader);
   if (!normalized) return null;
   for (const [key, aliases] of Object.entries(aliasMap) as Array<[T, string[]]>) {
@@ -463,9 +464,7 @@ export class HotelOnboardingExcelService {
               select: { id: true },
             });
             if (!frontdeskRole) {
-              throw new InternalServerErrorException(
-                "Vai trò HOTEL_FRONTDESK chưa được cấu hình.",
-              );
+              throw new InternalServerErrorException("Vai trò HOTEL_FRONTDESK chưa được cấu hình.");
             }
             frontdeskRoleId = frontdeskRole.id;
           }
@@ -607,9 +606,7 @@ export class HotelOnboardingExcelService {
                 name: normalized.name,
                 normalizedKey: normalized.normalizedKey,
                 basePrice:
-                  room.pricePerNight !== null && room.pricePerNight > 0
-                    ? room.pricePerNight
-                    : null,
+                  room.pricePerNight !== null && room.pricePerNight > 0 ? room.pricePerNight : null,
                 maxOccupancy: room.maxOccupancy ?? null,
               },
               select: { id: true, name: true, basePrice: true },
@@ -852,7 +849,8 @@ export class HotelOnboardingExcelService {
         severity: "warning",
         sheet: SHEET_ACCOUNTS,
         code: "MISSING_ACCOUNT_HEADER",
-        message: "Không nhận diện được dòng tiêu đề ở sheet Tài khoản. Đang thử đọc theo thứ tự cột mặc định.",
+        message:
+          "Không nhận diện được dòng tiêu đề ở sheet Tài khoản. Đang thử đọc theo thứ tự cột mặc định.",
       });
       headerRowNum = 1;
       colIndex.role = 1;
@@ -867,7 +865,8 @@ export class HotelOnboardingExcelService {
         sheet: SHEET_ACCOUNTS,
         column: "Email",
         code: "MISSING_ACCOUNT_EMAIL_COLUMN",
-        message: "Thiếu cột Email trong sheet Tài khoản. Vui lòng nhập bổ sung trực tiếp trên bảng xem trước.",
+        message:
+          "Thiếu cột Email trong sheet Tài khoản. Vui lòng nhập bổ sung trực tiếp trên bảng xem trước.",
       });
     }
 
@@ -914,7 +913,12 @@ export class HotelOnboardingExcelService {
     let headerRowNum = 0;
     const colIndex: Partial<
       Record<
-        "roomTypeName" | "floor" | "roomNumbersRaw" | "statedQuantity" | "pricePerNight" | "maxOccupancy",
+        | "roomTypeName"
+        | "floor"
+        | "roomNumbersRaw"
+        | "statedQuantity"
+        | "pricePerNight"
+        | "maxOccupancy",
         number
       >
     > = {};
@@ -939,7 +943,8 @@ export class HotelOnboardingExcelService {
         severity: "warning",
         sheet: SHEET_ROOMS,
         code: "MISSING_ROOM_HEADER",
-        message: "Không nhận diện được dòng tiêu đề ở sheet Sơ đồ phòng. Đang thử đọc theo thứ tự cột mặc định.",
+        message:
+          "Không nhận diện được dòng tiêu đề ở sheet Sơ đồ phòng. Đang thử đọc theo thứ tự cột mặc định.",
       });
       headerRowNum = 1;
       colIndex.roomTypeName = 1;
@@ -1219,11 +1224,7 @@ export class HotelOnboardingExcelService {
         });
       }
 
-      if (
-        row.statedQuantity !== null &&
-        rooms.length > 0 &&
-        row.statedQuantity !== rooms.length
-      ) {
+      if (row.statedQuantity !== null && rooms.length > 0 && row.statedQuantity !== rooms.length) {
         issues.push({
           severity: "warning",
           sheet: SHEET_ROOMS,
@@ -1338,8 +1339,7 @@ export class HotelOnboardingExcelService {
       errorCount,
       warningCount,
       canCommitAll: errorCount === 0,
-      canCommitPartial:
-        nonRoomErrorCount === 0 && invalidRoomRowSet.size > 0 && errorCount > 0,
+      canCommitPartial: nonRoomErrorCount === 0 && invalidRoomRowSet.size > 0 && errorCount > 0,
     };
 
     return { expandedRooms, issues, summary };
@@ -1350,11 +1350,7 @@ export class HotelOnboardingExcelService {
       views: [{ showGridLines: true }],
     });
 
-    ws.columns = [
-      { width: 28 },
-      { width: 42 },
-      { width: 44 },
-    ];
+    ws.columns = [{ width: 28 }, { width: 42 }, { width: 44 }];
 
     ws.mergeCells("A1:C1");
     const titleCell = ws.getCell("A1");
@@ -1415,13 +1411,7 @@ export class HotelOnboardingExcelService {
       views: [{ showGridLines: true }],
     });
 
-    ws.columns = [
-      { width: 20 },
-      { width: 28 },
-      { width: 20 },
-      { width: 34 },
-      { width: 36 },
-    ];
+    ws.columns = [{ width: 20 }, { width: 28 }, { width: 20 }, { width: 34 }, { width: 36 }];
 
     ws.mergeCells("A1:E1");
     const titleCell = ws.getCell("A1");
