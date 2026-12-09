@@ -37,6 +37,7 @@ export type HotelOpsPage<TItem> = {
   byStatus?: {
     available: number;
     occupied: number;
+    reserved?: number;
     processing: number;
     maintenance: number;
     blocked?: number;

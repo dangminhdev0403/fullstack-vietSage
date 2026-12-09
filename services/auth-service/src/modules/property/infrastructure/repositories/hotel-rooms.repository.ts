@@ -475,6 +475,8 @@ export class HotelRoomsRepository {
           input.projectedStatus === RoomStatus.OCCUPIED ||
           input.projectedStatus === RoomStatus.RESERVED
         );
+      case "RESERVED":
+        return input.projectedStatus === RoomStatus.RESERVED;
       case "IN_HOUSE":
         return input.hasActiveStay;
       case "PROCESSING":
@@ -1495,6 +1497,13 @@ export class HotelRoomsRepository {
       } else if (row.status === RoomStatus.BLOCKED) {
         byStatus.blocked += row._count._all;
       }
+    }
+    const projectedReservedOnAvailable = items.filter(
+      (item) =>
+        item.status === RoomStatus.AVAILABLE && item.projectedStatus === RoomStatus.RESERVED,
+    ).length;
+    if (projectedReservedOnAvailable > 0) {
+      byStatus.reserved += projectedReservedOnAvailable;
     }
 
     return {

@@ -4857,6 +4857,8 @@ export function StaffRoomsClient({
     roomsPage?.totalPages ?? Math.max(1, Math.ceil(totalItems / pageSize));
 
   const currentByStatus = useMemo(() => {
+    const reservedFromPage =
+      roomsPage?.byStatus?.reserved ?? initialRoomsPage.byStatus?.reserved;
     return {
       available:
         roomsPage?.byStatus?.available ??
@@ -4866,6 +4868,9 @@ export function StaffRoomsClient({
         roomsPage?.byStatus?.occupied ??
         initialRoomsPage.byStatus?.occupied ??
         0,
+      reserved:
+        reservedFromPage ??
+        rooms.filter((r) => getEffectiveRoomStatus(r, isFutureDate) === "reserved").length,
       processing:
         roomsPage?.byStatus?.processing ??
         initialRoomsPage.byStatus?.processing ??
@@ -4875,7 +4880,7 @@ export function StaffRoomsClient({
         initialRoomsPage.byStatus?.maintenance ??
         0,
     };
-  }, [roomsPage?.byStatus, initialRoomsPage.byStatus]);
+  }, [roomsPage?.byStatus, initialRoomsPage.byStatus, rooms, isFutureDate]);
 
   const unfilteredRoomsTotal =
     !isRoomPagePlaceholder &&
@@ -7396,6 +7401,15 @@ export function StaffRoomsClient({
               dotColor: "bg-blue-500",
               borderActive:
                 "border-blue-600 bg-blue-50 ring-2 ring-blue-500/20 shadow-xs",
+            },
+            {
+              key: "reserved" as RoomStatusFilter,
+              label: "Đặt trước",
+              value: currentByStatus.reserved,
+              tone: "text-violet-700",
+              dotColor: "bg-violet-500",
+              borderActive:
+                "border-violet-600 bg-violet-50 ring-2 ring-violet-500/20 shadow-xs",
             },
             {
               key: "processing" as RoomStatusFilter,

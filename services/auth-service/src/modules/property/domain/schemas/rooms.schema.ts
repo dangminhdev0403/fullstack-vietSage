@@ -201,12 +201,23 @@ export const roomFilterStatusSchema = z.preprocess(
     if (upper === "BẢO TRÌ" || upper === "MAINTENANCE" || upper === "OUT_OF_SERVICE")
       return "MAINTENANCE";
     if (upper === "KHÓA" || upper === "ĐÃ KHÓA" || upper === "BLOCKED") return "BLOCKED";
-    if (upper === "OCCUPIED" || upper === "ĐANG Ở" || upper === "RESERVED") return "OCCUPIED";
+    if (upper === "OCCUPIED" || upper === "ĐANG Ở") return "OCCUPIED";
+    if (upper === "RESERVED" || upper === "ĐẶT TRƯỚC" || upper === "ĐÃ ĐẶT TRƯỚC")
+      return "RESERVED";
     if (upper === "IN_HOUSE" || upper === "ĐANG LƯU TRÚ") return "IN_HOUSE";
     if (upper === "OVERDUE" || upper === "QUÁ HẠN" || upper === "QUÁ HẠN TRẢ") return "OVERDUE";
     return upper;
   },
-  z.enum(["AVAILABLE", "OCCUPIED", "IN_HOUSE", "PROCESSING", "MAINTENANCE", "BLOCKED", "OVERDUE"]),
+  z.enum([
+    "AVAILABLE",
+    "OCCUPIED",
+    "RESERVED",
+    "IN_HOUSE",
+    "PROCESSING",
+    "MAINTENANCE",
+    "BLOCKED",
+    "OVERDUE",
+  ]),
 );
 
 export const listRoomsQuerySchema = z
