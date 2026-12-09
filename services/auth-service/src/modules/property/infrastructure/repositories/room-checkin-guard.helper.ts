@@ -652,12 +652,11 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
       roomTypeId: input.roomTypeId,
       status: { notIn: NON_SELLABLE_ROOM_STATUSES },
     },
-    select: { id: true },
+    select: { id: true, status: true },
   });
 
-  const otherRoomIds = sellableRooms
-    .map((r) => r.id)
-    .filter((id) => id !== input.roomId);
+  const otherSellableRooms = sellableRooms.filter((r) => r.id !== input.roomId);
+  const otherRoomIds = otherSellableRooms.map((r) => r.id);
 
   if (otherRoomIds.length < unassignedCount) {
     throw new ConflictException(
@@ -665,6 +664,9 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
         "Loại phòng này đã có khách đặt trước trong khoảng thời gian này. Không thể nhận thêm khách lẻ vì sẽ thiếu phòng cho khách đặt trước.",
     );
   }
+
+  const now = new Date();
+  const overlapsTodayOrNow = input.checkInAt <= now && input.checkOutAt > now;
 
   const [stayRooms, reservedRooms, blockedRooms] = await Promise.all([
     typeof tx.guestStay?.findMany === "function"
@@ -674,8 +676,19 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
             roomId: { in: otherRoomIds },
             status: { in: ACTIVE_STAY_STATUSES },
             checkedOutAt: null,
-            plannedCheckInAt: { lt: input.checkOutAt },
-            plannedCheckOutAt: { gt: input.checkInAt },
+            OR: [
+              {
+                plannedCheckInAt: { lt: input.checkOutAt },
+                plannedCheckOutAt: { gt: input.checkInAt },
+              },
+              ...(overlapsTodayOrNow
+                ? [
+                    {
+                      status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+                    },
+                  ]
+                : []),
+            ],
           },
           select: { roomId: true },
         })
@@ -708,6 +721,13 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
   ]);
 
   const occupiedOtherRoomIds = new Set<string>();
+  if (overlapsTodayOrNow) {
+    for (const r of otherSellableRooms) {
+      if (r.status === RoomStatus.OCCUPIED || r.status === RoomStatus.RESERVED) {
+        occupiedOtherRoomIds.add(r.id);
+      }
+    }
+  }
   for (const row of stayRooms as Array<{ roomId: string | null }>) {
     if (row.roomId) occupiedOtherRoomIds.add(row.roomId);
   }

@@ -3143,7 +3143,12 @@ describe("ReservationsRepository transactional lifecycle", () => {
           findMany: jest.fn().mockResolvedValue([]),
         },
         room: {
-          findMany: jest.fn().mockResolvedValue([{ id: "room-1" }, { id: "room-2" }]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: "room-1", status: RoomStatus.AVAILABLE },
+              { id: "room-2", status: RoomStatus.OCCUPIED },
+            ]),
         },
         guestStay: {
           findMany: jest.fn().mockResolvedValue([{ roomId: "room-2" }]), // room-2 is already occupied
@@ -3160,6 +3165,42 @@ describe("ReservationsRepository transactional lifecycle", () => {
           roomTypeId: "rt-deluxe",
           checkInAt: new Date("2026-12-10T07:00:00.000Z"),
           checkOutAt: new Date("2026-12-11T05:00:00.000Z"),
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it("blocks immediate walk-in check-in when other rooms are physically OCCUPIED (even with overdue stay)", async () => {
+      const now = new Date();
+      const checkInAt = new Date(now.getTime() - 60_000);
+      const checkOutAt = new Date(now.getTime() + 24 * 60 * 60_000);
+      const tx = {
+        reservation: {
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        room: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { id: "room-1", status: RoomStatus.AVAILABLE },
+              { id: "room-2", status: RoomStatus.OCCUPIED },
+            ]),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        roomBlock: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      };
+
+      await expect(
+        assertRoomTypeCapacityForUnassignedReservations(tx as any, {
+          hotelId: "hotel-1",
+          roomId: "room-1",
+          roomTypeId: "rt-deluxe",
+          checkInAt,
+          checkOutAt,
         }),
       ).rejects.toThrow(ConflictException);
     });
