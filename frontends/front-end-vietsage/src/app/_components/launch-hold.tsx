@@ -132,7 +132,7 @@ export function LaunchHold() {
             className="launch-hero-title mt-5 text-balance text-[clamp(1.6rem,3.8vw,2.75rem)] leading-[1.16] sm:whitespace-nowrap"
           >
             <span className="font-bold not-italic">VietSage</span>{" "}
-            <span className="font-semibold italic">đang sẵn sàng</span>{" "}
+            <span className="font-semibold italic">đã sẵn sàng</span>{" "}
             <span className="launch-hero-highlight relative inline-block pr-1.5">
               <span>bứt phá.</span>
               <svg
@@ -161,7 +161,7 @@ export function LaunchHold() {
 
           {/* Supporting Description */}
           <p className="mt-4 max-w-xl text-pretty text-base leading-7 text-[#65736A] sm:text-[1.0625rem]">
-            Chúng tôi đang hoàn thiện nền tảng quản trị vận hành khách sạn thông minh. Mọi thông tin hợp tác xin liên hệ
+            Chúng tôi trợ giúp các khách hàng vận hành nền tảng quản trị khách sạn thông minh. Sự thành công của Quý khách hàng là niềm vui và đích đến trong công việc của chúng tôi.
           </p>
 
           {/* Contact Email Row */}
