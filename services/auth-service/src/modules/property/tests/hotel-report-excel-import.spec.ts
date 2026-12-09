@@ -124,9 +124,13 @@ describe("HotelInventoryExcelService", () => {
         findMany: jest.fn().mockResolvedValue([{ id: "room_101", roomNumber: "101" }]),
       },
       user: {
-        findUnique: jest.fn().mockResolvedValue({ fullName: "Chủ khách sạn", email: "owner@hotel.vn" }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ fullName: "Chủ khách sạn", email: "owner@hotel.vn" }),
       },
-      $transaction: jest.fn().mockImplementation((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+      $transaction: jest
+        .fn()
+        .mockImplementation((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
     };
 
     return { prisma, tx, createdCategories, createdItems, upsertedOpenings, createdTxs, audits };
@@ -345,9 +349,57 @@ describe("HotelInventoryExcelService", () => {
     ]);
     ws.addRow(["A", "B", "C", "D", "E", "G", "", "1", "2", "3=1x2", "4", "5", "6=4x5", "7", "8"]);
     ws.addRow(["", "", "", "", "", "Số dư đầu kỳ:", "lon", "", "", "", "", "", "", 20, 300000]);
-    ws.addRow([1, "05/11/2026", "PN-01", "", "05/11/2026", "Nhập bia thùng", "lon", 24, 15000, 360000, "", "", "", 44, 660000]);
-    ws.addRow([2, "06/11/2026", "", "PX-01", "06/11/2026", "Xuất minibar phòng 101", "lon", "", "", "", 4, 35000, 140000, 40, 600000]);
-    ws.addRow(["", "", "", "", "", "Cộng phát sinh & Tồn cuối kỳ:", "lon", 24, "", 360000, 4, "", 140000, 40, 600000]);
+    ws.addRow([
+      1,
+      "05/11/2026",
+      "PN-01",
+      "",
+      "05/11/2026",
+      "Nhập bia thùng",
+      "lon",
+      24,
+      15000,
+      360000,
+      "",
+      "",
+      "",
+      44,
+      660000,
+    ]);
+    ws.addRow([
+      2,
+      "06/11/2026",
+      "",
+      "PX-01",
+      "06/11/2026",
+      "Xuất minibar phòng 101",
+      "lon",
+      "",
+      "",
+      "",
+      4,
+      35000,
+      140000,
+      40,
+      600000,
+    ]);
+    ws.addRow([
+      "",
+      "",
+      "",
+      "",
+      "",
+      "Cộng phát sinh & Tồn cuối kỳ:",
+      "lon",
+      24,
+      "",
+      360000,
+      4,
+      "",
+      140000,
+      40,
+      600000,
+    ]);
 
     const service = new HotelInventoryExcelService(
       prisma as never,
@@ -403,7 +455,9 @@ describe("HotelRevenueBookExcelService", () => {
       folio: {
         findMany: jest.fn().mockResolvedValue(overrides?.existingFolios ?? []),
       },
-      $transaction: jest.fn().mockImplementation((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+      $transaction: jest
+        .fn()
+        .mockImplementation((cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
     };
 
     return { prisma, tx, createdEntries, audits };

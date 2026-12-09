@@ -647,9 +647,7 @@ export class HotelRevenueBookExcelService {
         }
       }
 
-      const collectedSum = roundMoney(
-        row.collections.reduce((sum, leg) => sum + leg.amount, 0),
-      );
+      const collectedSum = roundMoney(row.collections.reduce((sum, leg) => sum + leg.amount, 0));
       const unpaid = roundMoney(Math.max(0, row.amount - collectedSum));
 
       // Check PMS Folio overlap
@@ -1251,8 +1249,10 @@ export class HotelRevenueBookExcelService {
       );
 
       // Parse payments on this row
-      const cash = colCash > 0 ? Math.max(0, roundMoney(readCellNumber(row.getCell(colCash)).value ?? 0)) : 0;
-      const bank = colBank > 0 ? Math.max(0, roundMoney(readCellNumber(row.getCell(colBank)).value ?? 0)) : 0;
+      const cash =
+        colCash > 0 ? Math.max(0, roundMoney(readCellNumber(row.getCell(colCash)).value ?? 0)) : 0;
+      const bank =
+        colBank > 0 ? Math.max(0, roundMoney(readCellNumber(row.getCell(colBank)).value ?? 0)) : 0;
       const otherPay =
         colOtherPay > 0
           ? Math.max(0, roundMoney(readCellNumber(row.getCell(colOtherPay)).value ?? 0))
@@ -1264,7 +1264,11 @@ export class HotelRevenueBookExcelService {
       let reference: string | null = null;
       const refIdx = rawNotes.indexOf("Tham chiếu:");
       if (refIdx >= 0) {
-        reference = rawNotes.slice(refIdx + "Tham chiếu:".length).trim().slice(0, 120) || null;
+        reference =
+          rawNotes
+            .slice(refIdx + "Tham chiếu:".length)
+            .trim()
+            .slice(0, 120) || null;
         cleanNotes = rawNotes
           .slice(0, refIdx)
           .replace(/[;\s]+$/, "")
@@ -1278,7 +1282,8 @@ export class HotelRevenueBookExcelService {
 
       let receivedAt: Date | null = null;
       if (rowTotalPaid > 0) {
-        const payDateRes = colPayDate > 0 ? readCellYmd(row.getCell(colPayDate)) : { value: null, invalid: false };
+        const payDateRes =
+          colPayDate > 0 ? readCellYmd(row.getCell(colPayDate)) : { value: null, invalid: false };
         const bankHm = colBankTime > 0 ? readCellTimeHm(row.getCell(colBankTime)) : null;
         const effectivePayYmd = payDateRes.value ?? dateRes.value;
         receivedAt = toZonedInstant(effectivePayYmd, timeZone, bankHm);
@@ -1296,9 +1301,7 @@ export class HotelRevenueBookExcelService {
             (prev.roomNumber ?? "") === (roomNumber ?? "") &&
             prev.description === (description || prev.description)
           ) {
-            const alreadyCollected = roundMoney(
-              prev.collections.reduce((s, l) => s + l.amount, 0),
-            );
+            const alreadyCollected = roundMoney(prev.collections.reduce((s, l) => s + l.amount, 0));
             let remainingCapacity = roundMoney(Math.max(0, prev.amount - alreadyCollected));
             for (const leg of paymentLegs) {
               if (remainingCapacity <= 0) break;

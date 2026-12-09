@@ -6,8 +6,7 @@ import { z } from "zod";
 
 export const MAX_EXCEL_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_EXCEL_ROWS = 2_000;
-export const XLSX_MIME_TYPE =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const XLSX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export const excelImportFileSchema = z
   .object({
@@ -130,13 +129,25 @@ export function readCellRawValue(cell: ExcelJS.Cell | undefined): unknown {
   return val;
 }
 
+function stringifyPrimitiveCellValue(raw: unknown): string {
+  if (
+    typeof raw === "string" ||
+    typeof raw === "number" ||
+    typeof raw === "boolean" ||
+    typeof raw === "bigint"
+  ) {
+    return String(raw).trim();
+  }
+  return "";
+}
+
 export function readCellText(cell: ExcelJS.Cell | undefined): string {
   const raw = readCellRawValue(cell);
   if (raw === null || raw === undefined) return "";
   if (raw instanceof Date) {
     return formatUtcDateYmd(raw);
   }
-  return String(raw).trim();
+  return stringifyPrimitiveCellValue(raw);
 }
 
 export function readCellNumber(cell: ExcelJS.Cell | undefined): {
@@ -236,7 +247,7 @@ export function readCellYmd(cell: ExcelJS.Cell | undefined): {
     const ymd = formatUtcDateYmd(new Date(utcMs));
     return isValidPlainDate(ymd) ? { value: ymd, invalid: false } : { value: null, invalid: true };
   }
-  const text = String(raw).trim();
+  const text = stringifyPrimitiveCellValue(raw);
   if (!text) return { value: null, invalid: false };
   const parsed = parseFlexibleYmd(text);
   return parsed ? { value: parsed, invalid: false } : { value: null, invalid: true };
@@ -256,7 +267,7 @@ export function readCellTimeHm(
     const minute = totalMinutes % 60;
     return { hour, minute };
   }
-  const text = String(raw).trim();
+  const text = stringifyPrimitiveCellValue(raw);
   const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(text);
   if (!match) return null;
   const hour = Number(match[1]);

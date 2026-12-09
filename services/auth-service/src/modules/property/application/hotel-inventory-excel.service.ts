@@ -380,10 +380,7 @@ export class HotelInventoryExcelService {
         "Loại phiếu hợp lệ",
         "IMPORT (Nhập kho), EXPORT_SALE (Xuất bán), EXPORT_FREE (Xuất tặng/tiêu hao, đơn giá = 0), ADJUSTMENT (Điều chỉnh kho).",
       ],
-      [
-        "Định dạng ngày",
-        "Hỗ trợ YYYY-MM-DD (VD: 2026-12-09) hoặc DD/MM/YYYY (VD: 09/12/2026).",
-      ],
+      ["Định dạng ngày", "Hỗ trợ YYYY-MM-DD (VD: 2026-12-09) hoặc DD/MM/YYYY (VD: 09/12/2026)."],
       [
         "Chống nạp trùng & khóa kỳ",
         "Các dòng giao dịch trùng hoàn toàn sẽ tự động bỏ qua. Kỳ sổ đã khóa không cho phép ghi đè hoặc thêm phát sinh.",
@@ -680,14 +677,7 @@ export class HotelInventoryExcelService {
       detectedFormat = "VIETSAGE_S2D_EXPORT";
       let totalRows = 0;
       for (const ws of s2dSheets) {
-        totalRows = this.parseS2dSheet(
-          ws,
-          defaultMonth,
-          parsedItems,
-          parsedTxs,
-          issues,
-          totalRows,
-        );
+        totalRows = this.parseS2dSheet(ws, defaultMonth, parsedItems, parsedTxs, issues, totalRows);
       }
     } else {
       const tpl = this.findTemplateSheets(workbook);
@@ -760,9 +750,7 @@ export class HotelInventoryExcelService {
     const itemByCode = new Map(existingItems.map((i) => [i.code.toUpperCase(), i]));
     const itemByNameNorm = new Map(existingItems.map((i) => [normalizeNameKey(i.name), i]));
     const roomByNumber = new Map(rooms.map((r) => [r.roomNumber.trim().toLowerCase(), r]));
-    const openingByKey = new Map(
-      openingBalances.map((b) => [`${b.itemId}:${b.periodMonth}`, b]),
-    );
+    const openingByKey = new Map(openingBalances.map((b) => [`${b.itemId}:${b.periodMonth}`, b]));
     const existingIdemKeys = new Set(existingTxs.map((t) => t.idempotencyKey));
     const existingTxFingerprints = new Map<string, number>();
     for (const tx of existingTxs) {
@@ -819,8 +807,7 @@ export class HotelInventoryExcelService {
         : toAutoInventoryCode(row.name);
       const nameNorm = normalizeNameKey(row.name);
 
-      const matched =
-        itemByCode.get(normalizedCode) ?? itemByNameNorm.get(nameNorm) ?? null;
+      const matched = itemByCode.get(normalizedCode) ?? itemByNameNorm.get(nameNorm) ?? null;
       const effectiveCode = matched ? matched.code.toUpperCase() : normalizedCode;
 
       if (seenItemCodesInFile.has(effectiveCode)) {
@@ -888,9 +875,7 @@ export class HotelInventoryExcelService {
             ? Number(matched.defaultExportPrice)
             : row.defaultExportPrice;
         const nextMinAlert =
-          detectedFormat === "VIETSAGE_S2D_EXPORT"
-            ? matched.minStockAlert
-            : row.minStockAlert;
+          detectedFormat === "VIETSAGE_S2D_EXPORT" ? matched.minStockAlert : row.minStockAlert;
 
         const changed =
           matched.name !== row.name ||
@@ -932,11 +917,7 @@ export class HotelInventoryExcelService {
         }
       }
 
-      if (
-        row.openingPeriodMonth &&
-        row.openingQty !== null &&
-        row.openingAmount !== null
-      ) {
+      if (row.openingPeriodMonth && row.openingQty !== null && row.openingAmount !== null) {
         const existingOb = matched
           ? openingByKey.get(`${matched.id}:${row.openingPeriodMonth}`)
           : undefined;
@@ -1048,8 +1029,7 @@ export class HotelInventoryExcelService {
         roomNumberSnapshot = room.roomNumber;
       }
 
-      const effectiveUnitPrice =
-        tx.type === "EXPORT_FREE" ? 0 : roundInventoryMoney(tx.unitPrice);
+      const effectiveUnitPrice = tx.type === "EXPORT_FREE" ? 0 : roundInventoryMoney(tx.unitPrice);
       const totalAmount = roundInventoryMoney(tx.quantity * effectiveUnitPrice);
 
       const baseTupleKey = [
@@ -1339,8 +1319,7 @@ export class HotelInventoryExcelService {
       name: itemName,
       categoryName: "",
       unit: unit || "cái",
-      defaultImportPrice:
-        openingQty > 0 ? roundInventoryMoney(openingAmount / openingQty) : 0,
+      defaultImportPrice: openingQty > 0 ? roundInventoryMoney(openingAmount / openingQty) : 0,
       defaultExportPrice: 0,
       minStockAlert: 0,
       openingPeriodMonth: periodMonth,
@@ -1549,10 +1528,7 @@ export class HotelInventoryExcelService {
         ? readCellNumber(row.getCell(colOpeningAmount))
         : { value: null, invalid: false };
 
-      if (
-        importPriceRes.invalid ||
-        (importPriceRes.value !== null && importPriceRes.value < 0)
-      ) {
+      if (importPriceRes.invalid || (importPriceRes.value !== null && importPriceRes.value < 0)) {
         issues.push({
           severity: "error",
           sheet: ws.name,
@@ -1563,10 +1539,7 @@ export class HotelInventoryExcelService {
         });
         continue;
       }
-      if (
-        exportPriceRes.invalid ||
-        (exportPriceRes.value !== null && exportPriceRes.value < 0)
-      ) {
+      if (exportPriceRes.invalid || (exportPriceRes.value !== null && exportPriceRes.value < 0)) {
         issues.push({
           severity: "error",
           sheet: ws.name,
@@ -1638,8 +1611,7 @@ export class HotelInventoryExcelService {
         openingPeriodMonth = normalizedPeriod;
         openingQty = openingQtyRes.value ?? 0;
         openingAmount =
-          openingAmtRes.value ??
-          roundInventoryMoney(openingQty * (importPriceRes.value ?? 0));
+          openingAmtRes.value ?? roundInventoryMoney(openingQty * (importPriceRes.value ?? 0));
       }
 
       itemsOut.push({
@@ -1810,7 +1782,9 @@ export class HotelInventoryExcelService {
         recordDate: dateRes.value,
         itemCodeOrName: itemRef,
         type: parsedType,
-        voucherNo: colVoucherNo ? readCellText(row.getCell(colVoucherNo)).slice(0, 40) || null : null,
+        voucherNo: colVoucherNo
+          ? readCellText(row.getCell(colVoucherNo)).slice(0, 40) || null
+          : null,
         voucherDate: voucherDateRes.value,
         roomNumber: colRoom ? readCellText(row.getCell(colRoom)) || null : null,
         description: desc.slice(0, 300),
