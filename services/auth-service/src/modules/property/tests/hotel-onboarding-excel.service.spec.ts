@@ -129,9 +129,9 @@ describe("HotelOnboardingExcelService", () => {
 
     const prisma = {
       user: {
-        findMany: jest.fn().mockResolvedValue(
-          (opts?.existingEmails ?? []).map((email) => ({ email })),
-        ),
+        findMany: jest
+          .fn()
+          .mockResolvedValue((opts?.existingEmails ?? []).map((email) => ({ email }))),
       },
       $transaction: jest.fn((fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     };
