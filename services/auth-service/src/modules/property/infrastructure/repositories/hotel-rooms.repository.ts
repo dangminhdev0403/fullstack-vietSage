@@ -1236,43 +1236,73 @@ export class HotelRoomsRepository {
       sortBy === "roomNumber"
         ? [{ roomNumber: sortDirection }]
         : [{ [sortBy]: sortDirection }, { roomNumber: "asc" as const }];
-    const [total, rows, allFloors, allTypes, availableCount, statusRows] = await Promise.all([
-      this.prisma.room.count({ where }),
-      this.prisma.room.findMany({
-        where,
-        include: roomListInclude,
-        orderBy,
-        skip,
-        take,
-      }),
-      this.prisma.room.findMany({
-        where: scopedBaseWhere,
-        select: { floor: true },
-        distinct: ["floor"],
-      }),
-      this.prisma.room.findMany({
-        where: scopedBaseWhere,
-        select: { type: true },
-        distinct: ["type"],
-      }),
-      this.prisma.room.count({
-        where: {
-          ...scopedBaseWhere,
-          status: RoomStatus.AVAILABLE,
-          guestStays: {
-            none: {
-              status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
-              checkedOutAt: null,
+    let timezone = projectionOptions?.timezone;
+    if (!timezone && this.prisma.hotel?.findUnique) {
+      const hotel = await this.prisma.hotel.findUnique({
+        where: { id: hotelId },
+        select: { timezone: true },
+      });
+      timezone = hotel?.timezone ?? undefined;
+    }
+    const now = new Date();
+    const { end: todayEnd } = getBusinessDateRange(todayYmd(timezone), timezone);
+    const reservationWindow = {
+      plannedCheckInAt: { lt: todayEnd },
+      plannedCheckOutAt: { gt: now },
+    };
+    const activeReservationWhere = {
+      status: { in: ACTIVE_RESERVATION_STATUSES },
+      ...reservationWindow,
+    };
+    const reservedStayWhere = { status: GuestStayStatus.RESERVED, ...reservationWindow };
+    const [total, rows, allFloors, allTypes, availableCount, projectedReservedCount, statusRows] =
+      await Promise.all([
+        this.prisma.room.count({ where }),
+        this.prisma.room.findMany({
+          where,
+          include: roomListInclude,
+          orderBy,
+          skip,
+          take,
+        }),
+        this.prisma.room.findMany({
+          where: scopedBaseWhere,
+          select: { floor: true },
+          distinct: ["floor"],
+        }),
+        this.prisma.room.findMany({
+          where: scopedBaseWhere,
+          select: { type: true },
+          distinct: ["type"],
+        }),
+        this.prisma.room.count({
+          where: {
+            ...scopedBaseWhere,
+            status: RoomStatus.AVAILABLE,
+            guestStays: {
+              none: {
+                status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES },
+                checkedOutAt: null,
+              },
             },
           },
-        },
-      }),
-      this.prisma.room.groupBy({
-        by: ["status"],
-        where: scopedBaseWhere,
-        _count: { _all: true },
-      }),
-    ]);
+        }),
+        this.prisma.room.count({
+          where: {
+            ...scopedBaseWhere,
+            status: RoomStatus.AVAILABLE,
+            OR: [
+              { reservations: { some: activeReservationWhere } },
+              { guestStays: { some: reservedStayWhere } },
+            ],
+          },
+        }),
+        this.prisma.room.groupBy({
+          by: ["status"],
+          where: scopedBaseWhere,
+          _count: { _all: true },
+        }),
+      ]);
 
     const uniqueFloors = allFloors.map((f) => f.floor).filter((f): f is string => Boolean(f));
     const uniqueTypes = allTypes.map((t) => t.type).filter((t): t is string => Boolean(t));
@@ -1284,25 +1314,13 @@ export class HotelRoomsRepository {
     const upcomingByRoomId = new Map<string, any>();
 
     if (roomIds.length > 0) {
-      let timezone = projectionOptions?.timezone;
-      if (!timezone && this.prisma.hotel?.findUnique) {
-        const hotel = await this.prisma.hotel.findUnique({
-          where: { id: hotelId },
-          select: { timezone: true },
-        });
-        timezone = hotel?.timezone ?? undefined;
-      }
-      const now = new Date();
-      const { end: todayEnd } = getBusinessDateRange(todayYmd(timezone), timezone);
       const [reservations, reservedStays, upcomingReservations] = await Promise.all([
         this.prisma.reservation?.findMany
           ? this.prisma.reservation.findMany({
               where: {
                 hotelId,
                 roomId: { in: roomIds },
-                status: { in: ACTIVE_RESERVATION_STATUSES },
-                plannedCheckInAt: { lt: todayEnd },
-                plannedCheckOutAt: { gt: now },
+                ...activeReservationWhere,
               },
               select: {
                 id: true,
@@ -1331,9 +1349,7 @@ export class HotelRoomsRepository {
               where: {
                 hotelId,
                 roomId: { in: roomIds },
-                status: GuestStayStatus.RESERVED,
-                plannedCheckInAt: { lt: todayEnd },
-                plannedCheckOutAt: { gt: now },
+                ...reservedStayWhere,
               },
               select: {
                 id: true,
@@ -1477,7 +1493,7 @@ export class HotelRoomsRepository {
     const byStatus = {
       available: availableCount,
       occupied: 0,
-      reserved: 0,
+      reserved: projectedReservedCount,
       processing: 0,
       maintenance: 0,
       blocked: 0,
@@ -1498,14 +1514,6 @@ export class HotelRoomsRepository {
         byStatus.blocked += row._count._all;
       }
     }
-    const projectedReservedOnAvailable = items.filter(
-      (item) =>
-        item.status === RoomStatus.AVAILABLE && item.projectedStatus === RoomStatus.RESERVED,
-    ).length;
-    if (projectedReservedOnAvailable > 0) {
-      byStatus.reserved += projectedReservedOnAvailable;
-    }
-
     return {
       total,
       items,

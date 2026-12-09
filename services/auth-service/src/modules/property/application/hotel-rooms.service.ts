@@ -332,10 +332,7 @@ export class HotelRoomsService {
               reservations: {
                 some: {
                   status: {
-                    in: [
-                      ReservationStatus.CONFIRMED,
-                      ReservationStatus.ARRIVAL_READY,
-                    ],
+                    in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY],
                   },
                   plannedCheckInAt: { lt: todayEnd },
                   plannedCheckOutAt: { gt: now },

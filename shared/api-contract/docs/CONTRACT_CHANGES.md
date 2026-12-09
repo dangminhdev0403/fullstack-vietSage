@@ -1,3 +1,7 @@
+## 2026-12-09 — Bộ lọc phòng đặt trước
+
+- `GET /hotels/{hotelId}/rooms?status=RESERVED` lọc phòng đặt trước. Khi bỏ qua `businessDate`, `byStatus.reserved` đếm phòng đặt trước và phòng trống có đặt trước hiệu lực trong toàn bộ phạm vi phòng được phép xem, kể cả phòng nằm ngoài trang kết quả hiện tại.
+
 ## 2026-12-08 — Mobile Intake Webhook Push (Stateless Check-in Auto-fill)
 
 - Added stateless, hotel-scoped endpoints for the VietSage Mobile App under `/mobile-intake`:
