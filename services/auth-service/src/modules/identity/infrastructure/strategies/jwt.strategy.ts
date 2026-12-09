@@ -30,12 +30,20 @@ export class JwtStrategy extends PassportStrategy(Strategy, "jwt") {
 
   async validate(request: Request, payload: AccessTokenPayload) {
     const path = request.path;
-    const scannerClient =
+    const isScannerOnlyRoute =
       (request.method === "GET" && /^\/auth\/scanner\/account\/context\/?$/.test(path)) ||
       (request.method === "POST" &&
         /^\/auth\/scanner\/account\/workstation\/bind\/?$/.test(path)) ||
       (request.method === "DELETE" && /^\/auth\/scanner\/account\/?$/.test(path)) ||
       (request.method === "POST" && /^\/auth\/scanner\/account\/web-ticket\/?$/.test(path));
-    return this.authService.validateJwtPayload(payload, scannerClient);
+    const isMobileIntakeRoute =
+      (request.method === "POST" && /^\/mobile-intake\/hotels\/[^/]+\/push\/?$/.test(path)) ||
+      (request.method === "GET" && /^\/mobile-intake\/hotels\/[^/]+\/status\/?$/.test(path));
+    const clientPolicy: boolean | "any" = isScannerOnlyRoute
+      ? true
+      : isMobileIntakeRoute
+        ? "any"
+        : false;
+    return this.authService.validateJwtPayload(payload, clientPolicy);
   }
 }

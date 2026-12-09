@@ -222,8 +222,8 @@ export class AuthService {
     };
   }
 
-  private assertClient(sessionIsScanner: boolean, expectsScanner: boolean): void {
-    if (sessionIsScanner !== expectsScanner) {
+  private assertClient(sessionIsScanner: boolean, expectedClient: boolean | "any"): void {
+    if (expectedClient !== "any" && sessionIsScanner !== expectedClient) {
       throw new ForbiddenException({
         code: "AUTH_SESSION_CLIENT_MISMATCH",
         message: "Phiên đăng nhập không được cấp cho ứng dụng này",
@@ -301,7 +301,7 @@ export class AuthService {
 
   async validateJwtPayload(
     payload: AccessTokenPayload,
-    scannerClient = false,
+    scannerClient: boolean | "any" = false,
   ): Promise<AuthenticatedUser> {
     if (payload.type !== ACCESS_TOKEN_TYPE || !payload.sid) {
       throw this.unauthorized("AUTH_ACCESS_TOKEN_INVALID", "Invalid access token");
