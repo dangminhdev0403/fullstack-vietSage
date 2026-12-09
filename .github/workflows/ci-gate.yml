@@ -20,12 +20,105 @@ on:
       - "scripts/build-production-images.sh"
       - "scripts/deploy-production.sh"
       - "scripts/verify-production-*.py"
+      - "scripts/ci-alerts.test.py"
       - ".github/workflows/ci-gate.yml"
       - ".github/workflows/deploy-prod.yml"
 
 jobs:
+  changes:
+    name: Detect changed scopes
+    runs-on: ubuntu-latest
+    outputs:
+      auth_service: ${{ steps.filter.outputs.auth_service }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      qa_capture: ${{ steps.filter.outputs.qa_capture }}
+      localmate_workflows: ${{ steps.filter.outputs.localmate_workflows }}
+      api_contract: ${{ steps.filter.outputs.api_contract }}
+      compose: ${{ steps.filter.outputs.compose }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Classify changed files
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          set_all() {
+            local val="$1"
+            {
+              echo "auth_service=${val}"
+              echo "frontend=${val}"
+              echo "qa_capture=${val}"
+              echo "localmate_workflows=${val}"
+              echo "api_contract=${val}"
+              echo "compose=${val}"
+            } >> "$GITHUB_OUTPUT"
+          }
+
+          CHANGED_FILES=""
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ] \
+             && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null \
+             && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+            CHANGED_FILES="$(git diff --name-only "${PR_BASE_SHA}...${PR_HEAD_SHA}")"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE_SHA" ] \
+               && [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+               && git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null \
+               && git cat-file -e "${PUSH_HEAD_SHA}^{commit}" 2>/dev/null; then
+            CHANGED_FILES="$(git diff --name-only "${PUSH_BEFORE_SHA}" "${PUSH_HEAD_SHA}")"
+          else
+            echo "[INFO] Cannot determine diff base cleanly (event=${EVENT_NAME}); running all CI jobs."
+            set_all "true"
+            exit 0
+          fi
+
+          echo "Changed files:"
+          printf '%s\n' "${CHANGED_FILES:-(none)}"
+
+          has_match() {
+            local pattern="$1"
+            local exclude="${2:-}"
+            local filtered="$CHANGED_FILES"
+            if [ -n "$exclude" ]; then
+              filtered="$(printf '%s\n' "$filtered" | grep -Ev "$exclude" || true)"
+            fi
+            if printf '%s\n' "$filtered" | grep -Eq "$pattern"; then
+              echo "true"
+            else
+              echo "false"
+            fi
+          }
+
+          AUTH_CHANGED="$(has_match '^(services/auth-service/|shared/api-contract/|\.github/workflows/ci-gate\.yml$)' '^services/auth-service/(docs/|Dockerfile$|\.dockerignore$|.*\.md$)')"
+          FRONTEND_CHANGED="$(has_match '^(frontends/front-end-vietsage/|shared/api-contract/|\.github/workflows/ci-gate\.yml$)' '^frontends/front-end-vietsage/(docs/|Dockerfile$|\.dockerignore$|.*\.md$)')"
+          QA_CHANGED="$(has_match '^(scripts/capture-qa-window\.ps1|\.github/workflows/ci-gate\.yml)$')"
+          N8N_CHANGED="$(has_match '^(deploy/n8n/|\.github/workflows/ci-gate\.yml$)')"
+          CONTRACT_CHANGED="$(has_match '^(shared/api-contract/|\.github/workflows/ci-gate\.yml$)')"
+          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|ci-alerts\.test\.py)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
+
+          {
+            echo "auth_service=${AUTH_CHANGED}"
+            echo "frontend=${FRONTEND_CHANGED}"
+            echo "qa_capture=${QA_CHANGED}"
+            echo "localmate_workflows=${N8N_CHANGED}"
+            echo "api_contract=${CONTRACT_CHANGED}"
+            echo "compose=${COMPOSE_CHANGED}"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Scopes: auth_service=${AUTH_CHANGED} frontend=${FRONTEND_CHANGED} qa_capture=${QA_CHANGED} localmate_workflows=${N8N_CHANGED} api_contract=${CONTRACT_CHANGED} compose=${COMPOSE_CHANGED}"
+
   auth-service:
     name: Backend auth-service
+    needs: [changes]
+    if: ${{ needs.changes.outputs.auth_service != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -64,7 +157,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: services/auth-service/package-lock.json
 
@@ -111,6 +204,8 @@ jobs:
 
   frontend:
     name: Frontend front-end-vietsage
+    needs: [changes]
+    if: ${{ needs.changes.outputs.frontend != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -156,6 +251,8 @@ jobs:
 
   qa-capture:
     name: Windows QA capture self-test
+    needs: [changes]
+    if: ${{ needs.changes.outputs.qa_capture != 'false' }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -166,6 +263,8 @@ jobs:
 
   localmate-workflows:
     name: LocalMate n8n workflows
+    needs: [changes]
+    if: ${{ needs.changes.outputs.localmate_workflows != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -189,6 +288,8 @@ jobs:
 
   api-contract:
     name: Shared API contract
+    needs: [changes]
+    if: ${{ needs.changes.outputs.api_contract != 'false' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -207,6 +308,8 @@ jobs:
 
   compose:
     name: Docker Compose config
+    needs: [changes]
+    if: ${{ needs.changes.outputs.compose != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -215,8 +318,13 @@ jobs:
       - name: Prepare CI compose env files
         run: bash scripts/init-secrets.sh
 
-      - name: Verify production topology
-        run: python scripts/verify-production-topology.py
+      - name: Verify production topology, migration, hardening, alerts, and deploy scripts
+        run: |
+          bash -n scripts/deploy-production.sh scripts/build-production-images.sh
+          python3 scripts/verify-production-topology.py
+          python3 scripts/verify-production-migration.py
+          python3 scripts/verify-production-hardening.py
+          python3 scripts/ci-alerts.test.py
 
       - name: Validate docker-compose.yml
         run: docker compose -f docker-compose.yml config --quiet
@@ -229,6 +337,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     needs:
+      - changes
       - auth-service
       - frontend
       - qa-capture
@@ -237,10 +346,13 @@ jobs:
       - compose
     if: always()
     steps:
-      - name: Require every CI job to succeed
+      - name: Require every applicable CI job to succeed
         env:
-          CI_JOB_RESULTS: ${{ toJSON(needs.*.result) }}
-        run: jq -e 'length == 6 and all(.[]; . == "success")' <<< "$CI_JOB_RESULTS"
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: >-
+          jq -e
+          '.changes.result == "success" and (del(.changes) | length == 6 and all(.[]; .result == "success" or .result == "skipped"))'
+          <<< "$CI_NEEDS_JSON"
 
   notify-failure:
     name: Notify Telegram on CI failure
@@ -248,6 +360,7 @@ jobs:
     permissions:
       actions: read
     needs:
+      - changes
       - auth-service
       - frontend
       - qa-capture

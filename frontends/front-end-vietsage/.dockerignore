@@ -5,6 +5,14 @@ node_modules
 .next
 out
 coverage
+docs
+**/*.spec.ts
+**/*.spec.tsx
+**/*.test.ts
+**/*.test.tsx
+**/*.test.mjs
+**/*.test.cjs
+*.md
 .vercel
 .env
 .env.local

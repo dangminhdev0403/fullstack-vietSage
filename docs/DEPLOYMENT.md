@@ -363,13 +363,17 @@ Configure this secret in `services/auth-service/.env` under `STRIPE_WEBHOOK_SECR
 
 ## 11. Automated GitHub Actions CD, Rollback, and Telegram Alerts
 
-Production deployments can run automatically via `.github/workflows/deploy-prod.yml` and `scripts/deploy-production.sh`:
+Production deployments run automatically via `.github/workflows/deploy-prod.yml` and `scripts/deploy-production.sh` using a **build-once on GitHub Actions → GHCR → pull on VPS** pipeline:
 
 - **Triggers**:
-  - Automatic: after `CI Gate` succeeds on a push to `master` (or `main`).
-  - Manual: via GitHub Actions -> **Deploy Production** -> **Run workflow** (supports custom `ref`, `services`, and `build_mode`).
+  - Automatic: after `CI Gate` succeeds on a push to `master` (or `main`). `CI Gate` uses per-job path filtering so unrelated jobs (such as Windows `qa-capture` or untouched services) are skipped while `CI Required` enforces that every applicable job succeeds.
+  - Manual: via GitHub Actions -> **Deploy Production** -> **Run workflow** (supports custom `ref`, `services`, `build_mode` defaulting to `ghcr` with emergency `vps-auto`/`vps-sequential`/`vps-parallel` fallbacks, and `skip_rollback`).
+- **Build-Once & Zero VPS Build Load**:
+  - The workflow first inspects the VPS checkout (`git-clean-check`, `PREV_COMMIT`, and a single `git fetch`) and resolves only the runtime-affected services (`docs/`, `*.md`, and `*.test.*`/`*.spec.*` edits do not trigger image rebuilds).
+  - Changed services are built on GitHub Actions with Docker Buildx (`type=gha,mode=max` layer cache) and pushed as immutable commit-SHA tags (`ghcr.io/<owner>/vietsage-<service>:<sha>` plus `:prod`).
+  - On the VPS, the workflow authenticates an ephemeral, auto-deleted `DOCKER_CONFIG` directory against `ghcr.io` (using `github.token` by default or optional `GHCR_PULL_TOKEN`/`GHCR_PULL_USER`), then `scripts/deploy-production.sh` pulls only the changed images (`docker compose pull`), runs `migrate` and `seed` **once** (`--no-deps`) only when `auth-service` changed, and rolls out only the affected containers (`--no-build --no-deps`) plus Nginx refresh when needed.
 - **Concurrency & Host Locking**: GitHub Actions uses `concurrency: deploy-production` (`cancel-in-progress: false`), and the VPS script holds `/tmp/vietsage-deploy.lock` via `flock` so overlapping deploys cannot corrupt state.
-- **Automatic Rollback**: Before checking out the new commit or rebuilding images, `scripts/deploy-production.sh` tags the currently working `:prod` images as `:rollback`. If preflight checks, image build, migration, container startup, or post-deploy readiness checks fail, the script automatically restores the previous Git commit and `:rollback` images and recreates the application containers (`--no-deps`), then re-verifies health. Note that Prisma migrations are forward-only; if a failure happens after `migrate`, the Telegram alert explicitly reports `MIGRATIONS_APPLIED=true`.
+- **Automatic Rollback**: Before checking out the new commit or updating `.env` / `.release-images.env`, `scripts/deploy-production.sh` backs up those env files referencing the previous commit's images (still cached locally in the VPS Docker daemon). If preflight checks, image pull/build, migration, container startup, or post-deploy readiness checks fail, the script restores the previous Git commit and env files, recreates the touched containers (`--no-build --no-deps --force-recreate`), and re-verifies health. Note that Prisma migrations are forward-only; if a failure happens after `migrate`, the Telegram alert explicitly reports `MIGRATIONS_APPLIED=true`.
 
 ### Required GitHub Secrets (`Settings -> Secrets and variables -> Actions` or Environment `production`)
 
@@ -381,6 +385,8 @@ Production deployments can run automatically via `.github/workflows/deploy-prod.
 | `VPS_SSH_KEY` | Yes | Dedicated Ed25519 private key for GitHub Actions (add matching `.pub` to `~/.ssh/authorized_keys` on VPS) |
 | `VPS_SSH_KNOWN_HOSTS` | No | Optional pinned output of `ssh-keyscan -p <port> -H <VPS_HOST>` |
 | `VPS_APP_DIR` | Yes | Absolute repo path on VPS (e.g. `/opt/vietsageWeb`) |
+| `GHCR_PULL_TOKEN` | No | Optional PAT (`read:packages`) for VPS GHCR pull; defaults to ephemeral workflow `GITHUB_TOKEN` |
+| `GHCR_PULL_USER` | No | Optional username paired with `GHCR_PULL_TOKEN`; defaults to `github.actor` |
 | `TELEGRAM_BOT_TOKEN` | No | Bot token from `@BotFather` for start/success/rollback alerts |
 | `TELEGRAM_CHAT_ID` | No | Target Telegram user/group chat ID |
 | `TELEGRAM_THREAD_ID` | No | Optional topic ID when posting to a Telegram forum group |
@@ -397,4 +403,4 @@ Codex runs through the signed-in local CLI (`codex` on PATH or `CODEX_EXE` in th
 
 New repair reports include actions for that run, attempt, and worktree. Use **Tiếp tục sửa** to return to the same worktree, **Xem thay đổi** to see the diff summary, or **Tạm dừng** to keep the repair for later. **Commit cục bộ & kiểm tra** creates a commit from the isolated worktree and checks it with Local CI. If the worktree already has a clean repair commit, use **Chạy CI local**.
 
-When the three Local CI jobs pass on the exact repair commit, **Duyệt push nhánh sửa** shows the commit and branch. The operator who opened that confirmation can push the repair branch with **Xác nhận push**. After publishing, Telegram links to GitHub's PR form.
+When the required Local CI jobs pass on the exact repair commit, **Duyệt push nhánh sửa** shows the commit and branch. The operator who opened that confirmation can push the repair branch with **Xác nhận push**. After publishing, Telegram links to GitHub's PR form.

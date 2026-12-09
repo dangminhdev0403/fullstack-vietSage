@@ -4,6 +4,13 @@ secrets
 node_modules
 dist
 coverage
+test
+docs
+**/*.spec.ts
+**/*.test.ts
+**/*.test.mjs
+**/*.test.cjs
+*.md
 .pnpm-store
 .env
 .env.local
