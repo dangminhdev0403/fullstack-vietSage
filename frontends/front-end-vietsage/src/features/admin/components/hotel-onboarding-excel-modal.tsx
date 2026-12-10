@@ -184,8 +184,7 @@ export function HotelOnboardingExcelModal({
     if (!commitResult) return;
     const lines = [
       `THÔNG TIN BÀN GIAO VIETSAGE SMART PMS`,
-      `Cơ sở lưu trú: ${commitResult.hotel.name} (${commitResult.hotel.code})`,
-      `Tổ chức: ${commitResult.tenant.code}`,
+      `Cơ sở lưu trú: ${commitResult.hotel.name}`,
       `Số phòng đã khởi tạo: ${commitResult.summary.roomsCreated} (${commitResult.summary.roomTypesCreated} loại phòng)`,
       ``,
       `TÀI KHOẢN ĐĂNG NHẬP:`,
@@ -270,11 +269,11 @@ export function HotelOnboardingExcelModal({
                   <h3 className="mt-2 text-lg font-bold text-balance text-slate-900">
                     {commitResult.hotel.name}
                   </h3>
-                  <p className="mt-1 text-sm text-pretty text-slate-700">
-                    Mã cơ sở: <span className="font-semibold">{commitResult.hotel.code}</span> • Mã tổ chức:{" "}
-                    <span className="font-semibold">{commitResult.tenant.code}</span>
-                    {commitResult.hotel.province ? ` • ${commitResult.hotel.province}` : ""}
-                  </p>
+                  {commitResult.hotel.province ? (
+                    <p className="mt-1 text-sm text-pretty text-slate-700">
+                      {commitResult.hotel.province}
+                    </p>
+                  ) : null}
                 </div>
                 <button
                   type="button"
