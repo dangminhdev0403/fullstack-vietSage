@@ -356,6 +356,7 @@ export function DataTable<TData>({
                 return (
                   <tr
                     key={key}
+                    data-row-id={key}
                     tabIndex={onRowClick ? 0 : undefined}
                     onClick={
                       onRowClick

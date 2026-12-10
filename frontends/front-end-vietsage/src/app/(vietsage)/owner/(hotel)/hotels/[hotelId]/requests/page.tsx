@@ -72,8 +72,8 @@ export default async function OwnerHotelRequestsPage({ params, searchParams }: P
         basePath={`/owner/hotels/${hotelId}/requests`}
         serviceCatalogPath={`/owner/hotels/${hotelId}/services`}
         ownerApiBasePath={`/api/hotel-ops/hotels/${hotelId}/requests`}
-        detailMode="modal"
         initialDetailRequestId={getFirst(resolvedSearchParams.requestId)}
+        initialHighlightOrderId={getFirst(resolvedSearchParams.orderId)}
         page={requestsPage.page}
         pageSize={requestsPage.limit}
         pageSizeOptions={[10, 20, 50]}
