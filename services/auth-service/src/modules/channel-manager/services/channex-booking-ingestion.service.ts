@@ -7,7 +7,18 @@ import {
   Optional,
   Inject,
 } from "@nestjs/common";
-import { Prisma, ReservationStatus, RoomStatus, type ChannexMapping } from "@prisma/client";
+import {
+  BookingPaymentIntent,
+  BookingPaymentMode,
+  BookingPaymentStatus,
+  BookingSourceCategory,
+  PaymentMethod,
+  Prisma,
+  ReservationPaymentCollect,
+  ReservationStatus,
+  RoomStatus,
+  type ChannexMapping,
+} from "@prisma/client";
 import type { OtaBookingPageQuery } from "../domain/schemas/channel-manager.schema";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { ChannexApiClient, ChannexRevisionItem } from "./channex-api-client.service";
@@ -263,6 +274,11 @@ export class ChannexBookingIngestionService {
               const usedRoomIds: string[] = [];
               const reservationIds: string[] = [];
               const assignedRoomNumbers: string[] = [];
+              const isOtaCollected = attrs.payment_collect?.trim().toLowerCase() === "ota";
+              const paymentCollect = isOtaCollected
+                ? ReservationPaymentCollect.OTA
+                : ReservationPaymentCollect.PROPERTY;
+              let otaPrepaidTotal = new Prisma.Decimal(0);
 
               for (const [index, segment] of segments.entries()) {
                 const plannedCheckInAt = this.vietnamStayTime(
@@ -407,6 +423,12 @@ export class ChannexBookingIngestionService {
                   .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
                   .toFixed(2);
                 const suffix = segments.length > 1 ? `-${index + 1}` : "";
+                const segmentPrepaidAmount = isOtaCollected
+                  ? segmentTotal.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+                  : null;
+                if (segmentPrepaidAmount) {
+                  otaPrepaidTotal = otaPrepaidTotal.add(segmentPrepaidAmount);
+                }
                 const reservationData: any = {
                   hotelId,
                   roomId: candidateRoom?.id ?? null,
@@ -422,11 +444,37 @@ export class ChannexBookingIngestionService {
                   baseNightlyRateSnapshot: candidateRoom?.price ?? null,
                   nightlyRateSnapshot,
                   assignedAt: candidateRoom ? new Date() : null,
+                  sourceCategory: BookingSourceCategory.OTA,
+                  paymentCollect,
+                  otaPrepaidAmount: segmentPrepaidAmount,
                   ...(partySize != null ? { guestCount: partySize } : {}),
                 };
                 const reservation = await (tx.reservation.create as any)({
                   data: reservationData,
                 });
+                if (
+                  isOtaCollected &&
+                  segmentPrepaidAmount &&
+                  segmentPrepaidAmount.gt(0) &&
+                  typeof (tx as any).bookingPayment?.create === "function"
+                ) {
+                  await (tx as any).bookingPayment.create({
+                    data: {
+                      hotelId,
+                      reservationId: reservation.id,
+                      intent: BookingPaymentIntent.FULL,
+                      inputMode: BookingPaymentMode.FULL,
+                      requestedAmount: segmentPrepaidAmount,
+                      receivedAmount: segmentPrepaidAmount,
+                      paymentMethod: PaymentMethod.BANK_TRANSFER,
+                      status: BookingPaymentStatus.COMPLETED,
+                      destinationAccount: "OTA_COLLECT",
+                      transactionReference: attrs.ota_reservation_code || attrs.booking_id,
+                      notes: `OTA đã thu hộ (${attrs.ota_name || "OTA"})`,
+                      idempotencyKey: `channex-ota-prepaid:${attrs.booking_id}:${index + 1}`,
+                    },
+                  });
+                }
                 reservationIds.push(reservation.id);
               }
 
@@ -444,6 +492,8 @@ export class ChannexBookingIngestionService {
                     otaReservationCode: attrs.ota_reservation_code,
                     amount: attrs.amount,
                     currency: attrs.currency,
+                    paymentCollect: isOtaCollected ? "ota" : "property",
+                    otaPrepaidTotal: isOtaCollected ? otaPrepaidTotal.toFixed(2) : null,
                     requiresRoomAssignment: usedRoomIds.length < segments.length,
                     assignmentSummary: {
                       totalSegments: segments.length,
@@ -561,6 +611,16 @@ export class ChannexBookingIngestionService {
               },
               data: { status: ReservationStatus.CANCELLED },
             });
+            if (typeof (tx as any).bookingPayment?.updateMany === "function") {
+              await (tx as any).bookingPayment.updateMany({
+                where: {
+                  hotelId,
+                  reservationId: { in: reservationIds },
+                  status: BookingPaymentStatus.COMPLETED,
+                },
+                data: { status: BookingPaymentStatus.CANCELLED },
+              });
+            }
           }
           await tx.channelSyncLog.create({
             data: {
