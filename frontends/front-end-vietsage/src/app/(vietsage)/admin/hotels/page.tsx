@@ -68,13 +68,13 @@ export default async function AdminHotelsPage({ searchParams }: {
 
   return (
     <>
-        <div className="mx-auto max-w-[1600px] space-y-8">
-          <header>
-            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--secondary)]">
-              QUẢN TRỊ NỀN TẢNG
-            </p>
-            <h1 className="mt-3 text-4xl font-semibold text-[var(--primary)]">
-              Khách sạn
+        <div className="mx-auto max-w-[1600px] space-y-5">
+          <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--secondary)]">
+              Nền tảng quản trị
+            </span>
+            <h1 className="text-balance text-2xl font-semibold text-[var(--primary)] sm:text-3xl">
+              Khách sạn &amp; Cơ sở lưu trú
             </h1>
           </header>
 
