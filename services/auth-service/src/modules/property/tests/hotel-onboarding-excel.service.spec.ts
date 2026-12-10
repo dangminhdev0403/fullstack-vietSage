@@ -100,35 +100,54 @@ describe("HotelOnboardingExcelService", () => {
         ),
       },
       user: {
-        create: jest.fn(({ data }) => {
-          seq += 1;
-          return Promise.resolve({
-            id: `user-${seq}`,
-            email: data.email,
-            fullName: data.fullName,
-          });
-        }),
+        createManyAndReturn: jest.fn(
+          ({ data }: { data: Array<{ email: string; fullName: string }> }) =>
+            Promise.resolve(
+              data.map((row) => {
+                seq += 1;
+                return {
+                  id: `user-${seq}`,
+                  email: row.email,
+                  fullName: row.fullName,
+                };
+              }),
+            ),
+        ),
       },
-      tenantUser: { create: jest.fn().mockResolvedValue({}) },
-      userRole: { create: jest.fn().mockResolvedValue({}) },
-      hotelStaffAssignment: { create: jest.fn().mockResolvedValue({}) },
+      tenantUser: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      userRole: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      hotelStaffAssignment: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
       roomType: {
-        create: jest.fn(({ data }) => {
-          seq += 1;
-          return Promise.resolve({
-            id: `rt-${seq}`,
-            name: data.name,
-            basePrice: data.basePrice,
-          });
-        }),
+        createManyAndReturn: jest.fn(
+          ({
+            data,
+          }: {
+            data: Array<{ name: string; normalizedKey: string; basePrice: number | null }>;
+          }) =>
+            Promise.resolve(
+              data.map((row) => {
+                seq += 1;
+                return {
+                  id: `rt-${seq}`,
+                  name: row.name,
+                  normalizedKey: row.normalizedKey,
+                  basePrice: row.basePrice,
+                };
+              }),
+            ),
+        ),
       },
       room: {
-        create: jest.fn(({ data }) => {
-          seq += 1;
-          return Promise.resolve({ id: `room-${seq}`, roomNumber: data.roomNumber });
-        }),
+        createManyAndReturn: jest.fn(({ data }: { data: Array<{ roomNumber: string }> }) =>
+          Promise.resolve(
+            data.map((row) => {
+              seq += 1;
+              return { id: `room-${seq}`, roomNumber: row.roomNumber };
+            }),
+          ),
+        ),
       },
-      roomQRCode: { create: jest.fn().mockResolvedValue({}) },
+      roomQRCode: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
     };
 
     const prisma = {
@@ -146,6 +165,14 @@ describe("HotelOnboardingExcelService", () => {
         codeCounter += 1;
         return Promise.resolve(`VSH_${prefix}_${String(codeCounter).padStart(4, "0")}`);
       }),
+      generateEntityCodes: jest.fn((prefix: string, count: number) =>
+        Promise.resolve(
+          Array.from({ length: count }, () => {
+            codeCounter += 1;
+            return `VSH_${prefix}_${String(codeCounter).padStart(4, "0")}`;
+          }),
+        ),
+      ),
     };
 
     const hotelAccessService = {
@@ -221,9 +248,9 @@ describe("HotelOnboardingExcelService", () => {
     expect(commit.summary.roomsCreated).toBe(7);
     expect(commit.createdAccounts).toHaveLength(2);
     expect(commit.createdAccounts[0].temporaryPassword.length).toBeGreaterThanOrEqual(8);
-    expect(tx.hotelStaffAssignment.create).toHaveBeenCalledTimes(1);
-    expect(tx.room.create).toHaveBeenCalledTimes(7);
-    expect(tx.roomQRCode.create).toHaveBeenCalledTimes(7);
+    expect(tx.hotelStaffAssignment.createMany).toHaveBeenCalledTimes(1);
+    expect(tx.room.createManyAndReturn).toHaveBeenCalledTimes(1);
+    expect(tx.roomQRCode.createMany).toHaveBeenCalledTimes(1);
   });
 
   it("handles missing optional columns/cells with warnings and still allows commit", async () => {
@@ -304,5 +331,43 @@ describe("HotelOnboardingExcelService", () => {
     await expect(staffService.generateTemplate("staff-1", "role-staff")).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+
+  it("parses a filled-in official generated template with merged banner rows without misaligning headers", async () => {
+    const { service } = createMocks();
+    const tpl = await service.generateTemplate("admin-1", "role-admin");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(tpl.base64, "base64") as unknown as ArrayBuffer);
+
+    const wsHotel = wb.getWorksheet("1_CoSoLuuTru")!;
+    wsHotel.getCell("B4").value = "Khách sạn Mẫu Chuẩn";
+    wsHotel.getCell("B6").value = "Đà Nẵng";
+
+    const wsAcc = wb.getWorksheet("2_TaiKhoan")!;
+    wsAcc.getCell("A6").value = "Chủ sở hữu";
+    wsAcc.getCell("B6").value = "Lê Minh Chủ";
+    wsAcc.getCell("C6").value = "0909000111";
+    wsAcc.getCell("D6").value = "owner.template@vietsage.vn";
+
+    const wsRooms = wb.getWorksheet("3_SoDoPhong")!;
+    wsRooms.getCell("A6").value = "Phòng Deluxe";
+    wsRooms.getCell("B6").value = "2";
+    wsRooms.getCell("C6").value = "201-203";
+    wsRooms.getCell("D6").value = 3;
+    wsRooms.getCell("E6").value = 500000;
+    wsRooms.getCell("F6").value = 2;
+
+    const preview = await service.previewImport("admin-1", "role-admin", {
+      fileName: tpl.fileName,
+      fileBase64: await workbookToBase64(wb),
+    });
+
+    expect(preview.payload.hotel.name).toBe("Khách sạn Mẫu Chuẩn");
+    expect(preview.payload.accounts).toHaveLength(1);
+    expect(preview.payload.accounts[0].email).toBe("owner.template@vietsage.vn");
+    expect(preview.payload.roomRows).toHaveLength(1);
+    expect(preview.summary.totalRooms).toBe(3);
+    expect(preview.summary.errorCount).toBe(0);
+    expect(preview.summary.canCommitAll).toBe(true);
   });
 });

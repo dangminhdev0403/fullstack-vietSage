@@ -7,13 +7,29 @@ export class CodesService {
   constructor(private readonly codesRepository: CodesRepository) {}
 
   async generateEntityCode(name: string, tx?: Prisma.TransactionClient): Promise<string> {
+    const [code] = await this.generateEntityCodes(name, 1, tx);
+    return code;
+  }
+
+  async generateEntityCodes(
+    name: string,
+    count: number,
+    tx?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    if (count <= 0) return [];
     const normalizedName = name.trim().toUpperCase();
-    const updated = await this.codesRepository.generateEntityCode(normalizedName, tx);
+    const updated =
+      count > 1
+        ? await this.codesRepository.generateEntityCode(normalizedName, tx, count)
+        : await this.codesRepository.generateEntityCode(normalizedName, tx);
     if (!updated) {
       throw new NotFoundException("Không tìm thấy chuỗi mã: " + normalizedName);
     }
 
-    const currentSequence = updated.sequenceNext;
-    return `VSH_${normalizedName}_${currentSequence.toString().padStart(4, "0")}`;
+    const startSequence = updated.sequenceNext;
+    return Array.from({ length: count }, (_, idx) => {
+      const seq = startSequence + idx;
+      return `VSH_${normalizedName}_${seq.toString().padStart(4, "0")}`;
+    });
   }
 }

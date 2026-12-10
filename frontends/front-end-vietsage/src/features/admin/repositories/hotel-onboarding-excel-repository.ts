@@ -21,8 +21,7 @@ export const hotelOnboardingExcelRepository = {
       "/api/admin/hotels/onboarding-excel/preview",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
+        body: input,
       },
     );
     return res.data;
@@ -33,8 +32,8 @@ export const hotelOnboardingExcelRepository = {
       "/api/admin/hotels/onboarding-excel/commit",
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
+        body: input,
+        signal: AbortSignal.timeout(45_000),
       },
     );
     return res.data;
