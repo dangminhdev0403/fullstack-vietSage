@@ -158,6 +158,10 @@ The UI Quality Pro-Max skill is mandatory even when the user does not name it ex
 
 When relevant local taste/design skills exist under `.agents/skills/`, they may be consulted only as supporting heuristics through UI Quality Pro-Max. Preserve VietSage's existing product identity, repository architecture, current design system, and security/business rules over taste-skill suggestions.
 
+## Regression Memory & QA Routing
+
+For automatic regression bug harvesting after fixes and natural-language UI/regression test triggers (`test lại UI`, `test lại các lỗi trước đó`, `rà lỗi regression`, `test lại phần vừa sửa`, `test & fix UI`), follow [regression-memory.md](rules/regression-memory.md) and load [vietsage-regression-qa](skills/vietsage-regression-qa/SKILL.md).
+
 ## Strict Audit Mode
 
 For any audit/review request (`audit`, `review`, `rà soát`, `soát code`, architecture/system-design/module/repository/diff review) or explicit strict-mode trigger, follow:
