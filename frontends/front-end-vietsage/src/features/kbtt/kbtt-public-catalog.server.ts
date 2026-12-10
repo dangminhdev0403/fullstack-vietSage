@@ -29,7 +29,13 @@ async function fetchCatalog(kind: KbttCatalogKind, parentCode?: string) {
   if (kind === "WARD" && !parentCode)
     throw new Error("KBTT_WARD_PARENT_REQUIRED");
 
-  const baseUrl = process.env.KBTT_BASE_URL ?? DEFAULT_KBTT_BASE_URL;
+  const configuredBaseUrl = process.env.KBTT_BASE_URL?.trim();
+  const baseUrl =
+    configuredBaseUrl ||
+    (process.env.NODE_ENV === "production" ? "" : DEFAULT_KBTT_BASE_URL);
+  if (!baseUrl) {
+    throw new Error("KBTT_BASE_URL_REQUIRED");
+  }
   const url = new URL(paths[kind], baseUrl);
   if (kind === "WARD") url.searchParams.set("trucThuocTinh", parentCode!);
 

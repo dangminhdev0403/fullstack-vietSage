@@ -62,7 +62,7 @@ test("page.tsx passes explicit capability props to StaffRoomsClient", () => {
 test("rooms BFF forwards businessDate and zone to the backend projection", () => {
   assert.match(roomsRouteSource, /businessDate:\s*z\.string\(\)\.trim\(\)\.optional\(\)/);
   assert.match(roomsRouteSource, /zone:\s*z\.string\(\)\.trim\(\)\.optional\(\)/);
-  assert.match(roomsRouteSource, /const \{ page, limit, q, status, floor, zone, type, vipOnly, businessDate \}/);
+  assert.match(roomsRouteSource, /const \{ page, limit, q, status, floor, zone, type, roomTypeId, vipOnly, businessDate \}/);
   assert.match(roomsRouteSource, /\.\.\.\(zone \? \{ zone \} : \{\}\)/);
   assert.match(roomsRouteSource, /\.\.\.\(businessDate \? \{ businessDate \} : \{\}\)/);
 });

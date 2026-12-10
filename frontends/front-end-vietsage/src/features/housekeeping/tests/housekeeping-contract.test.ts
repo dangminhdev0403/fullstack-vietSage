@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 // @ts-expect-error Node strip-types requires explicit extension.
@@ -282,4 +284,16 @@ test("enforces strict housekeeping role mapping and workspace navigation contain
     [{ key: "staff.rooms", href: "/hotels/hotel-123/rooms" }],
   );
   assert.equal(navigation[0].label, "Sơ đồ phòng & Buồng phòng");
+});
+
+test("rooms/page.tsx guards SSR status parameter with !isHousekeeping for initialRoomsPage", () => {
+  const pagePath = path.resolve(
+    import.meta.dirname,
+    "../../../app/(vietsage)/hotels/[hotelId]/rooms/page.tsx",
+  );
+  const source = readFileSync(pagePath, "utf8");
+  assert.match(
+    source,
+    /\.\.\.\(!isHousekeeping\s*&&\s*effectiveInitialStatus\s*&&\s*effectiveInitialStatus\s*!==\s*"ALL"\s*\?\s*\{\s*status:\s*effectiveInitialStatus\s*\}\s*:\s*\{\}\)/,
+  );
 });

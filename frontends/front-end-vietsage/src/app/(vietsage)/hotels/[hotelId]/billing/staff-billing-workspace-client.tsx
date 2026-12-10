@@ -39,12 +39,17 @@ import {
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import { publishHotelRoomChange } from "@/features/hotel-ops/utils/hotel-ops-tab-sync";
+import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
+import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
+import { formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
 
 type Props = {
   hotelId: string;
   foliosPage: BillingPage<FolioListItem>;
   targetFolio: FolioListItem | null;
   canManage: boolean;
+  canManageRoomStatus?: boolean;
+  canConfirmRoomReady?: boolean;
   workspacePath?: string;
   invoiceBasePath?: string;
 };
@@ -274,6 +279,8 @@ export function StaffBillingWorkspaceClient({
   foliosPage,
   targetFolio,
   canManage,
+  canManageRoomStatus = canManage,
+  canConfirmRoomReady = canManage,
   workspacePath,
   invoiceBasePath,
 }: Props) {
@@ -502,6 +509,108 @@ export function StaffBillingWorkspaceClient({
       ?? (selectedSingleFolio?.id === selectedFolioId ? selectedSingleFolio : null);
     return folio ? { ...folio, ...activeSummary, id: folio.id } : undefined;
   }, [folios, targetFolio, selectedSingleFolio, selectedFolioId, activeSummary]);
+
+  const closedFolioRoomId = selectedFolio?.room?.id ?? "";
+  const closedFolioRoomNumber = selectedFolio?.room?.roomNumber ?? undefined;
+  const closedFolioRoomQuery = useQuery({
+    ...staffRoomsResource.bind({ hotelId }).queries.list.options({
+      q: closedFolioRoomNumber,
+      limit: 100,
+    }),
+    enabled: Boolean(
+      checkoutMode === "SINGLE" &&
+        selectedFolio?.status === "CLOSED" &&
+        closedFolioRoomId,
+    ),
+    staleTime: 0,
+  });
+  const closedFolioLiveRoom = useMemo(() => {
+    if (!closedFolioRoomId) return null;
+    return (
+      closedFolioRoomQuery.data?.items.find((r) => r.id === closedFolioRoomId) ??
+      null
+    );
+  }, [closedFolioRoomId, closedFolioRoomQuery.data?.items]);
+  const [updatingClosedRoomStatus, setUpdatingClosedRoomStatus] = useState(false);
+
+  async function handleUpdateClosedRoomStatus(
+    targetStatus: "PROCESSING" | "AVAILABLE" | "BLOCKED",
+  ) {
+    const currentLiveStatus = (closedFolioLiveRoom?.status ?? "").toUpperCase();
+    const canPerformTargetStatus =
+      targetStatus === "AVAILABLE" && currentLiveStatus === "PROCESSING"
+        ? canConfirmRoomReady
+        : canManageRoomStatus;
+    if (!closedFolioRoomId || !canPerformTargetStatus || updatingClosedRoomStatus) return;
+    const statusLabels: Record<"PROCESSING" | "AVAILABLE" | "BLOCKED", string> = {
+      PROCESSING: "Đang dọn",
+      AVAILABLE: "Trống",
+      BLOCKED: "Khóa phòng",
+    };
+    const roomLabel = closedFolioRoomNumber
+      ? `Phòng ${closedFolioRoomNumber}`
+      : "phòng này";
+    const confirmation = await showConfirmDialog({
+      icon: targetStatus === "BLOCKED" ? "warning" : "question",
+      title: `Chuyển ${roomLabel} sang ${statusLabels[targetStatus]}?`,
+      text:
+        targetStatus === "BLOCKED"
+          ? "Tạm ngừng đặt và nhận khách cho đến khi mở khóa."
+          : targetStatus === "PROCESSING"
+            ? "Phòng sẽ chuyển sang trạng thái chờ dọn dẹp."
+            : "Phòng sẽ sẵn sàng đón khách mới ngay.",
+      confirmText: `Chuyển sang ${statusLabels[targetStatus]}`,
+      cancelText: "Hủy",
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setUpdatingClosedRoomStatus(true);
+    try {
+      const page = await staffRoomsRepository.list(hotelId, {
+        q: closedFolioRoomNumber || closedFolioLiveRoom?.roomNumber || undefined,
+        limit: 100,
+      });
+      let freshRoom = page.items.find((r) => r.id === closedFolioRoomId) ?? null;
+      if (!freshRoom) {
+        const allPage = await staffRoomsRepository.listAll(hotelId);
+        freshRoom = allPage.items.find((r) => r.id === closedFolioRoomId) ?? null;
+      }
+      if (!freshRoom?.updatedAt) {
+        await showErrorAlert(
+          "Không thể cập nhật trạng thái phòng",
+          "Không tìm thấy phiên bản dữ liệu mới nhất của phòng. Vui lòng tải lại trang.",
+        );
+        return;
+      }
+      const freshStatus = (freshRoom.status ?? "").toUpperCase();
+      if (targetStatus === "AVAILABLE" && freshStatus === "PROCESSING") {
+        if (!canConfirmRoomReady) return;
+        await staffRoomsRepository.markRoomReady(hotelId, freshRoom.id, freshRoom.updatedAt);
+      } else {
+        if (!canManageRoomStatus) return;
+        await staffRoomsRepository.updateRoomStatus(hotelId, freshRoom.id, {
+          status: targetStatus,
+          expectedUpdatedAt: freshRoom.updatedAt,
+        });
+      }
+      publishHotelRoomChange(hotelId);
+      await Promise.all([
+        invalidateHotelRealtimeQueries(queryClient, hotelId),
+        closedFolioRoomQuery.refetch(),
+      ]);
+      await showSuccessAlert(
+        `Đã chuyển ${roomLabel} sang ${statusLabels[targetStatus]}`,
+        "Trạng thái phòng đã được đồng bộ với sơ đồ phòng.",
+      );
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể cập nhật trạng thái phòng",
+        formatFriendlyHotelOpsError(error),
+      );
+    } finally {
+      setUpdatingClosedRoomStatus(false);
+    }
+  }
   const activeItems = useMemo(
     () => isDetailLoaded ? detailQuery.data?.items ?? [] : [],
     [detailQuery.data?.items, isDetailLoaded],
@@ -3320,42 +3429,109 @@ export function StaffBillingWorkspaceClient({
             </div>
 
             {/* Chân ghim cố định cho nút thao tác chính (Sticky Action Footer) */}
-            <div className="shrink-0 border-t border-[#d4af37]/40 bg-[#140c03] p-3 shadow-[0_-4px_16px_rgba(0,0,0,0.5)]">
+            <div className="shrink-0 border-t border-[#d4af37]/40 bg-[#140c03] p-3 shadow-[0_-4px_16px_rgba(0,0,0,0.5)] space-y-2.5">
               {selectedFolio?.status === "CLOSED" ? (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const invoiceId = getFolioInvoiceId(selectedFolio);
-                    if (!invoiceId) {
-                      await showWarningAlert(
-                        "Chưa tìm thấy hóa đơn",
-                        "Phòng đã hoàn tất trả phòng nhưng chưa có mã hóa đơn lưu trữ.",
-                      );
-                      return;
-                    }
-                    const result = await showConfirmDialog({
-                      icon: "question",
-                      title: "Xem hóa đơn lưu trú?",
-                      details: [
-                        { label: "Phòng", value: displayRoom(selectedFolio) },
-                        { label: "Mã hóa đơn", value: invoiceId },
-                      ],
-                      text: "Chuyển sang trang xem & in hóa đơn chi tiết.",
-                      confirmText: "Xem hóa đơn",
-                      cancelText: "Hủy bỏ",
-                    });
-                    if (result.isConfirmed) {
-                      router.push(
-                        `${resolvedInvoiceBasePath}/${encodeURIComponent(invoiceId)}`,
-                      );
-                    }
-                  }}
-                  disabled={!selectedFolioId}
-                  className="w-full inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fbbf24] via-[#f59e0b] to-[#d97706] px-4 text-sm sm:text-base font-black text-[#1c1204] shadow-xl shadow-amber-950/60 transition hover:from-[#f59e0b] hover:to-[#b45309] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
-                >
-                  <VsIcon name="description" className="text-xl" />
-                  Xem &amp; Xuất hóa đơn
-                </button>
+                <>
+                  {(canManageRoomStatus || canConfirmRoomReady) && closedFolioRoomId ? (() => {
+                    const freshStatus = (closedFolioLiveRoom?.status ?? "").toUpperCase();
+                    const canClickAvailable =
+                      freshStatus === "PROCESSING" ? canConfirmRoomReady : canManageRoomStatus;
+                    return (
+                    <div className="rounded-xl border border-[#d4af37]/30 bg-[#1c1204]/90 p-2.5 space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#ffe270]/80">
+                          Trạng thái phòng hiện tại
+                        </span>
+                        <span className="rounded-md bg-[#2a1c08] border border-[#d4af37]/40 px-2 py-0.5 font-extrabold text-[#ffe270] whitespace-nowrap">
+                          {(() => {
+                            if (freshStatus === "PROCESSING" || freshStatus === "DIRTY") return "Đang dọn";
+                            if (freshStatus === "AVAILABLE") return "Trống";
+                            if (freshStatus === "BLOCKED" || freshStatus === "MAINTENANCE") return "Đã khóa";
+                            if (freshStatus === "OCCUPIED") return "Đang ở";
+                            return closedFolioRoomQuery.isLoading ? "Đang tải..." : "Chờ cập nhật";
+                          })()}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={
+                            !canManageRoomStatus ||
+                            updatingClosedRoomStatus ||
+                            freshStatus === "PROCESSING"
+                          }
+                          onClick={() => void handleUpdateClosedRoomStatus("PROCESSING")}
+                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-amber-400/50 bg-amber-950/60 hover:bg-amber-900/80 px-2 py-1.5 text-xs font-bold text-amber-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                        >
+                          <VsIcon name="cleaning_services" className="text-sm shrink-0" />
+                          <span>Đang dọn</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            !canClickAvailable ||
+                            updatingClosedRoomStatus ||
+                            freshStatus === "AVAILABLE"
+                          }
+                          onClick={() => void handleUpdateClosedRoomStatus("AVAILABLE")}
+                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-950/60 hover:bg-emerald-900/80 px-2 py-1.5 text-xs font-bold text-emerald-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                        >
+                          <VsIcon name="check_circle" className="text-sm shrink-0" />
+                          <span>Trống</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={
+                            !canManageRoomStatus ||
+                            updatingClosedRoomStatus ||
+                            freshStatus === "BLOCKED" ||
+                            freshStatus === "MAINTENANCE"
+                          }
+                          onClick={() => void handleUpdateClosedRoomStatus("BLOCKED")}
+                          className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg border border-rose-400/50 bg-rose-950/60 hover:bg-rose-900/80 px-2 py-1.5 text-xs font-bold text-rose-200 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+                        >
+                          <VsIcon name="lock" className="text-sm shrink-0" />
+                          <span>Khóa phòng</span>
+                        </button>
+                      </div>
+                    </div>
+                    );
+                  })() : null}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const invoiceId = getFolioInvoiceId(selectedFolio);
+                      if (!invoiceId) {
+                        await showWarningAlert(
+                          "Chưa tìm thấy hóa đơn",
+                          "Phòng đã hoàn tất trả phòng nhưng chưa có mã hóa đơn lưu trữ.",
+                        );
+                        return;
+                      }
+                      const result = await showConfirmDialog({
+                        icon: "question",
+                        title: "Xem hóa đơn lưu trú?",
+                        details: [
+                          { label: "Phòng", value: displayRoom(selectedFolio) },
+                          { label: "Mã hóa đơn", value: invoiceId },
+                        ],
+                        text: "Chuyển sang trang xem & in hóa đơn chi tiết.",
+                        confirmText: "Xem hóa đơn",
+                        cancelText: "Hủy bỏ",
+                      });
+                      if (result.isConfirmed) {
+                        router.push(
+                          `${resolvedInvoiceBasePath}/${encodeURIComponent(invoiceId)}`,
+                        );
+                      }
+                    }}
+                    disabled={!selectedFolioId}
+                    className="w-full inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fbbf24] via-[#f59e0b] to-[#d97706] px-4 text-sm sm:text-base font-black text-[#1c1204] shadow-xl shadow-amber-950/60 transition hover:from-[#f59e0b] hover:to-[#b45309] active:scale-[0.99] disabled:opacity-50 cursor-pointer"
+                  >
+                    <VsIcon name="description" className="text-xl" />
+                    Xem &amp; Xuất hóa đơn
+                  </button>
+                </>
               ) : (
                 <button
                   type="button"

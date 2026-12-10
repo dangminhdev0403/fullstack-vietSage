@@ -71,8 +71,9 @@
       },
       "lastVerified": {
         "date": "2026-12-10",
-        "commit": null,
-        "result": "unverified_in_browser"
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: default PROCESSING, PATCH .../ready returns 200 OK on closed folio"
       }
     },
     {
@@ -131,9 +132,10 @@
         "safeInProd": false
       },
       "lastVerified": {
-        "date": "2026-12-08",
-        "commit": "44a97b13",
-        "result": "pass"
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: all 15 surcharge/discount controls disabled when unpaid checked; 201/200"
       }
     },
     {
@@ -833,8 +835,9 @@
       },
       "lastVerified": {
         "date": "2026-12-10",
-        "commit": "55ff380e",
-        "result": "pass"
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: 25/25 rooms, percentages sum 100% (40+48+4+8+0)"
       }
     },
     {
@@ -1110,7 +1113,7 @@
       "title": "[OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab \"Tất cả\" = 3 thay vì tổng số phòng (25)",
       "domain": "rooms_booking",
       "severity": "P2",
-      "status": "open_bug",
+      "status": "active",
       "regressionCount": 1,
       "origin": {
         "date": "2026-12-10",
@@ -1151,8 +1154,9 @@
       },
       "lastVerified": {
         "date": "2026-12-10",
-        "commit": null,
-        "result": "fail"
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: housekeeping ?status=processing shows Can don 2, Tat ca 25 on initial render"
       }
     },
     {
@@ -1329,8 +1333,9 @@
       },
       "lastVerified": {
         "date": "2026-12-10",
-        "commit": "ae2e6565",
-        "result": "pass"
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser + Jest verified: Nhap Excel visible for TENANT_OWNER on ?tab=book"
       }
     },
     {
@@ -1867,7 +1872,7 @@
       "title": "[OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId",
       "domain": "admin_ops",
       "severity": "P2",
-      "status": "open_bug",
+      "status": "active",
       "regressionCount": 1,
       "origin": {
         "date": "2026-12-10",
@@ -1909,8 +1914,9 @@
       },
       "lastVerified": {
         "date": "2026-12-10",
-        "commit": null,
-        "result": "fail"
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Unit test front-desk-room-detail-panel.test.ts 11/11 passed"
       }
     },
     {

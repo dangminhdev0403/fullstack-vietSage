@@ -709,8 +709,10 @@ export class HotelOnboardingExcelService {
 
   private async assertPlatformOnboardingActor(actorUserId: string, activeRoleId: string) {
     const actor = await this.hotelAccessService.loadActorContext(actorUserId, activeRoleId);
-    if (actor.isTenantOwner) {
-      throw new ForbiddenException("TENANT_OWNER không có quyền khởi tạo cơ sở lưu trú mới.");
+    if (!actor.isSuperAdmin) {
+      throw new ForbiddenException(
+        "Chỉ quản trị nền tảng mới có quyền khởi tạo cơ sở lưu trú mới.",
+      );
     }
     return actor;
   }

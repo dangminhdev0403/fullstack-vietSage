@@ -168,8 +168,14 @@ function CheckoutSettlementForm({
     Record<string, "provided" | "cancelled">
   >({});
 
-  // Option to auto-mark room as clean/ready after checkout to immediately receive next guest
-  const [autoMarkReady, setAutoMarkReady] = useState(true);
+  // Option to auto-mark room as clean/ready after checkout; default false so rooms enter PROCESSING (Đang dọn)
+  const [autoMarkReady, setAutoMarkReady] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setAutoMarkReady(false);
+    }
+  }, [isOpen, stay.id]);
 
   // Hourly stay customization states (defaults to ON_TIME so paying immediately always settles on time)
   const isHourlyStay = stay.billingMode === "HOURLY";
@@ -484,6 +490,12 @@ function CheckoutSettlementForm({
     paymentAttempt.current = null;
     setPaymentAmount(undefined);
     setRefundAmount(undefined);
+    if (checked) {
+      setSurchargeInput("");
+      setSurchargeNote("");
+      setDiscountInput("");
+      setDiscountNote("");
+    }
     setIsGuestUnpaid(checked);
   }
 
@@ -532,7 +544,6 @@ function CheckoutSettlementForm({
 
     if (
       !currentInvoice &&
-      !effectiveIsGuestUnpaid &&
       folioTotal + surchargeParsed.amount - discountParsed.amount < 0
     ) {
       await showWarningAlert(
@@ -608,7 +619,7 @@ function CheckoutSettlementForm({
       quantity?: number;
       reportCategory?: "ROOM" | "OTHER";
     }> = [];
-    if (!currentInvoice) {
+    if (!currentInvoice && !effectiveIsGuestUnpaid) {
       if (surchargeParsed.amount > 0) {
         const noteText = surchargeNote.trim();
         const key = `${folioIdForAdjustments}:surcharge:${surchargeParsed.amount}:${surchargeReportCategory}:${noteText}`;
@@ -1410,7 +1421,7 @@ function CheckoutSettlementForm({
                           }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
@@ -1419,7 +1430,7 @@ function CheckoutSettlementForm({
                       value={surchargeNote}
                       onChange={(e) => setSurchargeNote(e.target.value)}
                       placeholder="Lý do phụ thu..."
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || effectiveIsGuestUnpaid}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1429,7 +1440,7 @@ function CheckoutSettlementForm({
                       <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || effectiveIsGuestUnpaid}
                           onClick={() => {
                             paymentAttempt.current = null;
                             setSurchargeReportCategory("ROOM");
@@ -1444,7 +1455,7 @@ function CheckoutSettlementForm({
                         </button>
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || effectiveIsGuestUnpaid}
                           onClick={() => {
                             paymentAttempt.current = null;
                             setSurchargeReportCategory("OTHER");
@@ -1462,7 +1473,7 @@ function CheckoutSettlementForm({
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1476,7 +1487,7 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1490,7 +1501,7 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1504,7 +1515,7 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1540,7 +1551,7 @@ function CheckoutSettlementForm({
                           }
                         }}
                         placeholder="0 hoặc 10%"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
@@ -1549,7 +1560,7 @@ function CheckoutSettlementForm({
                       value={discountNote}
                       onChange={(e) => setDiscountNote(e.target.value)}
                       placeholder="Lý do giảm giá..."
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || effectiveIsGuestUnpaid}
                       className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1559,7 +1570,7 @@ function CheckoutSettlementForm({
                       <div className="inline-flex rounded-lg border border-[#d4af37]/40 bg-[#1c1204]/90 p-0.5">
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || effectiveIsGuestUnpaid}
                           onClick={() => {
                             paymentAttempt.current = null;
                             setDiscountReportCategory("ROOM");
@@ -1574,7 +1585,7 @@ function CheckoutSettlementForm({
                         </button>
                         <button
                           type="button"
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || effectiveIsGuestUnpaid}
                           onClick={() => {
                             paymentAttempt.current = null;
                             setDiscountReportCategory("OTHER");
@@ -1592,7 +1603,7 @@ function CheckoutSettlementForm({
                     <div className="flex flex-nowrap gap-1 justify-end overflow-x-auto no-scrollbar pt-0.5">
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1606,7 +1617,7 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
@@ -1620,7 +1631,7 @@ function CheckoutSettlementForm({
                       </button>
                       <button
                         type="button"
-                        disabled={isSubmitting}
+                        disabled={isSubmitting || effectiveIsGuestUnpaid}
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);

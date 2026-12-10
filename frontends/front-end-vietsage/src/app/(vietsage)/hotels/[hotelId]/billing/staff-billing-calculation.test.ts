@@ -282,35 +282,51 @@ test("Billing parseFormattedNumber and calculation regression tests", async (t) 
     );
   });
 
-  await t.test("Unpaid debt checkout preserves surcharge/discount adjustments in both StaffBillingWorkspaceClient and RoomCheckoutSettlementModal", () => {
-    const clientFile = resolveRepoFile(
-      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
-    );
+  await t.test("REG-CHK-002: RoomCheckoutSettlementModal disables and clears surcharge/discount when unpaid debt is checked", () => {
     const modalFile = resolveRepoFile(
       "src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
     );
-    const clientCode = fs.readFileSync(clientFile, "utf-8");
     const modalCode = fs.readFileSync(modalFile, "utf-8");
 
     assert.ok(
-      !clientCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
-      "StaffBillingWorkspaceClient must not lock surcharge/discount when unpaid debt is checked",
+      modalCode.includes("if (checked) {\n      setSurchargeInput(\"\");\n      setSurchargeNote(\"\");\n      setDiscountInput(\"\");\n      setDiscountNote(\"\");\n    }") ||
+        modalCode.includes("if (checked) {\r\n      setSurchargeInput(\"\");\r\n      setSurchargeNote(\"\");\r\n      setDiscountInput(\"\");\r\n      setDiscountNote(\"\");\r\n    }"),
+      "RoomCheckoutSettlementModal must clear surcharge/discount inputs when unpaid debt is toggled on",
     );
     assert.ok(
-      !clientCode.includes("effectiveIsGuestUnpaid ? { amount: 0"),
-      "StaffBillingWorkspaceClient must not zero out surchargeParsed/discountParsed in unpaid mode",
+      modalCode.includes("if (!currentInvoice && !effectiveIsGuestUnpaid)"),
+      "RoomCheckoutSettlementModal must skip building adjustments when effectiveIsGuestUnpaid is true",
+    );
+    const disabledCount = (modalCode.match(/disabled=\{isSubmitting \|\| effectiveIsGuestUnpaid\}/g) ?? []).length;
+    assert.ok(
+      disabledCount >= 18,
+      `RoomCheckoutSettlementModal must disable all surcharge/discount inputs, notes, toggles, and presets when effectiveIsGuestUnpaid is true (found ${disabledCount})`,
     );
     assert.ok(
-      !modalCode.includes("Đã khóa phụ thu và giảm giá khi ghi nhận công nợ"),
-      "RoomCheckoutSettlementModal must not lock surcharge/discount when unpaid debt is checked",
+      !modalCode.includes("!currentInvoice &&\n      !effectiveIsGuestUnpaid &&\n      folioTotal") &&
+        !modalCode.includes("!currentInvoice &&\r\n      !effectiveIsGuestUnpaid &&\r\n      folioTotal"),
+      "Negative-total guard must not be bypassed by !effectiveIsGuestUnpaid",
+    );
+  });
+
+  await t.test("Closed-folio room status update refetches fresh room and uses markRoomReady for PROCESSING -> AVAILABLE", () => {
+    const clientFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+    );
+    const pageFile = resolveRepoFile(
+      "src/app/(vietsage)/hotels/[hotelId]/billing/page.tsx",
+    );
+    const clientCode = fs.readFileSync(clientFile, "utf-8");
+    const pageCode = fs.readFileSync(pageFile, "utf-8");
+
+    assert.ok(
+      pageCode.includes("canManageRoomStatus={") && pageCode.includes("canConfirmRoomReady={"),
+      "billing/page.tsx must pass canManageRoomStatus and canConfirmRoomReady to StaffBillingWorkspaceClient",
     );
     assert.ok(
-      !modalCode.includes("if (!currentInvoice && !effectiveIsGuestUnpaid)"),
-      "RoomCheckoutSettlementModal must build adjustments even when effectiveIsGuestUnpaid is true",
-    );
-    assert.ok(
-      modalCode.includes("adjustments.length > 0 ? adjustments : undefined"),
-      "RoomCheckoutSettlementModal must pass adjustments to issueCheckoutInvoice for receivable checkout",
+      clientCode.includes('targetStatus === "AVAILABLE" && freshStatus === "PROCESSING"') &&
+        clientCode.includes("staffRoomsRepository.markRoomReady(hotelId, freshRoom.id, freshRoom.updatedAt)"),
+      "handleUpdateClosedRoomStatus must use markRoomReady for PROCESSING -> AVAILABLE transitions",
     );
   });
 });

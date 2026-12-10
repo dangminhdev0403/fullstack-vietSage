@@ -1,5 +1,8 @@
 name: CI Gate
 
+permissions:
+  contents: read
+
 on:
   pull_request:
     branches: [main, master]
@@ -35,6 +38,7 @@ jobs:
       localmate_workflows: ${{ steps.filter.outputs.localmate_workflows }}
       api_contract: ${{ steps.filter.outputs.api_contract }}
       compose: ${{ steps.filter.outputs.compose }}
+      open_mrz: ${{ steps.filter.outputs.open_mrz }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,6 +65,7 @@ jobs:
               echo "localmate_workflows=${val}"
               echo "api_contract=${val}"
               echo "compose=${val}"
+              echo "open_mrz=${val}"
             } >> "$GITHUB_OUTPUT"
           }
 
@@ -103,6 +108,7 @@ jobs:
           N8N_CHANGED="$(has_match '^(deploy/n8n/|\.github/workflows/ci-gate\.yml$)')"
           CONTRACT_CHANGED="$(has_match '^(shared/api-contract/|\.github/workflows/ci-gate\.yml$)')"
           COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|ci-alerts\.test\.py)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
+          OPEN_MRZ_CHANGED="$(has_match '^(tools/open-mrz/|\.github/workflows/ci-gate\.yml$)' '^tools/open-mrz/(Dockerfile$|\.dockerignore$|.*\.md$)')"
 
           {
             echo "auth_service=${AUTH_CHANGED}"
@@ -111,9 +117,10 @@ jobs:
             echo "localmate_workflows=${N8N_CHANGED}"
             echo "api_contract=${CONTRACT_CHANGED}"
             echo "compose=${COMPOSE_CHANGED}"
+            echo "open_mrz=${OPEN_MRZ_CHANGED}"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Scopes: auth_service=${AUTH_CHANGED} frontend=${FRONTEND_CHANGED} qa_capture=${QA_CHANGED} localmate_workflows=${N8N_CHANGED} api_contract=${CONTRACT_CHANGED} compose=${COMPOSE_CHANGED}"
+          echo "Scopes: auth_service=${AUTH_CHANGED} frontend=${FRONTEND_CHANGED} qa_capture=${QA_CHANGED} localmate_workflows=${N8N_CHANGED} api_contract=${CONTRACT_CHANGED} compose=${COMPOSE_CHANGED} open_mrz=${OPEN_MRZ_CHANGED}"
 
   auth-service:
     name: Backend auth-service
@@ -332,6 +339,39 @@ jobs:
       - name: Validate docker-compose.prod.yml
         run: docker compose -f docker-compose.prod.yml config --quiet
 
+  open-mrz:
+    name: Open MRZ tool
+    needs: [changes]
+    if: ${{ needs.changes.outputs.open_mrz != 'false' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/open-mrz
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/open-mrz/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Python unit tests
+        run: python -m unittest test_server_security.py test_vietsage_adapter.py
+
+      - name: Run Node.js tests
+        run: node --test test_mrz_js.js
+
   required-ci:
     name: CI Required
     runs-on: ubuntu-latest
@@ -344,6 +384,7 @@ jobs:
       - localmate-workflows
       - api-contract
       - compose
+      - open-mrz
     if: always()
     steps:
       - name: Require every applicable CI job to succeed
@@ -351,7 +392,7 @@ jobs:
           CI_NEEDS_JSON: ${{ toJSON(needs) }}
         run: >-
           jq -e
-          '.changes.result == "success" and (del(.changes) | length == 6 and all(.[]; .result == "success" or .result == "skipped"))'
+          '.changes.result == "success" and (del(.changes) | length == 7 and all(.[]; .result == "success" or .result == "skipped"))'
           <<< "$CI_NEEDS_JSON"
 
   notify-failure:
@@ -367,6 +408,7 @@ jobs:
       - localmate-workflows
       - api-contract
       - compose
+      - open-mrz
     if: always() && github.event_name == 'push' && contains(needs.*.result, 'failure')
     steps:
       - name: Send Telegram CI failure alert

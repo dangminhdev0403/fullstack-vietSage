@@ -9,7 +9,7 @@
 | Metric | Value |
 | --- | ---: |
 | Total Regression Cases | 40 |
-| By Status | active: 35 · open_bug: 2 · known_open_audit: 3 · retired: 0 |
+| By Status | active: 37 · open_bug: 0 · known_open_audit: 3 · retired: 0 |
 | By Severity | P0: 21 · P1: 16 · P2: 3 |
 | Unit-Test Coverage (non-retired) | 36/40 (90%) |
 | Browser-Required Cases | 35 |
@@ -22,19 +22,17 @@
 | Domain | Description | Total | P0 | P1 | P2 | Unit Covered | Open Bugs/Audits |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `checkout` | Check-out, Quyết toán, Công nợ & Trạng thái phòng | 10 | 7 | 3 | 0 | 9/10 | 3 |
-| `rooms_booking` | Sơ đồ phòng, Đặt trước, Check-in & Xung đột | 10 | 4 | 4 | 2 | 7/10 | 1 |
+| `rooms_booking` | Sơ đồ phòng, Đặt trước, Check-in & Xung đột | 10 | 4 | 4 | 2 | 7/10 | 0 |
 | `reports_ledger` | Sổ Doanh thu, Công nợ & Kho hàng | 4 | 1 | 3 | 0 | 4/4 | 0 |
 | `channel_rbac` | Channel Manager & Phân quyền đa vai trò | 3 | 2 | 1 | 0 | 3/3 | 0 |
 | `kbtt_mobile` | Khai báo tạm trú BCA/KBTT & Mobile Intake | 3 | 1 | 2 | 0 | 3/3 | 0 |
-| `admin_ops` | Quản trị, Thiết lập & Vận hành nền tảng | 3 | 1 | 1 | 1 | 3/3 | 1 |
+| `admin_ops` | Quản trị, Thiết lập & Vận hành nền tảng | 3 | 1 | 1 | 1 | 3/3 | 0 |
 | `auth_visual` | Phiên đăng nhập, Điều hướng & Baseline Visual/Pricing | 7 | 5 | 2 | 0 | 7/7 | 0 |
 
 ## Open Bugs & Known Audit Gaps
 
 | ID | Status | Sev | Domain | Title | Last Verified | Origin |
 | --- | --- | --- | --- | --- | --- | --- |
-| `REG-RM-010` | `open_bug` | **P2** | `rooms_booking` | [OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab "Tất cả" = 3 thay vì tổng số phòng (25) | fail (2026-12-10) | conversation:e8d5f0b8 |
-| `REG-OPS-003` | `open_bug` | **P2** | `admin_ops` | [OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId | fail (2026-12-10) | conversation:ac50a88b |
 | `REG-AUD-001` | `known_open_audit` | **P0** | `checkout` | [AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
 | `REG-AUD-002` | `known_open_audit` | **P0** | `checkout` | [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota") | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
 | `REG-AUD-003` | `known_open_audit` | **P1** | `checkout` | [AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
@@ -75,8 +73,8 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 
 | ID | Sev | Status | Reg# | Title | Roles | Automation | Last Verified |
 | --- | --- | --- | ---: | --- | --- | --- | --- |
-| `REG-CHK-001` | **P0** | `active` | 1 | Check-out nhanh mặc định Đang dọn (PROCESSING), thêm nút Đang dọn/Khóa phòng ở phòng Trống & đổi lại trạng thái phòng tại tab Check-out | `TENANT_OWNER`, `HOTEL_FRONTDESK`, `HOTEL_HOUSEKEEPING` | `partial` · 3 test(s) · browser · db:`checkout_unpaid_debt` | `unverified_in_browser` 2026-12-10 |
-| `REG-CHK-002` | **P0** | `active` | 2 | Trả phòng "Khách chưa trả tiền" (ghi nhận công nợ) thành công 200, giữ cọc & khóa sửa lệch công nợ | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 3 test(s) · browser · db:`checkout_unpaid_debt` | `pass` 2026-12-08 `44a97b13` |
+| `REG-CHK-001` | **P0** | `active` | 1 | Check-out nhanh mặc định Đang dọn (PROCESSING), thêm nút Đang dọn/Khóa phòng ở phòng Trống & đổi lại trạng thái phòng tại tab Check-out | `TENANT_OWNER`, `HOTEL_FRONTDESK`, `HOTEL_HOUSEKEEPING` | `partial` · 3 test(s) · browser · db:`checkout_unpaid_debt` | `pass` 2026-12-10 `ffdc0d23` |
+| `REG-CHK-002` | **P0** | `active` | 2 | Trả phòng "Khách chưa trả tiền" (ghi nhận công nợ) thành công 200, giữ cọc & khóa sửa lệch công nợ | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 3 test(s) · browser · db:`checkout_unpaid_debt` | `pass` 2026-12-10 `ffdc0d23` |
 | `REG-CHK-003` | **P0** | `active` | 1 | Luồng "Khách sạn trả lại" (hoàn dư cọc), Box Ngang 2 cột đồng nhất & ghi đúng cột hoàn tiền Sổ doanh thu | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser · db:`checkout_prepaid_refund` | `pass` 2026-12-06 `122ec852` |
 | `REG-CHK-004` | **P1** | `active` | 1 | Check-out phòng theo giờ mặc định đúng giờ (ON_TIME), hỗ trợ trả sớm/thực tế/tùy chỉnh & chặn mốc sai | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser · db:`hourly_stay` | `pass` 2026-12-07 `9f637e0d` |
 | `REG-CHK-005` | **P1** | `active` | 1 | Sửa thông tin/giá phòng trực tiếp khi khách đang ở (in-house) đồng bộ ngay sang Check-out & folio | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-07 `9952a33a` |
@@ -98,6 +96,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Check-out nhanh mặc định để autoMarkReady = false và chuyển phòng sang PROCESSING (Đang dọn), không tự nhảy sang READY; Chi tiết phòng Trống hiển thị đầy đủ nút Đang dọn và Khóa phòng hoạt động đúng API; Tại tab Check-out, folio ở trạng thái CLOSED vẫn cho phép cập nhật lại trạng thái phòng và đồng bộ tức thì về sơ đồ phòng
 - **Affected Files:** `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx`, `frontends/front-end-vietsage/src/features/hotel-ops/components/front-desk-room-detail-panel.tsx`, `frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx`
 - **Unit Tests:** `services/auth-service/src/modules/property/tests/checkout-housekeeping.spec.ts`, `services/auth-service/src/modules/billing/tests/billing-housekeeping-checkout.spec.ts`, `frontends/front-end-vietsage/src/features/hotel-ops/utils/checkout-settlement.test.ts`
+- **Last Verification Note:** Browser re-verified: default PROCESSING, PATCH .../ready returns 200 OK on closed folio
 
 #### `REG-CHK-002` — Trả phòng "Khách chưa trả tiền" (ghi nhận công nợ) thành công 200, giữ cọc & khóa sửa lệch công nợ
 - **Severity / Status:** `P0` / `active` | **Origin:** `conversation:c8e30d41,ae242b0a` (2026-12-08, commit: `44a97b13`) | **Safe in Prod:** `false`
@@ -109,6 +108,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Trả phòng "Khách chưa trả tiền" trả HTTP 200, không phát sinh lỗi DB liên quan RoomQRCode; Các khoản cọc đã thu vẫn giữ trạng thái COMPLETED & ALLOCATED và được trừ đúng vào số dư công nợ còn phải thu; Phụ thu/giảm giá chốt cùng công nợ được bảo toàn và bị khóa chỉnh sửa sau khi ghi nhận công nợ để không lệch số liệu
 - **Affected Files:** `services/auth-service/src/modules/billing/application/billing.service.ts`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx`, `frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx`
 - **Unit Tests:** `services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts`, `services/auth-service/src/modules/billing/tests/billing-receivables-and-deposits.spec.ts`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-calculation.test.ts`
+- **Last Verification Note:** Browser re-verified: all 15 surcharge/discount controls disabled when unpaid checked; 201/200
 
 #### `REG-CHK-003` — Luồng "Khách sạn trả lại" (hoàn dư cọc), Box Ngang 2 cột đồng nhất & ghi đúng cột hoàn tiền Sổ doanh thu
 - **Severity / Status:** `P0` / `active` | **Origin:** `conversation:4ae891dd,ab9bb92d,edbc07c4` (2026-12-06, commit: `122ec852`) | **Safe in Prod:** `false`
@@ -206,13 +206,13 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 | `REG-RM-001` | **P0** | `active` | 1 | Check-in walk-in theo giờ chỉ nhập tên (không ép CCCD) thành công 200/201, không lỗi BFF Unrecognized key billingMode | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 2 test(s) · browser · db:`hourly_stay` | `pass` 2026-12-06 `c1a86444` |
 | `REG-RM-002` | **P0** | `active` | 1 | Đặt phòng trống ngày tương lai không báo xung đột giả; phòng check-out sớm đặt/gán lại được kỳ kế tiếp; không ẩn phòng trống | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 3 test(s) · browser · db:`overdue_conflict` | `pass` 2026-12-06 `3dab09ea` |
 | `REG-RM-003` | **P0** | `active` | 2 | VietSage Booking đồng bộ tồn kho vật lý + đơn chưa gán phòng; walk-in bị chặn 409; đặt đoàn hôm nay chặn phòng quá hạn | `TENANT_OWNER`, `HOTEL_FRONTDESK`, `GUEST_PUBLIC` | `unit` · 3 test(s) · browser · db:`unassigned_booking` | `pass` 2026-12-09 `1f581221` |
-| `REG-RM-004` | **P0** | `active` | 1 | Tổng trạng thái sơ đồ phòng luôn bằng đúng 100% số phòng (không vượt 104%); phòng đặt trước hôm nay hiện badge "Đã đặt" (tím) | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 2 test(s) · browser · db:`reserved_today` | `pass` 2026-12-10 `55ff380e` |
+| `REG-RM-004` | **P0** | `active` | 1 | Tổng trạng thái sơ đồ phòng luôn bằng đúng 100% số phòng (không vượt 104%); phòng đặt trước hôm nay hiện badge "Đã đặt" (tím) | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 2 test(s) · browser · db:`reserved_today` | `pass` 2026-12-10 `ffdc0d23` |
 | `REG-RM-005` | **P1** | `active` | 1 | Tính trạng thái "Ở trên 1 ngày" (occupied_long) & stayDays theo thời lượng thực tế (không nhảy sai sau 00:00 hay +1); 6 màu tách biệt | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `none` · 0 tests · browser | `pass` 2026-12-10 `acd057fe` |
 | `REG-RM-006` | **P1** | `active` | 1 | Phòng OCCUPIED không có GuestStay (OCCUPIED_WITHOUT_ACTIVE_STAY_CONFLICT) hiện cảnh báo rõ & có đường giải phóng an toàn | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · browser · db:`orphaned_occupied` | `pass` 2026-12-08 `4bf043c9` |
 | `REG-RM-007` | **P1** | `active` | 1 | showWarningAlert không tự tắt trước khi đọc; Escape trên SweetAlert không đóng modal nền; thao tác lỗi không báo thành công | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser · db:`overdue_conflict` | `pass` 2026-12-09 `1f581221` |
 | `REG-RM-008` | **P2** | `active` | 1 | Click menu "Phòng & Check-in" mặc định mở Sơ đồ phòng; reload (F5) giữ nguyên sub-tab hiện tại qua URL query | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 1 test(s) · browser | `pass` 2026-12-05 `926eb9b3` |
 | `REG-RM-009` | **P1** | `active` | 1 | Modal Đặt trước nhanh/Đoàn không trùng 2 pill "1 đêm" hay cắt nút footer; đóng check-in 1 phòng hỏi "Thoát nhận phòng?"; vs-bottom-nav mobile không che modal | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `none` · 0 tests · browser · db:`reserved_today` | `pass` 2026-12-10 `55ff380e` |
-| `REG-RM-010` | **P2** | `open_bug` | 1 | [OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab "Tất cả" = 3 thay vì tổng số phòng (25) | `HOTEL_HOUSEKEEPING` | `none` · 0 tests · browser | `fail` 2026-12-10 |
+| `REG-RM-010` | **P2** | `active` | 1 | [OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab "Tất cả" = 3 thay vì tổng số phòng (25) | `HOTEL_HOUSEKEEPING` | `none` · 0 tests · browser | `pass` 2026-12-10 `ffdc0d23` |
 
 <details><summary>Chi tiết kịch bản & Invariants (10 cases)</summary>
 
@@ -259,6 +259,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Tổng số lượng các nhóm trạng thái luôn bằng đúng 100% tổng số phòng vật lý, không bao giờ vượt 100%; Thẻ phòng có đặt trước hôm nay hiển thị badge "Đã đặt" màu tím, không hiển thị "Trống"
 - **Affected Files:** `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx`, `services/auth-service/src/modules/property/infrastructure/repositories/hotel-rooms.repository.ts`
 - **Unit Tests:** `services/auth-service/src/modules/property/tests/hotel-rooms-projection.spec.ts`, `services/auth-service/src/modules/property/tests/overdue-checkout-projection.spec.ts`
+- **Last Verification Note:** Browser re-verified: 25/25 rooms, percentages sum 100% (40+48+4+8+0)
 
 #### `REG-RM-005` — Tính trạng thái "Ở trên 1 ngày" (occupied_long) & stayDays theo thời lượng thực tế (không nhảy sai sau 00:00 hay +1); 6 màu tách biệt
 - **Severity / Status:** `P1` / `active` | **Origin:** `conversation:39a3fe12,83439e48` (2026-12-10, commit: `acd057fe`) | **Safe in Prod:** `true`
@@ -314,7 +315,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Affected Files:** `frontends/front-end-vietsage/src/app/(vietsage)/_components/vs-bottom-nav.tsx`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx`, `frontends/front-end-vietsage/src/features/hotel-ops/components/group-check-in-modal.tsx`
 
 #### `REG-RM-010` — [OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab "Tất cả" = 3 thay vì tổng số phòng (25)
-- **Severity / Status:** `P2` / `open_bug` | **Origin:** `conversation:e8d5f0b8` (2026-12-10, commit: `null`) | **Safe in Prod:** `true`
+- **Severity / Status:** `P2` / `active` | **Origin:** `conversation:e8d5f0b8` (2026-12-10, commit: `null`) | **Safe in Prod:** `true`
 - **Routes:** `/hotels/{hotelId}/rooms`
 - **Symptom:** Khi đăng nhập bằng housekeeping@vietsage.vn và vừa điều hướng vào /hotels/{hotelId}/rooms?status=processing, badge số lượng trên tab "Tất cả" hiển thị 3 (số phòng của tập lọc processing) thay vì tổng số phòng thực tế (25) cho tới khi người dùng bấm vào chi tiết phòng hoặc chuyển tab.
 - **Root Cause:** HousekeepingWorkspace tính số đếm tab "Tất cả" từ danh sách phòng đã bị lọc theo query status=processing ở lượt load đầu tiên thay vì đọc tổng số phòng chưa lọc (summary counts) từ API.
@@ -322,6 +323,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Steps:** 1. Đăng nhập housekeeping@vietsage.vn và mở trực tiếp /hotels/{hotelId}/rooms?status=processing. 2. Đọc giá trị badge hiển thị trên tab "Tất cả" ngay sau lần tải đầu tiên (trước khi click tab khác).
 - **Expected Invariants:** Ngay ở lần tải đầu tiên với ?status=processing, badge tab "Tất cả" phải hiển thị đúng tổng số phòng (25), không hiển thị số lượng của tab đang lọc (3)
 - **Affected Files:** `frontends/front-end-vietsage/src/features/housekeeping/components/housekeeping-workspace.tsx`, `frontends/front-end-vietsage/src/features/housekeeping/hooks/use-housekeeping.ts`, `frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/page.tsx`
+- **Last Verification Note:** Browser re-verified: housekeeping ?status=processing shows Can don 2, Tat ca 25 on initial render
 
 </details>
 
@@ -331,7 +333,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 | --- | --- | --- | ---: | --- | --- | --- | --- |
 | `REG-RPT-001` | **P1** | `active` | 1 | Sửa & lưu ghi chú Sổ doanh thu thành công 200 trên mọi ngày (kể cả folio nhiều ngày & trước hôm nay), giữ sau reload; không ghép lặp "P P.205" | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-08 `4bcde53a` |
 | `REG-RPT-002` | **P0** | `active` | 2 | Chuyển nợ tháng sau / Tất toán hàng loạt atomic, SweetAlert nổi trên modal, link Tất toán không trắng hover, reset TT mỗi ngày & input dd/mm/yyyy | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-10 `88be9980` |
-| `REG-RPT-003` | **P1** | `active` | 1 | Nút Import Excel Sổ doanh thu & Kho chỉ hiện cho TENANT_OWNER (ẩn với Lễ tân); full-overwrite không ảnh hưởng Check-in/Folio | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · browser | `pass` 2026-12-10 `ae2e6565` |
+| `REG-RPT-003` | **P1** | `active` | 1 | Nút Import Excel Sổ doanh thu & Kho chỉ hiện cho TENANT_OWNER (ẩn với Lễ tân); full-overwrite không ảnh hưởng Check-in/Folio | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · browser | `pass` 2026-12-10 `ffdc0d23` |
 | `REG-RPT-004` | **P1** | `active` | 1 | Xuất Excel Sổ kho đủ multi-sheet đúng định dạng ngày & tên file không dấu; sửa trực tiếp & hoàn tác/xóa khi tồn = 0 không tràn bảng | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-06 `33c96239` |
 
 <details><summary>Chi tiết kịch bản & Invariants (4 cases)</summary>
@@ -368,6 +370,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Nút Import Excel chỉ hiển thị cho TENANT_OWNER và bị ẩn/chặn đối với HOTEL_FRONTDESK; Import full-overwrite chỉ thay thế dữ liệu Sổ doanh thu/Kho, không sửa hay xóa bản ghi Check-in/Stay/Folio; Check-out mới phát sinh sau import vẫn tự động ghi sổ doanh thu bình thường
 - **Affected Files:** `frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-workspace.tsx`, `frontends/front-end-vietsage/src/features/hotel-reports/components/inventory-ledger-workspace.tsx`, `frontends/front-end-vietsage/src/features/hotel-reports/components/report-excel-import-dialog.tsx`, `services/auth-service/src/modules/property/application/hotel-revenue-book-excel.service.ts`, `services/auth-service/src/modules/property/application/hotel-inventory-excel.service.ts`
 - **Unit Tests:** `services/auth-service/src/modules/property/tests/hotel-report-excel-import.spec.ts`
+- **Last Verification Note:** Browser + Jest verified: Nhap Excel visible for TENANT_OWNER on ?tab=book
 
 #### `REG-RPT-004` — Xuất Excel Sổ kho đủ multi-sheet đúng định dạng ngày & tên file không dấu; sửa trực tiếp & hoàn tác/xóa khi tồn = 0 không tràn bảng
 - **Severity / Status:** `P1` / `active` | **Origin:** `conversation:5cadce8f,41b2084d,7f1ede6d` (2026-12-06, commit: `33c96239`) | **Safe in Prod:** `false`
@@ -478,7 +481,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 | --- | --- | --- | ---: | --- | --- | --- | --- |
 | `REG-OPS-001` | **P0** | `active` | 1 | Nút Reset dữ liệu khách sạn đưa toàn bộ folio/hóa đơn/sổ doanh thu/lưu trú về 0 nhưng giữ nguyên 100% cấu hình phòng, loại phòng, kho, BCA & booking | `TENANT_OWNER`, `SUPER_ADMIN` | `unit` · 2 test(s) · browser | `pass` 2026-12-06 `ad219818` |
 | `REG-OPS-002` | **P1** | `active` | 1 | Xuất mẫu & Import Excel Onboarding khách sạn dung thứ thiếu cột/ô optional, preview/insert sạch dòng hợp lệ & chỉ rõ ô lỗi | `SUPER_ADMIN` | `unit` · 1 test(s) · browser | `pass` 2026-12-10 `8b38a40d` |
-| `REG-OPS-003` | **P2** | `open_bug` | 1 | [OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · headless | `fail` 2026-12-10 |
+| `REG-OPS-003` | **P2** | `active` | 1 | [OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 1 test(s) · headless | `pass` 2026-12-10 `ffdc0d23` |
 
 <details><summary>Chi tiết kịch bản & Invariants (3 cases)</summary>
 
@@ -505,7 +508,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Unit Tests:** `services/auth-service/src/modules/property/tests/hotel-onboarding-excel.service.spec.ts`
 
 #### `REG-OPS-003` — [OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId
-- **Severity / Status:** `P2` / `open_bug` | **Origin:** `conversation:ac50a88b` (2026-12-10, commit: `null`) | **Safe in Prod:** `true`
+- **Severity / Status:** `P2` / `active` | **Origin:** `conversation:ac50a88b` (2026-12-10, commit: `null`) | **Safe in Prod:** `true`
 - **Routes:** `/api/hotel-ops/hotels/{hotelId}/rooms`
 - **Symptom:** Chạy unit test front-desk-room-detail-panel.test.ts bị fail sẵn 1 assertion do regex cũ kiểm tra nội dung rooms/route.ts không còn khớp sau khi thêm trường roomTypeId.
 - **Root Cause:** File test front-desk-room-detail-panel.test.ts kiểm tra cứng bằng regex chuỗi mã nguồn của rooms/route.ts và chưa được cập nhật đồng bộ khi bổ sung trường roomTypeId vào payload phòng.
@@ -514,6 +517,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Expected Invariants:** Toàn bộ các test case trong front-desk-room-detail-panel.test.ts đều pass xanh, không còn lỗi assertion regex cũ với roomTypeId
 - **Affected Files:** `frontends/front-end-vietsage/src/features/hotel-ops/front-desk-room-detail-panel.test.ts`, `frontends/front-end-vietsage/src/app/api/hotel-ops/hotels/[hotelId]/rooms/route.ts`
 - **Unit Tests:** `frontends/front-end-vietsage/src/features/hotel-ops/front-desk-room-detail-panel.test.ts`
+- **Last Verification Note:** Unit test front-desk-room-detail-panel.test.ts 11/11 passed
 
 </details>
 
