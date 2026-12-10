@@ -11,6 +11,10 @@ export const requestQueueResource = createResource<RequestQueueScope>()({
   name: "request-queue",
   scopeKey: ({ basePath }) => ["base", basePath],
   queries: {
+    summary: defineQuery({
+      inputKey: () => ["summary"],
+      queryFn: ({ scope, signal }) => requestQueueRepository.summary(scope, signal),
+    }),
     detail: defineQuery({
       inputKey: (input: { requestId: string }) => [input.requestId],
       queryFn: ({ scope, input, signal }) => requestQueueRepository.detail(scope, input, signal),

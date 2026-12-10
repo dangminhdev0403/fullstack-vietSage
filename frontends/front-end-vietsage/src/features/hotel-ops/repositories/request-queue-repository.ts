@@ -1,5 +1,5 @@
 import { requestInternalApi } from "@/core/http/internal-api-client";
-import type { HotelGuestRequest } from "../types/hotel-ops-contract";
+import type { HotelGuestRequest, StaffRequestSummaryResponse } from "../types/hotel-ops-contract";
 
 export type RequestQueueScope = { basePath: string };
 export type RequestStatusInput = {
@@ -26,6 +26,12 @@ function detailPath(scope: RequestQueueScope, requestId: string) {
   return `${scope.basePath}/${encodeURIComponent(requestId)}`;
 }
 export const requestQueueRepository = {
+  summary(scope: RequestQueueScope, signal?: AbortSignal) {
+    return requestInternalApi<StaffRequestSummaryResponse>(`${scope.basePath}/summary`, {
+      method: "GET",
+      signal,
+    });
+  },
   detail(scope: RequestQueueScope, input: { requestId: string }, signal?: AbortSignal) {
     return requestInternalApi<HotelGuestRequest>(detailPath(scope, input.requestId), { method: "GET", signal });
   },

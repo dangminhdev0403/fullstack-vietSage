@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 
 import Link from "next/link";
@@ -22,6 +23,7 @@ type VsTopBarProps = {
   brandLockup?: boolean | "mobile";
   languageBadge?: string;
   headerClassName?: string;
+  extraRightControls?: ReactNode;
 };
 
 const profileImage = "/brand/vietsage-logo.jpg";
@@ -58,6 +60,7 @@ function TopBarRightControls({
   showRightInfo,
   languageBadge,
   compactOnMobile,
+  extraRightControls,
 }: {
   rightMode: "profile" | "icons" | "none";
   rightLabel: string;
@@ -66,6 +69,7 @@ function TopBarRightControls({
   showRightInfo: boolean;
   languageBadge: string;
   compactOnMobile: boolean;
+  extraRightControls?: ReactNode;
 }) {
   if (rightMode === "none") return null;
 
@@ -100,7 +104,8 @@ function TopBarRightControls({
   const displaySubtitle = isDuplicateSubtitle ? null : subtitle;
 
   return (
-    <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+      {extraRightControls}
       {showRightInfo ? (
         <div className="hidden min-w-0 max-w-[11rem] lg:max-w-[20rem] flex-col justify-center text-right leading-tight md:flex">
           <span className="truncate text-sm font-semibold text-[#17201b]">
@@ -148,6 +153,7 @@ export function VsTopBar({
   brandLockup = true,
   languageBadge = "VI",
   headerClassName,
+  extraRightControls,
 }: VsTopBarProps) {
   const icon = leftLabel.toLowerCase() === "back" ? "arrow_back" : "menu";
   const shouldUseButton = icon === "arrow_back" || menuAsButton;
@@ -210,6 +216,7 @@ export function VsTopBar({
         showRightInfo={showRightInfo}
         languageBadge={languageBadge}
         compactOnMobile={brandLockup === "mobile"}
+        extraRightControls={extraRightControls}
       />
     </header>
   );

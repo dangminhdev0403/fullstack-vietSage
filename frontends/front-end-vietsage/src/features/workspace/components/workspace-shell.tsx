@@ -1,11 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { toast } from "sonner";
 
-import { VsDashboardSidebar } from "@/app/(vietsage)/_components/vs-dashboard-sidebar";
+import {
+  VsDashboardSidebar,
+  type SidebarBadgeConfig,
+  type SidebarBadgeValue,
+} from "@/app/(vietsage)/_components/vs-dashboard-sidebar";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { VsTopBar } from "@/app/(vietsage)/_components/vs-top-bar";
 import type { DashboardNavItem } from "@/features/workspace/types/workspace-navigation";
@@ -14,6 +19,14 @@ import {
   resolveWorkspaceSubNavigation,
 } from "@/features/workspace/utils/workspace-nav-active";
 import { useHotelMessageUnread } from "@/features/hotel-ops/hooks/use-hotel-message-unread";
+import { useHotelPendingRequests } from "@/features/hotel-ops/hooks/use-hotel-pending-requests";
+import {
+  getAlertAudioState,
+  initAlertAudioUnlock,
+  subscribeAlertAudioState,
+  unlockAndTestAlertAudio,
+} from "@/features/request-realtime/audio-notifier";
+import { useAlertAudioStore } from "@/features/request-realtime/store/alert-audio-store";
 import { useWorkspaceUIStore } from "../store/workspace-ui-store";
 import { useWorkspaceProfile } from "./workspace-profile-context";
 
@@ -82,8 +95,12 @@ export function WorkspaceShell({
   const toggleCollapse = useWorkspaceUIStore((state) => state.toggleSidebar);
 
   const hotelIdMatch = pathname?.match(/^\/(?:hotels|owner\/hotels)\/([^/]+)/);
-  const currentHotelId = hotelIdMatch?.[1] ?? searchParams?.get("hotelId") ?? null;
-  const hotelId = hotelIdMatch?.[1] ?? null;
+  const currentHotelId =
+    hotelIdMatch?.[1] ??
+    searchParams?.get("hotelId") ??
+    inheritedProfile.accessibleHotels?.[0]?.id ??
+    null;
+  const hotelId = currentHotelId;
 
   const matchedHotel =
     currentHotelId && inheritedProfile.accessibleHotels
@@ -126,17 +143,156 @@ export function WorkspaceShell({
       ),
     [effectiveNavItems],
   );
+  const requestsNavItem = useMemo(
+    () =>
+      effectiveNavItems.find(
+        (item) => item.key === "staff.requests" || item.href.includes("/requests"),
+      ) ?? null,
+    [effectiveNavItems],
+  );
+  const hasRequestsPermission = Boolean(requestsNavItem);
+
   const { unreadCount } = useHotelMessageUnread(hotelId, {
     enabled: hasMessagePermission,
   });
+  const { pendingCount } = useHotelPendingRequests(hotelId, {
+    enabled: hasRequestsPermission,
+  });
 
-  const badgeByKey = useMemo<Record<string, number>>(
-    () => ({
-      "staff.messages": unreadCount,
-      "room-messages": unreadCount,
-    }),
-    [unreadCount],
+  const soundEnabled = useAlertAudioStore((state) => state.soundEnabled);
+  const setSoundEnabled = useAlertAudioStore((state) => state.setSoundEnabled);
+  const audioState = useSyncExternalStore(
+    subscribeAlertAudioState,
+    getAlertAudioState,
+    () => "locked",
   );
+
+  useEffect(() => {
+    if (!hotelId || (!hasRequestsPermission && !hasMessagePermission)) return;
+    initAlertAudioUnlock();
+  }, [hotelId, hasRequestsPermission, hasMessagePermission]);
+
+  const baseDocumentTitleRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const strippedCurrent = document.title.replace(/^\((?:!\s*)?\d+\+?\)\s*/, "");
+    if (!baseDocumentTitleRef.current || baseDocumentTitleRef.current !== strippedCurrent) {
+      baseDocumentTitleRef.current = strippedCurrent || "VietSage";
+    }
+    const baseTitle = baseDocumentTitleRef.current;
+
+    if (pendingCount > 0) {
+      const display = pendingCount > 99 ? "99+" : String(pendingCount);
+      document.title = `(${display}) ${baseTitle}`;
+    } else if (unreadCount > 0) {
+      const display = unreadCount > 99 ? "99+" : String(unreadCount);
+      document.title = `(${display}) ${baseTitle}`;
+    } else {
+      document.title = baseTitle;
+    }
+
+    return () => {
+      if (baseDocumentTitleRef.current) {
+        document.title = baseDocumentTitleRef.current;
+      }
+    };
+  }, [pendingCount, unreadCount, pathname]);
+
+  const handleToggleAlertSound = useCallback(() => {
+    if (soundEnabled && audioState === "locked") {
+      void unlockAndTestAlertAudio().then((ok) => {
+        if (ok) {
+          toast.success("Đã bật âm thanh thông báo", {
+            id: "vietsage-audio-unlocked",
+            description: "Bạn sẽ nghe thấy chuông báo ngay khi có yêu cầu QR hoặc tin nhắn mới.",
+            duration: 2500,
+          });
+        }
+      });
+      return;
+    }
+
+    if (soundEnabled) {
+      setSoundEnabled(false);
+      toast.info("Đã tạm tắt âm thanh thông báo", {
+        id: "vietsage-audio-muted",
+        description: "Nhấn lại biểu tượng loa trên thanh công cụ để bật lại.",
+        duration: 2500,
+      });
+    } else {
+      setSoundEnabled(true);
+      void unlockAndTestAlertAudio();
+      toast.success("Đã bật âm thanh thông báo", {
+        id: "vietsage-audio-enabled",
+        description: "Chuông báo yêu cầu dịch vụ QR và tin nhắn đã sẵn sàng.",
+        duration: 2500,
+      });
+    }
+  }, [audioState, setSoundEnabled, soundEnabled]);
+
+  const badgeByKey = useMemo<Record<string, SidebarBadgeValue>>(
+    () => ({
+      "staff.requests": {
+        count: pendingCount,
+        tone: "default",
+        ariaSuffix: "yêu cầu chờ xử lý",
+      },
+      "staff.messages": {
+        count: unreadCount,
+        tone: "default",
+        ariaSuffix: "tin chưa đọc",
+      },
+      "room-messages": {
+        count: unreadCount,
+        tone: "default",
+        ariaSuffix: "tin chưa đọc",
+      },
+    }),
+    [pendingCount, unreadCount],
+  );
+
+  const showOpsTopBarControls = Boolean(
+    hotelId && (hasRequestsPermission || hasMessagePermission) && audioState !== "unsupported",
+  );
+
+  const topBarOpsControls = showOpsTopBarControls ? (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={handleToggleAlertSound}
+        aria-pressed={soundEnabled}
+        aria-label={
+          !soundEnabled
+            ? "Âm thanh thông báo đang tắt, nhấn để bật"
+            : audioState === "locked"
+              ? "Bật âm thanh thông báo"
+              : "Âm thanh thông báo đang bật, nhấn để tắt"
+        }
+        title={
+          !soundEnabled
+            ? "Âm thanh thông báo đang tắt — nhấn để bật"
+            : audioState === "locked"
+              ? "Nhấn để kích hoạt chuông báo trình duyệt"
+              : "Âm thanh thông báo đang bật — nhấn để tắt"
+        }
+        className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] ${
+          !soundEnabled
+            ? "border-[#cbd5d0] bg-[#f4f6f5] text-[#5f6b63] hover:bg-[#e8ecea]"
+            : audioState === "locked"
+              ? "border-[#d97706]/50 bg-[#fef3c7] text-[#92400e] hover:bg-[#fde68a]"
+              : "border-[#24473d]/20 bg-[#edf5f1] text-[#1f4d3f] hover:bg-[#dfeee7]"
+        }`}
+      >
+        <VsIcon
+          name={soundEnabled ? "volume_up" : "volume_off"}
+          className="text-[19px] shrink-0"
+        />
+        {soundEnabled && audioState === "locked" ? (
+          <span className="hidden md:inline">Bật âm thanh</span>
+        ) : null}
+      </button>
+    </div>
+  ) : null;
 
   const isMoreActive = useMemo(
     () =>
@@ -161,6 +317,7 @@ export function WorkspaceShell({
           rightLabel={resolvedProfileName ?? definition.profileLabel}
           subtitle={contextLabel ?? definition.profileLabel}
           hotelName={resolvedHotelName}
+          extraRightControls={topBarOpsControls}
           headerClassName={`transition-all duration-300 ${
             isCollapsed
               ? "md:left-20 md:w-[calc(100%-5rem)]"
@@ -200,7 +357,17 @@ export function WorkspaceShell({
       <nav aria-label="Điều hướng" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex items-stretch justify-around gap-1 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/95 p-2 text-on-surface shadow-lg shadow-primary/10 backdrop-blur-xl print:hidden md:hidden">
         {effectiveNavItems.slice(0, effectiveNavItems.length > 4 ? 3 : 4).map((item) => {
           const active = isNavItemActive(item.href, activePath, effectiveNavItems);
-          const badge = badgeByKey[item.key] ?? 0;
+          const rawBadge = badgeByKey[item.key];
+          const badgeConfig: SidebarBadgeConfig | null =
+            typeof rawBadge === "number"
+              ? rawBadge > 0
+                ? { count: rawBadge, tone: "default" }
+                : null
+              : rawBadge && rawBadge.count > 0
+                ? rawBadge
+                : null;
+          const badge = badgeConfig?.count ?? 0;
+          const isAttentionBadge = badgeConfig?.tone === "attention";
           const mobileLabel =
             item.key === "owner.hotel.billing"
               ? "Tài chính"
@@ -222,10 +389,18 @@ export function WorkspaceShell({
                 <VsIcon name={item.icon} className="text-xl" />
                 {badge > 0 ? (
                   <span
-                    className="absolute -right-2 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e8b363] px-1 text-xs font-bold text-[#17201b] shadow"
-                    aria-label={`${item.label}, ${badge} tin chưa đọc`}
+                    className={`absolute -right-2.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold shadow whitespace-nowrap ${
+                      isAttentionBadge
+                        ? "bg-[#d93829] text-white"
+                        : "bg-[#e8b363] text-[#17201b]"
+                    } ${badgeConfig?.pulse ? "motion-safe:animate-pulse" : ""}`}
+                    aria-label={`${item.label}, ${badge} ${badgeConfig?.ariaSuffix ?? "tin chưa đọc"}`}
                   >
-                    {badge > 99 ? "99+" : badge}
+                    {badgeConfig?.showExclamation
+                      ? `!${badge > 9 ? "+" : badge}`
+                      : badge > 99
+                        ? "99+"
+                        : badge}
                   </span>
                 ) : null}
               </span>
@@ -244,14 +419,24 @@ export function WorkspaceShell({
             <div className="absolute inset-x-0 bottom-full mb-3 max-h-[calc(100dvh-10rem)] overflow-y-auto overscroll-contain rounded-2xl border border-outline-variant/60 bg-surface-container-lowest p-2 shadow-lg shadow-primary/10">
               {effectiveNavItems.slice(3).map((item) => {
                 const active = isNavItemActive(item.href, activePath, effectiveNavItems);
-                const badge = badgeByKey[item.key] ?? 0;
+                const rawBadge = badgeByKey[item.key];
+                const badgeConfig: SidebarBadgeConfig | null =
+                  typeof rawBadge === "number"
+                    ? rawBadge > 0
+                      ? { count: rawBadge, tone: "default" }
+                      : null
+                    : rawBadge && rawBadge.count > 0
+                      ? rawBadge
+                      : null;
+                const badge = badgeConfig?.count ?? 0;
+                const isAttentionBadge = badgeConfig?.tone === "attention";
                 return (
                   <Link
                     key={item.key}
                     href={item.href}
                     aria-current={active ? "page" : undefined}
                     onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")}
-                    className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-base font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#25483f] ${
+                    className={`flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-base font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25483f] ${
                       active
                         ? "bg-[#25483f]/10 text-[#25483f] font-semibold"
                         : "text-[#24332c] hover:bg-[#25483f]/6 hover:text-[#17201b]"
@@ -260,8 +445,18 @@ export function WorkspaceShell({
                     <VsIcon name={item.icon} className={`text-xl ${active ? "text-[#25483f]" : "text-[#41554a]"}`} />
                     <span className="min-w-0 flex-1 break-words">{item.label}</span>
                     {badge > 0 ? (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8b363] px-1.5 text-xs font-bold text-[#17201b]">
-                        {badge > 99 ? "99+" : badge}
+                      <span
+                        className={`flex h-5 min-w-5 items-center justify-center rounded-full px-2 text-xs font-bold whitespace-nowrap ${
+                          isAttentionBadge
+                            ? "bg-[#d93829] text-white"
+                            : "bg-[#e8b363] text-[#17201b]"
+                        }`}
+                      >
+                        {badgeConfig?.showExclamation
+                          ? `! ${badge > 99 ? "99+" : badge}`
+                          : badge > 99
+                            ? "99+"
+                            : badge}
                       </span>
                     ) : null}
                   </Link>
