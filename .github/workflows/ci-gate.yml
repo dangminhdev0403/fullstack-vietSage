@@ -359,7 +359,9 @@ jobs:
           cache-dependency-path: tools/open-mrz/requirements.txt
 
       - name: Install Python dependencies
-        run: python -m pip install -r requirements.txt
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install --force-reinstall --no-deps opencv-python-headless
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

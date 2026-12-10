@@ -169,13 +169,8 @@ function CheckoutSettlementForm({
   >({});
 
   // Option to auto-mark room as clean/ready after checkout; default false so rooms enter PROCESSING (Đang dọn)
+  // CheckoutSettlementForm mounts only while isOpen is true with key={props.stay.id}, so useState(false) resets per open.
   const [autoMarkReady, setAutoMarkReady] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) {
-      setAutoMarkReady(false);
-    }
-  }, [isOpen, stay.id]);
 
   // Hourly stay customization states (defaults to ON_TIME so paying immediately always settles on time)
   const isHourlyStay = stay.billingMode === "HOURLY";
