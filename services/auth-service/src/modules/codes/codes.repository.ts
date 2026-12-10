@@ -13,15 +13,18 @@ type CodeSequenceSnapshot = {
 export class CodesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async generateEntityCode(name: string, tx?: Prisma.TransactionClient) {
+  async generateEntityCode(name: string, tx?: Prisma.TransactionClient, count = 1) {
     if (tx) {
-      return this.reserveCodeSequence(name, tx);
+      return this.reserveCodeSequence(name, tx, count);
     }
 
-    return this.prisma.$transaction((transaction) => this.reserveCodeSequence(name, transaction));
+    return this.prisma.$transaction((transaction) =>
+      this.reserveCodeSequence(name, transaction, count),
+    );
   }
 
-  async reserveCodeSequence(name: string, client: PrismaClientLike) {
+  async reserveCodeSequence(name: string, client: PrismaClientLike, count = 1) {
+    const step = Math.max(1, Math.floor(count));
     const rows = await client.$queryRaw<CodeSequenceSnapshot[]>(Prisma.sql`
       SELECT "id", "name", "sequenceNext"
       FROM "Code"
@@ -49,7 +52,7 @@ export class CodesRepository {
       where: { id: code.id },
       data: {
         sequenceNext: {
-          increment: 1,
+          increment: step,
         },
       },
       select: {

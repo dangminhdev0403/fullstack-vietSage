@@ -531,131 +531,175 @@ export class HotelOnboardingExcelService {
           const joinedAt = new Date();
           const createdAccounts: OnboardingCreatedAccountCredential[] = [];
 
-          for (const acc of preparedAccounts) {
-            const user = await tx.user.create({
-              data: {
+          if (preparedAccounts.length > 0) {
+            const createdUsers = await tx.user.createManyAndReturn({
+              data: preparedAccounts.map((acc) => ({
                 email: acc.normalizedEmail,
                 passwordHash: acc.passwordHash,
                 fullName: acc.cleanName,
                 status: UserStatus.ACTIVE,
                 userType: "PARTNER",
-              },
+              })),
               select: { id: true, email: true, fullName: true },
             });
 
-            await tx.tenantUser.create({
-              data: {
+            const userByEmail = new Map(
+              createdUsers.map((user) => [user.email.toLowerCase(), user]),
+            );
+
+            await tx.tenantUser.createMany({
+              data: createdUsers.map((user) => ({
                 tenantId: tenant.id,
                 userId: user.id,
                 status: TenantUserStatus.ACTIVE,
                 joinedAt,
-              },
+              })),
             });
 
-            const roleId =
-              acc.role === "TENANT_OWNER" ? tenantOwnerRole.id : (frontdeskRoleId as string);
+            const userRoleRows: Prisma.UserRoleCreateManyInput[] = [];
+            const staffAssignmentRows: Prisma.HotelStaffAssignmentCreateManyInput[] = [];
 
-            await tx.userRole.create({
-              data: {
+            for (const acc of preparedAccounts) {
+              const user = userByEmail.get(acc.normalizedEmail);
+              if (!user) continue;
+
+              const roleId =
+                acc.role === "TENANT_OWNER" ? tenantOwnerRole.id : (frontdeskRoleId as string);
+
+              userRoleRows.push({
                 userId: user.id,
                 roleId,
                 status: UserRoleStatus.ACTIVE,
                 assignedAt: joinedAt,
                 assignedById: actorUserId,
-              },
-            });
+              });
 
-            if (acc.role === "HOTEL_FRONTDESK") {
-              await tx.hotelStaffAssignment.create({
-                data: {
+              if (acc.role === "HOTEL_FRONTDESK") {
+                staffAssignmentRows.push({
                   userId: user.id,
                   hotelId: hotel.id,
                   status: HotelStaffAssignmentStatus.ACTIVE,
                   hasHotelWideRoomScope: true,
                   assignedAt: joinedAt,
                   assignedById: actorUserId,
-                },
+                });
+              }
+
+              createdAccounts.push({
+                userId: user.id,
+                role: acc.role,
+                roleLabel: ROLE_LABELS[acc.role],
+                fullName: user.fullName,
+                phone: acc.cleanPhone,
+                email: user.email,
+                temporaryPassword: acc.temporaryPassword,
               });
             }
 
-            createdAccounts.push({
-              userId: user.id,
-              role: acc.role,
-              roleLabel: ROLE_LABELS[acc.role],
-              fullName: user.fullName,
-              phone: acc.cleanPhone,
-              email: user.email,
-              temporaryPassword: acc.temporaryPassword,
+            if (userRoleRows.length > 0) {
+              await tx.userRole.createMany({ data: userRoleRows });
+            }
+            if (staffAssignmentRows.length > 0) {
+              await tx.hotelStaffAssignment.createMany({ data: staffAssignmentRows });
+            }
+          }
+
+          // Group and create RoomTypes in 1 batch
+          const roomTypeInputs = new Map<
+            string,
+            {
+              hotelId: string;
+              name: string;
+              normalizedKey: string;
+              basePrice: number | null;
+              maxOccupancy: number | null;
+            }
+          >();
+
+          for (const room of validExpandedRooms) {
+            const normalized = HotelRoomsRepository.normalizeType(room.roomTypeName);
+            if (roomTypeInputs.has(normalized.normalizedKey)) {
+              continue;
+            }
+            roomTypeInputs.set(normalized.normalizedKey, {
+              hotelId: hotel.id,
+              name: normalized.name,
+              normalizedKey: normalized.normalizedKey,
+              basePrice:
+                room.pricePerNight !== null && room.pricePerNight > 0 ? room.pricePerNight : null,
+              maxOccupancy: room.maxOccupancy ?? null,
             });
           }
 
-          // Group and create RoomTypes
           const roomTypeMap = new Map<
             string,
             { id: string; name: string; basePrice: number | null }
           >();
 
-          for (const room of validExpandedRooms) {
-            const normalized = HotelRoomsRepository.normalizeType(room.roomTypeName);
-            if (roomTypeMap.has(normalized.normalizedKey)) {
-              continue;
+          if (roomTypeInputs.size > 0) {
+            const createdTypes = await tx.roomType.createManyAndReturn({
+              data: Array.from(roomTypeInputs.values()),
+              select: { id: true, name: true, normalizedKey: true, basePrice: true },
+            });
+            for (const createdType of createdTypes) {
+              roomTypeMap.set(createdType.normalizedKey, {
+                id: createdType.id,
+                name: createdType.name,
+                basePrice: createdType.basePrice ? Number(createdType.basePrice) : null,
+              });
             }
-            const createdType = await tx.roomType.create({
-              data: {
-                hotelId: hotel.id,
-                name: normalized.name,
-                normalizedKey: normalized.normalizedKey,
-                basePrice:
-                  room.pricePerNight !== null && room.pricePerNight > 0 ? room.pricePerNight : null,
-                maxOccupancy: room.maxOccupancy ?? null,
-              },
-              select: { id: true, name: true, basePrice: true },
-            });
-            roomTypeMap.set(normalized.normalizedKey, {
-              id: createdType.id,
-              name: createdType.name,
-              basePrice: createdType.basePrice ? Number(createdType.basePrice) : null,
-            });
           }
 
-          // Create Rooms + initial INACTIVE RoomQRCodes
-          let roomsCreated = 0;
+          // Batch-create Rooms + initial INACTIVE RoomQRCodes
+          const roomsToInsert: Prisma.RoomCreateManyInput[] = [];
           for (const room of validExpandedRooms) {
             const normalized = HotelRoomsRepository.normalizeType(room.roomTypeName);
             const roomType = roomTypeMap.get(normalized.normalizedKey);
             if (!roomType) continue;
 
-            const roomCode = await this.codesService.generateEntityCode("ROOM", tx);
-            const publicCode = generateOpaqueToken(24);
             const resolvedPrice =
               room.pricePerNight !== null && room.pricePerNight > 0
                 ? room.pricePerNight
                 : roomType.basePrice;
 
-            const createdRoom = await tx.room.create({
-              data: {
-                hotelId: hotel.id,
-                code: roomCode,
-                roomNumber: room.roomNumber,
-                floor: room.floor,
-                type: roomType.name,
-                roomTypeId: roomType.id,
-                price: resolvedPrice,
-                status: RoomStatus.AVAILABLE,
-              },
+            roomsToInsert.push({
+              hotelId: hotel.id,
+              code: "",
+              roomNumber: room.roomNumber,
+              floor: room.floor,
+              type: roomType.name,
+              roomTypeId: roomType.id,
+              price: resolvedPrice,
+              status: RoomStatus.AVAILABLE,
+            });
+          }
+
+          let roomsCreated = 0;
+          if (roomsToInsert.length > 0) {
+            const roomCodes = await this.codesService.generateEntityCodes(
+              "ROOM",
+              roomsToInsert.length,
+              tx,
+            );
+            for (let i = 0; i < roomsToInsert.length; i += 1) {
+              roomsToInsert[i].code = roomCodes[i];
+            }
+
+            const createdRooms = await tx.room.createManyAndReturn({
+              data: roomsToInsert,
               select: { id: true },
             });
 
-            await tx.roomQRCode.create({
-              data: {
+            await tx.roomQRCode.createMany({
+              data: createdRooms.map((createdRoom) => ({
                 hotelId: hotel.id,
                 roomId: createdRoom.id,
-                publicCode,
+                publicCode: generateOpaqueToken(24),
                 status: RoomQRCodeStatus.INACTIVE,
                 version: 1,
-              },
+              })),
             });
-            roomsCreated += 1;
+            roomsCreated = createdRooms.length;
           }
 
           return {
@@ -806,13 +850,18 @@ export class HotelOnboardingExcelService {
 
   private parseHotelSheet(sheet: ExcelJS.Worksheet, target: OnboardingHotelInfo): void {
     sheet.eachRow((row) => {
-      const label = readCellText(row.getCell(1));
+      const cell1 = row.getCell(1);
+      const cell2 = row.getCell(2);
+      if (cell1.isMerged && cell2.isMerged && cell1.master === cell2.master) {
+        return;
+      }
+      const label = readCellText(cell1);
       if (!label) return;
       const matchedKey = matchAlias(label, HOTEL_FIELD_ALIASES);
       if (!matchedKey) return;
 
-      const rawVal = readCellRawValue(row.getCell(2));
-      const textVal = readCellText(row.getCell(2));
+      const rawVal = readCellRawValue(cell2);
+      const textVal = readCellText(cell2);
       if (isExampleMarker(textVal)) return;
 
       if (matchedKey === "expectedRoomCount" || matchedKey === "expectedFloorCount") {
@@ -840,7 +889,7 @@ export class HotelOnboardingExcelService {
           found[key] = colNumber;
         }
       });
-      if (found.email || (found.role && found.fullName)) {
+      if (Object.keys(found).length >= 2 && (found.email || (found.role && found.fullName))) {
         headerRowNum = rowNumber;
         Object.assign(colIndex, found);
       }
@@ -879,7 +928,7 @@ export class HotelOnboardingExcelService {
       const phone = colIndex.phone ? readCellText(row.getCell(colIndex.phone)) : "";
       const email = colIndex.email ? readCellText(row.getCell(colIndex.email)) : "";
 
-      if (!rawRole && !fullName && !phone && !email) return;
+      if (!fullName && !phone && !email) return;
       if (isExampleMarker(rawRole) || isExampleMarker(fullName) || isExampleMarker(email)) return;
 
       const parsedRole = parseAccountRole(rawRole);
@@ -934,7 +983,7 @@ export class HotelOnboardingExcelService {
           found[key] = colNumber;
         }
       });
-      if (found.roomTypeName || found.roomNumbersRaw) {
+      if (Object.keys(found).length >= 2 && (found.roomTypeName || found.roomNumbersRaw)) {
         headerRowNum = rowNumber;
         Object.assign(colIndex, found);
       }
