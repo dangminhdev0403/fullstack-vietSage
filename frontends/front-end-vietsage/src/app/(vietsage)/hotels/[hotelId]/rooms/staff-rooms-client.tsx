@@ -4917,8 +4917,19 @@ export function StaffRoomsClient({
         roomsPage?.byStatus?.maintenance ??
         initialRoomsPage.byStatus?.maintenance ??
         0,
+      blocked:
+        roomsPage?.byStatus?.blocked ??
+        initialRoomsPage.byStatus?.blocked ??
+        0,
     };
   }, [roomsPage?.byStatus, initialRoomsPage.byStatus, rooms, isFutureDate]);
+  const totalRooms =
+    currentByStatus.available +
+    currentByStatus.occupied +
+    currentByStatus.reserved +
+    currentByStatus.processing +
+    currentByStatus.maintenance +
+    currentByStatus.blocked;
 
   const unfilteredRoomsTotal =
     !isRoomPagePlaceholder &&
@@ -5326,6 +5337,7 @@ export function StaffRoomsClient({
     room: HotelRoomSummary,
     targetStatus: "AVAILABLE" | "PROCESSING" | "MAINTENANCE" | "BLOCKED",
   ) {
+    if (!canManageRooms) return;
     const labels: Record<string, string> = {
       AVAILABLE: "TRỐNG",
       PROCESSING: "CHỜ DỌN",
@@ -5343,9 +5355,29 @@ export function StaffRoomsClient({
     if (!confirmation.isConfirmed) return;
 
     try {
+      const latestPage = await staffRoomsRepository.list(hotelId, {
+        q: roomNum,
+        limit: 50,
+      });
+      const latestRoom = latestPage.items.find((item) => item.id === room.id);
+      if (latestRoom && latestRoom.status !== room.status) {
+        await invalidateHotelRealtimeQueries(queryClient, hotelId);
+        void refetch();
+        await showErrorAlert(
+          "Trạng thái phòng đã thay đổi",
+          `Phòng ${roomNum} vừa được cập nhật bởi thao tác khác. Vui lòng kiểm tra lại.`,
+        );
+        return;
+      }
+
+      const expectedUpdatedAt =
+        latestRoom?.updatedAt ??
+        rooms.find((item) => item.id === room.id)?.updatedAt ??
+        room.updatedAt;
+
       await staffRoomsRepository.updateRoomStatus(hotelId, room.id, {
         status: targetStatus,
-        expectedUpdatedAt: room.updatedAt,
+        expectedUpdatedAt,
       });
       await showSuccessAlert(
         `Phòng ${roomNum} đã chuyển sang ${labels[targetStatus]}!`,
@@ -6255,6 +6287,7 @@ export function StaffRoomsClient({
 
     let stateCategory:
       | "available"
+      | "reserved"
       | "occupied"
       | "occupied_long"
       | "processing"
@@ -6280,6 +6313,8 @@ export function StaffRoomsClient({
       stateCategory = "processing";
     } else if (isOverdueBooking) {
       stateCategory = "overdue_booking";
+    } else if (effectiveStatus === "reserved" || (!hasActiveStay && isInToday)) {
+      stateCategory = "reserved";
     } else {
       stateCategory = "available";
     }
@@ -6342,6 +6377,9 @@ export function StaffRoomsClient({
     } else if (stateCategory === "processing") {
       cardClass =
         "border-2 border-amber-500 hover:border-amber-600 bg-gradient-to-b from-amber-100/90 via-amber-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-amber-500/15";
+    } else if (stateCategory === "reserved") {
+      cardClass =
+        "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/80 via-violet-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15";
     } else if (stateCategory === "blocked") {
       cardClass =
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
@@ -6364,9 +6402,11 @@ export function StaffRoomsClient({
             ? "occupied_long"
             : stateCategory === "occupied"
               ? "occupied"
-              : stateCategory === "blocked"
-                ? "blocked"
-                : "available";
+              : stateCategory === "reserved"
+                ? "reserved"
+                : stateCategory === "blocked"
+                  ? "blocked"
+                  : "available";
 
     const stayGuestName =
       cleanGuestDisplayName(stay?.guestDisplayName) || "Khách lưu trú";
@@ -7037,6 +7077,12 @@ export function StaffRoomsClient({
         "Trống",
         "border-emerald-500 bg-white text-emerald-950 hover:border-emerald-600 hover:bg-emerald-50/40",
         "bg-emerald-700 text-white border-emerald-800",
+        nextArrival ? `Đặt ${nextArrival}` : undefined,
+      ],
+      reserved: [
+        "Đã đặt",
+        "border-violet-400 bg-violet-100/90 text-violet-950 hover:border-violet-500 hover:bg-violet-100",
+        "bg-violet-700 text-white border-violet-800",
         isInToday && arrival
           ? `Đặt ${arrival}`
           : nextArrival
@@ -7468,7 +7514,7 @@ export function StaffRoomsClient({
             {
               key: "blocked" as RoomStatusFilter,
               label: "Khóa phòng",
-              value: currentByStatus.maintenance + (roomsPage?.byStatus?.blocked ?? initialRoomsPage.byStatus?.blocked ?? 0),
+              value: currentByStatus.maintenance + currentByStatus.blocked,
               tone: "text-slate-700",
               dotColor: "bg-slate-500",
               borderActive:
@@ -7476,11 +7522,6 @@ export function StaffRoomsClient({
             },
           ].map((item) => {
             const isActive = status === item.key;
-            const totalRooms =
-              currentByStatus.available +
-              currentByStatus.occupied +
-              currentByStatus.processing +
-              currentByStatus.maintenance;
             const percent =
               totalRooms > 0 ? Math.round((item.value / totalRooms) * 100) : 0;
 
@@ -9550,7 +9591,7 @@ export function StaffRoomsClient({
                       ) : null}
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-end gap-2.5">
                       <button
                         type="button"
                         onClick={() => setIsReservationOpen(false)}
@@ -9796,9 +9837,11 @@ export function StaffRoomsClient({
                         <span className="text-xs font-bold text-slate-600 whitespace-nowrap">
                           Thời gian lưu trú:
                         </span>
-                        <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 whitespace-nowrap">
-                          {bulkNightsCount} đêm
-                        </span>
+                        {![1, 2, 3, 4, 5, 7].includes(bulkNightsCount) ? (
+                          <span className="text-xs font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 whitespace-nowrap">
+                            {bulkNightsCount} đêm
+                          </span>
+                        ) : null}
                         <div className="inline-flex items-center gap-1">
                           {[1, 2, 3, 4, 5, 7].map((nights) => (
                             <button
@@ -10763,7 +10806,7 @@ export function StaffRoomsClient({
                         <span>Vui lòng chọn tối thiểu 1 phòng để tiếp tục.</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center justify-end gap-2.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -11113,6 +11156,40 @@ export function StaffRoomsClient({
                       </button>
                     );
                   })()}
+                  {/* Choice 4: Đổi trạng thái phòng (Chuyển đang dọn / Khóa phòng) */}
+                  {!isFutureDate && !isHousekeeping && canManageRooms ? (
+                    <div className="pt-2 border-t border-slate-100">
+                      <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Điều chỉnh trạng thái phòng
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = availableRoomChoice;
+                            setAvailableRoomChoice(null);
+                            void updateRoomStatus(target, "PROCESSING");
+                          }}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50/80 hover:bg-amber-100 px-4 py-2.5 text-sm font-bold text-amber-900 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <VsIcon name="cleaning_services" className="text-base text-amber-700 shrink-0" />
+                          <span>Chuyển đang dọn</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = availableRoomChoice;
+                            setAvailableRoomChoice(null);
+                            void toggleRoomBlocked(target);
+                          }}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50/80 hover:bg-rose-100 px-4 py-2.5 text-sm font-bold text-rose-800 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <VsIcon name="lock" className="text-base text-rose-700 shrink-0" />
+                          <span>Khóa phòng</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="mt-6 flex items-center justify-end border-t border-slate-100 pt-3">
@@ -11162,6 +11239,22 @@ export function StaffRoomsClient({
           setSelectedContextRoom(null);
           void handleProcessingRoomClick(r);
         }}
+        onUpdateRoomStatus={
+          !isHousekeeping && canManageRooms
+            ? (r, targetStatus) => {
+                setSelectedContextRoom(null);
+                void updateRoomStatus(r, targetStatus);
+              }
+            : undefined
+        }
+        onToggleRoomBlocked={
+          canManageRooms
+            ? (r) => {
+                setSelectedContextRoom(null);
+                void toggleRoomBlocked(r);
+              }
+            : undefined
+        }
         canViewBilling={canViewBilling}
         canCheckoutBilling={canCheckoutBilling}
         canManageStays={canManageStays}

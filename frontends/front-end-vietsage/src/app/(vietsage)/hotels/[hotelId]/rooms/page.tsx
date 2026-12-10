@@ -95,7 +95,7 @@ export default async function StaffRoomsPage({
         query: {
           page: 1,
           limit: 100,
-          ...(effectiveInitialStatus && effectiveInitialStatus !== "ALL"
+          ...(!isHousekeeping && effectiveInitialStatus && effectiveInitialStatus !== "ALL"
             ? { status: effectiveInitialStatus }
             : {}),
           ...(!isHousekeeping && initialBusinessDate

@@ -753,7 +753,7 @@ export class HotelRevenueBookService {
         serviceCategories: data.serviceCategories,
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
         canManage: actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true,
-        canImportExcel: actor.isSuperAdmin === true,
+        canImportExcel: actor.isSuperAdmin === true || actor.isTenantOwner === true,
       };
     } catch (error) {
       return this.storageError(error);

@@ -12,23 +12,28 @@ on:
         required: false
         default: "master"
       services:
-        description: "Services to rebuild (auto | all | auth-service frontend | frontend | auth-service | open-mrz)"
+        description: "Services to update (auto | all | auth-service frontend | frontend | auth-service | open-mrz)"
         required: false
         default: "auto"
       build_mode:
-        description: "Docker build mode (auto | sequential | parallel)"
+        description: "Image build strategy (ghcr = build on GitHub Actions & pull on VPS; vps-* = emergency fallback on VPS)"
         required: false
-        default: "auto"
+        default: "ghcr"
         type: choice
         options:
-          - auto
-          - sequential
-          - parallel
+          - ghcr
+          - vps-auto
+          - vps-sequential
+          - vps-parallel
       skip_rollback:
         description: "Disable automatic rollback on failure"
         required: false
         default: false
         type: boolean
+
+permissions:
+  contents: read
+  packages: write
 
 concurrency:
   group: deploy-production
@@ -57,12 +62,13 @@ jobs:
           WF_ACTOR: ${{ github.event.workflow_run.actor.login }}
           GITHUB_SHA_DEFAULT: ${{ github.sha }}
           GITHUB_ACTOR_DEFAULT: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             TARGET_SHA="$WF_HEAD_SHA"
             DEPLOY_BRANCH="${WF_HEAD_BRANCH:-master}"
             SERVICES="auto"
-            BUILD_MODE="auto"
+            BUILD_MODE="ghcr"
             SKIP_ROLLBACK="0"
             TRIGGER_ACTOR="${WF_ACTOR:-$GITHUB_ACTOR_DEFAULT}"
             COMMIT_SUBJECT="$(printf '%s' "$WF_COMMIT_MSG" | head -n 1)"
@@ -70,7 +76,7 @@ jobs:
             TARGET_SHA="${INPUT_REF:-$GITHUB_SHA_DEFAULT}"
             DEPLOY_BRANCH="master"
             SERVICES="${INPUT_SERVICES:-auto}"
-            BUILD_MODE="${INPUT_BUILD_MODE:-auto}"
+            BUILD_MODE="${INPUT_BUILD_MODE:-ghcr}"
             if [ "$INPUT_SKIP_ROLLBACK" = "true" ]; then
               SKIP_ROLLBACK="1"
             else
@@ -80,6 +86,16 @@ jobs:
             COMMIT_SUBJECT="Manual deploy (${TARGET_SHA})"
           fi
 
+          if [ "$BUILD_MODE" = "ghcr" ]; then
+            USE_GHCR="true"
+            VPS_BUILD_MODE="auto"
+          else
+            USE_GHCR="false"
+            VPS_BUILD_MODE="${BUILD_MODE#vps-}"
+          fi
+
+          OWNER_LC="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          IMAGE_REGISTRY="ghcr.io/${OWNER_LC}"
           SHORT_SHA="${TARGET_SHA:0:7}"
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
 
@@ -89,6 +105,9 @@ jobs:
             echo "deploy_branch=${DEPLOY_BRANCH}"
             echo "services=${SERVICES}"
             echo "build_mode=${BUILD_MODE}"
+            echo "use_ghcr=${USE_GHCR}"
+            echo "vps_build_mode=${VPS_BUILD_MODE}"
+            echo "image_registry=${IMAGE_REGISTRY}"
             echo "skip_rollback=${SKIP_ROLLBACK}"
             echo "actor=${TRIGGER_ACTOR}"
             echo "run_url=${RUN_URL}"
@@ -157,8 +176,8 @@ jobs:
               raise SystemExit(1)
           PY
 
-      - name: Configure SSH and deploy on VPS
-        id: vps_deploy
+      - name: Configure SSH and inspect VPS state
+        id: vps_precheck
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_PORT: ${{ secrets.VPS_PORT }}
@@ -169,8 +188,6 @@ jobs:
           TARGET_SHA: ${{ steps.meta.outputs.target_sha }}
           DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
           DEPLOY_SERVICES: ${{ steps.meta.outputs.services }}
-          BUILD_MODE: ${{ steps.meta.outputs.build_mode }}
-          SKIP_ROLLBACK: ${{ steps.meta.outputs.skip_rollback }}
         run: |
           set -euo pipefail
 
@@ -199,7 +216,263 @@ jobs:
           fi
           chmod 644 "$HOME/.ssh/known_hosts"
 
+          PRECHECK_LOG="$RUNNER_TEMP/vps-precheck.log"
+          REMOTE_CMD="$(printf 'bash -s -- %q %q %q %q' "$VPS_APP_DIR" "$DEPLOY_BRANCH" "$TARGET_SHA" "$DEPLOY_SERVICES")"
+          set +e
+          ssh -i "$HOME/.ssh/deploy_key" \
+              -p "$PORT" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 \
+              -o ServerAliveCountMax=10 \
+              "${VPS_USER}@${VPS_HOST}" \
+              "$REMOTE_CMD" <<'PRECHECK_EOF' 2>&1 | tee "$PRECHECK_LOG"
+          set -euo pipefail
+          APP_DIR="$1"
+          BRANCH="$2"
+          COMMIT="$3"
+          SERVICES="$4"
+
+          cd "$APP_DIR"
+          PREV_COMMIT="$(git rev-parse HEAD)"
+          echo "PREV_COMMIT=${PREV_COMMIT}"
+
+          TRACKED_CHANGES="$(git status --porcelain --untracked-files=no)"
+          if [ -n "$TRACKED_CHANGES" ]; then
+            echo "[ABORT] VPS working tree has uncommitted changes to tracked files." >&2
+            printf '%s\n' "$TRACKED_CHANGES" >&2
+            echo "FAILED_STEP=git-clean-check"
+            echo "DEPLOY_RESULT=PRECHECK_BLOCKED"
+            exit 1
+          fi
+
+          git fetch --prune origin "$BRANCH"
+          if [ -z "$COMMIT" ] || [ "$COMMIT" = "$BRANCH" ]; then
+            RESOLVED_SHA="$(git rev-parse "origin/${BRANCH}")"
+          else
+            if ! git cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+              git fetch --prune origin "$COMMIT"
+            fi
+            RESOLVED_SHA="$(git rev-parse "${COMMIT}^{commit}")"
+          fi
+          echo "TARGET_COMMIT=${RESOLVED_SHA}"
+
+          BUILT_SERVICES=()
+          if [ "$SERVICES" = "none" ]; then
+            BUILT_SERVICES=()
+          elif [ "$SERVICES" = "all" ]; then
+            BUILT_SERVICES=("auth-service" "open-mrz" "frontend")
+          elif [ "$SERVICES" = "auto" ]; then
+            if [ "$PREV_COMMIT" != "$RESOLVED_SHA" ]; then
+              CHANGED_FILES="$(git diff --name-only "$PREV_COMMIT" "$RESOLVED_SHA" || true)"
+              RUNTIME_CHANGED_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -Ev '^(docs/|.*/docs/|.*\.md$|services/auth-service/test/|.*\.(spec|test)\.[cm]?[jt]sx?$)' || true)"
+              if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(services/auth-service/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
+                BUILT_SERVICES+=("auth-service")
+              fi
+              if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(tools/open-mrz/|docker-compose\.prod\.yml$)'; then
+                BUILT_SERVICES+=("open-mrz")
+              fi
+              if printf '%s\n' "$RUNTIME_CHANGED_FILES" | grep -Eq '^(frontends/front-end-vietsage/|shared/api-contract/|docker-compose\.prod\.yml$)'; then
+                BUILT_SERVICES+=("frontend")
+              fi
+            fi
+          else
+            # shellcheck disable=SC2206
+            BUILT_SERVICES=($SERVICES)
+          fi
+
+          echo "BUILT_SERVICES=${BUILT_SERVICES[*]:-none}"
+          PRECHECK_EOF
+          SSH_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          extract_marker() {
+            grep -E "^${1}=" "$PRECHECK_LOG" | tail -n 1 | cut -d'=' -f2- || true
+          }
+
+          DEPLOY_RESULT="$(extract_marker DEPLOY_RESULT)"
+          FAILED_STEP="$(extract_marker FAILED_STEP)"
+          PREV_COMMIT="$(extract_marker PREV_COMMIT)"
+          TARGET_COMMIT="$(extract_marker TARGET_COMMIT)"
+          BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"
+
+          if [[ ! "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            TARGET_COMMIT=""
+          fi
+          if [ -z "$BUILT_SERVICES" ]; then
+            BUILT_SERVICES="none"
+          fi
+          if [ "$BUILT_SERVICES" = "none" ]; then
+            HAS_BUILDS="false"
+          else
+            HAS_BUILDS="true"
+          fi
+
+          {
+            echo "deploy_result=${DEPLOY_RESULT}"
+            echo "failed_step=${FAILED_STEP}"
+            echo "prev_commit=${PREV_COMMIT:0:7}"
+            echo "target_sha=${TARGET_COMMIT}"
+            echo "target_commit=${TARGET_COMMIT:0:7}"
+            echo "built_services=${BUILT_SERVICES}"
+            echo "has_builds=${HAS_BUILDS}"
+          } >> "$GITHUB_OUTPUT"
+
+          exit "$SSH_EXIT"
+
+      - name: Checkout target commit
+        if: steps.meta.outputs.use_ghcr == 'true' && steps.vps_precheck.outputs.has_builds == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.vps_precheck.outputs.target_sha }}
+
+      - name: Set up Docker Buildx
+        if: steps.meta.outputs.use_ghcr == 'true' && steps.vps_precheck.outputs.has_builds == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        id: ghcr_login
+        if: steps.meta.outputs.use_ghcr == 'true' && steps.vps_precheck.outputs.has_builds == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push auth-service image
+        id: build_auth
+        if: >-
+          steps.meta.outputs.use_ghcr == 'true' &&
+          contains(format(' {0} ', steps.vps_precheck.outputs.built_services), ' auth-service ')
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/auth-service
+          file: ./services/auth-service/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:${{ steps.vps_precheck.outputs.target_sha }}
+            ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:prod
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.vps_precheck.outputs.target_sha }}
+          cache-from: type=gha,scope=prod-auth-service
+          cache-to: type=gha,mode=max,scope=prod-auth-service
+
+      - name: Build and push open-mrz image
+        id: build_mrz
+        if: >-
+          steps.meta.outputs.use_ghcr == 'true' &&
+          contains(format(' {0} ', steps.vps_precheck.outputs.built_services), ' open-mrz ')
+        uses: docker/build-push-action@v6
+        with:
+          context: ./tools/open-mrz
+          file: ./tools/open-mrz/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_registry }}/vietsage-open-mrz:${{ steps.vps_precheck.outputs.target_sha }}
+            ${{ steps.meta.outputs.image_registry }}/vietsage-open-mrz:prod
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.vps_precheck.outputs.target_sha }}
+          cache-from: type=gha,scope=prod-open-mrz
+          cache-to: type=gha,mode=max,scope=prod-open-mrz
+
+      - name: Prepare ephemeral frontend build secret
+        if: >-
+          steps.meta.outputs.use_ghcr == 'true' &&
+          contains(format(' {0} ', steps.vps_precheck.outputs.built_services), ' frontend ')
+        run: |
+          set -euo pipefail
+          SECRET_VALUE="$(openssl rand -hex 32)"
+          echo "::add-mask::${SECRET_VALUE}"
+          umask 077
+          printf '%s' "$SECRET_VALUE" > "$RUNNER_TEMP/frontend_build_auth"
+
+      - name: Build and push frontend image
+        id: build_frontend
+        if: >-
+          steps.meta.outputs.use_ghcr == 'true' &&
+          contains(format(' {0} ', steps.vps_precheck.outputs.built_services), ' frontend ')
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontends/front-end-vietsage
+          file: ./frontends/front-end-vietsage/Dockerfile
+          push: true
+          secret-files: |
+            frontend_build_auth=${{ runner.temp }}/frontend_build_auth
+          tags: |
+            ${{ steps.meta.outputs.image_registry }}/vietsage-frontend:${{ steps.vps_precheck.outputs.target_sha }}
+            ${{ steps.meta.outputs.image_registry }}/vietsage-frontend:prod
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.vps_precheck.outputs.target_sha }}
+          cache-from: type=gha,scope=prod-frontend
+          cache-to: type=gha,mode=max,scope=prod-frontend
+
+      - name: Clean up ephemeral frontend build secret
+        if: always()
+        run: rm -f "$RUNNER_TEMP/frontend_build_auth"
+
+      - name: Deploy on VPS
+        id: vps_deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_APP_DIR: ${{ secrets.VPS_APP_DIR }}
+          TARGET_SHA: ${{ steps.vps_precheck.outputs.target_sha }}
+          DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch }}
+          DEPLOY_SERVICES: ${{ steps.vps_precheck.outputs.built_services }}
+          USE_GHCR: ${{ steps.meta.outputs.use_ghcr }}
+          HAS_BUILDS: ${{ steps.vps_precheck.outputs.has_builds }}
+          IMAGE_REGISTRY: ${{ steps.meta.outputs.image_registry }}
+          VPS_BUILD_MODE: ${{ steps.meta.outputs.vps_build_mode }}
+          SKIP_ROLLBACK: ${{ steps.meta.outputs.skip_rollback }}
+          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER || github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+
+          PORT="${VPS_PORT:-22}"
+          VPS_DOCKER_CONFIG=""
+          DEPLOY_REGISTRY=""
+
+          if [ "$USE_GHCR" = "true" ] && [ "$HAS_BUILDS" = "true" ]; then
+            DEPLOY_REGISTRY="$IMAGE_REGISTRY"
+            ESCAPED_GHCR_USER="$(printf '%q' "$GHCR_PULL_USER")"
+            if ! VPS_DOCKER_CONFIG="$(
+              printf '%s\n' "$GHCR_PULL_TOKEN" | ssh -i "$HOME/.ssh/deploy_key" \
+                -p "$PORT" \
+                -o BatchMode=yes \
+                -o StrictHostKeyChecking=yes \
+                -o ServerAliveInterval=30 \
+                -o ServerAliveCountMax=10 \
+                "${VPS_USER}@${VPS_HOST}" \
+                "bash -c 'set -euo pipefail; cfg=\"\$(mktemp -d /tmp/vietsage-docker-auth.XXXXXX)\"; chmod 700 \"\$cfg\"; if ! DOCKER_CONFIG=\"\$cfg\" docker login ghcr.io -u \"\$1\" --password-stdin >/dev/null 2>&1; then rm -rf \"\$cfg\"; exit 1; fi; printf \"%s\n\" \"\$cfg\"' _ ${ESCAPED_GHCR_USER}"
+            )"; then
+              echo "[ERROR] Failed to authenticate VPS Docker client with ghcr.io." >&2
+              {
+                echo "deploy_result=FAILED_AUTH"
+                echo "failed_step=vps-ghcr-login"
+              } >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+
+            if [[ ! "$VPS_DOCKER_CONFIG" =~ ^/tmp/vietsage-docker-auth\.[A-Za-z0-9._-]+$ ]]; then
+              echo "[ERROR] Unexpected ephemeral Docker config path returned from VPS." >&2
+              {
+                echo "deploy_result=FAILED_AUTH"
+                echo "failed_step=vps-ghcr-login"
+              } >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+          fi
+
           LOG_FILE="$RUNNER_TEMP/vps-deploy.log"
+          REMOTE_CMD="$(printf 'bash -s -- %q %q %q %q %q %q %q %q' \
+            "$VPS_APP_DIR" "$DEPLOY_BRANCH" "$TARGET_SHA" "$DEPLOY_SERVICES" \
+            "$DEPLOY_REGISTRY" "$VPS_BUILD_MODE" "$SKIP_ROLLBACK" "$VPS_DOCKER_CONFIG")"
+
           set +e
           ssh -i "$HOME/.ssh/deploy_key" \
               -p "$PORT" \
@@ -208,26 +481,40 @@ jobs:
               -o ServerAliveInterval=30 \
               -o ServerAliveCountMax=20 \
               "${VPS_USER}@${VPS_HOST}" \
-              "bash -s" -- "$VPS_APP_DIR" "$DEPLOY_BRANCH" "$TARGET_SHA" "$DEPLOY_SERVICES" "$BUILD_MODE" "$SKIP_ROLLBACK" <<'REMOTE_EOF' 2>&1 | tee "$LOG_FILE"
+              "$REMOTE_CMD" <<'REMOTE_EOF' 2>&1 | tee "$LOG_FILE"
           set -euo pipefail
           APP_DIR="$1"
           BRANCH="$2"
           COMMIT="$3"
           SERVICES="$4"
-          MODE="$5"
-          SKIP_RB="$6"
+          REGISTRY="$5"
+          MODE="$6"
+          SKIP_RB="$7"
+          DOCKER_CFG="$8"
+
+          cleanup_remote() {
+            rm -f /tmp/vietsage-deploy-run.sh
+            if [ -n "$DOCKER_CFG" ]; then
+              rm -rf "$DOCKER_CFG"
+            fi
+          }
+          trap cleanup_remote EXIT INT TERM HUP
 
           cd "$APP_DIR"
-          git fetch --prune origin "$BRANCH"
-          git show "origin/${BRANCH}:scripts/deploy-production.sh" > /tmp/vietsage-deploy-run.sh
+          if [ -n "$DOCKER_CFG" ]; then
+            export DOCKER_CONFIG="$DOCKER_CFG"
+          fi
+
+          git show "${COMMIT}:scripts/deploy-production.sh" > /tmp/vietsage-deploy-run.sh
 
           DEPLOY_BRANCH="$BRANCH" \
           TARGET_COMMIT="$COMMIT" \
           DEPLOY_SERVICES="$SERVICES" \
+          IMAGE_REGISTRY="$REGISTRY" \
           BUILD_MODE="$MODE" \
+          SKIP_GIT_FETCH="1" \
           SKIP_ROLLBACK="$SKIP_RB" \
           bash /tmp/vietsage-deploy-run.sh
-          rm -f /tmp/vietsage-deploy-run.sh
           REMOTE_EOF
           SSH_EXIT=${PIPESTATUS[0]}
           set -e
@@ -255,8 +542,66 @@ jobs:
             echo "migrations_applied=${MIGRATIONS_APPLIED:-false}"
           } >> "$GITHUB_OUTPUT"
 
-          rm -f "$HOME/.ssh/deploy_key"
           exit "$SSH_EXIT"
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f "$HOME/.ssh/deploy_key"
+
+      - name: Summarize deploy status
+        id: summary
+        if: always()
+        env:
+          PRECHECK_OUTCOME: ${{ steps.vps_precheck.outcome }}
+          PRECHECK_RESULT: ${{ steps.vps_precheck.outputs.deploy_result }}
+          PRECHECK_FAILED_STEP: ${{ steps.vps_precheck.outputs.failed_step }}
+          PRECHECK_PREV: ${{ steps.vps_precheck.outputs.prev_commit }}
+          PRECHECK_TARGET: ${{ steps.vps_precheck.outputs.target_commit }}
+          PRECHECK_SERVICES: ${{ steps.vps_precheck.outputs.built_services }}
+          GHCR_LOGIN_OUTCOME: ${{ steps.ghcr_login.outcome }}
+          BUILD_AUTH_OUTCOME: ${{ steps.build_auth.outcome }}
+          BUILD_MRZ_OUTCOME: ${{ steps.build_mrz.outcome }}
+          BUILD_FRONTEND_OUTCOME: ${{ steps.build_frontend.outcome }}
+          DEPLOY_RESULT: ${{ steps.vps_deploy.outputs.deploy_result }}
+          DEPLOY_FAILED_STEP: ${{ steps.vps_deploy.outputs.failed_step }}
+          DEPLOY_PREV: ${{ steps.vps_deploy.outputs.prev_commit }}
+          DEPLOY_TARGET: ${{ steps.vps_deploy.outputs.target_commit }}
+          DEPLOY_SERVICES: ${{ steps.vps_deploy.outputs.built_services }}
+          DEPLOY_MIGRATIONS: ${{ steps.vps_deploy.outputs.migrations_applied }}
+        run: |
+          RESULT="$DEPLOY_RESULT"
+          FAILED_STEP="$DEPLOY_FAILED_STEP"
+
+          if [ -z "$RESULT" ] || [ "$RESULT" = "UNKNOWN" ]; then
+            if [ -n "$PRECHECK_RESULT" ]; then
+              RESULT="$PRECHECK_RESULT"
+              FAILED_STEP="${PRECHECK_FAILED_STEP:-vps-precheck}"
+            elif [ "$PRECHECK_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_PRECHECK"
+              FAILED_STEP="${PRECHECK_FAILED_STEP:-vps-precheck}"
+            elif [ "$GHCR_LOGIN_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_BUILD"
+              FAILED_STEP="ghcr-login"
+            elif [ "$BUILD_AUTH_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_BUILD"
+              FAILED_STEP="build-auth-service"
+            elif [ "$BUILD_MRZ_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_BUILD"
+              FAILED_STEP="build-open-mrz"
+            elif [ "$BUILD_FRONTEND_OUTCOME" = "failure" ]; then
+              RESULT="FAILED_BUILD"
+              FAILED_STEP="build-frontend"
+            fi
+          fi
+
+          {
+            echo "deploy_result=${RESULT:-UNKNOWN}"
+            echo "failed_step=${FAILED_STEP:-none}"
+            echo "prev_commit=${DEPLOY_PREV:-$PRECHECK_PREV}"
+            echo "target_commit=${DEPLOY_TARGET:-$PRECHECK_TARGET}"
+            echo "built_services=${DEPLOY_SERVICES:-${PRECHECK_SERVICES:-unknown}}"
+            echo "migrations_applied=${DEPLOY_MIGRATIONS:-false}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Notify Telegram (Deploy result)
         if: always()
@@ -266,13 +611,13 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_THREAD_ID: ${{ secrets.TELEGRAM_THREAD_ID }}
           JOB_STATUS: ${{ job.status }}
-          DEPLOY_RESULT: ${{ steps.vps_deploy.outputs.deploy_result }}
-          FAILED_STEP: ${{ steps.vps_deploy.outputs.failed_step }}
-          PREV_COMMIT: ${{ steps.vps_deploy.outputs.prev_commit }}
-          BUILT_SERVICES: ${{ steps.vps_deploy.outputs.built_services }}
-          MIGRATIONS_APPLIED: ${{ steps.vps_deploy.outputs.migrations_applied }}
+          DEPLOY_RESULT: ${{ steps.summary.outputs.deploy_result }}
+          FAILED_STEP: ${{ steps.summary.outputs.failed_step }}
+          PREV_COMMIT: ${{ steps.summary.outputs.prev_commit }}
+          BUILT_SERVICES: ${{ steps.summary.outputs.built_services }}
+          MIGRATIONS_APPLIED: ${{ steps.summary.outputs.migrations_applied }}
           DEPLOY_BRANCH: ${{ steps.meta.outputs.deploy_branch || github.ref_name }}
-          DISPLAY_REF: ${{ steps.vps_deploy.outputs.target_commit || steps.meta.outputs.target_sha }}
+          DISPLAY_REF: ${{ steps.summary.outputs.target_commit || steps.meta.outputs.target_sha }}
           ACTOR: ${{ steps.meta.outputs.actor || github.actor }}
           COMMIT_SUBJECT: ${{ steps.meta.outputs.commit_subject }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -301,7 +646,7 @@ jobs:
               extra = "• Xem GitHub Actions để xác định deploy dừng ở đâu."
           elif job_status == "success" and result == "SUCCESS":
               header = "✅ <b>VietSage Production Deploy — THÀNH CÔNG</b>"
-              extra = f"• Services đã build: <code>{html.escape(built_services)}</code>"
+              extra = f"• Services đã cập nhật: <code>{html.escape(built_services)}</code>"
           elif result == "PRECHECK_BLOCKED":
               header = "🛑 <b>Deploy production chưa bắt đầu</b>"
               reason = {

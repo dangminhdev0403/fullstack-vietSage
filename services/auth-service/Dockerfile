@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7
-FROM node:22-alpine AS builder
+FROM node:22-alpine AS deps
 
 WORKDIR /app
-ARG NODE_MAX_OLD_SPACE_SIZE=4096
 
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,id=vietsage-auth-npm,target=/root/.npm \
@@ -11,6 +10,9 @@ RUN --mount=type=cache,id=vietsage-auth-npm,target=/root/.npm \
 COPY prisma ./prisma
 RUN npx prisma generate
 
+FROM deps AS builder
+
+ARG NODE_MAX_OLD_SPACE_SIZE=4096
 COPY . .
 RUN NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run build
 
@@ -22,8 +24,7 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,id=vietsage-auth-npm,target=/root/.npm \
     npm ci --omit=dev && npm install prisma@7.9.1 --no-save
 
-COPY prisma ./prisma
-RUN npx prisma generate
+COPY --from=deps /app/node_modules/.prisma ./node_modules/.prisma
 
 FROM node:22-alpine AS runtime
 

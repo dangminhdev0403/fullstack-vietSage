@@ -207,12 +207,12 @@ export class HotelRevenueBookExcelService {
     private readonly access: HotelAccessService,
   ) {}
 
-  private async assertSuperAdmin(userId: string, roleId: string, hotelId: string) {
+  private async assertRevenueBookImportActor(userId: string, roleId: string, hotelId: string) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const actor = await this.access.loadActorContext(userId, roleId);
-    if (!actor.isSuperAdmin) {
+    if (!actor.isSuperAdmin && !actor.isTenantOwner) {
       throw new ForbiddenException(
-        "Chỉ quản trị nền tảng mới có quyền nhập file Excel vào sổ doanh thu.",
+        "Chỉ quản trị nền tảng hoặc chủ khách sạn mới có quyền nhập file Excel vào sổ doanh thu.",
       );
     }
     return { scope, actor };
@@ -223,7 +223,7 @@ export class HotelRevenueBookExcelService {
     roleId: string,
     hotelId: string,
   ): Promise<ReportExcelTemplateResponse> {
-    const { scope } = await this.assertSuperAdmin(userId, roleId, hotelId);
+    const { scope } = await this.assertRevenueBookImportActor(userId, roleId, hotelId);
     const timeZone = resolveTimeZone(scope.hotel.timezone);
     const today = todayYmd(timeZone);
 
@@ -338,7 +338,7 @@ export class HotelRevenueBookExcelService {
     hotelId: string,
     input: ExcelImportFileInput,
   ): Promise<RevenueExcelPreviewResponse> {
-    const { scope } = await this.assertSuperAdmin(userId, roleId, hotelId);
+    const { scope } = await this.assertRevenueBookImportActor(userId, roleId, hotelId);
     const timeZone = resolveTimeZone(scope.hotel.timezone);
     const plan = await this.buildImportPlan(hotelId, timeZone, input);
     return {
@@ -357,7 +357,7 @@ export class HotelRevenueBookExcelService {
     hotelId: string,
     input: ExcelImportFileInput,
   ): Promise<RevenueExcelCommitResponse> {
-    const { scope } = await this.assertSuperAdmin(userId, roleId, hotelId);
+    const { scope } = await this.assertRevenueBookImportActor(userId, roleId, hotelId);
     const timeZone = resolveTimeZone(scope.hotel.timezone);
     const plan = await this.buildImportPlan(hotelId, timeZone, input);
 

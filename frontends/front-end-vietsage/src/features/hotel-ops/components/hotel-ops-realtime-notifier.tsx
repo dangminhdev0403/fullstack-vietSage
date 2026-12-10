@@ -18,6 +18,10 @@ import {
   invalidateHotelRealtimeQueries,
   invalidateHotelRequestRealtimeQueries,
 } from "../utils/invalidate-hotel-realtime-queries";
+import {
+  confirmRealtimeNavigationIfBusy,
+  detectActiveOperationalWorkflow,
+} from "../utils/active-workflow-guard";
 import { isOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 import { getQueryClient } from "@/app/_components/react-query-provider";
 
@@ -99,18 +103,27 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
             duration: isUrgent ? 8000 : 5000,
             action: {
               label: "Xem ngay",
-              onClick: () => {
-                toast.dismiss(`hotel-ops-request-created-${request.id}`);
-                void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
-                router.refresh();
-                router.push(`/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}`);
-                if (typeof window !== "undefined") {
-                  window.dispatchEvent(
-                    new CustomEvent("vietsage:open-request", {
-                      detail: { requestId: request.id, hotelId },
-                    }),
-                  );
+              onClick: (event) => {
+                const targetUrl = `/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}`;
+                const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
+                if (activeWorkflow) {
+                  event.preventDefault();
                 }
+                void (async () => {
+                  const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
+                  if (!canNavigate) return;
+                  toast.dismiss(`hotel-ops-request-created-${request.id}`);
+                  void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
+                  router.refresh();
+                  router.push(targetUrl);
+                  if (typeof window !== "undefined") {
+                    window.dispatchEvent(
+                      new CustomEvent("vietsage:open-request", {
+                        detail: { requestId: request.id, hotelId },
+                      }),
+                    );
+                  }
+                })();
               },
             },
           },
@@ -144,18 +157,27 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
               duration: 4000,
               action: {
                 label: "Xem ngay",
-                onClick: () => {
-                  toast.dismiss(`hotel-ops-request-cancelled-${request.id}`);
-                  void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
-                  router.refresh();
-                  router.push(`/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}`);
-                  if (typeof window !== "undefined") {
-                    window.dispatchEvent(
-                      new CustomEvent("vietsage:open-request", {
-                        detail: { requestId: request.id, hotelId },
-                      }),
-                    );
+                onClick: (event) => {
+                  const targetUrl = `/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}`;
+                  const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
+                  if (activeWorkflow) {
+                    event.preventDefault();
                   }
+                  void (async () => {
+                    const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
+                    if (!canNavigate) return;
+                    toast.dismiss(`hotel-ops-request-cancelled-${request.id}`);
+                    void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
+                    router.refresh();
+                    router.push(targetUrl);
+                    if (typeof window !== "undefined") {
+                      window.dispatchEvent(
+                        new CustomEvent("vietsage:open-request", {
+                          detail: { requestId: request.id, hotelId },
+                        }),
+                      );
+                    }
+                  })();
                 },
               },
             },
@@ -198,9 +220,18 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
               duration: 3000,
               action: {
                 label: "Xem tin nhắn",
-                onClick: () => {
-                  toast.dismiss(`hotel-ops-message-${messageKey}`);
-                  router.push(`/hotels/${hotelId}/messages`);
+                onClick: (event) => {
+                  const targetUrl = `/hotels/${hotelId}/messages`;
+                  const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
+                  if (activeWorkflow) {
+                    event.preventDefault();
+                  }
+                  void (async () => {
+                    const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
+                    if (!canNavigate) return;
+                    toast.dismiss(`hotel-ops-message-${messageKey}`);
+                    router.push(targetUrl);
+                  })();
                 },
               },
             });
@@ -235,19 +266,27 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
           duration: 4000,
           action: {
             label: "Xem ngay",
-            onClick: () => {
-              toast.dismiss(`hotel-ops-ext-order-${orderKey}`);
-              void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
-              router.refresh();
+            onClick: (event) => {
               const targetUrl = `/hotels/${hotelId}/requests?tab=external${raw?.orderId ? `&orderId=${encodeURIComponent(raw.orderId)}` : ""}`;
-              router.push(targetUrl);
-              if (typeof window !== "undefined") {
-                window.dispatchEvent(
-                  new CustomEvent("vietsage:open-external-order", {
-                    detail: { orderId: raw?.orderId, hotelId },
-                  }),
-                );
+              const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
+              if (activeWorkflow) {
+                event.preventDefault();
               }
+              void (async () => {
+                const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
+                if (!canNavigate) return;
+                toast.dismiss(`hotel-ops-ext-order-${orderKey}`);
+                void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
+                router.refresh();
+                router.push(targetUrl);
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(
+                    new CustomEvent("vietsage:open-external-order", {
+                      detail: { orderId: raw?.orderId, hotelId },
+                    }),
+                  );
+                }
+              })();
             },
           },
         });
@@ -348,8 +387,18 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
           duration: 12_000,
           action: {
             label: "Xem đặt phòng",
-            onClick: () => {
-              router.push(`/hotels/${hotelId}/front-desk?tab=arrivals&range=upcoming`);
+            onClick: (event) => {
+              const targetUrl = `/hotels/${hotelId}/front-desk?tab=arrivals&range=upcoming`;
+              const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
+              if (activeWorkflow) {
+                event.preventDefault();
+              }
+              void (async () => {
+                const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
+                if (!canNavigate) return;
+                toast.dismiss(`hotel-ops-channel-booking-${bookingKey}`);
+                router.push(targetUrl);
+              })();
             },
           },
         });

@@ -111,8 +111,8 @@ export default async function HotelRequestsPage({ params, searchParams }: Reques
         initialFilters={initialFilters}
         canManageServices={canLoadRequestServiceCatalog(workspaceContext.permissions)}
         ownerApiBasePath={`/api/hotel-ops/hotels/${hotelId}/requests`}
-        detailMode="modal"
         initialDetailRequestId={getFirst(resolvedSearchParams.requestId)}
+        initialHighlightOrderId={getFirst(resolvedSearchParams.orderId)}
       />
     </>
   );

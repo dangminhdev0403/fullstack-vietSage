@@ -40,6 +40,11 @@ export type FrontDeskRoomDetailPanelProps = {
   businessDate?: string | null;
   isHousekeeping?: boolean;
   onProcessingRoomAction?: (room: HotelRoomSummary) => void;
+  onUpdateRoomStatus?: (
+    room: HotelRoomSummary,
+    targetStatus: "AVAILABLE" | "PROCESSING",
+  ) => void;
+  onToggleRoomBlocked?: (room: HotelRoomSummary) => void;
   canViewBilling?: boolean;
   canCheckoutBilling?: boolean;
   canManageStays?: boolean;
@@ -378,6 +383,8 @@ export function FrontDeskRoomDetailPanel({
   businessDate,
   isHousekeeping = false,
   onProcessingRoomAction,
+  onUpdateRoomStatus,
+  onToggleRoomBlocked,
   canViewBilling = false,
   canCheckoutBilling = false,
   canManageStays = false,
@@ -2003,6 +2010,64 @@ export function FrontDeskRoomDetailPanel({
                     >
                       <VsIcon name="cleaning_services" className="text-base shrink-0" />
                       <span>Đổi trạng thái chờ dọn</span>
+                    </button>
+                  )}
+                {roomStatusModel.operational.status === "available" &&
+                  !isFutureDate &&
+                  onUpdateRoomStatus && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateRoomStatus(room, "PROCESSING")}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-4 py-2 text-amber-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                    >
+                      <VsIcon name="cleaning_services" className="text-base text-amber-700 shrink-0" />
+                      <span>Chuyển đang dọn</span>
+                    </button>
+                  )}
+                {(roomStatusModel.operational.status === "blocked" ||
+                  roomStatusModel.operational.status === "maintenance") &&
+                  !isFutureDate &&
+                  onUpdateRoomStatus && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateRoomStatus(room, "PROCESSING")}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-4 py-2 text-amber-900 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                    >
+                      <VsIcon name="cleaning_services" className="text-base text-amber-700 shrink-0" />
+                      <span>Chuyển đang dọn</span>
+                    </button>
+                  )}
+                {!isFutureDate &&
+                  onToggleRoomBlocked &&
+                  !room.projectedBlock &&
+                  (roomStatusModel.operational.status === "available" ||
+                    roomStatusModel.operational.status === "blocked" ||
+                    roomStatusModel.operational.status === "maintenance") && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleRoomBlocked(room)}
+                      className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 py-2 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs ${
+                        roomStatusModel.operational.status === "blocked" ||
+                        roomStatusModel.operational.status === "maintenance"
+                          ? "bg-emerald-700 hover:bg-emerald-800 text-white"
+                          : "border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      <VsIcon
+                        name={
+                          roomStatusModel.operational.status === "blocked" ||
+                          roomStatusModel.operational.status === "maintenance"
+                            ? "lock_open"
+                            : "lock"
+                        }
+                        className="text-base shrink-0"
+                      />
+                      <span>
+                        {roomStatusModel.operational.status === "blocked" ||
+                        roomStatusModel.operational.status === "maintenance"
+                          ? "Mở khóa phòng"
+                          : "Khóa phòng"}
+                      </span>
                     </button>
                   )}
                 {onCreateRoomBlock && !room.projectedBlock && (

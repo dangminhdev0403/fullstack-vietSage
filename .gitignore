@@ -84,3 +84,12 @@ scripts/deploy-vps.bat
 
 # Local uploaded hotel/room media storage
 services/auth-service/uploads/
+
+# Local DB backups / dumps / deploy release state
+backups/
+*.dump
+*.sql
+!services/auth-service/prisma/**/*.sql
+!services/auth-service/scripts/**/*.sql
+.release-images.env
+.release-images.env.rollback

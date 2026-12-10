@@ -162,6 +162,16 @@ export default async function StaffBillingPage({
             context.activeRole.code === "TENANT_OWNER" ||
             context.activeRole.code === "SUPER_ADMIN"
           }
+          canManageRoomStatus={
+            context.permissions.includes("hotel.rooms.status.manage") ||
+            context.activeRole.code === "TENANT_OWNER" ||
+            context.activeRole.code === "SUPER_ADMIN"
+          }
+          canConfirmRoomReady={
+            context.permissions.includes("hotel.rooms.ready.confirm") ||
+            context.activeRole.code === "TENANT_OWNER" ||
+            context.activeRole.code === "SUPER_ADMIN"
+          }
         />
       </section>
     </div>

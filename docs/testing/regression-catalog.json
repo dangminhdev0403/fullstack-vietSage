@@ -1,0 +1,2317 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-10",
+  "domains": {
+    "checkout": "Check-out, Quyết toán, Công nợ & Trạng thái phòng",
+    "rooms_booking": "Sơ đồ phòng, Đặt trước, Check-in & Xung đột",
+    "reports_ledger": "Sổ Doanh thu, Công nợ & Kho hàng",
+    "channel_rbac": "Channel Manager & Phân quyền đa vai trò",
+    "kbtt_mobile": "Khai báo tạm trú BCA/KBTT & Mobile Intake",
+    "admin_ops": "Quản trị, Thiết lập & Vận hành nền tảng",
+    "auth_visual": "Phiên đăng nhập, Điều hướng & Baseline Visual/Pricing"
+  },
+  "cases": [
+    {
+      "id": "REG-CHK-001",
+      "title": "Check-out nhanh mặc định Đang dọn (PROCESSING), thêm nút Đang dọn/Khóa phòng ở phòng Trống & đổi lại trạng thái phòng tại tab Check-out",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:ac50a88b",
+        "commit": "pending"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK",
+        "HOTEL_HOUSEKEEPING"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/front-desk-room-detail-panel.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx"
+      ],
+      "symptom": "Sau khi check-out nhanh từ sơ đồ phòng, phòng tự động nhảy về Trống (READY) thay vì Đang dọn (PROCESSING) khiến buồng phòng bỏ sót lượt dọn; phòng Trống thiếu thao tác chuyển nhanh sang Đang dọn hoặc Khóa phòng; và lễ tân không thể đổi lại trạng thái phòng ngay trên folio đã đóng (CLOSED) tại tab Check-out.",
+      "rootCause": "RoomCheckoutSettlementModal đặt mặc định autoMarkReady = true cho luồng check-out nhanh, panel chi tiết phòng Trống chưa hiển thị nút chuyển trạng thái Đang dọn/Khóa phòng, và tab Check-out chỉ bật điều khiển trạng thái phòng khi folio chưa CLOSED.",
+      "preconditions": [
+        "Khách sạn có ít nhất 1 phòng đang ở (OCCUPIED) và 1 phòng Trống (READY).",
+        "Đăng nhập tài khoản TENANT_OWNER hoặc HOTEL_FRONTDESK."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/rooms, chọn 1 phòng đang ở và mở modal Check-out nhanh.",
+        "Kiểm tra tùy chọn trạng thái sau check-out mặc định là Đang dọn (autoMarkReady = false) rồi xác nhận check-out.",
+        "Kiểm tra thẻ phòng trên sơ đồ phòng chuyển sang trạng thái Đang dọn (PROCESSING).",
+        "Mở chi tiết 1 phòng đang Trống (READY), xác nhận có nút chuyển sang Đang dọn và nút Khóa phòng, thao tác thử cả hai.",
+        "Mở tab Check-out (/hotels/{hotelId}/billing hoặc /owner/hotels/{hotelId}/checkout), chọn folio đã đóng (CLOSED) và đổi trạng thái phòng ngay tại panel chi tiết."
+      ],
+      "expectedInvariants": [
+        "Check-out nhanh mặc định để autoMarkReady = false và chuyển phòng sang PROCESSING (Đang dọn), không tự nhảy sang READY.",
+        "Chi tiết phòng Trống hiển thị đầy đủ nút Đang dọn và Khóa phòng hoạt động đúng API.",
+        "Tại tab Check-out, folio ở trạng thái CLOSED vẫn cho phép cập nhật lại trạng thái phòng và đồng bộ tức thì về sơ đồ phòng."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/checkout-housekeeping.spec.ts",
+          "services/auth-service/src/modules/billing/tests/billing-housekeeping-checkout.spec.ts",
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/checkout-settlement.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "checkout_unpaid_debt",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: default PROCESSING, PATCH .../ready returns 200 OK on closed folio"
+      }
+    },
+    {
+      "id": "REG-CHK-002",
+      "title": "Trả phòng \"Khách chưa trả tiền\" (ghi nhận công nợ) thành công 200, giữ cọc & khóa sửa lệch công nợ",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 2,
+      "origin": {
+        "date": "2026-12-08",
+        "source": "conversation:c8e30d41,ae242b0a",
+        "commit": "44a97b13"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/billing/application/billing.service.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx"
+      ],
+      "symptom": "Khi chọn trả phòng theo chế độ \"Khách chưa trả tiền\" để ghi nhận công nợ, backend từng lỗi DB 500 (cột RoomQRCode không hợp lệ) hoặc làm mất khoản cọc đã thu; ngoài ra cho phép chỉnh phụ thu/giảm giá làm lệch số dư công nợ sau khi chốt.",
+      "rootCause": "Truy vấn cập nhật/đóng stay tham chiếu cột RoomQRCode sai và luồng unpaid receivable không bảo toàn đúng trạng thái cọc COMPLETED/ALLOCATED cũng như phụ thu/giảm giá trước khi chốt hóa đơn công nợ.",
+      "preconditions": [
+        "Phòng đang ở có tổng tiền lớn hơn số tiền cọc (hoặc cọc = 0), ở trạng thái OPEN folio.",
+        "Có ít nhất 1 khoản cọc trạng thái COMPLETED (nếu kiểm thử bảo toàn cọc)."
+      ],
+      "steps": [
+        "Mở màn hình Check-out cho phòng đang ở, thêm phụ thu/giảm giá (nếu có) và chọn phương án \"Khách chưa trả tiền\".",
+        "Xác nhận trả phòng và theo dõi response API (HTTP 200, 0 lỗi Prisma/DB).",
+        "Kiểm tra bản ghi công nợ và giao dịch cọc trên folio/invoice sau khi check-out.",
+        "Thử sửa giá hoặc phụ thu trên folio công nợ đã khóa và xác nhận hệ thống chặn không cho làm lệch công nợ."
+      ],
+      "expectedInvariants": [
+        "Trả phòng \"Khách chưa trả tiền\" trả HTTP 200, không phát sinh lỗi DB liên quan RoomQRCode.",
+        "Các khoản cọc đã thu vẫn giữ trạng thái COMPLETED & ALLOCATED và được trừ đúng vào số dư công nợ còn phải thu.",
+        "Phụ thu/giảm giá chốt cùng công nợ được bảo toàn và bị khóa chỉnh sửa sau khi ghi nhận công nợ để không lệch số liệu."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts",
+          "services/auth-service/src/modules/billing/tests/billing-receivables-and-deposits.spec.ts",
+          "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-calculation.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "checkout_unpaid_debt",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: all 15 surcharge/discount controls disabled when unpaid checked; 201/200"
+      }
+    },
+    {
+      "id": "REG-CHK-003",
+      "title": "Luồng \"Khách sạn trả lại\" (hoàn dư cọc), Box Ngang 2 cột đồng nhất & ghi đúng cột hoàn tiền Sổ doanh thu",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:4ae891dd,ab9bb92d,edbc07c4",
+        "commit": "122ec852"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout",
+        "/owner/hotels/{hotelId}/reports"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-spreadsheet.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/utils/revenue-book-export.ts",
+        "services/auth-service/src/modules/property/domain/hotel-revenue-book.ts"
+      ],
+      "symptom": "Khi tiền cọc lớn hơn tổng tiền phải trả (số dư âm), giao diện check-out hiển thị nhập nhằng như khách còn nợ, bố cục giữa Check-out nhanh và tab Thanh toán không đồng nhất, và khoản khách sạn hoàn lại không tách đúng cột trên Sổ doanh thu.",
+      "rootCause": "UI thanh toán chưa phân tách nhãn/luồng số dư âm thành \"Khách sạn trả lại\", modal Check-out nhanh và tab Billing dựng hai bố cục lệch nhau, và domain Sổ doanh thu chưa có cột hoàn tiền tách riêng.",
+      "preconditions": [
+        "Tạo stay có tiền cọc lớn hơn tổng tiền phòng + dịch vụ (dư cọc cần hoàn lại)."
+      ],
+      "steps": [
+        "Mở Check-out nhanh từ sơ đồ phòng và đối chiếu bố cục Box Ngang 2 cột với tab Thanh toán & Doanh thu.",
+        "Xác nhận số dư âm hiển thị rõ nhãn \"Khách sạn trả lại\" cùng số tiền hoàn chính xác.",
+        "Hoàn tất check-out có hoàn dư cọc.",
+        "Mở Sổ doanh thu và xuất Excel để đối chiếu cột hoàn tiền khách sạn."
+      ],
+      "expectedInvariants": [
+        "Bố cục Box Ngang 2 cột đồng nhất giữa Check-out nhanh (tab Sơ đồ phòng) và tab Thanh toán & Doanh thu.",
+        "Số dư âm được hiển thị rõ ràng là \"Khách sạn trả lại\" thay vì yêu cầu thu thêm từ khách.",
+        "Khoản hoàn dư cọc xuất hiện đúng cột hoàn tiền trên cả giao diện Sổ doanh thu và file Excel xuất ra."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-reports/utils/revenue-book-export.test.ts",
+          "services/auth-service/src/modules/property/tests/hotel-revenue-book.domain.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "checkout_prepaid_refund",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "122ec852",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CHK-004",
+      "title": "Check-out phòng theo giờ mặc định đúng giờ (ON_TIME), hỗ trợ trả sớm/thực tế/tùy chỉnh & chặn mốc sai",
+      "domain": "checkout",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-07",
+        "source": "conversation:5bc1139e",
+        "commit": "9f637e0d"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/hourly-checkout.ts",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+        "services/auth-service/src/modules/billing/application/billing.service.ts",
+        "services/auth-service/src/modules/billing/domain/schemas/billing.schema.ts"
+      ],
+      "symptom": "Check-out phòng thuê theo giờ tính sai số giờ hoặc thiếu lựa chọn mốc trả phòng (đúng giờ/thực tế/tùy chỉnh), thậm chí cho phép nhập mốc giờ trả trong tương lai hoặc trước giờ check-in.",
+      "rootCause": "Thiếu chuẩn hóa chế độ checkout theo giờ ON_TIME mặc định và thiếu validate biên thời gian checkout tùy chỉnh so với checkedInAt và thời điểm hiện tại ở cả frontend lẫn schema backend.",
+      "preconditions": [
+        "Có ít nhất 1 phòng đang ở theo chế độ thuê giờ (billingMode = HOURLY)."
+      ],
+      "steps": [
+        "Mở modal Check-out cho phòng thuê theo giờ và kiểm tra chế độ mặc định là Đúng giờ (ON_TIME).",
+        "Chuyển thử sang Trả sớm/Thực tế và Tùy chỉnh giờ để kiểm tra đơn giá/tổng tiền cập nhật tương ứng.",
+        "Thử nhập giờ trả trước thời điểm check-in và sau thời điểm hiện tại (tương lai)."
+      ],
+      "expectedInvariants": [
+        "Chế độ mặc định khi mở check-out phòng theo giờ luôn là ON_TIME.",
+        "Hỗ trợ chuyển đổi mượt giữa trả đúng giờ, trả sớm/thực tế và tùy chỉnh giờ với số tiền tính nhất quán frontend/backend.",
+        "Hệ thống chặn cứng mốc giờ trả nằm trong tương lai hoặc nhỏ hơn thời điểm check-in."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/hourly-checkout.test.ts",
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "hourly_stay",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-07",
+        "commit": "9f637e0d",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CHK-005",
+      "title": "Sửa thông tin/giá phòng trực tiếp khi khách đang ở (in-house) đồng bộ ngay sang Check-out & folio",
+      "domain": "checkout",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-07",
+        "source": "commit:9952a33a",
+        "commit": "9952a33a"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk",
+        "/hotels/{hotelId}/billing"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/front-desk/front-desk-in-house-table.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/front-desk-room-detail-panel.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/checkout-settlement.ts",
+        "services/auth-service/src/modules/billing/infrastructure/repositories/billing.repository.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/hotel-rooms.repository.ts"
+      ],
+      "symptom": "Sau khi lễ tân sửa giá phòng hoặc ngày trả dự kiến trực tiếp trên phòng đang ở (in-house), màn hình Check-out nhanh và folio vẫn hiển thị số tiền phòng cũ cho tới khi tạo lại hóa đơn.",
+      "rootCause": "Cập nhật thông tin in-house trên hotel-rooms.repository không đồng bộ lại dòng tiền phòng trên folio đang mở và phía client không invalidate/làm mới dữ liệu checkout settlement tương ứng.",
+      "preconditions": [
+        "Có 1 phòng đang ở (OCCUPIED) với folio đang mở."
+      ],
+      "steps": [
+        "Mở chi tiết phòng đang ở tại Sơ đồ phòng hoặc bảng Khách đang ở, sửa đơn giá phòng hoặc ngày trả dự kiến và lưu.",
+        "Mở ngay modal Check-out nhanh của phòng đó mà không cần reload trang.",
+        "Kiểm tra dòng tiền phòng trên folio tại tab Billing."
+      ],
+      "expectedInvariants": [
+        "Số tiền phòng và số đêm/giờ tại modal Check-out nhanh phản ánh tức thì giá/ngày vừa chỉnh sửa.",
+        "Folio và bản ghi lưu trú ở backend khớp 100% giá mới sau khi lưu chỉnh sửa in-house."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/checkout-settlement.test.ts",
+          "services/auth-service/src/modules/property/tests/hotel-rooms-extension.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-07",
+        "commit": "9952a33a",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CHK-006",
+      "title": "Bấm nút filter/phân trang/tab tại /owner/hotels/{hotelId}/checkout giữ nguyên trang, không redirect về /dashboard",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-07",
+        "source": "conversation:c8d7917d,46f02574",
+        "commit": "f80197aa"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/checkout",
+        "/hotels/{hotelId}/billing"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/page.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx"
+      ],
+      "symptom": "Khi chủ khách sạn đang ở /owner/hotels/{hotelId}/checkout và bấm lọc trạng thái, chuyển trang hoặc chuyển tab, trình duyệt bị đẩy sang /hotels/{hotelId}/billing rồi bị guard redirect ngược về /dashboard.",
+      "rootCause": "StaffBillingWorkspaceClient hardcode base path điều hướng /hotels/${hotelId}/billing thay vì bảo toàn pathname hiện tại (/owner/hotels/${hotelId}/checkout) khi cập nhật query params.",
+      "preconditions": [
+        "Đăng nhập tài khoản TENANT_OWNER và mở /owner/hotels/{hotelId}/checkout."
+      ],
+      "steps": [
+        "Bấm lần lượt các nút lọc trạng thái folio (Đang mở, Đã đóng, Công nợ), nhập tìm kiếm và bấm phân trang.",
+        "Chuyển giữa các tab nội bộ trong workspace Check-out.",
+        "Quan sát URL trên thanh địa chỉ và mã HTTP mạng."
+      ],
+      "expectedInvariants": [
+        "URL luôn giữ prefix /owner/hotels/{hotelId}/checkout khi đổi filter, phân trang hoặc tab.",
+        "Không xảy ra redirect về /owner/dashboard hay /dashboard và không có lỗi 403/404."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/checkout-filter-routing.test.ts",
+          "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-calculation.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-07",
+        "commit": "f80197aa",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CHK-007",
+      "title": "Checkout đã trả trước / đủ cọc áp cọc đúng 1 lần, số dư = 0, folio đóng sạch, không thu trùng lần hai",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:CHECKOUT_PREPAID",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout",
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/billing/application/billing.service.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/room-checkout-settlement-modal.tsx"
+      ],
+      "symptom": "Booking đã đặt cọc đủ 100% vẫn bị yêu cầu thu lại tiền phòng lúc check-out hoặc sinh thêm giao dịch thanh toán thứ hai làm đội doanh thu.",
+      "rootCause": "Quyết toán folio không khấu trừ dứt điểm khoản cọc đã thu (prepaid deposit) một lần duy nhất trước khi tính số dư invoice.",
+      "preconditions": [
+        "Chuẩn bị booking thử đã trả trước / đặt cọc đúng bằng tổng tiền phòng.",
+        "Ghi lại tổng tiền, tiền cọc và mã folio trước khi checkout."
+      ],
+      "steps": [
+        "Check-in booking thử đã trả trước đủ cọc.",
+        "Thực hiện checkout booking thử theo luồng quầy thu ngân.",
+        "Đọc lại invoice và danh sách giao dịch thanh toán của folio."
+      ],
+      "expectedInvariants": [
+        "Khoản cọc được áp đúng 1 lần duy nhất (deposit_consumed_once).",
+        "Số dư invoice sau quyết toán bằng 0 (balance_zero).",
+        "Folio đóng sạch ở trạng thái CLOSED (folio_closed) và không tạo thêm khoản thu trùng lần hai (no_duplicate_payment)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "services/auth-service/src/modules/billing/tests/billing-receivables-and-deposits.spec.ts",
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "CHECKOUT_PREPAID",
+        "dbFixtureScenario": "checkout_prepaid_refund",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-AUD-001",
+      "title": "[AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "known_open_audit",
+      "regressionCount": 0,
+      "origin": {
+        "date": "2026-10-23",
+        "source": "audit:billing-checkout-correctness-audit-2026-10-23.md",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/billing",
+        "/hotels/{hotelId}/requests"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/property/domain/schemas/service-catalog.schema.ts",
+        "services/auth-service/src/modules/guest-operations/infrastructure/repositories/hotel-requests.repository.ts",
+        "services/auth-service/src/modules/billing/application/billing.service.ts"
+      ],
+      "symptom": "Dịch vụ có tiền tệ khác với folio (ví dụ dịch vụ 100 USD gắn vào folio VND) có thể bị cộng thẳng giá trị số 100 vào hóa đơn VND mà không có quy đổi tỷ giá, gây sai lệch doanh thu nghiêm trọng.",
+      "rootCause": "Audit C1 ghi nhận luồng đối soát dịch vụ vào folio chưa kiểm tra bắt buộc đẳng thức tiền tệ và thiếu cơ chế FX snapshot khi khác đơn vị tiền tệ (đã vá fail-closed ở backend không đổi schema, cần duy trì invariant và khóa chặt toàn luồng).",
+      "preconditions": [
+        "Folio của phòng đang dùng tiền tệ VND.",
+        "Danh mục dịch vụ có hạng mục đơn giá cấu hình bằng USD (hoặc tiền tệ khác VND)."
+      ],
+      "steps": [
+        "Tạo yêu cầu dịch vụ có tiền tệ khác với tiền tệ của folio.",
+        "Hoàn tất yêu cầu dịch vụ hoặc chạy đối soát tạo hóa đơn check-out cho folio đó.",
+        "Kiểm tra phản hồi backend và danh sách dòng tiền trên folio."
+      ],
+      "expectedInvariants": [
+        "Hệ thống fail-closed, từ chối cộng thẳng giá trị số của dịch vụ khác tiền tệ vào folio khi chưa có quy đổi FX snapshot hợp lệ.",
+        "Tổng hóa đơn VND không bao giờ bị cộng nhầm giá trị số thô từ tiền tệ khác."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts",
+          "services/auth-service/src/modules/billing/tests/checkout-service-reconciliation.spec.ts"
+        ],
+        "browserRequired": false,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-23",
+        "commit": null,
+        "result": "gap"
+      }
+    },
+    {
+      "id": "REG-AUD-002",
+      "title": "[AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: \"ota\")",
+      "domain": "checkout",
+      "severity": "P0",
+      "status": "known_open_audit",
+      "regressionCount": 0,
+      "origin": {
+        "date": "2026-10-23",
+        "source": "audit:billing-checkout-correctness-audit-2026-10-23.md",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/channel-manager",
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/channel-manager/services/channex-api-client.service.ts",
+        "services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.ts",
+        "services/auth-service/prisma/schema.prisma"
+      ],
+      "symptom": "Booking OTA mà kênh đã thu trước tiền phòng của khách (payment_collect = \"ota\") vẫn hiển thị toàn bộ tiền phòng như khoản khách sạn phải thu tại quầy lúc check-out, dễ thu trùng tiền khách.",
+      "rootCause": "Channex API cung cấp trường payment_collect (\"ota\" | \"property\") nhưng luồng channex-booking-ingestion chưa lưu và đối soát quyền thu tiền / khoản đã trả trước từ OTA vào reservation và folio (Audit C2 đang mở, cần schema + chính sách kế toán).",
+      "preconditions": [
+        "Nhận booking OTA từ Channex có payment_collect = \"ota\" và số tiền phòng đã thu trước."
+      ],
+      "steps": [
+        "Ingest booking OTA có payment_collect = \"ota\" qua Channex booking ingestion.",
+        "Check-in booking và mở màn hình quyết toán check-out.",
+        "Kiểm tra quyền thu tiền (collection ownership) và số dư khách phải trả tại quầy."
+      ],
+      "expectedInvariants": [
+        "Hệ thống lưu giữ đúng payment_collect = \"ota\" và khoản OTA đã thu trước.",
+        "Tiền phòng đã được OTA thu trước không bị yêu cầu thu lại lần hai từ khách tại quầy check-out (chỉ thu phụ thu/dịch vụ phát sinh tại khách sạn)."
+      ],
+      "automation": {
+        "level": "none",
+        "unitTests": [],
+        "browserRequired": false,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-23",
+        "commit": null,
+        "result": "gap"
+      }
+    },
+    {
+      "id": "REG-AUD-003",
+      "title": "[AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure",
+      "domain": "checkout",
+      "severity": "P1",
+      "status": "known_open_audit",
+      "regressionCount": 0,
+      "origin": {
+        "date": "2026-10-23",
+        "source": "audit:billing-checkout-correctness-audit-2026-10-23.md",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/billing",
+        "/owner/hotels/{hotelId}/checkout"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/billing/application/billing.service.ts",
+        "services/auth-service/src/modules/billing/domain/schemas/billing.schema.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/billing/staff-billing-workspace-client.tsx"
+      ],
+      "symptom": "Booking đặt cam kết 5 đêm nhưng khách đến muộn 2 ngày hoặc trả sớm 1 ngày (chưa có xác nhận early departure) bị tự động cắt xuống còn 3 hoặc 4 đêm khi tính tiền check-out.",
+      "rootCause": "Audit H1 phát hiện công thức cũ tính số đêm theo chênh lệch timestamp thực tế (actual check-in -> min(now, planned checkout)) và UI chưa gửi cờ xác nhận isEarlyDeparture tường minh (backend đã bổ sung bước đầu, cần giữ kiểm soát đầu-cuối UI + API).",
+      "preconditions": [
+        "Booking đặt 5 đêm đã check-in muộn 2 ngày hoặc thực hiện check-out sớm hơn 1 ngày."
+      ],
+      "steps": [
+        "Mở màn hình check-out cho stay có cam kết 5 đêm khi chưa bật xác nhận trả phòng sớm (early departure).",
+        "Kiểm tra số đêm và tiền phòng mặc định mà hệ thống tính toán.",
+        "Bật tùy chọn xác nhận trả phòng sớm (isEarlyDeparture = true) và kiểm tra số đêm chỉ giảm khi có xác nhận tường minh."
+      ],
+      "expectedInvariants": [
+        "Mặc định tính đủ số đêm cam kết đặt phòng (5 đêm), không tự cắt giảm khi khách đến muộn hoặc chưa xác nhận trả sớm.",
+        "Chỉ rút ngắn số đêm tính tiền khi lễ tân xác nhận tường minh chế độ early departure."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-23",
+        "commit": null,
+        "result": "gap"
+      }
+    },
+    {
+      "id": "REG-RM-001",
+      "title": "Check-in walk-in theo giờ chỉ nhập tên (không ép CCCD) thành công 200/201, không lỗi BFF Unrecognized key billingMode",
+      "domain": "rooms_booking",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:474aecab,b047c1d7",
+        "commit": "c1a86444"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/api/hotel-ops/hotels/{hotelId}/stays"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/api/hotel-ops/hotels/[hotelId]/stays/_check-in-handler.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/group-check-in-modal.tsx",
+        "services/auth-service/src/modules/property/domain/schemas/rooms.schema.ts"
+      ],
+      "symptom": "Lễ tân check-in nhanh khách walk-in thuê theo giờ chỉ nhập họ tên (bỏ trống số CCCD) bị BFF trả 400 với lỗi Zod Unrecognized key(s): \"billingMode\" hoặc bị ép nhập giấy tờ tùy thân.",
+      "rootCause": "Schema strict ở BFF _check-in-handler.ts chưa khai báo billingMode và hourlyDurationHours, đồng thời form check-in walk-in còn ràng buộc bắt buộc CCCD dù backend cho phép bổ sung sau.",
+      "preconditions": [
+        "Có ít nhất 1 phòng ở trạng thái Trống (READY).",
+        "Đăng nhập TENANT_OWNER hoặc HOTEL_FRONTDESK."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/rooms, chọn 1 phòng Trống và mở modal Nhận phòng (Walk-in).",
+        "Chọn chế độ Theo giờ (HOURLY), nhập số giờ, đơn giá và chỉ nhập Tên khách (để trống CCCD).",
+        "Bấm Xác nhận nhận phòng và kiểm tra HTTP status cũng như trạng thái phòng."
+      ],
+      "expectedInvariants": [
+        "API check-in trả HTTP 200/201, không phát sinh lỗi BFF Unrecognized key: \"billingMode\".",
+        "Cho phép nhận phòng walk-in chỉ với họ tên mà không ép nhập CCCD ngay lập tức.",
+        "Phòng chuyển sang OCCUPIED với billingMode = HOURLY và thời lượng giờ đúng như đã nhập."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/rooms.guest-identity.spec.ts",
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/check-in-error.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "hourly_stay",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "c1a86444",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-002",
+      "title": "Đặt phòng trống ngày tương lai không báo xung đột giả; phòng check-out sớm đặt/gán lại được kỳ kế tiếp; không ẩn phòng trống",
+      "domain": "rooms_booking",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:0de54ad7",
+        "commit": "3dab09ea"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/future-room-conflict.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "services/auth-service/src/modules/property/application/reservation-room-allocation.service.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/reservations.repository.ts"
+      ],
+      "symptom": "Đặt phòng trống cho ngày tương lai báo xung đột giả với stay đã check-out sớm; danh sách chọn phòng khi sửa hoặc gán đơn bị ẩn mất phòng thực tế đang trống cho khoảng ngày đó.",
+      "rootCause": "Kiểm tra giao thoa khoảng ngày sử dụng plannedCheckOut của stay cũ đã kết thúc thay vì chỉ xét stay còn active, và bộ lọc phòng khả dụng loại trừ sai phòng khi chỉnh sửa chính reservation hiện tại.",
+      "preconditions": [
+        "Có 1 phòng từng check-out sớm trước plannedCheckOut ban đầu.",
+        "Có 1 phòng trống hoàn toàn ở khoảng ngày tương lai."
+      ],
+      "steps": [
+        "Tạo đặt trước cho phòng trống vào khoảng ngày tương lai và xác nhận không báo xung đột giả.",
+        "Tạo đặt trước hoặc gán đơn vào phòng vừa check-out sớm cho kỳ kế tiếp.",
+        "Mở form sửa/gán phòng của một reservation đang có và kiểm tra danh sách phòng trống khả dụng."
+      ],
+      "expectedInvariants": [
+        "Đặt phòng trống ở ngày tương lai thành công mà không hiện cảnh báo xung đột giả.",
+        "Phòng đã check-out sớm có thể được đặt và gán lại ngay cho kỳ kế tiếp.",
+        "Form sửa/gán đơn hiển thị đầy đủ tất cả phòng trống hợp lệ (bao gồm cả phòng đang gán cho chính đơn đó)."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/reservation-room-allocation.service.spec.ts",
+          "services/auth-service/src/modules/property/tests/reservations.repository.spec.ts",
+          "frontends/front-end-vietsage/src/features/hotel-ops/turnaround-regression.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "overdue_conflict",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "3dab09ea",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-003",
+      "title": "VietSage Booking đồng bộ tồn kho vật lý + đơn chưa gán phòng; walk-in bị chặn 409; đặt đoàn hôm nay chặn phòng quá hạn",
+      "domain": "rooms_booking",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 2,
+      "origin": {
+        "date": "2026-12-09",
+        "source": "conversation:cf291d70,b3888628,a0f84e0b",
+        "commit": "1f581221"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK",
+        "GUEST_PUBLIC"
+      ],
+      "routes": [
+        "/booking",
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/channel-manager/services/ari-core.service.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/room-checkin-guard.helper.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/reservations.repository.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/hotel-rooms.repository.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "frontends/front-end-vietsage/src/features/direct-booking/components/hotel-detail-client.tsx"
+      ],
+      "symptom": "Trang VietSage Booking cho đặt vượt tồn kho vì bỏ sót đơn chưa gán phòng (roomId = null) hoặc phòng đang ở quá hạn; walk-in check-in đè lên phòng đã có đặt trước; đặt đoàn hôm nay vẫn cho chọn phòng đang quá hạn trả phòng và không tự bỏ chọn khi đổi ngày.",
+      "rootCause": "Tồn kho ARI/booking chưa trừ đủ reservation chưa gán phòng và stay quá hạn, walk-in capacity guard thiếu kiểm tra OCCUPIED/overdue, và modal đặt đoàn không reset danh sách phòng đã chọn khi thay đổi ngày đến/đi.",
+      "preconditions": [
+        "Hạng phòng có số lượng vật lý hữu hạn, có đơn chưa gán phòng (roomId = null) và ít nhất 1 phòng đang quá hạn check-out hôm nay."
+      ],
+      "steps": [
+        "Kiểm tra số phòng còn trống trên trang public VietSage Booking so với tổng phòng vật lý trừ phòng đang ở, quá hạn và đơn chưa gán phòng.",
+        "Đặt thử 1 đơn mới từ trang Booking và xác nhận đơn xuất hiện ngay tại lễ tân kèm thông báo realtime.",
+        "Thử check-in walk-in đè vào hạng phòng đã hết sức chứa do đơn đặt trước và xác nhận backend chặn 409 kèm gợi ý phương án xử lý.",
+        "Mở Đặt đoàn cho ngày hôm nay, kiểm tra phòng đang quá hạn bị khóa chọn và khi đổi ngày check-in/check-out các phòng không hợp lệ tự động bị bỏ chọn."
+      ],
+      "expectedInvariants": [
+        "Tồn kho VietSage Booking phản ánh chính xác phòng vật lý trừ các đơn đã gán, chưa gán (roomId = null) và phòng quá hạn.",
+        "Đơn mới từ Booking hiển thị ngay trên màn hình lễ tân và phát thông báo realtime.",
+        "Walk-in check-in đè lên năng lực phòng đã đặt trước bị chặn HTTP 409 kèm thông điệp/phương án xử lý rõ ràng.",
+        "Đặt đoàn ngày hôm nay chặn chọn phòng quá hạn và tự bỏ chọn phòng không còn hợp lệ khi đổi ngày."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/channel-manager/services/ari-core.service.spec.ts",
+          "services/auth-service/src/modules/property/tests/reservations.repository.spec.ts",
+          "services/auth-service/src/modules/direct-booking/direct-booking.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "unassigned_booking",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-09",
+        "commit": "1f581221",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-004",
+      "title": "Tổng trạng thái sơ đồ phòng luôn bằng đúng 100% số phòng (không vượt 104%); phòng đặt trước hôm nay hiện badge \"Đã đặt\" (tím)",
+      "domain": "rooms_booking",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:e8d5f0b8",
+        "commit": "55ff380e"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "services/auth-service/src/modules/property/infrastructure/repositories/hotel-rooms.repository.ts"
+      ],
+      "symptom": "Tổng số đếm các trạng thái trên thanh thống kê sơ đồ phòng vượt quá tổng số phòng thực tế (ví dụ 26/25 = 104%) và thẻ phòng có lịch đặt trước hôm nay vẫn hiển thị badge \"Trống\" thay vì \"Đã đặt\".",
+      "rootCause": "Một phòng có trạng thái READY kèm booking hôm nay bị đếm trùng vào cả nhóm Trống lẫn nhóm Đã đặt, và lớp hiển thị thẻ phòng chưa ưu tiên trạng thái reserved-today sang badge tím \"Đã đặt\".",
+      "preconditions": [
+        "Khách sạn có ít nhất 1 phòng Trống đã được gán booking đến trong hôm nay."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/rooms trên chế độ Sơ đồ phòng.",
+        "Cộng tổng số phòng ở toàn bộ các pill/cột trạng thái trên thanh thống kê và so sánh với tổng số phòng của khách sạn.",
+        "Kiểm tra thẻ phòng của phòng có đặt trước hôm nay."
+      ],
+      "expectedInvariants": [
+        "Tổng số lượng các nhóm trạng thái luôn bằng đúng 100% tổng số phòng vật lý, không bao giờ vượt 100%.",
+        "Thẻ phòng có đặt trước hôm nay hiển thị badge \"Đã đặt\" màu tím, không hiển thị \"Trống\"."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-rooms-projection.spec.ts",
+          "services/auth-service/src/modules/property/tests/overdue-checkout-projection.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "reserved_today",
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: 25/25 rooms, percentages sum 100% (40+48+4+8+0)"
+      }
+    },
+    {
+      "id": "REG-RM-005",
+      "title": "Tính trạng thái \"Ở trên 1 ngày\" (occupied_long) & stayDays theo thời lượng thực tế (không nhảy sai sau 00:00 hay +1); 6 màu tách biệt",
+      "domain": "rooms_booking",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:39a3fe12,83439e48",
+        "commit": "acd057fe"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx"
+      ],
+      "symptom": "Khách mới check-in tối hôm trước sang 00:01 sáng hôm sau lập tức nhảy sang trạng thái \"Ở trên 1 ngày\" hoặc hiển thị stayDays bị cộng dư +1 ngày; màu sắc các trạng thái phòng dễ nhầm lẫn.",
+      "rootCause": "staff-rooms-client.tsx tính stayDays theo hiệu ngày lịch (calendar date diff + 1) thay vì thời lượng lưu trú thực tế (elapsed duration >= 24h) từ thời điểm checkedInAt.",
+      "preconditions": [
+        "Có phòng mới check-in chưa đủ 24 giờ (kể cả qua mốc 00:00) và phòng đã ở thực tế trên 24 giờ."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/rooms và kiểm tra nhãn số ngày ở (stayDays) cùng trạng thái của phòng mới check-in dưới 24 giờ.",
+        "Kiểm tra phòng đã ở trên 24 giờ hiển thị trạng thái \"Ở trên 1 ngày\" (occupied_long).",
+        "Kiểm tra bảng màu phân biệt đủ 6 trạng thái phòng trên sơ đồ."
+      ],
+      "expectedInvariants": [
+        "Phòng mới check-in chưa đủ 24 giờ không bị nhảy sang occupied_long sau 00:00 và stayDays không bị cộng dư +1.",
+        "Phòng ở thực tế trên 1 ngày (elapsed >= 24h) hiển thị chính xác trạng thái occupied_long.",
+        "Bộ 6 trạng thái phòng trên sơ đồ phân màu tách biệt, dễ nhận diện."
+      ],
+      "automation": {
+        "level": "none",
+        "unitTests": [],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "acd057fe",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-006",
+      "title": "Phòng OCCUPIED không có GuestStay (OCCUPIED_WITHOUT_ACTIVE_STAY_CONFLICT) hiện cảnh báo rõ & có đường giải phóng an toàn",
+      "domain": "rooms_booking",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-08",
+        "source": "conversation:446dba4c",
+        "commit": "4bf043c9"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/front-desk-room-detail-panel.tsx",
+        "services/auth-service/src/modules/property/application/hotel-rooms.service.ts"
+      ],
+      "symptom": "Phòng bị lệch dữ liệu ở trạng thái OCCUPIED nhưng không có bản ghi GuestStay đang hoạt động khiến lễ tân bị kẹt chết phòng, bấm nút phụ thuộc stay bị lỗi và không thể giải phóng phòng.",
+      "rootCause": "HotelRoomsService khóa chuyển trạng thái phòng OCCUPIED mà không có ngoại lệ giải phóng khi activeStay = null, còn FrontDeskRoomDetailPanel vẫn hiển thị các nút thao tác phụ thuộc stay.",
+      "preconditions": [
+        "Fixture có 1 phòng ở trạng thái OCCUPIED nhưng không có GuestStay active (orphaned_occupied)."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/rooms và click vào phòng OCCUPIED bị mất GuestStay.",
+        "Kiểm tra banner cảnh báo lệch trạng thái và xác nhận các nút vô nghĩa phụ thuộc stay (Gia hạn, Chuyển phòng, Check-out theo stay) được ẩn.",
+        "Bấm thao tác giải phóng phòng an toàn (chuyển sang Đang dọn/Trống) và xác nhận phòng thoát kẹt thành công."
+      ],
+      "expectedInvariants": [
+        "Panel chi tiết hiển thị cảnh báo rõ ràng cho trạng thái OCCUPIED không có GuestStay.",
+        "Ẩn toàn bộ nút vô nghĩa phụ thuộc stay active.",
+        "Hành động giải phóng phòng thành công HTTP 200 và cập nhật lại trạng thái phòng sạch trên sơ đồ."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-operation-permissions.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "orphaned_occupied",
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-08",
+        "commit": "4bf043c9",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-007",
+      "title": "showWarningAlert không tự tắt trước khi đọc; Escape trên SweetAlert không đóng modal nền; thao tác lỗi không báo thành công",
+      "domain": "rooms_booking",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-09",
+        "source": "conversation:cf291d70",
+        "commit": "1f581221"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/libs/swal.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/front-desk-room-detail-panel.tsx"
+      ],
+      "symptom": "Cảnh báo xung đột phòng tự đóng sau vài giây khi lễ tân chưa kịp đọc; nhấn Escape để đóng hộp thoại SweetAlert lại đóng luôn cả modal đặt phòng phía dưới làm mất toàn bộ dữ liệu đang nhập; một số thao tác thất bại vẫn hiện toast thành công.",
+      "rootCause": "showWarningAlert dùng timer auto-close quá ngắn, listener phím Escape trên modal nền không kiểm tra Swal.isVisible(), và nhánh bắt lỗi không return sớm trước khi gọi thông báo thành công.",
+      "preconditions": [
+        "Mở modal Đặt phòng / Chi tiết phòng có kích hoạt cảnh báo hoặc lỗi xung đột."
+      ],
+      "steps": [
+        "Kích hoạt một cảnh báo qua showWarningAlert (ví dụ xung đột đặt phòng/phòng quá hạn) và đợi > 5 giây để xác nhận cảnh báo không tự tắt.",
+        "Khi SweetAlert đang mở phía trên modal đặt phòng, nhấn phím Escape.",
+        "Gửi một thao tác bị backend trả lỗi (ví dụ 409 conflict) và kiểm tra không có toast/alert thành công đi kèm."
+      ],
+      "expectedInvariants": [
+        "showWarningAlert giữ mở cho tới khi người dùng chủ động bấm xác nhận.",
+        "Nhấn Escape chỉ đóng SweetAlert, modal đặt phòng phía dưới vẫn giữ nguyên dữ liệu đã nhập.",
+        "Thao tác trả lỗi tuyệt đối không hiển thị kèm thông báo thành công."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/libs/swal.test.ts",
+          "frontends/front-end-vietsage/src/libs/swal.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "overdue_conflict",
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-09",
+        "commit": "1f581221",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-008",
+      "title": "Click menu \"Phòng & Check-in\" mặc định mở Sơ đồ phòng; reload (F5) giữ nguyên sub-tab hiện tại qua URL query",
+      "domain": "rooms_booking",
+      "severity": "P2",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-05",
+        "source": "conversation:dce58131",
+        "commit": "926eb9b3"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/core/navigation/use-url-tab-state.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx"
+      ],
+      "symptom": "Bấm vào menu \"Phòng & Check-in\" đôi khi mở nhầm tab cũ lưu trong store, hoặc khi đang ở sub-tab khác (Timeline/Đặt trước) rồi bấm F5 reload lại bị nhảy về tab đầu tiên.",
+      "rootCause": "Trạng thái sub-tab trước đây chỉ giữ trong state cục bộ/store mà không đồng bộ URL query parameter qua hook useUrlTabState.",
+      "preconditions": [
+        "Đăng nhập TENANT_OWNER hoặc HOTEL_FRONTDESK."
+      ],
+      "steps": [
+        "Click mục \"Phòng & Check-in\" trên sidebar và xác nhận mặc định mở sub-tab Sơ đồ phòng.",
+        "Chuyển sang sub-tab khác (ví dụ Timeline hoặc Đặt trước), xác nhận URL cập nhật query param.",
+        "Nhấn F5 reload trang và xác nhận sub-tab hiện tại được giữ nguyên."
+      ],
+      "expectedInvariants": [
+        "Vào từ menu \"Phòng & Check-in\" (không có query tab) luôn mở mặc định Sơ đồ phòng.",
+        "Reload (F5) giữ nguyên chính xác sub-tab đang xem nhờ URL query state."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/reservation-tab-continuation.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-05",
+        "commit": "926eb9b3",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-009",
+      "title": "Modal Đặt trước nhanh/Đoàn không trùng 2 pill \"1 đêm\" hay cắt nút footer; đóng check-in 1 phòng hỏi \"Thoát nhận phòng?\"; vs-bottom-nav mobile không che modal",
+      "domain": "rooms_booking",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:e8d5f0b8,04a70570",
+        "commit": "55ff380e"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/_components/vs-bottom-nav.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/staff-rooms-client.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/group-check-in-modal.tsx"
+      ],
+      "symptom": "Modal Đặt trước nhanh/Đoàn hiển thị lặp 2 pill \"1 đêm\" và bị cắt nút hành động ở footer trên màn hình nhỏ; đóng form check-in 1 phòng hiện câu hỏi sai ngữ cảnh đoàn; trên mobile thanh điều hướng dưới (vs-bottom-nav) đè lên chân modal.",
+      "rootCause": "Badge số đêm bị render lặp ở cả header lẫn tóm tắt, container modal thiếu flex/overflow-y chuẩn cho footer cố định, copy xác nhận đóng form dùng chung cho đoàn và lẻ, và z-index của vs-bottom-nav cao hơn hoặc trùng lớp modal.",
+      "preconditions": [
+        "Kiểm thử trên cả viewport desktop (1280x720) và mobile (390x844)."
+      ],
+      "steps": [
+        "Mở modal Đặt trước nhanh và modal Đặt đoàn tại /hotels/{hotelId}/rooms, kiểm tra chỉ có 1 pill số đêm duy nhất và toàn bộ nút footer nằm gọn trong viewport không bị cắt.",
+        "Mở modal Check-in 1 phòng, nhập thử dữ liệu rồi bấm đóng để kiểm tra hộp thoại xác nhận hiển thị chính xác \"Thoát nhận phòng?\".",
+        "Thu nhỏ về viewport mobile (390x844), mở modal và kiểm tra thanh vs-bottom-nav không che khuất nút footer của modal."
+      ],
+      "expectedInvariants": [
+        "Không lặp 2 pill \"1 đêm\" và nút footer của modal Đặt trước nhanh/Đoàn luôn hiển thị đầy đủ, click được.",
+        "Đóng check-in 1 phòng hỏi đúng copy \"Thoát nhận phòng?\".",
+        "Trên mobile, vs-bottom-nav không đè lên chân modal đang mở."
+      ],
+      "automation": {
+        "level": "none",
+        "unitTests": [],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": "reserved_today",
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "55ff380e",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RM-010",
+      "title": "[OPEN BUG] Tài khoản housekeeping@vietsage.vn khi mới vào /rooms?status=processing hiện badge tab \"Tất cả\" = 3 thay vì tổng số phòng (25)",
+      "domain": "rooms_booking",
+      "severity": "P2",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:e8d5f0b8",
+        "commit": null
+      },
+      "roles": [
+        "HOTEL_HOUSEKEEPING"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/housekeeping/components/housekeeping-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/housekeeping/hooks/use-housekeeping.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/page.tsx"
+      ],
+      "symptom": "Khi đăng nhập bằng housekeeping@vietsage.vn và vừa điều hướng vào /hotels/{hotelId}/rooms?status=processing, badge số lượng trên tab \"Tất cả\" hiển thị 3 (số phòng của tập lọc processing) thay vì tổng số phòng thực tế (25) cho tới khi người dùng bấm vào chi tiết phòng hoặc chuyển tab.",
+      "rootCause": "HousekeepingWorkspace tính số đếm tab \"Tất cả\" từ danh sách phòng đã bị lọc theo query status=processing ở lượt load đầu tiên thay vì đọc tổng số phòng chưa lọc (summary counts) từ API.",
+      "preconditions": [
+        "Khách sạn có 25 phòng trong đó có 3 phòng ở trạng thái PROCESSING.",
+        "Đăng nhập bằng tài khoản buồng phòng housekeeping@vietsage.vn."
+      ],
+      "steps": [
+        "Đăng nhập housekeeping@vietsage.vn và mở trực tiếp /hotels/{hotelId}/rooms?status=processing.",
+        "Đọc giá trị badge hiển thị trên tab \"Tất cả\" ngay sau lần tải đầu tiên (trước khi click tab khác)."
+      ],
+      "expectedInvariants": [
+        "Ngay ở lần tải đầu tiên với ?status=processing, badge tab \"Tất cả\" phải hiển thị đúng tổng số phòng (25), không hiển thị số lượng của tab đang lọc (3)."
+      ],
+      "automation": {
+        "level": "none",
+        "unitTests": [],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser re-verified: housekeeping ?status=processing shows Can don 2, Tat ca 25 on initial render"
+      }
+    },
+    {
+      "id": "REG-RPT-001",
+      "title": "Sửa & lưu ghi chú Sổ doanh thu thành công 200 trên mọi ngày (kể cả folio nhiều ngày & trước hôm nay), giữ sau reload; không ghép lặp \"P P.205\"",
+      "domain": "reports_ledger",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-08",
+        "source": "conversation:a28fd2e6,e4c477fd",
+        "commit": "4bcde53a"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/reports",
+        "/hotels/{hotelId}/reports"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-spreadsheet.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-workspace.tsx",
+        "services/auth-service/src/modules/property/application/hotel-revenue-book.service.ts",
+        "services/auth-service/src/modules/property/domain/hotel-revenue-book.ts"
+      ],
+      "symptom": "Sửa ghi chú trực tiếp trên Sổ doanh thu cho các dòng folio kéo dài nhiều ngày hoặc các ngày trước hôm nay bị lỗi khi lưu hoặc mất ghi chú sau F5; tên phòng có sẵn tiền tố P. bị nối lặp thành \"P P.205\".",
+      "rootCause": "Khóa lưu ghi chú trên Sổ doanh thu không định danh đúng theo cặp (row/folio, entryDate) và hàm format tên phòng tự ghép thêm tiền tố \"P \" ngay cả khi roomNumber đã bắt đầu bằng \"P.\".",
+      "preconditions": [
+        "Sổ doanh thu có dòng từ folio xuất hiện trên nhiều ngày (bao gồm ngày quá khứ) và phòng có mã dạng \"P.205\"."
+      ],
+      "steps": [
+        "Mở Sổ doanh thu, sửa ghi chú của dòng thuộc ngày trước hôm nay và dòng thuộc folio xuất hiện nhiều ngày, sau đó lưu.",
+        "Kiểm tra API trả HTTP 200 và reload trang (F5) để xác nhận ghi chú vẫn được giữ nguyên đúng từng ngày.",
+        "Kiểm tra cột hiển thị số phòng cho phòng \"P.205\"."
+      ],
+      "expectedInvariants": [
+        "Lưu ghi chú Sổ doanh thu trả HTTP 200 trên mọi ngày (quá khứ, hiện tại, folio nhiều ngày) và giữ nguyên sau reload.",
+        "Tên phòng hiển thị đúng tên gốc (\"P.205\"), không ghép lặp thành \"P P.205\"."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-revenue-book.service.spec.ts",
+          "services/auth-service/src/modules/property/tests/hotel-revenue-book.domain.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-08",
+        "commit": "4bcde53a",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RPT-002",
+      "title": "Chuyển nợ tháng sau / Tất toán hàng loạt atomic, SweetAlert nổi trên modal, link Tất toán không trắng hover, reset TT mỗi ngày & input dd/mm/yyyy",
+      "domain": "reports_ledger",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 2,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:f17fbf6c,d7ac2759,bdf056b9",
+        "commit": "88be9980"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/reports",
+        "/hotels/{hotelId}/reports"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-spreadsheet.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-dialog.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/utils/revenue-book-export.ts",
+        "services/auth-service/src/modules/property/api/hotel-revenue-book.controller.ts",
+        "services/auth-service/src/modules/property/application/hotel-revenue-book.service.ts",
+        "services/auth-service/src/modules/property/domain/schemas/hotel-revenue-book.schema.ts"
+      ],
+      "symptom": "Chuyển nợ tháng sau hoặc tất toán hàng loạt gọi từng request lẻ gây chậm/lệch tổng công nợ với dòng con; SweetAlert bị chìm dưới <dialog> top-layer; link Tất toán đi sai tab hoặc trắng chữ khi hover; cột TT tăng liên tục không reset về 1 mỗi ngày sau dòng Cộng ngày; ô ngày hiện sai định dạng mm/dd/yyyy.",
+      "rootCause": "Thiếu endpoint bulk atomic cho chuyển nợ/tất toán, dialog native <dialog> chiếm top-layer đè SweetAlert thay vì portal hóa, công thức cộng dồn nợ chưa trừ nợ đã chuyển, và bộ đếm TT/export Excel không reset theo nhóm ngày.",
+      "preconditions": [
+        "Sổ doanh thu tháng có nhiều dòng công nợ mở qua ít nhất 2 ngày khác nhau."
+      ],
+      "steps": [
+        "Chọn nhiều dòng công nợ và chạy Chuyển nợ tháng sau / Tất toán hàng loạt; kiểm tra 1 request atomic nhanh và đối chiếu tổng công nợ khớp tổng các dòng con.",
+        "Xác nhận hộp thoại SweetAlert xác nhận nổi lên trên modal dialog, bấm được bình thường.",
+        "Hover và click link Tất toán để kiểm tra màu chữ rõ ràng (không trắng box) và đi đúng tab đích.",
+        "Kiểm tra cột TT trên UI và file Excel xuất ra reset về 1 ở mỗi ngày mới sau dòng \"Cộng ngày\", cùng định dạng input ngày dd/mm/yyyy."
+      ],
+      "expectedInvariants": [
+        "Chuyển nợ tháng sau và Tất toán hàng loạt thực thi bằng endpoint atomic backend, tổng nợ luôn khớp chính xác tổng dòng con.",
+        "SweetAlert luôn hiển thị phía trên modal, không bị <dialog> top-layer che khuất.",
+        "Link Tất toán giữ độ tương phản tốt khi hover và điều hướng đúng tab.",
+        "Cột TT reset về 1 cho mỗi ngày sau dòng Cộng ngày trên cả UI và Excel; mọi ô ngày nhập/hiển thị chuẩn dd/mm/yyyy."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-revenue-book.service.spec.ts",
+          "frontends/front-end-vietsage/src/features/hotel-reports/utils/revenue-book-export.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "88be9980",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RPT-003",
+      "title": "Nút Import Excel Sổ doanh thu & Kho chỉ hiện cho TENANT_OWNER (ẩn với Lễ tân); full-overwrite không ảnh hưởng Check-in/Folio",
+      "domain": "reports_ledger",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:ad251e88,f17fbf6c",
+        "commit": "ae2e6565"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/reports",
+        "/hotels/{hotelId}/reports"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/revenue-book-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/inventory-ledger-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/report-excel-import-dialog.tsx",
+        "services/auth-service/src/modules/property/application/hotel-revenue-book-excel.service.ts",
+        "services/auth-service/src/modules/property/application/hotel-inventory-excel.service.ts"
+      ],
+      "symptom": "Lễ tân nhìn thấy hoặc có thể bấm nút Import Excel đè dữ liệu sổ thu/kho; hoặc sau khi Owner import full-overwrite thì bị ảnh hưởng dữ liệu Check-in/Folio đang vận hành và check-out mới không ghi tiếp vào sổ.",
+      "rootCause": "Thiếu kiểm soát hiển thị và phân quyền role-gate chỉ dành cho TENANT_OWNER/ADMIN ở nút Import Excel, và phạm vi ghi đè sổ doanh thu cần cô lập chặt khỏi bảng lưu trú/folio.",
+      "preconditions": [
+        "Có sẵn file Excel hợp lệ mẫu Sổ doanh thu & Sổ kho, cùng 1 phòng đang ở (in-house) có folio mở."
+      ],
+      "steps": [
+        "Đăng nhập HOTEL_FRONTDESK, mở Sổ doanh thu & Sổ kho và xác nhận nút Import Excel bị ẩn hoàn toàn.",
+        "Đăng nhập TENANT_OWNER, xác nhận nút Import Excel hiển thị và thực hiện import full-overwrite cho Sổ doanh thu/Kho.",
+        "Kiểm tra phòng đang ở & folio vẫn nguyên vẹn, sau đó check-out phòng này và xác nhận giao dịch mới tiếp tục ghi bình thường vào Sổ doanh thu."
+      ],
+      "expectedInvariants": [
+        "Nút Import Excel chỉ hiển thị cho TENANT_OWNER và bị ẩn/chặn đối với HOTEL_FRONTDESK.",
+        "Import full-overwrite chỉ thay thế dữ liệu Sổ doanh thu/Kho, không sửa hay xóa bản ghi Check-in/Stay/Folio.",
+        "Check-out mới phát sinh sau import vẫn tự động ghi sổ doanh thu bình thường."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-report-excel-import.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Browser + Jest verified: Nhap Excel visible for TENANT_OWNER on ?tab=book"
+      }
+    },
+    {
+      "id": "REG-RPT-004",
+      "title": "Xuất Excel Sổ kho đủ multi-sheet đúng định dạng ngày & tên file không dấu; sửa trực tiếp & hoàn tác/xóa khi tồn = 0 không tràn bảng",
+      "domain": "reports_ledger",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:5cadce8f,41b2084d,7f1ede6d",
+        "commit": "33c96239"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/reports",
+        "/hotels/{hotelId}/reports"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-reports/components/inventory-ledger-workspace.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-reports/utils/inventory-ledger-export.ts",
+        "frontends/front-end-vietsage/src/features/hotel-reports/types/inventory-ledger-contract.ts",
+        "services/auth-service/src/modules/property/application/hotel-inventory-ledger.service.ts",
+        "services/auth-service/src/modules/property/domain/schemas/hotel-inventory-ledger.schema.ts"
+      ],
+      "symptom": "Xuất Excel Sổ kho chỉ xuất 1 sheet thiếu lịch sử xuất nhập hoặc đặt tên file có dấu gây lỗi tải xuống; chỉnh sửa inline trên bảng Sổ kho gây tràn cột ngang và không cho hoàn tác/xóa mặt hàng khi tồn kho = 0.",
+      "rootCause": "Hàm inventory-ledger-export chưa xây dựng đủ các sheet tổng hợp/chi tiết theo chuẩn ngày dd/mm/yyyy với slug tên file không dấu, và bảng Sổ kho chưa giữ độ rộng cột ổn định khi bật ô sửa inline hoặc cho phép xóa khi tồn = 0.",
+      "preconditions": [
+        "Sổ kho có dữ liệu nhập/xuất và ít nhất 1 mặt hàng có tồn kho = 0."
+      ],
+      "steps": [
+        "Mở tab Sổ kho và bấm Xuất Excel; kiểm tra tên file tải về không dấu, mở file kiểm tra đủ multi-sheet và định dạng ngày.",
+        "Sửa số lượng/ghi chú trực tiếp (inline) trên bảng và xác nhận bảng không bị tràn layout.",
+        "Thực hiện hoàn tác/xóa 1 mặt hàng có tồn = 0 và xác nhận thao tác thành công."
+      ],
+      "expectedInvariants": [
+        "File Excel Sổ kho có tên không dấu, chứa đủ các sheet (tổng hợp & chi tiết) với định dạng ngày chuẩn.",
+        "Chỉnh sửa inline trên bảng giữ layout gọn, không tràn bảng.",
+        "Hoàn tác/xóa thành công mặt hàng khi tồn kho = 0."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-reports/utils/inventory-ledger-export.test.ts",
+          "services/auth-service/src/modules/property/tests/hotel-inventory-ledger.domain.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "33c96239",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CM-001",
+      "title": "Tài khoản Lễ tân (frontdesk@vietsage.vn) xem được Đơn đặt phòng OTA sạch 200, không gọi nhầm API kỹ thuật của Owner (0 lỗi 403/500)",
+      "domain": "channel_rbac",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:5a1d9051",
+        "commit": "82778969"
+      },
+      "roles": [
+        "HOTEL_FRONTDESK",
+        "TENANT_OWNER"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/channel-manager",
+        "/owner/hotels/{hotelId}/channel-manager"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/channel-manager/pages/channel-manager-page.tsx",
+        "services/auth-service/src/modules/channel-manager/controllers/channel-manager.controller.ts"
+      ],
+      "symptom": "Lễ tân mở trang Channel Manager để xem đơn đặt phòng OTA bị lỗi 403 Forbidden hoặc 500 vì trang tự động gọi các endpoint cấu hình/mapping kỹ thuật chỉ dành cho Owner.",
+      "rootCause": "ChannelManagerPage kích hoạt fetch các query kỹ thuật (Channex setup/mapping/diagnostics) bất kể quyền của vai trò đăng nhập, và controller chưa tách rõ quyền đọc đơn OTA cho lễ tân.",
+      "preconditions": [
+        "Đăng nhập tài khoản lễ tân frontdesk@vietsage.vn."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/channel-manager bằng tài khoản frontdesk@vietsage.vn.",
+        "Kiểm tra tab Đơn đặt phòng OTA hiển thị danh sách đơn bình thường.",
+        "Mở tab Network kiểm tra toàn bộ request phát sinh."
+      ],
+      "expectedInvariants": [
+        "Lễ tân xem được đầy đủ danh sách Đơn đặt phòng OTA với HTTP 200.",
+        "Không phát sinh bất kỳ request 403 hoặc 500 nào tới các API cấu hình kỹ thuật của Owner."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/channel-manager/channel-manager-permissions.spec.ts",
+          "frontends/front-end-vietsage/src/features/channel-manager/utils/channel-manager-access.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "82778969",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-CM-002",
+      "title": "Channel Manager ?tab=BOOKINGS hiển thị KPI \"ĐANG GIỮ PHÒNG\" khớp đúng số đơn CONFIRMED & bộ lọc \"Giữ phòng\" trả đủ danh sách",
+      "domain": "channel_rbac",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:e8d5f0b8",
+        "commit": "55ff380e"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/channel-manager",
+        "/owner/hotels/{hotelId}/channel-manager"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.ts",
+        "frontends/front-end-vietsage/src/features/channel-manager/components/ota-bookings-tab.tsx",
+        "frontends/front-end-vietsage/src/features/channel-manager/pages/channel-manager-page.tsx"
+      ],
+      "symptom": "Trên Channel Manager ?tab=BOOKINGS, thẻ KPI \"ĐANG GIỮ PHÒNG\" hiển thị 0 dù có nhiều đơn OTA trạng thái CONFIRMED, và khi bấm bộ lọc \"Giữ phòng\" danh sách trả về rỗng.",
+      "rootCause": "Bộ đếm KPI và bộ lọc trạng thái đơn OTA trên channex-booking-ingestion.service / ota-bookings-tab ánh xạ lệch enum trạng thái CONFIRMED so với giá trị lọc \"Giữ phòng\".",
+      "preconditions": [
+        "Khách sạn có ít nhất 1 đơn OTA ở trạng thái CONFIRMED."
+      ],
+      "steps": [
+        "Mở /hotels/{hotelId}/channel-manager?tab=BOOKINGS (hoặc route owner tương đương).",
+        "Đọc chỉ số trên thẻ KPI \"ĐANG GIỮ PHÒNG\" và đối chiếu với số đơn trạng thái CONFIRMED thực tế.",
+        "Chọn bộ lọc \"Giữ phòng\" và kiểm tra số dòng hiển thị trong bảng."
+      ],
+      "expectedInvariants": [
+        "KPI \"ĐANG GIỮ PHÒNG\" khớp chính xác số lượng đơn OTA trạng thái CONFIRMED.",
+        "Bộ lọc \"Giữ phòng\" trả về đầy đủ các đơn CONFIRMED tương ứng, không trả rỗng."
+      ],
+      "automation": {
+        "level": "partial",
+        "unitTests": [
+          "services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "55ff380e",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-RBAC-001",
+      "title": "Cô lập chặt phạm vi theo phòng (vsh.room101@vietsage.vn chỉ thấy phòng 101, 0 lỗi 403/500) & đổi tài khoản Lễ tân -> Owner tự điều hướng đúng dashboard owner",
+      "domain": "channel_rbac",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-08",
+        "source": "conversation:e8d5f0b8,fa9f812e",
+        "commit": "0ad8a56b"
+      },
+      "roles": [
+        "HOTEL_FRONTDESK_ROOM_SCOPED",
+        "HOTEL_FRONTDESK",
+        "TENANT_OWNER"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk",
+        "/hotels/{hotelId}/billing",
+        "/hotels/{hotelId}/requests",
+        "/owner/dashboard"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/rooms/page.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/hotels/[hotelId]/requests/request-queue-client.tsx",
+        "frontends/front-end-vietsage/src/app/(vietsage)/owner/(global)/dashboard/page.tsx",
+        "services/auth-service/src/modules/property/api/reservations.controller.ts"
+      ],
+      "symptom": "Tài khoản lễ tân bị giới hạn theo phòng (room-scoped như vsh.room101@vietsage.vn) thấy rò dữ liệu phòng khác hoặc gặp lỗi 403/500 trên /rooms, /front-desk, /billing, /requests; khi đăng xuất Lễ tân rồi đăng nhập Owner lại bị giữ callbackUrl cũ của Lễ tân.",
+      "rootCause": "Một số query/endpoint reservations & requests chưa áp bộ lọc roomScope khi nhân viên chỉ được gán phòng cụ thể, và luồng đổi tài khoản chưa cô lập redirect giữa các workspace khác vai trò.",
+      "preconditions": [
+        "Có tài khoản room-scoped chỉ gán phòng 101 (vsh.room101@vietsage.vn), tài khoản Lễ tân và tài khoản Owner."
+      ],
+      "steps": [
+        "Đăng nhập vsh.room101@vietsage.vn và đi lần lượt qua /rooms, /front-desk, /billing, /requests.",
+        "Xác nhận toàn bộ màn hình chỉ hiển thị dữ liệu thuộc phòng 101 và Network không có 403/500.",
+        "Đăng xuất từ một route lễ tân (/hotels/{hotelId}/rooms) rồi đăng nhập lại bằng tài khoản TENANT_OWNER."
+      ],
+      "expectedInvariants": [
+        "Tài khoản room-scoped chỉ thấy duy nhất phòng 101 trên cả /rooms, /front-desk, /billing và /requests.",
+        "Không có lỗi HTTP 403/500 nào phát sinh trong suốt luồng duyệt của room-scoped.",
+        "Đổi tài khoản từ Lễ tân sang Owner tự điều hướng sạch về /owner/dashboard."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-room-staff-scope.spec.ts",
+          "frontends/front-end-vietsage/scripts/staff-room-scope-contract.test.mjs",
+          "frontends/front-end-vietsage/src/features/auth/utils/redirect-isolation.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-08",
+        "commit": "0ad8a56b",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-KBTT-001",
+      "title": "Đối chiếu & gửi khai báo BCA không chặn nhầm ngày hợp lệ, hiển thị rõ sendBlockedReason, không nháy nút 5s khi polling, nhận badge BCA_ONLY & khóa cấu hình prod khi chưa kết nối",
+      "domain": "kbtt_mobile",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 2,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:f52baae1,9161ee93,dbe5c3c5,55ca6862,6b8d42b7",
+        "commit": "c1a86444"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/kbtt",
+        "/hotels/{hotelId}/kbtt",
+        "/owner/hotels/{hotelId}/settings"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/kbtt/components/in-house-reconciliation.tsx",
+        "frontends/front-end-vietsage/src/features/kbtt/components/kbtt-declarations-page.tsx",
+        "frontends/front-end-vietsage/src/features/kbtt/components/in-house-declaration-cells.tsx",
+        "services/auth-service/src/modules/kbtt/application/kbtt.service.ts",
+        "services/auth-service/src/modules/kbtt/application/kbtt-reconciliation.service.ts",
+        "services/auth-service/src/modules/kbtt/application/bca-submission-config.service.ts"
+      ],
+      "symptom": "Gửi khai báo tạm trú BCA bị chặn nhầm với ngày hợp lệ nhưng không hiện lý do (sendBlockedReason); nút hành động nhấp nháy mỗi 5 giây khi polling; khách chỉ có trên cổng BCA không gắn badge \"Chưa trên VietSage\" (BCA_ONLY); tab cấu hình gửi tự động mở khóa trên prod khi chưa kết nối BCA.",
+      "rootCause": "Kiểm tra biên ngày khai báo lệch múi giờ Asia/Ho_Chi_Minh, trạng thái loading của polling 5s làm reset nút thao tác, reconciliation thiếu phân loại BCA_ONLY và cấu hình submission chưa khóa mặc định khi chưa có kết nối hợp lệ.",
+      "preconditions": [
+        "Kiểm tra cấu hình link BCA hiện tại của dự án/khách sạn trước khi chạy.",
+        "Nếu dự án đang dùng link BCA thật (mọi origin khác https://api-kbtt.ai-vlab.com / tài khoản demo_tich_hop), BẮT BUỘC phải được người dùng cho phép rõ ràng mới được thực thi case này (mặc định báo BLOCKED và hỏi duyệt).",
+        "Chỉ tự chạy kiểm thử trực tiếp trên origin demo được cấp phép https://api-kbtt.ai-vlab.com với tài khoản demo_tich_hop và khách synthetic, hoặc chạy unit tests offline."
+      ],
+      "steps": [
+        "Chạy bộ unit tests KBTT (kbtt.service, kbtt-reconciliation, kbtt-declaration-dates, bca-submission-config).",
+        "Trên môi trường demo được phép (demo_tich_hop @ https://api-kbtt.ai-vlab.com), mở màn hình KBTT kiểm tra không chặn nhầm ngày hợp lệ và hồ sơ thiếu thông tin hiển thị rõ sendBlockedReason.",
+        "Quan sát nút thao tác trong 10-15 giây polling để xác nhận không bị nháy mỗi 5 giây.",
+        "Kiểm tra bản ghi chỉ có phía BCA gắn badge \"Chưa trên VietSage\" (BCA_ONLY) và cấu hình tự động bị khóa khi chưa kết nối."
+      ],
+      "expectedInvariants": [
+        "Ngày lưu trú hợp lệ không bị chặn nhầm; trường hợp bị chặn luôn hiển thị rõ sendBlockedReason.",
+        "Polling 5s chạy nền êm, không làm nháy/disable nút thao tác.",
+        "Khách chỉ tồn tại phía BCA gắn đúng badge \"Chưa trên VietSage\" (BCA_ONLY).",
+        "Tab cấu hình gửi tự động bị khóa an toàn trên prod khi khách sạn chưa kết nối BCA."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/kbtt/application/kbtt.service.spec.ts",
+          "services/auth-service/src/modules/kbtt/tests/kbtt-reconciliation.service.spec.ts",
+          "services/auth-service/src/modules/kbtt/tests/kbtt-declaration-dates.spec.ts",
+          "services/auth-service/src/modules/kbtt/tests/bca-submission-config.spec.ts",
+          "frontends/front-end-vietsage/src/features/kbtt/kbtt-reconciliation.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false,
+        "requiresUserApprovalOnRealBca": true
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "c1a86444",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-KBTT-002",
+      "title": "Xuất Excel khai báo tạm trú khớp template cổng BCA (tên sheet, dòng mẫu, in hoa/đậm, tên file không dấu, bỏ qua bản ghi không hợp lệ)",
+      "domain": "kbtt_mobile",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:7026d6ec,5d3a618b,de9697c8",
+        "commit": "2e8808b4"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/kbtt",
+        "/hotels/{hotelId}/kbtt"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/kbtt/application/kbtt-excel-export.service.ts",
+        "services/auth-service/src/modules/kbtt/domain/kbtt-excel-template.ts"
+      ],
+      "symptom": "File Excel xuất khai báo tạm trú bị cổng dịch vụ công BCA từ chối khi import do sai tên sheet, thiếu dòng mẫu, sai định dạng in hoa/in đậm, tên file chứa dấu tiếng Việt hoặc lẫn bản ghi thiếu trường bắt buộc.",
+      "rootCause": "Template builder trong kbtt-excel-export.service chưa khớp 100% quy chuẩn tên sheet, dòng hướng dẫn mẫu, kiểu chữ in hoa/đậm của cổng BCA và không lọc bỏ bản ghi không hợp lệ trước khi xuất.",
+      "preconditions": [
+        "Kiểm tra cấu hình link BCA hiện tại: nếu dự án đang dùng link BCA thật và kiểm thử thao tác trực tiếp trên màn hình/API KBTT của khách sạn đang kết nối BCA thật, BẮT BUỘC phải được người dùng cho phép trước khi thực thi (unit test offline kbtt-excel-export.spec.ts vẫn chạy an toàn).",
+        "Có dữ liệu khách Việt Nam / nước ngoài hợp lệ kèm tối thiểu 1 bản ghi thiếu trường bắt buộc."
+      ],
+      "steps": [
+        "Chạy xuất Excel khai báo tạm trú (qua API/UI hoặc chạy unit test kbtt-excel-export.spec.ts).",
+        "Kiểm tra tên file tải về, tên các worksheet, dòng mẫu, kiểu chữ in hoa/in đậm và danh sách dòng được xuất."
+      ],
+      "expectedInvariants": [
+        "Tên sheet, dòng mẫu và định dạng in hoa/in đậm khớp chính xác template cổng BCA.",
+        "Tên file xuất ra không dấu tiếng Việt.",
+        "Các bản ghi không hợp lệ bị loại bỏ an toàn khỏi file xuất thay vì làm hỏng import BCA."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/kbtt/tests/kbtt-excel-export.spec.ts"
+        ],
+        "browserRequired": false,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true,
+        "requiresUserApprovalOnRealBca": true
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "2e8808b4",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-MOB-001",
+      "title": "Scanner JWT của Mobile Intake POST thành công lên API; quét QR & validate CCCD khớp mã thế kỷ/năm sinh; ghép trạm App + Web không phát trùng tiếng",
+      "domain": "kbtt_mobile",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-09",
+        "source": "conversation:f741a757,1286d750,c0e130a3,1890e29c",
+        "commit": "314868f5"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/api/v1/mobile-intake/push"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/identity/application/authentication.service.ts",
+        "services/auth-service/src/modules/identity/infrastructure/strategies/jwt.strategy.ts",
+        "services/auth-service/src/modules/mobile-intake/application/mobile-intake.service.ts",
+        "frontends/front-end-vietsage/src/features/local-biometric/utils/cccd-validator.ts",
+        "frontends/front-end-vietsage/src/features/request-realtime/audio-notifier.ts"
+      ],
+      "symptom": "Ứng dụng mobile scanner gửi CCCD bằng scanner JWT bị 401 Unauthorized trên endpoint mobile-intake; CCCD hợp lệ bị báo lỗi sai mã thế kỷ/năm sinh; khi ghép trạm desktop App + nhiều tab Web có âm báo phát chồng lặp nhiều lần.",
+      "rootCause": "JwtStrategy chặn session loại scanner client trên mobile-intake endpoints, cccd-validator đối chiếu sai mã giới tính/thế kỷ (0-9) với năm sinh, và audio-notifier không ủy quyền/chống trùng phát âm thanh khi trạm desktop đang kết nối.",
+      "preconditions": [
+        "Có token phiên scanner hợp lệ, dữ liệu QR CCCD nhiều thế kỷ (19xx/20xx) và cấu hình trạm desktop + tab web."
+      ],
+      "steps": [
+        "Gửi POST lên endpoint mobile-intake với JWT của scanner client và xác nhận được chấp nhận (không bị 401).",
+        "Kiểm tra validate số CCCD 12 số khớp mã thế kỷ/giới tính và 2 chữ số cuối năm sinh.",
+        "Khi trạm desktop App đang kết nối cùng tab Web, kích hoạt sự kiện thông báo và xác nhận không phát chồng lặp âm thanh."
+      ],
+      "expectedInvariants": [
+        "Scanner client JWT xác thực và POST thành công lên mobile-intake API.",
+        "Validate CCCD khớp chính xác mã thế kỷ/giới tính với năm sinh.",
+        "Âm báo thông báo được chống trùng giữa App trạm và các tab Web đang mở."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/identity/tests/authentication.service.spec.ts",
+          "services/auth-service/src/modules/mobile-intake/tests/mobile-intake.service.spec.ts",
+          "frontends/front-end-vietsage/src/features/local-biometric/utils/cccd-validator.test.ts",
+          "frontends/front-end-vietsage/src/features/hotel-ops/hotel-ops-notification-dedup.test.ts"
+        ],
+        "browserRequired": false,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-09",
+        "commit": "314868f5",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-OPS-001",
+      "title": "Nút Reset dữ liệu khách sạn đưa toàn bộ folio/hóa đơn/sổ doanh thu/lưu trú về 0 nhưng giữ nguyên 100% cấu hình phòng, loại phòng, kho, BCA & booking",
+      "domain": "admin_ops",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-06",
+        "source": "conversation:6716ef37",
+        "commit": "ad219818"
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "SUPER_ADMIN"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/owner/(hotel)/hotels/[hotelId]/owner-hotel-detail-client.tsx",
+        "services/auth-service/src/modules/property/infrastructure/repositories/hotel-core.repository.ts"
+      ],
+      "symptom": "Sau khi bấm Reset dữ liệu khách sạn thử nghiệm, vẫn sót số dư/dòng sổ doanh thu/công nợ/chuyển nợ cũ chưa về 0, hoặc ngược lại làm mất cấu hình phòng, loại phòng, kho hàng, kết nối BCA hay mapping kênh.",
+      "rootCause": "Transaction reset trong hotel-core.repository chưa bao phủ hết các bảng sổ vận hành mới (debt carryover, revenue notes, ledger) trong khi cần bảo vệ tuyệt đối nhóm bảng cấu hình và mapping.",
+      "preconditions": [
+        "CHỈ chạy trên khách sạn thử nghiệm/sandbox (KHÔNG chạy trên dữ liệu thật prod).",
+        "Khách sạn thử có sẵn cấu hình phòng, loại phòng, danh mục kho, cấu hình BCA, mapping booking và dữ liệu vận hành (folio, hóa đơn, sổ doanh thu, lưu trú)."
+      ],
+      "steps": [
+        "Ghi lại số lượng phòng, loại phòng, danh mục kho, cấu hình BCA và mapping kênh trước khi reset.",
+        "Thực hiện thao tác Reset dữ liệu khách sạn (hoặc chạy unit test hotel-reset-safety.spec.ts).",
+        "Đối chiếu toàn bộ sổ vận hành về 0 và toàn bộ cấu hình còn nguyên 100%."
+      ],
+      "expectedInvariants": [
+        "Toàn bộ folio, hóa đơn, thanh toán, lưu trú, đặt phòng và sổ doanh thu được đưa về 0 sạch sẽ.",
+        "100% cấu hình phòng, loại phòng, kho hàng, cấu hình BCA và mapping booking được bảo toàn nguyên vẹn."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-reset-safety.spec.ts",
+          "frontends/front-end-vietsage/scripts/owner-operational-reset-contract.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-06",
+        "commit": "ad219818",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-OPS-002",
+      "title": "Xuất mẫu & Import Excel Onboarding khách sạn dung thứ thiếu cột/ô optional, preview/insert sạch dòng hợp lệ & chỉ rõ ô lỗi",
+      "domain": "admin_ops",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:8edfa0ef",
+        "commit": "8b38a40d"
+      },
+      "roles": [
+        "SUPER_ADMIN"
+      ],
+      "routes": [
+        "/admin/hotels"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/admin/hotels/hotels-admin-client.tsx",
+        "frontends/front-end-vietsage/src/features/admin/components/hotel-onboarding-excel-modal.tsx",
+        "services/auth-service/src/modules/property/application/hotel-onboarding-excel.service.ts",
+        "services/auth-service/src/modules/property/domain/schemas/hotel-onboarding-excel.schema.ts"
+      ],
+      "symptom": "Import Excel onboarding khách sạn mới bị fail cả file khi thiếu các cột/ô không bắt buộc hoặc không chỉ rõ vị trí dòng/cột bị lỗi ở bước preview.",
+      "rootCause": "Parser Excel onboarding và modal preview cần dung thứ các cột optional bị bỏ trống, tách riêng lỗi từng ô (sheet/row/column) và chỉ commit khi các dòng hợp lệ sạch.",
+      "preconditions": [
+        "Đăng nhập tài khoản SUPER_ADMIN tại /admin/hotels."
+      ],
+      "steps": [
+        "Bấm tải file Excel mẫu Onboarding khách sạn.",
+        "Tạo file thử thiếu 1 vài cột/ô optional và cố ý đặt 1 ô sai dữ liệu rồi tải lên bước Preview.",
+        "Xác nhận bước Preview báo chính xác tọa độ ô lỗi, đồng thời chấp nhận các dòng hợp lệ thiếu cột optional.",
+        "Sửa ô lỗi, chạy Preview lại rồi bấm Commit và xác nhận tạo sạch dữ liệu khách sạn."
+      ],
+      "expectedInvariants": [
+        "Thiếu cột hoặc ô optional không làm fail preview/import.",
+        "Bước Preview chỉ rõ từng ô lỗi cụ thể (sheet/dòng/cột) và không chèn dữ liệu rác.",
+        "Commit trên file hợp lệ chèn đầy đủ thông tin khách sạn/loại phòng/phòng sạch sẽ."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/hotel-onboarding-excel.service.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "8b38a40d",
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-OPS-003",
+      "title": "[OPEN TEST DEBT] Unit test front-desk-room-detail-panel.test.ts có 1 assertion regex cũ trên rooms/route.ts bị fail do thêm trường roomTypeId",
+      "domain": "admin_ops",
+      "severity": "P2",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-12-10",
+        "source": "conversation:ac50a88b",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/api/hotel-ops/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/front-desk-room-detail-panel.test.ts",
+        "frontends/front-end-vietsage/src/app/api/hotel-ops/hotels/[hotelId]/rooms/route.ts"
+      ],
+      "symptom": "Chạy unit test front-desk-room-detail-panel.test.ts bị fail sẵn 1 assertion do regex cũ kiểm tra nội dung rooms/route.ts không còn khớp sau khi thêm trường roomTypeId.",
+      "rootCause": "File test front-desk-room-detail-panel.test.ts kiểm tra cứng bằng regex chuỗi mã nguồn của rooms/route.ts và chưa được cập nhật đồng bộ khi bổ sung trường roomTypeId vào payload phòng.",
+      "preconditions": [
+        "Môi trường chạy Node unit test frontend sẵn sàng."
+      ],
+      "steps": [
+        "Chạy test đơn lẻ cho frontends/front-end-vietsage/src/features/hotel-ops/front-desk-room-detail-panel.test.ts.",
+        "Kiểm tra assertion đối chiếu rooms/route.ts và roomTypeId."
+      ],
+      "expectedInvariants": [
+        "Toàn bộ các test case trong front-desk-room-detail-panel.test.ts đều pass xanh, không còn lỗi assertion regex cũ với roomTypeId."
+      ],
+      "automation": {
+        "level": "unit",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/front-desk-room-detail-panel.test.ts"
+        ],
+        "browserRequired": false,
+        "visualCaseId": null,
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-12-10",
+        "commit": "ffdc0d23",
+        "result": "pass",
+        "note": "Unit test front-desk-room-detail-panel.test.ts 11/11 passed"
+      }
+    },
+    {
+      "id": "REG-VIS-001",
+      "title": "Phiên hợp lệ mở dashboard chủ khách sạn, nút Đăng xuất hiển thị, HTTP 200",
+      "domain": "auth_visual",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:AUTH_VALID",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER"
+      ],
+      "routes": [
+        "/owner/dashboard"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/app/(vietsage)/owner/(global)/dashboard/page.tsx",
+        "frontends/front-end-vietsage/src/proxy.ts",
+        "frontends/front-end-vietsage/src/libs/auth.ts"
+      ],
+      "symptom": "Phiên đăng nhập Owner hợp lệ bị lỗi 500/redirect vòng lặp hoặc không hiển thị heading dashboard và nút Đăng xuất khi tải lại /owner/dashboard.",
+      "rootCause": "Middleware/proxy xác thực phiên hoặc trang server component /owner/dashboard trả lỗi hoặc mất ngữ cảnh session khi reload.",
+      "preconditions": [
+        "Phiên đăng nhập hợp lệ của tài khoản TENANT_OWNER."
+      ],
+      "steps": [
+        "Mở /owner/dashboard với phiên đã đăng nhập và tải lại trang (F5).",
+        "Kiểm tra mã HTTP document, heading dashboard chủ khách sạn và nút Đăng xuất."
+      ],
+      "expectedInvariants": [
+        "Document /owner/dashboard trả HTTP 200 (document_200).",
+        "Heading dashboard chủ khách sạn hiển thị đầy đủ (owner_dashboard).",
+        "Nút Đăng xuất hiển thị sẵn sàng tương tác (logout_visible)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/proxy.test.mjs",
+          "frontends/front-end-vietsage/src/features/auth/utils/auth-role.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "AUTH_VALID",
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-002",
+      "title": "Cookie hết hạn redirect đúng 1 lần về /dangnhap, đăng nhập lại khôi phục phiên với cookie Secure/HttpOnly",
+      "domain": "auth_visual",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:AUTH_COOKIE_EXPIRED",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/dashboard",
+        "/dangnhap"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/proxy.ts",
+        "frontends/front-end-vietsage/src/libs/auth-cookie-policy.ts",
+        "frontends/front-end-vietsage/src/libs/auth-session-refresh.ts",
+        "frontends/front-end-vietsage/src/libs/server-session-tokens.ts"
+      ],
+      "symptom": "Khi session cookie hết hạn, trang bị redirect nhiều vòng lặp (307 loop), không về được form /dangnhap, hoặc đăng nhập lại tạo cookie thiếu cờ bảo mật Secure/HttpOnly.",
+      "rootCause": "Xử lý refresh/hết hạn cookie ở proxy.ts và auth-cookie-policy.ts không dọn phiên hết hạn dứt điểm trước khi redirect 307 một lần về /dangnhap.",
+      "preconditions": [
+        "Có tài khoản thử hợp lệ và khả năng đặt expiry cookie phiên về quá khứ trong trình duyệt thử."
+      ],
+      "steps": [
+        "Đặt expiry của session cookie hiện hữu về quá khứ rồi mở /owner/dashboard.",
+        "Xác nhận trình duyệt thực hiện đúng 1 lần redirect 307 về /dangnhap trả HTTP 200 kèm form đăng nhập.",
+        "Đăng nhập lại bằng tài khoản thử và kiểm tra quay về dashboard cùng thuộc tính Secure/HttpOnly của cookie mới."
+      ],
+      "expectedInvariants": [
+        "Cookie hết hạn biến mất và chỉ redirect đúng 1 lần 307 từ dashboard về /dangnhap (HTTP 200).",
+        "Form đăng nhập hiển thị sạch và đăng nhập lại khôi phục thành công dashboard.",
+        "Cookie phiên mới thiết lập đủ thuộc tính Secure và HttpOnly."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/libs/auth-cookie-policy.test.ts",
+          "frontends/front-end-vietsage/src/libs/auth-session-refresh.test.mjs",
+          "frontends/front-end-vietsage/src/libs/auth-refresh-idempotency.test.ts",
+          "frontends/front-end-vietsage/src/proxy.test.mjs"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "AUTH_COOKIE_EXPIRED",
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-003",
+      "title": "Tìm theo mã đoàn trên timeline hiển thị đúng các phòng thuộc đoàn",
+      "domain": "auth_visual",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:FILTER_GROUP",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/tape-chart/tape-chart-view.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/tape-chart-filter-helpers.ts"
+      ],
+      "symptom": "Nhập mã đoàn (ví dụ #VSH_GROUP_0015) vào ô tìm kiếm trên Timeline trả về danh sách rỗng hoặc thiếu phòng thuộc đoàn.",
+      "rootCause": "Hàm lọc tape-chart-filter-helpers chưa khớp chuẩn mã đoàn (có hoặc không có dấu #) trên toàn bộ các phòng thành viên của đoàn.",
+      "preconditions": [
+        "Có 1 đoàn đặt nhiều phòng (ví dụ #VSH_GROUP_0015 tại phòng 1003, 1004) trong kỳ timeline."
+      ],
+      "steps": [
+        "Mở sub-tab Timeline trên /hotels/{hotelId}/rooms tại kỳ chứa đoàn.",
+        "Nhập chính xác mã đoàn vào ô tìm kiếm mã đặt/đoàn.",
+        "Kiểm tra danh sách phòng hiển thị trên timeline."
+      ],
+      "expectedInvariants": [
+        "Ô tìm kiếm giữ nguyên mã đoàn đã nhập (query_exact).",
+        "Hiển thị đầy đủ đúng các phòng thuộc đoàn đó và không hiện thông báo không tìm thấy phòng (no_empty_result)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/tape-chart-filter-helpers.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "FILTER_GROUP",
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-004",
+      "title": "Tìm mã booking ngoài kỳ timeline tự căn ngày và xóa lọc khôi phục danh sách phòng",
+      "domain": "auth_visual",
+      "severity": "P1",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:FILTER_BOOKING_RANGE",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/tape-chart/tape-chart-view.tsx",
+        "frontends/front-end-vietsage/src/features/hotel-ops/utils/tape-chart-filter-helpers.ts"
+      ],
+      "symptom": "Tìm kiếm mã booking nằm ngoài khung ngày đang mở trên Timeline trả kết quả rỗng (không tự nhảy ngày tới kỳ booking), hoặc sau khi xóa lọc không khôi phục đầy đủ danh sách phòng.",
+      "rootCause": "TapeChartView chỉ lọc trên mảng phòng/booking thuộc cửa sổ ngày hiện tại mà không tự căn lại khung ngày về booking tìm thấy, và thao tác xóa lọc không reset state lọc phòng đầy đủ.",
+      "preconditions": [
+        "Có 1 booking thử nằm ngoài khoảng ngày mặc định đang xem trên Timeline."
+      ],
+      "steps": [
+        "Mở Timeline, ghi lại khoảng ngày và tổng số phòng ban đầu.",
+        "Nhập mã booking nằm ngoài kỳ đang xem vào ô tìm kiếm.",
+        "Xác nhận Timeline tự căn khung ngày chứa booking đó và hiển thị đúng phòng.",
+        "Bấm Xóa lọc và xác nhận danh sách phòng được khôi phục đầy đủ như ban đầu."
+      ],
+      "expectedInvariants": [
+        "Tìm đúng booking nằm ngoài kỳ hiện tại (booking_found) và tự căn khung ngày timeline chứa ngày booking (date_aligned).",
+        "Xóa lọc khôi phục đầy đủ số phòng ban đầu (clear_restores_rooms)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "frontends/front-end-vietsage/src/features/hotel-ops/utils/tape-chart-filter-helpers.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "FILTER_BOOKING_RANGE",
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-005",
+      "title": "Đọc lại booking giá 0 giữ nguyên đơn giá và tổng bằng 0, không fallback sang giá gốc hiện tại",
+      "domain": "auth_visual",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:PRICE_ZERO",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/edit-reservation-modal.tsx",
+        "services/auth-service/src/modules/property/application/reservations.service.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/reservations.repository.ts"
+      ],
+      "symptom": "Khi mở lại booking miễn phí / thỏa thuận giá 0 đ (trong khi giá gốc loại phòng > 0), form chỉnh sửa hoặc backend tự fallback thay 0 đ thành giá gốc hiện tại của phòng.",
+      "rootCause": "Biểu thức kiểm tra truthy (`rate || basePrice`) coi giá trị số `0` là falsy và ghi đè bằng giá gốc hiện tại của phòng/loại phòng.",
+      "preconditions": [
+        "Có booking thử chốt đơn giá = 0 trên loại phòng có giá gốc > 0 (ví dụ 1.300.000 đ)."
+      ],
+      "steps": [
+        "Mở form chi tiết/chỉnh sửa của booking thử có giá chốt = 0.",
+        "Đọc giá trị ô Đơn giá, Tổng tiền phòng và Giá gốc tham chiếu trên form.",
+        "Đóng bằng Hủy bỏ (không ghi đè)."
+      ],
+      "expectedInvariants": [
+        "Đơn giá đã chốt hiển thị đúng 0 (rate_zero).",
+        "Tổng tiền phòng bằng 0 (total_zero).",
+        "Form không fallback sang giá gốc hiện tại của loại phòng (no_current_price_fallback)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/reservation-pricing-regression.spec.ts",
+          "frontends/front-end-vietsage/src/features/hotel-ops/reservation-timezone-pricing.test.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "PRICE_ZERO",
+        "dbFixtureScenario": null,
+        "safeInProd": true
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-006",
+      "title": "Đổi giá gốc loại phòng không làm thay đổi giá đã chốt (nightlyRateSnapshot) của booking cũ",
+      "domain": "auth_visual",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:PRICE_BASE_CHANGE",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/owner/hotels/{hotelId}/room-management",
+        "/hotels/{hotelId}/rooms"
+      ],
+      "affectedFiles": [
+        "services/auth-service/src/modules/property/infrastructure/repositories/reservations.repository.ts",
+        "services/auth-service/src/modules/billing/application/billing.service.ts",
+        "frontends/front-end-vietsage/src/app/(vietsage)/owner/(hotel)/hotels/[hotelId]/room-management/owner-rooms-client.tsx"
+      ],
+      "symptom": "Chủ khách sạn cập nhật giá gốc của loại phòng cho mùa mới khiến các booking/stay đã chốt trước đó bị đổi tiền phòng theo giá mới.",
+      "rootCause": "Luồng đọc giá booking hoặc quyết toán đọc trực tiếp RoomType.basePrice hiện hành thay vì ưu tiên nightlyRateSnapshot đã lưu cố định khi tạo booking/stay.",
+      "preconditions": [
+        "Có loại phòng thử riêng và 1 booking cũ đã chốt giá trên loại phòng đó."
+      ],
+      "steps": [
+        "Ghi lại nightlyRateSnapshot của booking cũ và giá gốc ban đầu của loại phòng thử.",
+        "Đổi giá gốc loại phòng thử sang mức mới và lưu.",
+        "Đọc lại booking cũ và đối chiếu giá đã chốt vẫn giữ nguyên.",
+        "Khôi phục lại giá gốc ban đầu của loại phòng thử."
+      ],
+      "expectedInvariants": [
+        "Giá gốc mới của loại phòng được lưu và đọc lại chính xác (base_changed).",
+        "Booking cũ giữ nguyên 100% nightlyRateSnapshot trước đó (old_snapshot_retained).",
+        "Khôi phục giá gốc hoàn tất sạch (base_restored)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/reservation-pricing-regression.spec.ts",
+          "services/auth-service/src/modules/property/tests/room-type-price.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "PRICE_BASE_CHANGE",
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    },
+    {
+      "id": "REG-VIS-007",
+      "title": "Chỉ sửa tên khách không làm thay đổi giờ nhận/trả, lịch giá từng đêm, tổng tiền hay sinh thêm khoản cọc",
+      "domain": "auth_visual",
+      "severity": "P0",
+      "status": "active",
+      "regressionCount": 1,
+      "origin": {
+        "date": "2026-10-31",
+        "source": "visual-tests:PRICE_NAME_ONLY",
+        "commit": null
+      },
+      "roles": [
+        "TENANT_OWNER",
+        "HOTEL_FRONTDESK"
+      ],
+      "routes": [
+        "/hotels/{hotelId}/rooms",
+        "/hotels/{hotelId}/front-desk"
+      ],
+      "affectedFiles": [
+        "frontends/front-end-vietsage/src/features/hotel-ops/components/edit-reservation-modal.tsx",
+        "services/auth-service/src/modules/property/application/reservations.service.ts",
+        "services/auth-service/src/modules/property/infrastructure/repositories/reservations.repository.ts"
+      ],
+      "symptom": "Lễ tân chỉ sửa chính tả tên khách trên booking rồi bấm Lưu nhưng hệ thống lại tính lại giá theo bảng giá mới, xê dịch giờ nhận/trả do lệch múi giờ hoặc sinh thêm một giao dịch cọc trùng.",
+      "rootCause": "Form EditReservationModal gửi lại toàn bộ trường ngày giờ/giá/cọc thay vì giữ nguyên hoặc gửi patch sạch, khiến backend tái tạo lịch giá từng đêm hoặc ghi thêm khoản cọc mới.",
+      "preconditions": [
+        "Có 1 booking thử đã có giờ nhận/trả, lịch giá từng đêm, tổng tiền và khoản cọc rõ ràng."
+      ],
+      "steps": [
+        "Ghi lại tên khách, giờ nhận/trả, lịch giá từng đêm, tổng tiền và danh sách giao dịch cọc của booking thử.",
+        "Mở form chỉnh sửa booking, chỉ thay đổi tên khách rồi bấm Lưu.",
+        "Đọc lại dữ liệu booking từ backend và so sánh từng trường."
+      ],
+      "expectedInvariants": [
+        "Tên khách mới được lưu chính xác (name_saved).",
+        "Giờ nhận/trả giữ nguyên tuyệt đối (time_retained).",
+        "Lịch giá từng đêm và tổng tiền phòng giữ nguyên 100% (nightly_rates_retained, total_retained).",
+        "Không phát sinh thêm bất kỳ giao dịch cọc mới nào (no_new_deposit)."
+      ],
+      "automation": {
+        "level": "e2e",
+        "unitTests": [
+          "services/auth-service/src/modules/property/tests/reservation-pricing-regression.spec.ts",
+          "services/auth-service/src/modules/property/tests/reservations.service.spec.ts"
+        ],
+        "browserRequired": true,
+        "visualCaseId": "PRICE_NAME_ONLY",
+        "dbFixtureScenario": null,
+        "safeInProd": false
+      },
+      "lastVerified": {
+        "date": "2026-10-31",
+        "commit": null,
+        "result": "pass"
+      }
+    }
+  ]
+}

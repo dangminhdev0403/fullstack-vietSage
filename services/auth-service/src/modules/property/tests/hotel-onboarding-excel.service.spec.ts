@@ -70,7 +70,11 @@ function buildSampleWorkbook(options?: {
 }
 
 describe("HotelOnboardingExcelService", () => {
-  const createMocks = (opts?: { isTenantOwner?: boolean; existingEmails?: string[] }) => {
+  const createMocks = (opts?: {
+    isSuperAdmin?: boolean;
+    isTenantOwner?: boolean;
+    existingEmails?: string[];
+  }) => {
     let seq = 0;
     const tx = {
       role: {
@@ -147,7 +151,7 @@ describe("HotelOnboardingExcelService", () => {
     const hotelAccessService = {
       loadActorContext: jest.fn().mockResolvedValue({
         userId: "admin-1",
-        isSuperAdmin: !opts?.isTenantOwner,
+        isSuperAdmin: opts?.isSuperAdmin ?? !opts?.isTenantOwner,
         isTenantOwner: Boolean(opts?.isTenantOwner),
       }),
     };
@@ -290,9 +294,14 @@ describe("HotelOnboardingExcelService", () => {
     expect(partialCommit.skippedRoomRows[0].roomNumbersRaw).toBe("401, 402");
   });
 
-  it("forbids TENANT_OWNER from using platform onboarding Excel", async () => {
-    const { service } = createMocks({ isTenantOwner: true });
-    await expect(service.generateTemplate("owner-1", "role-owner")).rejects.toBeInstanceOf(
+  it("forbids non-SUPER_ADMIN actors (TENANT_OWNER and HOTEL_FRONTDESK) from using platform onboarding Excel", async () => {
+    const { service: ownerService } = createMocks({ isTenantOwner: true });
+    await expect(ownerService.generateTemplate("owner-1", "role-owner")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+
+    const { service: staffService } = createMocks({ isSuperAdmin: false, isTenantOwner: false });
+    await expect(staffService.generateTemplate("staff-1", "role-staff")).rejects.toBeInstanceOf(
       ForbiddenException,
     );
   });

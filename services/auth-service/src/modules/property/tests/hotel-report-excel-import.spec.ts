@@ -464,29 +464,53 @@ describe("HotelRevenueBookExcelService", () => {
     return { prisma, tx, createdEntries, audits };
   }
 
-  it("blocks BOTH HOTEL_FRONTDESK and TENANT_OWNER from Revenue Book Excel import (SUPER_ADMIN only)", async () => {
+  it("blocks HOTEL_FRONTDESK from Revenue Book Excel import", async () => {
     const { prisma } = createRevenuePrismaMock();
     const frontdeskService = new HotelRevenueBookExcelService(
       prisma as never,
       buildAccessMock({ isSuperAdmin: false, isTenantOwner: false }) as never,
     );
+
+    await expect(frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      frontdeskService.previewImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      frontdeskService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("allows TENANT_OWNER to generate template, preview, and commit Revenue Book Excel import", async () => {
+    const { prisma, createdEntries, audits } = createRevenuePrismaMock();
     const tenantOwnerService = new HotelRevenueBookExcelService(
       prisma as never,
       buildAccessMock({ isSuperAdmin: false, isTenantOwner: true }) as never,
     );
 
-    await expect(frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(tenantOwnerService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(
-      tenantOwnerService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
-        fileName: "rev.xlsx",
-        fileBase64: "UEsDBAo=",
-      }),
-    ).rejects.toThrow(ForbiddenException);
+    const tpl = await tenantOwnerService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID);
+    const preview = await tenantOwnerService.previewImport(USER_ID, ROLE_ID, HOTEL_ID, {
+      fileName: tpl.fileName,
+      fileBase64: tpl.base64,
+    });
+    expect(preview.detectedFormat).toBe("TEMPLATE");
+    expect(preview.summary.errors).toBe(0);
+    expect(preview.summary.create).toBe(1);
+
+    const commit = await tenantOwnerService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+      fileName: tpl.fileName,
+      fileBase64: tpl.base64,
+    });
+    expect(commit.summary.create).toBe(1);
+    expect(createdEntries).toHaveLength(1);
+    expect(audits).toHaveLength(1);
   });
 
   it("allows SUPER_ADMIN to round-trip Revenue template and writes only to HotelRevenueEntry without touching Folio", async () => {

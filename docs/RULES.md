@@ -64,6 +64,7 @@ After every completed implementation:
 - If endpoint behavior changes, update the relevant contract/API doc in the same task.
 - If ownership or module boundary changes, update the relevant `ARCHITECTURE.md` or guide.
 - If lifecycle/transaction/event behavior changes, update `docs/EVENT_FLOW.md` or the relevant backend guide.
+- When a fix resolves a real operational, UI, billing, conflict, RBAC, sync, or workflow bug, record or update its entry in `docs/testing/regression-catalog.json` per `.agents/rules/regression-memory.md`.
 - Do not mark work complete when required docs are stale.
 
 ## Writing Standard
@@ -78,6 +79,7 @@ After every completed implementation:
 
 - Frontend synchronization and validation flow is defined in `docs/FRONTEND_SYNC_VALIDATION.md`.
 - Any UI sync task should follow that checklist before completion.
+- Regression catalog validation, local QA fixture workflows, and auto-harvest rules are defined in `.agents/rules/regression-memory.md` (`docs/testing/regression-catalog.json`) and `.agents/skills/vietsage-regression-qa/SKILL.md`.
 
 ## Review Checklist
 

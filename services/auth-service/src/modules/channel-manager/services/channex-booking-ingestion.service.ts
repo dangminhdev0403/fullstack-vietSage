@@ -1227,9 +1227,9 @@ export class ChannexBookingIngestionService {
           CASE WHEN m.metadata->>'amount' ~ '^-?[0-9]+([.][0-9]+)?$'
             THEN (m.metadata->>'amount')::numeric END AS amount,
           coalesce(bool_and(r.status = 'CANCELLED'), false) AS cancelled,
-          coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY')), false) AS confirmed,
+          coalesce(bool_or(coalesce(r.status::text, 'CONFIRMED') IN ('CONFIRMED', 'ARRIVAL_READY')), false) AS confirmed,
           coalesce(bool_or(stay.status IN ('ACTIVE', 'CHECKED_IN', 'CHECKOUT_PENDING')), false) AS active,
-          coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY') AND r."roomId" IS NULL), false) AS unassigned,
+          coalesce(bool_or(coalesce(r.status::text, 'CONFIRMED') IN ('CONFIRMED', 'ARRIVAL_READY') AND r."roomId" IS NULL), false) AS unassigned,
           coalesce(bool_or(r.status IN ('CONFIRMED', 'ARRIVAL_READY') AND r."plannedCheckInAt"::date <=
             (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date), false) AS arrival,
           coalesce(bool_or(stay.status IN ('ACTIVE', 'CHECKED_IN', 'CHECKOUT_PENDING') AND r."plannedCheckOutAt"::date <=
