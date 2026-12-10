@@ -931,4 +931,114 @@ describe("ChannexBookingIngestionService - Automatic Room Allocation & Ingestion
       expect(prisma.room.update).not.toHaveBeenCalled();
     });
   });
+
+  describe("REG-AUD-002: payment_collect persistence & OTA prepayment", () => {
+    it("persists paymentCollect=OTA, otaPrepaidAmount, BookingPayment, and metadata when payment_collect is ota, and cancels payment on cancellation", async () => {
+      const createdPayments: any[] = [];
+      prisma.bookingPayment = {
+        create: jest.fn().mockImplementation(async ({ data }: { data: any }) => {
+          const record = { id: `bp-${createdPayments.length + 1}`, ...data };
+          createdPayments.push(record);
+          return record;
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      };
+
+      const otaPaidRevision: ChannexRevisionItem = {
+        ...sampleSingleRoomRevision,
+        id: "rev-ota-paid-1",
+        attributes: {
+          ...sampleSingleRoomRevision.attributes,
+          booking_id: "book-ota-paid-1",
+          payment_collect: "ota",
+          amount: "2500000",
+        },
+      };
+
+      const outcome = await service.processSingleRevision(otaPaidRevision);
+      expect(outcome.action).toBe("CREATED");
+
+      expect(prisma.reservation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            paymentCollect: "OTA",
+            sourceCategory: "OTA",
+          }),
+        }),
+      );
+      const resData = prisma.reservation.create.mock.calls[0][0].data;
+      expect(Number(resData.otaPrepaidAmount)).toBe(2500000);
+
+      expect(createdPayments).toHaveLength(1);
+      expect(createdPayments[0]).toEqual(
+        expect.objectContaining({
+          hotelId,
+          intent: "FULL",
+          inputMode: "FULL",
+          status: "COMPLETED",
+          destinationAccount: "OTA_COLLECT",
+          idempotencyKey: "channex-ota-prepaid:book-ota-paid-1:1",
+        }),
+      );
+      expect(Number(createdPayments[0].receivedAmount)).toBe(2500000);
+
+      expect(prisma.channexMapping.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            metadata: expect.objectContaining({
+              paymentCollect: "ota",
+              otaPrepaidTotal: "2500000.00",
+            }),
+          }),
+        }),
+      );
+
+      // Cancel booking -> cancels unconsumed COMPLETED BookingPayment
+      await service.processSingleRevision({
+        id: "rev-ota-paid-cancel",
+        type: "booking_revision",
+        attributes: {
+          booking_id: "book-ota-paid-1",
+          property_id: propertyChannexId,
+          status: "cancelled",
+          arrival_date: "2026-11-01",
+          departure_date: "2026-11-05",
+          amount: "2500000",
+          currency: "VND",
+        },
+      });
+      expect(prisma.bookingPayment.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            hotelId,
+            status: "COMPLETED",
+          }),
+          data: { status: "CANCELLED" },
+        }),
+      );
+    });
+
+    it("persists paymentCollect=PROPERTY with null otaPrepaidAmount and creates no BookingPayment when payment_collect is property", async () => {
+      prisma.bookingPayment = {
+        create: jest.fn(),
+        updateMany: jest.fn(),
+      };
+
+      const propCollectRevision: ChannexRevisionItem = {
+        ...sampleSingleRoomRevision,
+        id: "rev-prop-collect-1",
+        attributes: {
+          ...sampleSingleRoomRevision.attributes,
+          booking_id: "book-prop-collect-1",
+          payment_collect: "property",
+        },
+      };
+
+      await service.processSingleRevision(propCollectRevision);
+      const resData = prisma.reservation.create.mock.calls[0][0].data;
+      expect(resData.paymentCollect).toBe("PROPERTY");
+      expect(resData.otaPrepaidAmount).toBeNull();
+      expect(prisma.bookingPayment.create).not.toHaveBeenCalled();
+    });
+  });
 });

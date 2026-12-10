@@ -9,19 +9,19 @@
 | Metric | Value |
 | --- | ---: |
 | Total Regression Cases | 40 |
-| By Status | active: 37 · open_bug: 0 · known_open_audit: 3 · retired: 0 |
+| By Status | active: 38 · open_bug: 0 · known_open_audit: 2 · retired: 0 |
 | By Severity | P0: 21 · P1: 16 · P2: 3 |
-| Unit-Test Coverage (non-retired) | 36/40 (90%) |
+| Unit-Test Coverage (non-retired) | 37/40 (92.5%) |
 | Browser-Required Cases | 35 |
 | Visual-Test Linked Cases | 8 |
 | Repeated Regressions (count >= 2) | 4 |
-| P0 Cases Missing Unit Tests | 1 |
+| P0 Cases Missing Unit Tests | 0 |
 
 ### Breakdown by Domain
 
 | Domain | Description | Total | P0 | P1 | P2 | Unit Covered | Open Bugs/Audits |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `checkout` | Check-out, Quyết toán, Công nợ & Trạng thái phòng | 10 | 7 | 3 | 0 | 9/10 | 3 |
+| `checkout` | Check-out, Quyết toán, Công nợ & Trạng thái phòng | 10 | 7 | 3 | 0 | 10/10 | 2 |
 | `rooms_booking` | Sơ đồ phòng, Đặt trước, Check-in & Xung đột | 10 | 4 | 4 | 2 | 7/10 | 0 |
 | `reports_ledger` | Sổ Doanh thu, Công nợ & Kho hàng | 4 | 1 | 3 | 0 | 4/4 | 0 |
 | `channel_rbac` | Channel Manager & Phân quyền đa vai trò | 3 | 2 | 1 | 0 | 3/3 | 0 |
@@ -34,7 +34,6 @@
 | ID | Status | Sev | Domain | Title | Last Verified | Origin |
 | --- | --- | --- | --- | --- | --- | --- |
 | `REG-AUD-001` | `known_open_audit` | **P0** | `checkout` | [AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
-| `REG-AUD-002` | `known_open_audit` | **P0** | `checkout` | [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota") | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
 | `REG-AUD-003` | `known_open_audit` | **P1** | `checkout` | [AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure | gap (2026-10-23) | audit:billing-checkout-correctness-audit-2026-10-23.md |
 
 ## CLI Quick Commands
@@ -81,7 +80,7 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 | `REG-CHK-006` | **P0** | `active` | 1 | Bấm nút filter/phân trang/tab tại /owner/hotels/{hotelId}/checkout giữ nguyên trang, không redirect về /dashboard | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · browser | `pass` 2026-12-07 `f80197aa` |
 | `REG-CHK-007` | **P0** | `active` | 1 | Checkout đã trả trước / đủ cọc áp cọc đúng 1 lần, số dư = 0, folio đóng sạch, không thu trùng lần hai | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `e2e` · 2 test(s) · browser · vis:`CHECKOUT_PREPAID` · db:`checkout_prepaid_refund` | `pass` 2026-10-31 |
 | `REG-AUD-001` | **P0** | `known_open_audit` | 0 | [AUDIT C1] Chặn cộng trực tiếp dịch vụ khác tiền tệ (VD: USD vào folio VND) nếu chưa có quy đổi FX snapshot | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 2 test(s) · headless | `gap` 2026-10-23 |
-| `REG-AUD-002` | **P0** | `known_open_audit` | 0 | [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota") | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `none` · 0 tests · headless | `gap` 2026-10-23 |
+| `REG-AUD-002` | **P0** | `active` | 0 | [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota") | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `unit` · 2 test(s) · headless | `pass` 2026-12-10 `356093b7` |
 | `REG-AUD-003` | **P1** | `known_open_audit` | 0 | [AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure | `TENANT_OWNER`, `HOTEL_FRONTDESK` | `partial` · 1 test(s) · browser | `gap` 2026-10-23 |
 
 <details><summary>Chi tiết kịch bản & Invariants (10 cases)</summary>
@@ -177,14 +176,16 @@ node scripts/regression-catalog.mjs verify --id REG-CHK-001 --result pass
 - **Unit Tests:** `services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts`, `services/auth-service/src/modules/billing/tests/checkout-service-reconciliation.spec.ts`
 
 #### `REG-AUD-002` — [AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: "ota")
-- **Severity / Status:** `P0` / `known_open_audit` | **Origin:** `audit:billing-checkout-correctness-audit-2026-10-23.md` (2026-10-23, commit: `null`) | **Safe in Prod:** `false`
+- **Severity / Status:** `P0` / `active` | **Origin:** `audit:billing-checkout-correctness-audit-2026-10-23.md` (2026-10-23, commit: `null`) | **Safe in Prod:** `false`
 - **Routes:** `/hotels/{hotelId}/channel-manager`, `/hotels/{hotelId}/billing`, `/owner/hotels/{hotelId}/checkout`
 - **Symptom:** Booking OTA mà kênh đã thu trước tiền phòng của khách (payment_collect = "ota") vẫn hiển thị toàn bộ tiền phòng như khoản khách sạn phải thu tại quầy lúc check-out, dễ thu trùng tiền khách.
 - **Root Cause:** Channex API cung cấp trường payment_collect ("ota" | "property") nhưng luồng channex-booking-ingestion chưa lưu và đối soát quyền thu tiền / khoản đã trả trước từ OTA vào reservation và folio (Audit C2 đang mở, cần schema + chính sách kế toán).
 - **Preconditions:** Nhận booking OTA từ Channex có payment_collect = "ota" và số tiền phòng đã thu trước
 - **Steps:** 1. Ingest booking OTA có payment_collect = "ota" qua Channex booking ingestion. 2. Check-in booking và mở màn hình quyết toán check-out. 3. Kiểm tra quyền thu tiền (collection ownership) và số dư khách phải trả tại quầy.
 - **Expected Invariants:** Hệ thống lưu giữ đúng payment_collect = "ota" và khoản OTA đã thu trước; Tiền phòng đã được OTA thu trước không bị yêu cầu thu lại lần hai từ khách tại quầy check-out (chỉ thu phụ thu/dịch vụ phát sinh tại khách sạn)
-- **Affected Files:** `services/auth-service/src/modules/channel-manager/services/channex-api-client.service.ts`, `services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.ts`, `services/auth-service/prisma/schema.prisma`
+- **Affected Files:** `services/auth-service/prisma/schema.prisma`, `services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.ts`, `services/auth-service/src/modules/billing/application/billing.service.ts`
+- **Unit Tests:** `services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.spec.ts`, `services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts`
+- **Last Verification Note:** Additive migration 20261210154500 + Channex OTA BookingPayment + BillingService OTA_PAYMENT_RECONCILIATION_REQUIRED guard (114/114 Jest tests)
 
 #### `REG-AUD-003` — [AUDIT H1] Tính số đêm phòng theo cam kết đặt phòng (committed nights) thay vì thời gian trôi qua khi chưa xác nhận early departure
 - **Severity / Status:** `P1` / `known_open_audit` | **Origin:** `audit:billing-checkout-correctness-audit-2026-10-23.md` (2026-10-23, commit: `null`) | **Safe in Prod:** `false`

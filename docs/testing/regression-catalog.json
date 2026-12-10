@@ -497,7 +497,7 @@
       "title": "[AUDIT C2] Không thu lại tiền phòng đối với booking OTA đã thu trước (payment_collect: \"ota\")",
       "domain": "checkout",
       "severity": "P0",
-      "status": "known_open_audit",
+      "status": "active",
       "regressionCount": 0,
       "origin": {
         "date": "2026-10-23",
@@ -514,9 +514,9 @@
         "/owner/hotels/{hotelId}/checkout"
       ],
       "affectedFiles": [
-        "services/auth-service/src/modules/channel-manager/services/channex-api-client.service.ts",
+        "services/auth-service/prisma/schema.prisma",
         "services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.ts",
-        "services/auth-service/prisma/schema.prisma"
+        "services/auth-service/src/modules/billing/application/billing.service.ts"
       ],
       "symptom": "Booking OTA mà kênh đã thu trước tiền phòng của khách (payment_collect = \"ota\") vẫn hiển thị toàn bộ tiền phòng như khoản khách sạn phải thu tại quầy lúc check-out, dễ thu trùng tiền khách.",
       "rootCause": "Channex API cung cấp trường payment_collect (\"ota\" | \"property\") nhưng luồng channex-booking-ingestion chưa lưu và đối soát quyền thu tiền / khoản đã trả trước từ OTA vào reservation và folio (Audit C2 đang mở, cần schema + chính sách kế toán).",
@@ -533,17 +533,21 @@
         "Tiền phòng đã được OTA thu trước không bị yêu cầu thu lại lần hai từ khách tại quầy check-out (chỉ thu phụ thu/dịch vụ phát sinh tại khách sạn)."
       ],
       "automation": {
-        "level": "none",
-        "unitTests": [],
+        "level": "unit",
+        "unitTests": [
+          "services/auth-service/src/modules/channel-manager/services/channex-booking-ingestion.service.spec.ts",
+          "services/auth-service/src/modules/billing/tests/billing.service.checkout-safety.spec.ts"
+        ],
         "browserRequired": false,
         "visualCaseId": null,
         "dbFixtureScenario": null,
         "safeInProd": false
       },
       "lastVerified": {
-        "date": "2026-10-23",
-        "commit": null,
-        "result": "gap"
+        "date": "2026-12-10",
+        "commit": "356093b7",
+        "result": "pass",
+        "note": "Additive migration 20261210154500 + Channex OTA BookingPayment + BillingService OTA_PAYMENT_RECONCILIATION_REQUIRED guard (114/114 Jest tests)"
       }
     },
     {

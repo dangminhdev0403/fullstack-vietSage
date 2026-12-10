@@ -4187,4 +4187,88 @@ describe("Hourly checkout effectiveCheckOutAt & audit timing", () => {
       }),
     );
   });
+
+  it("REG-AUD-002: blocks checkout invoice with OTA_PAYMENT_RECONCILIATION_REQUIRED when paymentCollect=OTA has no BookingPayment", async () => {
+    const tx = {
+      $queryRawUnsafe: jest.fn().mockResolvedValue([]),
+      folio: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "folio-ota-unreconciled",
+          hotelId: "hotel-1",
+          stayId: "stay-ota-1",
+          roomId: "room-1",
+          folioNumber: "F-OTA-1",
+          status: FolioStatus.OPEN,
+          currency: "VND",
+          hotel: { id: "hotel-1", name: "VietSage Hotel" },
+          room: { id: "room-1", roomNumber: "101" },
+          stay: {
+            id: "stay-ota-1",
+            reservationId: "res-ota-1",
+            checkedInAt: new Date("2026-12-09T07:00:00Z"),
+            plannedCheckInAt: new Date("2026-12-09T07:00:00Z"),
+            plannedCheckOutAt: new Date("2026-12-11T05:00:00Z"),
+          },
+        }),
+      },
+      reservation: {
+        findUnique: jest.fn().mockResolvedValue({
+          paymentCollect: "OTA",
+          otaPrepaidAmount: new Prisma.Decimal(2500000),
+          groupId: null,
+        }),
+      },
+      bookingPayment: {
+        count: jest.fn().mockResolvedValue(0),
+      },
+      bookingPaymentAllocation: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const prisma = {
+      invoice: { findFirst: jest.fn().mockResolvedValue(null) },
+      folioItem: { findMany: jest.fn().mockResolvedValue([]) },
+      guestRequest: { findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    };
+    const repository = {
+      getFolioSummary: jest.fn().mockResolvedValue({
+        folio: {
+          id: "folio-ota-unreconciled",
+          hotelId: "hotel-1",
+          stayId: "stay-ota-1",
+          roomId: "room-1",
+          status: FolioStatus.OPEN,
+          currency: "VND",
+          totalAmount: new Prisma.Decimal(0),
+          subtotalAmount: new Prisma.Decimal(0),
+          taxAmount: new Prisma.Decimal(0),
+          discountAmount: new Prisma.Decimal(0),
+          stay: {
+            id: "stay-ota-1",
+            reservationId: "res-ota-1",
+            checkedInAt: new Date("2026-12-09T07:00:00Z"),
+            plannedCheckInAt: new Date("2026-12-09T07:00:00Z"),
+            plannedCheckOutAt: new Date("2026-12-11T05:00:00Z"),
+            nightlyRateSnapshot: 1250000,
+          },
+          room: { id: "room-1", roomNumber: "101" },
+          items: [],
+          invoices: [],
+        },
+        grouped: [],
+        totals: {
+          subtotalAmount: new Prisma.Decimal(0),
+          taxAmount: new Prisma.Decimal(0),
+          discountAmount: new Prisma.Decimal(0),
+          totalAmount: new Prisma.Decimal(0),
+        },
+      }),
+    };
+    const billingService = createService(prisma, repository);
+
+    await expect(
+      billingService.issueInvoice("user-1", "role-1", "hotel-1", "folio-ota-unreconciled"),
+    ).rejects.toThrow("OTA_PAYMENT_RECONCILIATION_REQUIRED");
+  });
 });

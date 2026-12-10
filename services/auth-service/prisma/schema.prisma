@@ -175,6 +175,11 @@ enum BookingSourceCategory {
   OTHER
 }
 
+enum ReservationPaymentCollect {
+  PROPERTY
+  OTA
+}
+
 enum ReservationChargeLineType {
   ROOM_NIGHT
   EXTRA
@@ -1344,6 +1349,8 @@ model Reservation {
   sourceCategory      BookingSourceCategory?
   sourcePartnerId     String?
   bookingOwnerUserId  String?
+  paymentCollect      ReservationPaymentCollect @default(PROPERTY)
+  otaPrepaidAmount    Decimal?                  @db.Decimal(12, 2)
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
   hotel               Hotel             @relation(fields: [hotelId], references: [id], onDelete: Cascade)

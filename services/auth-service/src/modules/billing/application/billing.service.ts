@@ -1234,6 +1234,77 @@ export class BillingService {
           throw new NotFoundException("Không tìm thấy hóa đơn lưu trú");
         }
 
+        if (
+          folio.stay?.reservationId &&
+          typeof (tx as any).reservation?.findUnique === "function"
+        ) {
+          const linkedReservation = await (tx as any).reservation.findUnique({
+            where: { id: folio.stay.reservationId },
+            select: { paymentCollect: true, otaPrepaidAmount: true, groupId: true },
+          });
+          const otaPrepaid = new Prisma.Decimal(linkedReservation?.otaPrepaidAmount ?? 0);
+          if (linkedReservation?.paymentCollect === "OTA" && otaPrepaid.gt(0)) {
+            const activeBookingPaymentCount =
+              typeof tx.bookingPayment?.count === "function"
+                ? await tx.bookingPayment.count({
+                    where: {
+                      hotelId,
+                      OR: [
+                        { reservationId: folio.stay.reservationId },
+                        ...(linkedReservation.groupId
+                          ? [{ groupId: linkedReservation.groupId, reservationId: null }]
+                          : []),
+                      ],
+                      status: {
+                        in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED],
+                      },
+                    },
+                  })
+                : typeof tx.bookingPayment?.findMany === "function"
+                  ? (
+                      await tx.bookingPayment.findMany({
+                        where: {
+                          hotelId,
+                          OR: [
+                            { reservationId: folio.stay.reservationId },
+                            ...(linkedReservation.groupId
+                              ? [{ groupId: linkedReservation.groupId, reservationId: null }]
+                              : []),
+                          ],
+                          status: {
+                            in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED],
+                          },
+                        },
+                      })
+                    ).length
+                  : 1;
+            const activeAllocationCount =
+              typeof tx.bookingPaymentAllocation?.findMany === "function"
+                ? (
+                    await tx.bookingPaymentAllocation.findMany({
+                      where: {
+                        hotelId,
+                        invoiceId: null,
+                        bookingPayment: {
+                          hotelId,
+                          status: {
+                            in: [BookingPaymentStatus.COMPLETED, BookingPaymentStatus.ALLOCATED],
+                          },
+                        },
+                        OR: [
+                          { folioId: folio.id },
+                          { reservationId: folio.stay.reservationId, folioId: null },
+                        ],
+                      },
+                    })
+                  ).length
+                : 0;
+            if (activeBookingPaymentCount === 0 && activeAllocationCount === 0) {
+              throw new ConflictException("OTA_PAYMENT_RECONCILIATION_REQUIRED");
+            }
+          }
+        }
+
         const existingInvoice = await tx.invoice.findFirst({ where: { hotelId, folioId } });
         if (existingInvoice) {
           if (
