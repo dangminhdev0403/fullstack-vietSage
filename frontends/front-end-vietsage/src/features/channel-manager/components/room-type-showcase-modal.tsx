@@ -21,7 +21,7 @@ interface RoomTypeShowcaseModalProps {
 }
 
 const MAX_ROOM_PHOTOS = 10;
-const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export function RoomTypeShowcaseModal({
@@ -94,7 +94,7 @@ export function RoomTypeShowcaseModal({
           continue;
         }
         if (file.size > MAX_FILE_BYTES) {
-          await showErrorAlert("Dung lượng quá lớn", `Ảnh "${file.name}" vượt quá 5MB.`);
+          await showErrorAlert("Dung lượng quá lớn", `Ảnh "${file.name}" vượt quá 15MB.`);
           continue;
         }
         const uploaded = await uploadMedia({

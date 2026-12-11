@@ -225,7 +225,7 @@ export const uploadDirectBookingMediaSchema = z
     roomTypeId: z.string().trim().min(1).max(80).optional(),
     mimeType: z.enum(["image/jpeg", "image/png", "image/webp"]),
     fileName: z.string().trim().min(1).max(200).optional(),
-    dataBase64: z.string().trim().min(16).max(8_000_000),
+    dataBase64: z.string().trim().min(16).max(22_000_000),
   })
   .superRefine((val, ctx) => {
     if (val.scope === "room-type" && !val.roomTypeId) {

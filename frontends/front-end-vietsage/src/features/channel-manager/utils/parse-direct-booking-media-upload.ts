@@ -6,7 +6,7 @@ export interface ParsedMediaUploadPayload {
   dataBase64: string;
 }
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function hasValidMagicBytes(bytes: Uint8Array, mimeType: string): boolean {
@@ -58,7 +58,7 @@ export async function parseDirectBookingMediaUploadRequest(
     return { error: "Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP." };
   }
   if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
-    return { error: "Kích thước ảnh không được vượt quá 5MB." };
+    return { error: "Kích thước ảnh không được vượt quá 15MB." };
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
