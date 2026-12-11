@@ -32,6 +32,7 @@ export async function POST(request: Request, context: Params) {
           { spreadsheetUrl: body.spreadsheetUrl!, mode: body.mode },
           { accessToken },
         ),
+      ["tenant_owner", "admin", "staff"],
     );
 
     if (result instanceof Response) return result;

@@ -22,7 +22,7 @@ export async function GET(_request: Request, context: Context) {
   if (!hotelId) return validationErrorResponse("hotelId is required");
   try {
     const result = await executeOwnerBackendRequest("list owner room types", (token) =>
-      hotelOpsService.listRoomTypes(hotelId, token));
+      hotelOpsService.listRoomTypes(hotelId, token), ["tenant_owner", "admin", "staff"]);
     return result instanceof Response ? result : successResponse(result, 200, "Room types fetched");
   } catch (error) {
     return error instanceof HttpError ? ownerHttpErrorResponse(error) : unknownServerErrorResponse();
@@ -38,7 +38,7 @@ export async function POST(request: Request, context: Context) {
   if (!parsed.success) return validationErrorResponse(parsed.error.issues[0]?.message || "Thông tin loại phòng không hợp lệ");
   try {
     const result = await executeOwnerBackendRequest("create owner room type", (token) =>
-      hotelOpsService.createRoomType(hotelId, parsed.data, token));
+      hotelOpsService.createRoomType(hotelId, parsed.data, token), ["tenant_owner", "admin", "staff"]);
     return result instanceof Response ? result : successResponse(result, result.created ? 201 : 200, "Room type saved");
   } catch (error) {
     return error instanceof HttpError ? ownerHttpErrorResponse(error) : unknownServerErrorResponse();

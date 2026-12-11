@@ -9,7 +9,11 @@ const TENANT_ID = "tenant_test_1";
 const USER_ID = "user_test_1";
 const ROLE_ID = "role_test_1";
 
-function buildAccessMock(flags: { isSuperAdmin: boolean; isTenantOwner: boolean }) {
+function buildAccessMock(flags: {
+  isSuperAdmin: boolean;
+  isTenantOwner: boolean;
+  permissions?: string[];
+}) {
   return {
     resolveRoomScope: jest.fn().mockResolvedValue({
       hotel: {
@@ -34,7 +38,7 @@ function buildAccessMock(flags: { isSuperAdmin: boolean; isTenantOwner: boolean 
       tenantIds: new Set([TENANT_ID]),
       isSuperAdmin: flags.isSuperAdmin,
       isTenantOwner: flags.isTenantOwner,
-      permissions: new Set(["hotel.billing.view", "hotel.billing.manage"]),
+      permissions: new Set(flags.permissions ?? ["hotel.billing.view", "hotel.billing.manage"]),
     }),
   };
 }
@@ -136,11 +140,15 @@ describe("HotelInventoryExcelService", () => {
     return { prisma, tx, createdCategories, createdItems, upsertedOpenings, createdTxs, audits };
   }
 
-  it("blocks HOTEL_FRONTDESK from downloading template, previewing, and committing", async () => {
+  it("blocks actor without hotel.billing.manage from downloading template, previewing, and committing", async () => {
     const { prisma } = createInventoryPrismaMock();
     const service = new HotelInventoryExcelService(
       prisma as never,
-      buildAccessMock({ isSuperAdmin: false, isTenantOwner: false }) as never,
+      buildAccessMock({
+        isSuperAdmin: false,
+        isTenantOwner: false,
+        permissions: ["hotel.billing.view"],
+      }) as never,
     );
 
     await expect(service.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
@@ -158,6 +166,17 @@ describe("HotelInventoryExcelService", () => {
         fileBase64: "UEsDBAo=",
       }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("allows HOTEL_FRONTDESK with hotel.billing.manage to generate Inventory Excel template", async () => {
+    const { prisma } = createInventoryPrismaMock();
+    const service = new HotelInventoryExcelService(
+      prisma as never,
+      buildAccessMock({ isSuperAdmin: false, isTenantOwner: false }) as never,
+    );
+
+    const tpl = await service.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID, "2026-12");
+    expect(tpl.fileName).toContain("mau_nhap_kho_2026-12");
   });
 
   it("allows TENANT_OWNER to round-trip template, commit atomically, and skip duplicates on re-import", async () => {
@@ -464,28 +483,43 @@ describe("HotelRevenueBookExcelService", () => {
     return { prisma, tx, createdEntries, audits };
   }
 
-  it("blocks HOTEL_FRONTDESK from Revenue Book Excel import", async () => {
+  it("blocks actor without hotel.billing.manage from Revenue Book Excel import", async () => {
+    const { prisma } = createRevenuePrismaMock();
+    const restrictedService = new HotelRevenueBookExcelService(
+      prisma as never,
+      buildAccessMock({
+        isSuperAdmin: false,
+        isTenantOwner: false,
+        permissions: ["hotel.billing.view"],
+      }) as never,
+    );
+
+    await expect(restrictedService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      restrictedService.previewImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      restrictedService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("allows HOTEL_FRONTDESK with hotel.billing.manage to generate Revenue Book Excel template", async () => {
     const { prisma } = createRevenuePrismaMock();
     const frontdeskService = new HotelRevenueBookExcelService(
       prisma as never,
       buildAccessMock({ isSuperAdmin: false, isTenantOwner: false }) as never,
     );
 
-    await expect(frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
-      ForbiddenException,
-    );
-    await expect(
-      frontdeskService.previewImport(USER_ID, ROLE_ID, HOTEL_ID, {
-        fileName: "rev.xlsx",
-        fileBase64: "UEsDBAo=",
-      }),
-    ).rejects.toThrow(ForbiddenException);
-    await expect(
-      frontdeskService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
-        fileName: "rev.xlsx",
-        fileBase64: "UEsDBAo=",
-      }),
-    ).rejects.toThrow(ForbiddenException);
+    const tpl = await frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID);
+    expect(tpl.fileName).toContain("mau_nhap_so_doanh_thu");
   });
 
   it("allows TENANT_OWNER to generate template, preview, and commit Revenue Book Excel import", async () => {

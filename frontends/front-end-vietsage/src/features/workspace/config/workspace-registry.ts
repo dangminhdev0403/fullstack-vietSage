@@ -363,8 +363,11 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
   },
   {
     key: "owner.hotel.settings",
-    personas: ["owner"],
+    personas: ["owner", "front_desk"],
     href: "/owner/hotels/{hotelId}/settings",
+    hrefByPersona: {
+      front_desk: "/hotels/{hotelId}/settings",
+    },
     label: "Thiết lập khách sạn",
     icon: "settings",
     order: 80,

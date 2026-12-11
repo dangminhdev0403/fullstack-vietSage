@@ -210,10 +210,12 @@ export class HotelRevenueBookExcelService {
   private async assertRevenueBookImportActor(userId: string, roleId: string, hotelId: string) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const actor = await this.access.loadActorContext(userId, roleId);
-    if (!actor.isSuperAdmin && !actor.isTenantOwner) {
-      throw new ForbiddenException(
-        "Chỉ quản trị nền tảng hoặc chủ khách sạn mới có quyền nhập file Excel vào sổ doanh thu.",
-      );
+    if (
+      !actor.isSuperAdmin &&
+      !actor.isTenantOwner &&
+      !actor.permissions?.has("hotel.billing.manage")
+    ) {
+      throw new ForbiddenException("Bạn không có quyền nhập file Excel vào sổ doanh thu.");
     }
     return { scope, actor };
   }

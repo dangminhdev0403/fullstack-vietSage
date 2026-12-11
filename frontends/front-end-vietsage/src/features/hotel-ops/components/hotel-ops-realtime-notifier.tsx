@@ -183,7 +183,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
             },
           );
         } else if (status === "PENDING") {
-          playRequestAlertSound(false);
+          playRequestAlertSound(false, { hotelId, dedupKey: `${request.id}-pending` });
         }
         void invalidateHotelRequestRealtimeQueries(targetQueryClient, hotelId);
         router.refresh();
@@ -206,7 +206,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         if (raw?.hotelId !== hotelId) return;
 
         if (raw.message?.senderType === "GUEST") {
-          playMessageAlertSound();
+          playMessageAlertSound({ dedupKey: raw.message.id });
           const isMessagesPage =
             typeof window !== "undefined" &&
             window.location.pathname.includes(`/hotels/${hotelId}/messages`);
@@ -242,8 +242,6 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         void invalidateHotelMessageRealtimeQueries(targetQueryClient, hotelId);
       },
       onExternalOrderCreated: (event: unknown) => {
-        playRequestAlertSound(false);
-
         const raw = event as {
           orderId?: string;
           roomNumber?: string;
@@ -252,13 +250,15 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
           items?: Array<{ serviceName: string; quantity?: number }>;
         } | null;
 
+        const orderKey = raw?.orderId || "latest";
+        playRequestAlertSound(false, { hotelId, dedupKey: `ext-${orderKey}` });
+
         const roomLabel = raw?.roomNumber ? `Phòng ${raw.roomNumber}` : "Khách lưu trú";
         const guestName = raw?.guestDisplayName ?? "Khách hàng";
         const serviceName =
           raw?.items && raw.items.length > 1
             ? `${raw.items[0].serviceName} (+${raw.items.length - 1} mục khác)`
             : (raw?.serviceName ?? "Dịch vụ đối tác");
-        const orderKey = raw?.orderId || "latest";
 
         toast.success("Có yêu cầu dịch vụ đối tác mới", {
           id: `hotel-ops-ext-order-${orderKey}`,

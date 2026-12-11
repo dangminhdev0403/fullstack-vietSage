@@ -32,7 +32,7 @@ type Props = {
   canViewCamera: boolean;
   canManageCamera: boolean;
   hotelId: string;
-  hotel: Readonly<Hotel>;
+  hotel: Readonly<Hotel> | null;
   tenantId: string | null;
   initialRooms: HotelRoomSummary[];
   initialRoomTotal: number;
@@ -42,6 +42,9 @@ type Props = {
   canManagePartners: boolean;
   canManageKbtt: boolean;
   canManageChannels: boolean;
+  settingsBasePath?: string;
+  eyebrow?: string;
+  qrExportPath?: string;
 };
 
 const SETTINGS_TABS: Array<{
@@ -108,6 +111,9 @@ export function OwnerHotelSettingsClient({
   canManageChannels,
   canViewCamera,
   canManageCamera,
+  settingsBasePath,
+  eyebrow = "CÀI ĐẶT CHỦ KHÁCH SẠN",
+  qrExportPath,
 }: Props) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -120,12 +126,14 @@ export function OwnerHotelSettingsClient({
     defaultValue: integrationTabs[0] ?? "camera",
   });
 
+  const resolvedSettingsBasePath = settingsBasePath ?? `/owner/hotels/${encodeURIComponent(hotelId)}/settings`;
+
   const handleTabChange = (tab: OwnerSettingsTab) => {
     const query = new URLSearchParams(searchParams.toString());
     query.set("tab", tab);
     // Tab con thuộc tab cũ không mang sang tab mới.
     for (const subParam of SETTINGS_SUB_TAB_PARAMS) query.delete(subParam);
-    router.replace(`/owner/hotels/${encodeURIComponent(hotelId)}/settings?${query.toString()}`, { scroll: false });
+    router.replace(`${resolvedSettingsBasePath}?${query.toString()}`, { scroll: false });
   };
 
   return (
@@ -133,7 +141,7 @@ export function OwnerHotelSettingsClient({
       {/* Header */}
       <header>
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[var(--secondary)]">
-          CÀI ĐẶT CHỦ KHÁCH SẠN
+          {eyebrow}
         </p>
         <h1 className="vs-display mt-2 text-4xl font-semibold text-[var(--primary)] text-balance">
           Thiết lập khách sạn
@@ -177,6 +185,7 @@ export function OwnerHotelSettingsClient({
               initialRooms={initialRooms}
               initialTotal={initialRoomTotal}
               surfaceMode="settings"
+              qrExportPath={qrExportPath}
             />
           </section>
         )}
@@ -204,7 +213,7 @@ export function OwnerHotelSettingsClient({
               key={hotelId}
               hotelId={hotelId}
               canManage={canManageServices}
-              hasGoogleSheetConfig={Boolean(hotel.googleSheetId)}
+              hasGoogleSheetConfig={Boolean(hotel?.googleSheetId)}
               initialCategories={initialCategories}
               initialItems={initialItems}
             />
@@ -280,13 +289,13 @@ export function OwnerHotelSettingsClient({
               <CameraIntegrationTab
                 hotelId={hotelId}
                 canManage={canManageCamera}
-                timezone={hotel.timezone}
+                timezone={hotel?.timezone}
               />
             ) : null}
           </section>
         )}
 
-        {activeTab === "confirmation-template" && (
+        {activeTab === "confirmation-template" && hotel && (
           <section className="space-y-4">
             <HotelConfirmationTemplateForm
               hotelId={hotelId}

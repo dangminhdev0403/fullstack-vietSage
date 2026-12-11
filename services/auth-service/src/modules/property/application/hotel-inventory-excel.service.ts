@@ -228,10 +228,12 @@ export class HotelInventoryExcelService {
   private async assertCanImport(userId: string, roleId: string, hotelId: string) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const actor = await this.access.loadActorContext(userId, roleId);
-    if (!actor.isSuperAdmin && !actor.isTenantOwner) {
-      throw new ForbiddenException(
-        "Chỉ chủ khách sạn hoặc quản trị nền tảng mới có quyền nhập file Excel sổ xuất nhập kho.",
-      );
+    if (
+      !actor.isSuperAdmin &&
+      !actor.isTenantOwner &&
+      !actor.permissions?.has("hotel.billing.manage")
+    ) {
+      throw new ForbiddenException("Bạn không có quyền nhập file Excel sổ xuất nhập kho.");
     }
     return { scope, actor };
   }

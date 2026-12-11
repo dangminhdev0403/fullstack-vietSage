@@ -15,11 +15,29 @@ import {
 
 import { VsIcon } from "./vs-icon";
 
+export type SidebarBadgeConfig = {
+  count: number;
+  tone?: "default" | "attention";
+  showExclamation?: boolean;
+  pulse?: boolean;
+  ariaSuffix?: string;
+};
+
+export type SidebarBadgeValue = number | SidebarBadgeConfig;
+
+function resolveSidebarBadge(value: SidebarBadgeValue | undefined): SidebarBadgeConfig | null {
+  if (typeof value === "number") {
+    return value > 0 ? { count: value, tone: "default" } : null;
+  }
+  if (!value || value.count <= 0) return null;
+  return value;
+}
+
 type VsDashboardSidebarProps = {
   activePath: string;
   eyebrow?: string;
   items?: readonly DashboardNavItem[];
-  badgeByKey?: Readonly<Record<string, number>>;
+  badgeByKey?: Readonly<Record<string, SidebarBadgeValue>>;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   sidebarWidth?: "default" | "compact240";
@@ -158,7 +176,16 @@ export function VsDashboardSidebar({
             <div className="space-y-1">
               {group.items.map((item) => {
                 const isActive = isNavItemActive(item.href, activePath, navigationItems);
-                const badge = badgeByKey?.[item.key] ?? 0;
+                const badgeConfig = resolveSidebarBadge(badgeByKey?.[item.key]);
+                const badge = badgeConfig?.count ?? 0;
+                const isAttentionBadge = badgeConfig?.tone === "attention";
+                const badgeText = badge > 99 ? "99+" : String(badge);
+                const badgeDisplay = badgeConfig?.showExclamation ? `! ${badgeText}` : badgeText;
+                const badgeAriaSuffix = badgeConfig?.ariaSuffix ?? "tin chưa đọc";
+                const badgeToneClass = isAttentionBadge
+                  ? "bg-[#d93829] text-white ring-2 ring-[#d93829]/35"
+                  : "bg-[#e8b363] text-[#17201b]";
+                const badgePulseClass = badgeConfig?.pulse ? "motion-safe:animate-pulse" : "";
                 const subItems = item.children ?? [];
                 const hasSubItems = subItems.length > 0;
                 const isExpanded = hasSubItems && (expandedOverrides[item.key] ?? isActive);
@@ -186,10 +213,10 @@ export function VsDashboardSidebar({
                         </span>
                         {badge > 0 ? (
                           <span
-                            className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e8b363] px-1 text-xs font-semibold text-[#17201b] shadow whitespace-nowrap"
-                            aria-label={`${item.label}, ${badge} tin chưa đọc`}
+                            className={`absolute right-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold shadow whitespace-nowrap ${badgeToneClass} ${badgePulseClass}`}
+                            aria-label={`${item.label}, ${badge} ${badgeAriaSuffix}`}
                           >
-                            {badge > 99 ? "99+" : badge}
+                            {badgeConfig?.showExclamation ? `!${badge > 9 ? "+" : badge}` : badgeText}
                           </span>
                         ) : null}
                       </Link>
@@ -200,8 +227,8 @@ export function VsDashboardSidebar({
                           <div className="flex items-center justify-between gap-2 border-b border-[#e8b363]/15 px-3 py-2 text-sm font-semibold text-[#e8b363] whitespace-nowrap">
                             <span>{item.label}</span>
                             {badge > 0 ? (
-                              <span className="rounded-full bg-[#e8b363] px-2 py-0.5 text-xs font-semibold text-[#17201b]">
-                                {badge > 99 ? "99+" : badge}
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap ${badgeToneClass}`}>
+                                {badgeDisplay}
                               </span>
                             ) : null}
                           </div>
@@ -237,8 +264,8 @@ export function VsDashboardSidebar({
                         <div className="pointer-events-none absolute left-full ml-3 top-1/2 -translate-y-1/2 z-50 hidden group-hover:flex items-center gap-2 rounded-xl border border-[#e8b363]/25 bg-[#17201b] px-3.5 py-2 text-xs font-medium text-[#f8f1e6] shadow-[0_10px_30px_rgba(0,0,0,0.35)] backdrop-blur-md whitespace-nowrap">
                           <span>{item.label}</span>
                           {badge > 0 ? (
-                            <span className="rounded-full bg-[#e8b363] px-1.5 py-0.5 text-xs font-semibold text-[#17201b]">
-                              {badge > 99 ? "99+" : badge}
+                            <span className={`rounded-full px-1.5 py-0.5 text-xs font-bold whitespace-nowrap ${badgeToneClass}`}>
+                              {badgeDisplay}
                             </span>
                           ) : null}
                         </div>
@@ -283,10 +310,22 @@ export function VsDashboardSidebar({
                         </span>
                         {badge > 0 ? (
                           <span
-                            className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e8b363] px-1.5 text-xs font-semibold text-[#17201b] shadow-sm transition-all whitespace-nowrap"
-                            aria-label={`${item.label}, ${badge} tin chưa đọc`}
+                            className={`ml-auto flex h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-bold shadow-sm transition-all whitespace-nowrap ${badgeToneClass} ${badgePulseClass}`}
+                            aria-label={`${item.label}, ${badge} ${badgeAriaSuffix}`}
                           >
-                            {badge > 99 ? "99+" : badge}
+                            {badgeConfig?.showExclamation ? (
+                              <>
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-white text-xs font-extrabold leading-none text-[#d93829]"
+                                >
+                                  !
+                                </span>
+                                <span className="pr-0.5">{badgeText}</span>
+                              </>
+                            ) : (
+                              badgeText
+                            )}
                           </span>
                         ) : null}
                       </Link>

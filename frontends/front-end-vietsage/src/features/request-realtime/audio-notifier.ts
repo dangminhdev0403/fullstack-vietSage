@@ -1,19 +1,51 @@
 "use client";
 
+import { useAlertAudioStore } from "./store/alert-audio-store";
+
 type AudioWindow = Window &
   typeof globalThis & {
     webkitAudioContext?: typeof AudioContext;
   };
 
+export type AlertAudioState = "ready" | "locked" | "unsupported";
+
 const STATION_CACHE_TTL_MS = 15_000;
 const DEDUP_TTL_MS = 10_000;
 
 let sharedAudioContext: AudioContext | null = null;
-let unlockAttempted = false;
+let unlockListenersAttached = false;
+let currentAudioState: AlertAudioState = "locked";
+const audioStateListeners = new Set<() => void>();
+
 const stationDelegationCache = new Map<string, { online: boolean; expiresAt: number }>();
 const stationInFlightChecks = new Map<string, Promise<boolean>>();
 const claimedAlertAudioKeys = new Map<string, number>();
 let audioDedupChannel: BroadcastChannel | null = null;
+
+function emitAudioState(next: AlertAudioState) {
+  if (currentAudioState === next) return;
+  currentAudioState = next;
+  audioStateListeners.forEach((listener) => listener());
+}
+
+export function getAlertAudioState(): AlertAudioState {
+  if (typeof window === "undefined") return "locked";
+  const audioWindow = window as AudioWindow;
+  if (!(audioWindow.AudioContext ?? audioWindow.webkitAudioContext)) {
+    return "unsupported";
+  }
+  if (sharedAudioContext?.state === "running") {
+    return "ready";
+  }
+  return currentAudioState;
+}
+
+export function subscribeAlertAudioState(listener: () => void): () => void {
+  audioStateListeners.add(listener);
+  return () => {
+    audioStateListeners.delete(listener);
+  };
+}
 
 function ensureDedupChannel(): BroadcastChannel | null {
   if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
@@ -98,45 +130,135 @@ export async function refreshStationAudioDelegation(hotelId: string): Promise<bo
   return checkPromise;
 }
 
-function getAudioContext(): AudioContext | null {
+function createOrGetAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
 
   if (!sharedAudioContext) {
     const audioWindow = window as AudioWindow;
     const AudioContextCtor = audioWindow.AudioContext ?? audioWindow.webkitAudioContext;
-    if (!AudioContextCtor) return null;
+    if (!AudioContextCtor) {
+      emitAudioState("unsupported");
+      return null;
+    }
     sharedAudioContext = new AudioContextCtor();
-  }
-
-  if (!unlockAttempted) {
-    unlockAttempted = true;
-    const unlock = () => {
-      if (sharedAudioContext && sharedAudioContext.state === "suspended") {
-        void sharedAudioContext.resume();
-      }
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
+    sharedAudioContext.onstatechange = () => {
+      if (!sharedAudioContext) return;
+      emitAudioState(sharedAudioContext.state === "running" ? "ready" : "locked");
     };
-    window.addEventListener("pointerdown", unlock, { passive: true });
-    window.addEventListener("keydown", unlock, { passive: true });
   }
 
-  if (sharedAudioContext.state === "suspended") {
-    void sharedAudioContext.resume();
-  }
-
+  emitAudioState(sharedAudioContext.state === "running" ? "ready" : "locked");
   return sharedAudioContext;
+}
+
+async function ensureRunningAudioContext(): Promise<AudioContext | null> {
+  const context = createOrGetAudioContext();
+  if (!context) return null;
+
+  if (context.state === "suspended") {
+    try {
+      await context.resume();
+    } catch {
+      emitAudioState("locked");
+      return null;
+    }
+  }
+
+  const isRunning = context.state === "running";
+  emitAudioState(isRunning ? "ready" : "locked");
+  return isRunning ? context : null;
+}
+
+export function initAlertAudioUnlock(): void {
+  if (typeof window === "undefined" || unlockListenersAttached) return;
+  const audioWindow = window as AudioWindow;
+  if (!(audioWindow.AudioContext ?? audioWindow.webkitAudioContext)) {
+    emitAudioState("unsupported");
+    return;
+  }
+
+  unlockListenersAttached = true;
+
+  const detach = () => {
+    window.removeEventListener("pointerdown", handleUnlock);
+    window.removeEventListener("keydown", handleUnlock);
+    window.removeEventListener("touchstart", handleUnlock);
+    window.removeEventListener("click", handleUnlock);
+  };
+
+  const handleUnlock = () => {
+    void ensureRunningAudioContext().then((ctx) => {
+      if (ctx && ctx.state === "running") {
+        detach();
+      }
+    });
+  };
+
+  window.addEventListener("pointerdown", handleUnlock, { passive: true });
+  window.addEventListener("keydown", handleUnlock, { passive: true });
+  window.addEventListener("touchstart", handleUnlock, { passive: true });
+  window.addEventListener("click", handleUnlock, { passive: true });
+}
+
+type ToneStep = {
+  frequency: number;
+  offset: number;
+  duration: number;
+  peakGain: number;
+  type: OscillatorType;
+  harmonicRatio?: number;
+};
+
+function scheduleToneSequence(context: AudioContext, steps: readonly ToneStep[]) {
+  const startAt = context.currentTime + 0.01;
+
+  for (const step of steps) {
+    const noteStart = startAt + step.offset;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+
+    oscillator.type = step.type;
+    oscillator.frequency.setValueAtTime(step.frequency, noteStart);
+
+    gain.gain.setValueAtTime(0.0001, noteStart);
+    gain.gain.exponentialRampToValueAtTime(step.peakGain, noteStart + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + step.duration);
+
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+
+    oscillator.start(noteStart);
+    oscillator.stop(noteStart + step.duration + 0.02);
+
+    if (step.harmonicRatio) {
+      const harmonic = context.createOscillator();
+      const harmonicGain = context.createGain();
+      harmonic.type = "sine";
+      harmonic.frequency.setValueAtTime(step.frequency * step.harmonicRatio, noteStart);
+      harmonicGain.gain.setValueAtTime(0.0001, noteStart);
+      harmonicGain.gain.exponentialRampToValueAtTime(step.peakGain * 0.35, noteStart + 0.012);
+      harmonicGain.gain.exponentialRampToValueAtTime(0.0001, noteStart + step.duration * 0.75);
+      harmonic.connect(harmonicGain);
+      harmonicGain.connect(context.destination);
+      harmonic.start(noteStart);
+      harmonic.stop(noteStart + step.duration + 0.02);
+    }
+  }
 }
 
 export type RequestAlertSoundOptions = {
   hotelId?: string;
   dedupKey?: string;
+  force?: boolean;
 };
 
 export function playRequestAlertSound(
   isUrgent = false,
   options?: RequestAlertSoundOptions,
 ) {
+  if (!options?.force && !useAlertAudioStore.getState().soundEnabled) {
+    return;
+  }
   if (options?.hotelId) {
     if (isStationAudioDelegated(options.hotelId)) {
       return;
@@ -147,57 +269,63 @@ export function playRequestAlertSound(
     return;
   }
 
-  const context = getAudioContext();
-  if (!context) return;
+  initAlertAudioUnlock();
 
-  const startAt = context.currentTime;
-  const pattern = isUrgent
-    ? [880, 1108.73, 1318.51, 880, 1108.73, 1318.51]
-    : [523.25, 659.25, 783.99];
+  const steps: ToneStep[] = isUrgent
+    ? [
+        { frequency: 880, offset: 0, duration: 0.18, peakGain: 0.24, type: "triangle", harmonicRatio: 1.5 },
+        { frequency: 1108.73, offset: 0.14, duration: 0.18, peakGain: 0.25, type: "triangle", harmonicRatio: 1.5 },
+        { frequency: 1318.51, offset: 0.28, duration: 0.22, peakGain: 0.26, type: "triangle", harmonicRatio: 1.5 },
+        { frequency: 880, offset: 0.56, duration: 0.18, peakGain: 0.24, type: "triangle", harmonicRatio: 1.5 },
+        { frequency: 1108.73, offset: 0.70, duration: 0.18, peakGain: 0.25, type: "triangle", harmonicRatio: 1.5 },
+        { frequency: 1318.51, offset: 0.84, duration: 0.26, peakGain: 0.26, type: "triangle", harmonicRatio: 1.5 },
+      ]
+    : [
+        { frequency: 523.25, offset: 0, duration: 0.16, peakGain: 0.20, type: "sine", harmonicRatio: 2 },
+        { frequency: 659.25, offset: 0.13, duration: 0.16, peakGain: 0.21, type: "sine", harmonicRatio: 2 },
+        { frequency: 783.99, offset: 0.26, duration: 0.18, peakGain: 0.22, type: "sine", harmonicRatio: 2 },
+        { frequency: 1046.5, offset: 0.39, duration: 0.28, peakGain: 0.22, type: "sine", harmonicRatio: 1.5 },
+      ];
 
-  pattern.forEach((frequency, index) => {
-    const offset = index * (isUrgent ? 0.16 : 0.16);
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-
-    oscillator.type = isUrgent ? "triangle" : "sine";
-    oscillator.frequency.setValueAtTime(frequency, startAt + offset);
-
-    gain.gain.setValueAtTime(0.0001, startAt + offset);
-    gain.gain.exponentialRampToValueAtTime(isUrgent ? 0.16 : 0.12, startAt + offset + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + offset + (isUrgent ? 0.22 : 0.18));
-
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-
-    oscillator.start(startAt + offset);
-    oscillator.stop(startAt + offset + (isUrgent ? 0.24 : 0.19));
+  void ensureRunningAudioContext().then((context) => {
+    if (!context) return;
+    scheduleToneSequence(context, steps);
   });
 }
 
-export function playMessageAlertSound() {
-  const context = getAudioContext();
-  if (!context) return;
+export type MessageAlertSoundOptions = {
+  dedupKey?: string;
+  force?: boolean;
+};
 
-  const startAt = context.currentTime;
-  const pattern = [587.33, 880]; // D5 -> A5 pleasant pop/ding
+export function playMessageAlertSound(options?: MessageAlertSoundOptions) {
+  if (!options?.force && !useAlertAudioStore.getState().soundEnabled) {
+    return;
+  }
+  if (options?.dedupKey && !claimAlertAudioKey(`msg:${options.dedupKey}`)) {
+    return;
+  }
 
-  pattern.forEach((frequency, index) => {
-    const offset = index * 0.12;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
+  initAlertAudioUnlock();
 
-    oscillator.type = "sine";
-    oscillator.frequency.setValueAtTime(frequency, startAt + offset);
+  const steps: ToneStep[] = [
+    { frequency: 587.33, offset: 0, duration: 0.12, peakGain: 0.20, type: "sine", harmonicRatio: 2 },
+    { frequency: 880, offset: 0.11, duration: 0.18, peakGain: 0.22, type: "sine", harmonicRatio: 2 },
+  ];
 
-    gain.gain.setValueAtTime(0.0001, startAt + offset);
-    gain.gain.exponentialRampToValueAtTime(0.14, startAt + offset + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + offset + 0.10);
-
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-
-    oscillator.start(startAt + offset);
-    oscillator.stop(startAt + offset + 0.11);
+  void ensureRunningAudioContext().then((context) => {
+    if (!context) return;
+    scheduleToneSequence(context, steps);
   });
+}
+
+export async function unlockAndTestAlertAudio(): Promise<boolean> {
+  const context = await ensureRunningAudioContext();
+  if (!context) return false;
+
+  scheduleToneSequence(context, [
+    { frequency: 523.25, offset: 0, duration: 0.14, peakGain: 0.20, type: "sine", harmonicRatio: 2 },
+    { frequency: 783.99, offset: 0.12, duration: 0.22, peakGain: 0.22, type: "sine", harmonicRatio: 2 },
+  ]);
+  return true;
 }

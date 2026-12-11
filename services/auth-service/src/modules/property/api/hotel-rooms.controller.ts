@@ -11,6 +11,7 @@ import type { Request, Response } from "express";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
 import {
+  CANONICAL_FRONTDESK_ROLE,
   CANONICAL_OWNER_ROLE,
   RequireActiveRole,
 } from "../../../shared/decorators/require-active-role.decorator";
@@ -105,7 +106,7 @@ export class HotelRoomsController {
     );
   }
 
-  @RequireActiveRole(CANONICAL_OWNER_ROLE)
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, CANONICAL_FRONTDESK_ROLE])
   @RequirePermission("hotel.rooms.manage")
   @ApiParam({ name: "hotelId", type: String })
   @ApiBody({
@@ -138,7 +139,7 @@ export class HotelRoomsController {
     return { ...result.item, created: result.created };
   }
 
-  @RequireActiveRole(CANONICAL_OWNER_ROLE)
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, CANONICAL_FRONTDESK_ROLE])
   @RequirePermission("hotel.rooms.manage")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "roomTypeId", type: String })
@@ -171,7 +172,7 @@ export class HotelRoomsController {
   }
 
   @SuccessMessage("Tạo phòng thành công")
-  @RequireActiveRole(CANONICAL_OWNER_ROLE)
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, CANONICAL_FRONTDESK_ROLE])
   @RequirePermission("hotel.rooms.manage")
   @ApiDescript("Tạo phòng")
   @ApiParam({ name: "hotelId", type: String })
@@ -194,7 +195,7 @@ export class HotelRoomsController {
   }
 
   @SuccessMessage("Tạo danh sách phòng thành công")
-  @RequireActiveRole(CANONICAL_OWNER_ROLE)
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, CANONICAL_FRONTDESK_ROLE])
   @RequirePermission("hotel.rooms.manage")
   @ApiDescript("Tạo nhiều phòng")
   @ApiParam({ name: "hotelId", type: String })
@@ -266,7 +267,7 @@ export class HotelRoomsController {
   }
 
   @SuccessMessage("Cập nhật phòng thành công")
-  @RequireActiveRole(CANONICAL_OWNER_ROLE)
+  @RequireActiveRole([CANONICAL_OWNER_ROLE, CANONICAL_FRONTDESK_ROLE])
   @RequirePermission("hotel.rooms.manage")
   @ApiDescript("Cập nhật phòng")
   @ApiParam({ name: "hotelId", type: String })

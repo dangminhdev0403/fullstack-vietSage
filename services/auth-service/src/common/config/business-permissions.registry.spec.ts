@@ -342,4 +342,25 @@ describe("business-permissions.registry capability contract", () => {
       expect(migrationSql).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING;');
     });
   });
+
+  describe("frontdesk room & service configuration capabilities", () => {
+    it("grants hotel.rooms.manage, hotel.rooms.qr.manage, hotel.services.view, and hotel.services.manage to HOTEL_FRONTDESK", () => {
+      const migrationPath = resolve(
+        __dirname,
+        "../../../prisma/migrations/20261211173000_grant_frontdesk_room_service_config/migration.sql",
+      );
+      expect(existsSync(migrationPath)).toBe(true);
+      const migrationSql = readFileSync(migrationPath, "utf-8");
+      for (const key of [
+        "hotel.rooms.manage",
+        "hotel.rooms.qr.manage",
+        "hotel.services.view",
+        "hotel.services.manage",
+      ]) {
+        expect(migrationSql).toContain(key);
+      }
+      expect(migrationSql).toContain("WHERE r.\"code\" = 'HOTEL_FRONTDESK'");
+      expect(migrationSql).toContain('ON CONFLICT ("roleId", "permissionId") DO NOTHING;');
+    });
+  });
 });

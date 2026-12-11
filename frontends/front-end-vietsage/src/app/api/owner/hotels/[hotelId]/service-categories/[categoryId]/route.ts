@@ -56,7 +56,7 @@ export async function PATCH(request: Request, context: Params) {
   }
 
   try {
-    const data = await executeOwnerBackendRequest("update owner service category", (accessToken) => hotelOpsService.updateServiceCategory(hotelId, categoryId, parsed.data, accessToken));
+    const data = await executeOwnerBackendRequest("update owner service category", (accessToken) => hotelOpsService.updateServiceCategory(hotelId, categoryId, parsed.data, accessToken), ["tenant_owner", "admin", "staff"]);
     if (data instanceof Response) return data;
     return successResponse(data, 200, "Owner service category updated successfully");
   } catch (error) {

@@ -10,7 +10,7 @@ export async function POST(_request: Request, context: Params) {
   if (!hotelId || !roomId) return validationErrorResponse("hotelId and roomId are required");
 
   try {
-    const data = await executeOwnerBackendRequest("deactivate owner room qr", (accessToken) => hotelOpsService.setRoomQrActive(hotelId, roomId, false, accessToken));
+    const data = await executeOwnerBackendRequest("deactivate owner room qr", (accessToken) => hotelOpsService.setRoomQrActive(hotelId, roomId, false, accessToken), ["tenant_owner", "admin", "staff"]);
     if (data instanceof Response) return data;
     return successResponse(data, 200, "Owner room QR deactivated successfully");
   } catch (error) {

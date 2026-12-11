@@ -536,3 +536,26 @@ test("maps HOTEL_HOUSEKEEPING to housekeeping and provides only room navigation"
     "Sơ đồ phòng & Buồng phòng",
   );
 });
+
+test("exposes hotel settings entry for front_desk with room or service config permissions", () => {
+  const navigation = buildWorkspaceNavigation({
+    persona: "front_desk",
+    permissions: [
+      "hotel.rooms.view",
+      "hotel.rooms.manage",
+      "hotel.rooms.qr.manage",
+      "hotel.services.view",
+      "hotel.services.manage",
+    ],
+    hotelId: "hotel-1",
+  });
+
+  const settingsItem = navigation.find((item) => item.key === "owner.hotel.settings");
+  assert.deepEqual(settingsItem, {
+    key: "owner.hotel.settings",
+    href: "/hotels/hotel-1/settings",
+    label: "Thiết lập khách sạn",
+    icon: "settings",
+    section: "ADMINISTRATION",
+  });
+});

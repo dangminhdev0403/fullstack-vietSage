@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import type { StaffRequestListItem } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { useOwnerHotelsQuery } from "@/features/owner/queries/use-owner-hotels-query";
 import {
+  playMessageAlertSound,
   playRequestAlertSound,
   refreshStationAudioDelegation,
 } from "@/features/request-realtime/audio-notifier";
@@ -63,9 +64,7 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
         const isUrgent = request.priority === "URGENT";
         const href = `/owner/hotels/${hotelId}/requests?requestId=${encodeURIComponent(request.id)}${isUrgent ? "&urgentPanel=1" : ""}`;
 
-        if (isUrgent) {
-          playRequestAlertSound(true, { hotelId, dedupKey: request.id });
-        }
+        playRequestAlertSound(isUrgent, { hotelId, dedupKey: request.id });
 
         toast[isUrgent ? "error" : "success"](
           isUrgent ? "Yêu cầu khẩn cấp từ khách" : "Có yêu cầu mới từ khách",
@@ -152,6 +151,8 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
               },
             },
           );
+        } else if (status === "PENDING") {
+          playRequestAlertSound(false, { hotelId, dedupKey: `${request.id}-pending` });
         }
         void invalidateHotelRequestRealtimeQueries(queryClient, hotelId);
         router.refresh();
@@ -173,6 +174,7 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
         if (raw?.hotelId !== hotelId) return;
 
         if (raw.message?.senderType === "GUEST") {
+          playMessageAlertSound({ dedupKey: raw.message.id });
           const threadRoom = raw.thread?.roomNumber ? `Phòng ${raw.thread.roomNumber}` : "";
           const messageKey = raw.thread?.roomNumber || raw.message.id || "guest";
           toast.info("Có tin nhắn mới từ khách", {
@@ -194,13 +196,15 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
           items?: Array<{ serviceName: string; quantity?: number }>;
         } | null;
 
+        const orderKey = raw?.orderId || "latest";
+        playRequestAlertSound(false, { hotelId, dedupKey: `ext-${orderKey}` });
+
         const roomLabel = raw?.roomNumber ? `Phòng ${raw.roomNumber}` : "Khách lưu trú";
         const guestName = raw?.guestDisplayName ?? "Khách hàng";
         const serviceName =
           raw?.items && raw.items.length > 1
             ? `${raw.items[0].serviceName} (+${raw.items.length - 1} mục khác)`
             : (raw?.serviceName ?? "Dịch vụ đối tác");
-        const orderKey = raw?.orderId || "latest";
 
         toast.success("Có yêu cầu dịch vụ đối tác mới", {
           id: `owner-ext-order-${orderKey}`,
