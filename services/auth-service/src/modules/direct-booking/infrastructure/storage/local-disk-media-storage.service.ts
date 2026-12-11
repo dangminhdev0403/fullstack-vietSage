@@ -10,7 +10,7 @@ import type {
   StoredMediaObject,
 } from "./media-storage.port";
 
-export const MAX_MEDIA_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_MEDIA_FILE_BYTES = 15 * 1024 * 1024;
 export const PUBLIC_MEDIA_ROUTE_PREFIX = "/api/v1/public/booking/media";
 
 const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9_-]{1,80}$/;

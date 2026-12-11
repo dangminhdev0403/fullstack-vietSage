@@ -42,7 +42,7 @@ async function bootstrap() {
   app.use("/camera-events/photo", json({ limit: "8mb" }));
   app.use(
     /^\/api\/v1\/channel-manager\/hotels\/[^/]+\/direct-booking\/media$/,
-    json({ limit: "8mb" }),
+    json({ limit: "22mb" }),
   );
   app.use(
     /^\/api\/v1\/hotels\/[^/]+\/reports\/(inventory-ledger|revenue-book)\/import-excel\/(preview|commit)$/,
