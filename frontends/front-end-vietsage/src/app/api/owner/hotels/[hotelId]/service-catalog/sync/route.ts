@@ -28,6 +28,7 @@ export async function POST(request: Request, context: Params) {
   try {
     const result = await executeOwnerBackendRequest("sync owner service catalog from Google Sheets", (accessToken) =>
       hotelOpsService.syncServiceCatalogFromGoogleSheets(hotelId, body, { accessToken }),
+      ["tenant_owner", "admin", "staff"],
     );
 
     if (result instanceof Response) return result;

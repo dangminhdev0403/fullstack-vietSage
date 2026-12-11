@@ -77,6 +77,7 @@ export async function GET(request: Request, context: Params) {
           limit: Math.max(1, items.length),
         };
       },
+      ["tenant_owner", "admin", "staff"],
     );
     if (data instanceof Response) return data;
     return successResponse(data, 200, "Owner service items fetched successfully");
@@ -112,7 +113,7 @@ export async function POST(request: Request, context: Params) {
   }
 
   try {
-    const data = await executeOwnerBackendRequest("create owner service item", (accessToken) => hotelOpsService.createServiceItem(hotelId, parsed.data satisfies CreateServiceItemInput, accessToken));
+    const data = await executeOwnerBackendRequest("create owner service item", (accessToken) => hotelOpsService.createServiceItem(hotelId, parsed.data satisfies CreateServiceItemInput, accessToken), ["tenant_owner", "admin", "staff"]);
     if (data instanceof Response) return data;
     return successResponse(data, 201, "Owner service item created successfully");
   } catch (error) {

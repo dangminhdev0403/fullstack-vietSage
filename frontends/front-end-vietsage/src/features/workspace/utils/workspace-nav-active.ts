@@ -203,9 +203,9 @@ function getSubNavCandidatesForItem(
 
   if (
     item.key === "owner.hotel.settings" ||
-    /^\/owner\/hotels\/[^/]+\/settings$/.test(basePath)
+    /^\/(?:owner\/)?hotels\/[^/]+\/settings$/.test(basePath)
   ) {
-    return [
+    const settingsTabs: SubNavCandidate[] = [
       {
         key: "rooms",
         label: "Cấu hình phòng",
@@ -214,19 +214,26 @@ function getSubNavCandidatesForItem(
         anyCapabilities: ["hotel.rooms.view", "hotel.rooms.manage", "hotel.rooms.qr.manage"],
       },
       {
-        key: "staff",
-        label: "Nhân viên & Phân công",
-        tabValue: "staff",
-        icon: "badge",
-        anyCapabilities: ["hotel.staff.view", "hotel.staff.manage"],
-      },
-      {
         key: "services",
         label: "Danh mục dịch vụ",
         tabValue: "services",
         icon: "room_service",
         anyCapabilities: ["hotel.services.view", "hotel.services.manage"],
       },
+    ];
+    if (persona === "front_desk" || basePath.startsWith("/hotels/")) {
+      return settingsTabs;
+    }
+    return [
+      settingsTabs[0],
+      {
+        key: "staff",
+        label: "Nhân viên & Phân công",
+        tabValue: "staff",
+        icon: "badge",
+        anyCapabilities: ["hotel.staff.view", "hotel.staff.manage"],
+      },
+      settingsTabs[1],
       {
         key: "partners",
         label: "Đối tác liên kết",

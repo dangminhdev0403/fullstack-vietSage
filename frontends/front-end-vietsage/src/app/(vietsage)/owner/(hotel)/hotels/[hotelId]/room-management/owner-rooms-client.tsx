@@ -58,6 +58,7 @@ type Props = {
   initialTypes?: string[];
   initialFloors?: string[];
   surfaceMode?: "operations" | "settings";
+  qrExportPath?: string;
 };
 type RoomSortKey = "roomNumber" | "type" | "price";
 type QrStatusFilter = "" | "ACTIVE" | "INACTIVE" | "EXPIRED";
@@ -317,6 +318,7 @@ export function OwnerRoomsClient({
   initialTypes = [],
   initialFloors = [],
   surfaceMode = "operations",
+  qrExportPath,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -916,7 +918,7 @@ export function OwnerRoomsClient({
     }
 
     if (typeof window !== "undefined") {
-      window.open(`/owner/hotels/${encodeURIComponent(hotelId)}/room-management/qr-export`, "_blank");
+      window.open(qrExportPath ?? `/owner/hotels/${encodeURIComponent(hotelId)}/room-management/qr-export`, "_blank");
     }
   }
   async function rotateAllQrCodes() {

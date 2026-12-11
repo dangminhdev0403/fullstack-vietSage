@@ -72,6 +72,7 @@ export async function GET(request: Request, context: Params) {
           limit: Math.max(1, items.length),
         };
       },
+      ["tenant_owner", "admin", "staff"],
     );
     if (data instanceof Response) return data;
     return successResponse(data, 200, "Owner service categories fetched successfully");
@@ -107,7 +108,7 @@ export async function POST(request: Request, context: Params) {
   }
 
   try {
-    const data = await executeOwnerBackendRequest("create owner service category", (accessToken) => hotelOpsService.createServiceCategory(hotelId, parsed.data, accessToken));
+    const data = await executeOwnerBackendRequest("create owner service category", (accessToken) => hotelOpsService.createServiceCategory(hotelId, parsed.data, accessToken), ["tenant_owner", "admin", "staff"]);
     if (data instanceof Response) return data;
     return successResponse(data, 201, "Owner service category created successfully");
   } catch (error) {

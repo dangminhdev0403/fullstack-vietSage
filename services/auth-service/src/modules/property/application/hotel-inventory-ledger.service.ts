@@ -301,7 +301,10 @@ export class HotelInventoryLedgerService {
       const canManage =
         actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true;
       const canLock = this.isManagerOrOwner(actor);
-      const canImportExcel = actor.isSuperAdmin || actor.isTenantOwner;
+      const canImportExcel =
+        actor.isSuperAdmin ||
+        actor.isTenantOwner ||
+        actor.permissions?.has("hotel.billing.manage") === true;
 
       return {
         hotelId,

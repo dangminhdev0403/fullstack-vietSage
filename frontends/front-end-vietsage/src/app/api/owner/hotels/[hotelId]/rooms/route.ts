@@ -99,6 +99,7 @@ export async function GET(request: Request, context: Params) {
         },
         accessToken,
       }),
+      ["tenant_owner", "admin", "staff"],
     );
     if (data instanceof Response) return data;
     return successResponse(data, 200, "Owner rooms fetched successfully");
@@ -138,7 +139,7 @@ export async function POST(request: Request, context: Params) {
       hotelId,
       createRoomPayload,
       accessToken,
-    ));
+    ), ["tenant_owner", "admin", "staff"]);
     if (data instanceof Response) return data;
     return successResponse(data, 201, "Owner room created successfully");
   } catch (error) {

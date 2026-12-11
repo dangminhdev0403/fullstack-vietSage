@@ -101,6 +101,7 @@ test("buildWorkspaceNavigation produces shift, rooms, requests, messages, checko
     "staff.messages",
     "staff.billing",
     "staff.reports",
+    "owner.hotel.settings",
   ]);
 });
 
@@ -243,4 +244,34 @@ test("owner.hotel.reports and staff.reports resolve to 4 consolidated sub-nav it
       );
     }
   }
+});
+
+test("front_desk settings sub-navigation exposes only rooms and services tabs", () => {
+  const nav = resolveWorkspaceSubNavigation(
+    [
+      {
+        key: "owner.hotel.settings",
+        href: "/hotels/hotel-1/settings",
+        label: "Thiết lập khách sạn",
+        icon: "settings",
+      },
+    ],
+    {
+      persona: "front_desk",
+      permissions: [
+        "hotel.rooms.view",
+        "hotel.rooms.manage",
+        "hotel.rooms.qr.manage",
+        "hotel.services.view",
+        "hotel.services.manage",
+        "hotel.reservations.view",
+        "hotel.reservations.manage",
+      ],
+    },
+  );
+
+  assert.deepEqual(
+    nav[0].children?.map((child) => child.tabValue),
+    ["rooms", "services"],
+  );
 });

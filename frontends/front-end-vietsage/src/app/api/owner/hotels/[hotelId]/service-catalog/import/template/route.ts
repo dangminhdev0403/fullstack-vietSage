@@ -27,7 +27,7 @@ export async function GET(_request: Request, context: Params) {
         });
       }
       return response.text();
-    });
+    }, ["tenant_owner", "admin", "staff"]);
 
     if (csvContent instanceof Response) return csvContent;
     return new Response(csvContent, {

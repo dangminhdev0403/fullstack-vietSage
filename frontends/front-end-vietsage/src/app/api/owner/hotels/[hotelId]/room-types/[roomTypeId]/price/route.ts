@@ -27,7 +27,7 @@ export async function PATCH(request: Request, context: Context) {
   if (!parsed.success) return validationErrorResponse(parsed.error.issues[0]?.message || "Thông tin loại phòng không hợp lệ");
   try {
     const result = await executeOwnerBackendRequest("update owner room type price", (token) =>
-      hotelOpsService.updateRoomTypePrice(hotelId, roomTypeId, parsed.data, token));
+      hotelOpsService.updateRoomTypePrice(hotelId, roomTypeId, parsed.data, token), ["tenant_owner", "admin", "staff"]);
     return result instanceof Response ? result : successResponse(result, 200, "Base price saved locally");
   } catch (error) {
     return error instanceof HttpError ? ownerHttpErrorResponse(error) : unknownServerErrorResponse();
