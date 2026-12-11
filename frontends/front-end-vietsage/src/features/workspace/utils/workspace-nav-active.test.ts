@@ -95,12 +95,12 @@ test("buildWorkspaceNavigation produces shift, rooms, requests, messages, checko
   });
   assert.deepEqual(frontdeskItems.map((item) => item.key), [
     "staff.dashboard",
+    "staff.reports",
     "staff.rooms",
     "staff.front-desk",
     "staff.requests",
     "staff.messages",
     "staff.billing",
-    "staff.reports",
     "owner.hotel.settings",
   ]);
 });

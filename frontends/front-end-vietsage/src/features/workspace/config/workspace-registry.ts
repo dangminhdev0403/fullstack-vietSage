@@ -533,8 +533,8 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     href: "/hotels/{hotelId}/reports",
     label: "Báo cáo & Phân tích",
     icon: "analytics",
-    order: 52,
-    section: "ADMINISTRATION",
+    order: 18,
+    section: "OVERVIEW",
     requiresHotel: true,
     anyCapabilities: [
       "hotel.dashboard.view",
