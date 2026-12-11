@@ -83,39 +83,77 @@ export function HotelHeroMediaCard({
     fileInputRef.current?.click();
   };
 
+  const triggerMultiFilePicker = () => {
+    if (!canManage || isBusy) return;
+    setActiveSlot(null);
+    fileInputRef.current?.click();
+  };
+
   const handleFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const fileList = Array.from(event.target.files ?? []);
     event.target.value = "";
     const targetSlot = activeSlot;
     setActiveSlot(null);
-    if (!file) return;
+    if (fileList.length === 0) return;
 
-    if (!ACCEPTED_TYPES.has(file.type)) {
-      await showErrorAlert("Định dạng không hợp lệ", "Vui lòng chọn ảnh JPG, PNG hoặc WEBP.");
-      return;
+    const isSingleSlotReplace =
+      targetSlot !== null &&
+      targetSlot >= 0 &&
+      targetSlot < photos.length &&
+      fileList.length === 1;
+
+    const remainingSlots = Math.max(0, MAX_HERO_PHOTOS - photos.length);
+    const maxPick = isSingleSlotReplace
+      ? 1
+      : remainingSlots > 0
+        ? remainingSlots
+        : MAX_HERO_PHOTOS;
+    const candidates = fileList.slice(0, maxPick);
+    if (fileList.length > candidates.length) {
+      toast.info(`Chỉ chọn tối đa ${candidates.length} ảnh cho các vị trí còn trống.`);
     }
-    if (file.size > MAX_FILE_BYTES) {
-      await showErrorAlert("Dung lượng quá lớn", "Ảnh không được vượt quá 15MB.");
-      return;
+
+    const validFiles: File[] = [];
+    for (const file of candidates) {
+      if (!ACCEPTED_TYPES.has(file.type)) {
+        await showErrorAlert("Định dạng không hợp lệ", `Tệp "${file.name}" không phải JPG, PNG hoặc WEBP.`);
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        await showErrorAlert("Dung lượng quá lớn", `Ảnh "${file.name}" vượt quá 15MB.`);
+        continue;
+      }
+      validFiles.push(file);
     }
+    if (validFiles.length === 0) return;
 
     try {
-      const uploaded = await uploadMedia({ scope: "hotel", file });
+      const uploadedItems = await Promise.all(
+        validFiles.map((file) => uploadMedia({ scope: "hotel", file })),
+      );
+      const uploadedUrls = uploadedItems.map((item) => item.url);
       const next = [...photos];
-      if (targetSlot !== null && targetSlot >= 0 && targetSlot < next.length) {
+
+      if (isSingleSlotReplace && targetSlot !== null) {
         const replaced = next[targetSlot];
-        next[targetSlot] = uploaded.url;
-        const nextPrimary = primaryUrl === replaced ? uploaded.url : primaryUrl;
+        next[targetSlot] = uploadedUrls[0];
+        const nextPrimary = primaryUrl === replaced ? uploadedUrls[0] : primaryUrl;
         await persistPhotos(next, nextPrimary);
       } else {
-        if (next.length >= MAX_HERO_PHOTOS) {
-          next[MAX_HERO_PHOTOS - 1] = uploaded.url;
-        } else {
-          next.push(uploaded.url);
+        for (const url of uploadedUrls) {
+          if (next.length >= MAX_HERO_PHOTOS) {
+            next[MAX_HERO_PHOTOS - 1] = url;
+          } else {
+            next.push(url);
+          }
         }
-        await persistPhotos(next, primaryUrl ?? uploaded.url);
+        await persistPhotos(next, primaryUrl ?? uploadedUrls[0]);
       }
-      toast.success("Đã cập nhật ảnh đại diện khách sạn.");
+      toast.success(
+        uploadedUrls.length > 1
+          ? `Đã tải lên ${uploadedUrls.length} ảnh đại diện khách sạn.`
+          : "Đã cập nhật ảnh đại diện khách sạn.",
+      );
     } catch (error) {
       await showErrorAlert(
         "Không thể tải ảnh lên",
@@ -165,14 +203,28 @@ export function HotelHeroMediaCard({
           </p>
         </div>
 
-        <span className="inline-flex items-center rounded-full border border-[#dfd5c4] bg-white px-3 py-1 text-xs font-bold text-[#3d4942] whitespace-nowrap">
-          {photos.length} / {MAX_HERO_PHOTOS} ảnh đã tải
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && photos.length < MAX_HERO_PHOTOS && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={triggerMultiFilePicker}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#c9a96e] bg-[#fdf6e8] px-3 py-1 text-xs font-bold text-[#6e521b] hover:bg-[#f7ebd1] transition disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <VsIcon name="upload" className="text-sm" />
+              <span>{isUploading ? "Đang tải..." : "Tải lên tối đa 3 ảnh"}</span>
+            </button>
+          )}
+          <span className="inline-flex items-center rounded-full border border-[#dfd5c4] bg-white px-3 py-1 text-xs font-bold text-[#3d4942] whitespace-nowrap">
+            {photos.length} / {MAX_HERO_PHOTOS} ảnh đã tải
+          </span>
+        </div>
       </div>
 
       <input
         ref={fileInputRef}
         type="file"
+        multiple
         accept="image/jpeg,image/png,image/webp"
         className="hidden"
         onChange={handleFileSelected}
