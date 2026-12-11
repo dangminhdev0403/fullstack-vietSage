@@ -43,7 +43,9 @@ interface RevenueBookSpreadsheetProps {
   onFilterChange?: (value: string) => void;
   canManage: boolean;
   onSelectEntry: (id: string) => void;
+  onCancelDeferEntry?: (entry: RevenueBookEntry) => void;
   onClickGrandDebtTotal?: (entries: RevenueBookEntry[]) => void;
+  onClickGrandDeferredTotal?: (entries: RevenueBookEntry[]) => void;
   onUpdateNote?: (
     accountKey: string,
     notes: string,
@@ -147,7 +149,9 @@ export function RevenueBookSpreadsheet({
   onFilterChange,
   canManage,
   onSelectEntry,
+  onCancelDeferEntry,
   onClickGrandDebtTotal,
+  onClickGrandDeferredTotal,
   onUpdateNote,
   onUpdateDescription,
 }: RevenueBookSpreadsheetProps) {
@@ -331,6 +335,20 @@ export function RevenueBookSpreadsheet({
       seen.add(e.id);
       const remaining = e.carryForwardBalance ?? e.closingBalance;
       if (remaining > 0) {
+        list.push(e);
+      }
+    }
+    return list;
+  }, [filteredActivities]);
+
+  const deferredOutEntries = useMemo(() => {
+    const seen = new Set<string>();
+    const list: RevenueBookEntry[] = [];
+    for (const act of filteredActivities) {
+      const e = act.entry;
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      if (e.deferredToMonth && (e.deferredOutAmount ?? 0) > 0) {
         list.push(e);
       }
     }
@@ -1221,9 +1239,17 @@ export function RevenueBookSpreadsheet({
                               (entry.deferredOutAmount ?? 0) > 0 ? (
                                 <button
                                   type="button"
-                                  onClick={() => onSelectEntry(entry.id)}
-                                  className="inline-flex flex-col items-end rounded px-1.5 py-0.5 text-amber-900 hover:bg-amber-50 cursor-pointer"
-                                  title={`Đã chuyển sang tháng ${formatMonthLabel(entry.deferredToMonth)}`}
+                                  onClick={() =>
+                                    canManage && onCancelDeferEntry
+                                      ? onCancelDeferEntry(entry)
+                                      : onSelectEntry(entry.id)
+                                  }
+                                  className="inline-flex flex-col items-end rounded px-1.5 py-0.5 text-amber-900 hover:bg-amber-50 hover:underline cursor-pointer focus-visible:outline-2"
+                                  title={
+                                    canManage && onCancelDeferEntry
+                                      ? `Click để hủy chuyển nợ sang tháng ${formatMonthLabel(entry.deferredToMonth)} và đưa về Còn nợ`
+                                      : `Đã chuyển sang tháng ${formatMonthLabel(entry.deferredToMonth)}`
+                                  }
                                 >
                                   <span className="font-semibold">
                                     {money(entry.deferredOutAmount ?? 0, currency)}
@@ -1422,7 +1448,7 @@ export function RevenueBookSpreadsheet({
               <td
                 title={
                   canManage &&
-                  grandTotals.closingBalance > 0 &&
+                  onClickGrandDebtTotal &&
                   openDebtEntries.length > 0
                     ? "Click để chuyển tất cả công nợ sang tháng sau hoặc tất toán toàn bộ"
                     : undefined
@@ -1436,13 +1462,16 @@ export function RevenueBookSpreadsheet({
                 }`}
               >
                 {canManage &&
-                grandTotals.closingBalance > 0 &&
                 onClickGrandDebtTotal &&
                 openDebtEntries.length > 0 ? (
                   <button
                     type="button"
                     onClick={() => onClickGrandDebtTotal(openDebtEntries)}
-                    className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-black text-rose-700 hover:bg-rose-100 hover:underline cursor-pointer focus-visible:outline-2"
+                    className={`inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-black hover:underline cursor-pointer focus-visible:outline-2 ${
+                      grandTotals.closingBalance < 0
+                        ? "text-amber-800 hover:bg-amber-100"
+                        : "text-rose-700 hover:bg-rose-100"
+                    }`}
                   >
                     {money(grandTotals.closingBalance, currency)}
                   </button>
@@ -1456,8 +1485,29 @@ export function RevenueBookSpreadsheet({
                 </td>
               )}
               {showDeferredOut && (
-                <td className="px-2 py-2.5 text-right tabular-nums font-black text-amber-900">
-                  {money(grandTotals.deferredOutTotal, currency)}
+                <td
+                  title={
+                    canManage &&
+                    onClickGrandDeferredTotal &&
+                    deferredOutEntries.length > 0
+                      ? "Click để xem danh sách đã chuyển nợ và hủy chuyển hàng loạt"
+                      : undefined
+                  }
+                  className="px-2 py-2.5 text-right tabular-nums font-black text-amber-900"
+                >
+                  {canManage &&
+                  onClickGrandDeferredTotal &&
+                  deferredOutEntries.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onClickGrandDeferredTotal(deferredOutEntries)}
+                      className="inline-flex items-center justify-end gap-1 rounded px-1.5 py-0.5 font-black text-amber-900 hover:bg-amber-100 hover:underline cursor-pointer focus-visible:outline-2"
+                    >
+                      {money(grandTotals.deferredOutTotal, currency)}
+                    </button>
+                  ) : (
+                    money(grandTotals.deferredOutTotal, currency)
+                  )}
                 </td>
               )}
               {visibleColumns.declaration && (
