@@ -23,6 +23,7 @@ on:
       - "scripts/build-production-images.sh"
       - "scripts/deploy-production.sh"
       - "scripts/verify-production-*.py"
+      - "scripts/collect-nginx-incidents*.py"
       - "scripts/ci-alerts.test.py"
       - "scripts/telegram-antigravity-bridge.mjs"
       - "scripts/telegram-bridge-queue.test.mjs"
@@ -113,7 +114,7 @@ jobs:
           QA_CHANGED="$(has_match '^(scripts/capture-qa-window\.ps1|\.github/workflows/ci-gate\.yml)$')"
           N8N_CHANGED="$(has_match '^(deploy/n8n/|\.github/workflows/ci-gate\.yml$)')"
           CONTRACT_CHANGED="$(has_match '^(shared/api-contract/|\.github/workflows/ci-gate\.yml$)')"
-          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|ci-alerts\.test\.py|telegram-antigravity-bridge\.mjs|telegram-bridge-queue\.test\.mjs|telegram-ci-repair.*\.mjs|telegram-repair-actions.*\.mjs|telegram-prod-incident.*\.mjs|prod-canary-allowlist.*\.mjs)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
+          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|collect-nginx-incidents.*\.py|ci-alerts\.test\.py|telegram-antigravity-bridge\.mjs|telegram-bridge-queue\.test\.mjs|telegram-ci-repair.*\.mjs|telegram-repair-actions.*\.mjs|telegram-prod-incident.*\.mjs|prod-canary-allowlist.*\.mjs)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
           OPEN_MRZ_CHANGED="$(has_match '^(tools/open-mrz/|\.github/workflows/ci-gate\.yml$)' '^tools/open-mrz/(Dockerfile$|\.dockerignore$|.*\.md$)')"
 
           {
@@ -340,6 +341,7 @@ jobs:
           python3 scripts/verify-production-hardening.py
           python3 scripts/verify-production-nginx.py
           python3 scripts/verify-production-nginx.test.py
+          python3 scripts/collect-nginx-incidents.test.py
           python3 scripts/ci-alerts.test.py
           node --test scripts/telegram-prod-incident.test.mjs scripts/telegram-bridge-queue.test.mjs scripts/telegram-ci-repair.test.mjs scripts/telegram-repair-actions.test.mjs scripts/prod-canary-allowlist.test.mjs
 

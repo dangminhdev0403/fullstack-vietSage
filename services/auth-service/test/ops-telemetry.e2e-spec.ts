@@ -98,4 +98,37 @@ describe("Ops alerts on PostgreSQL", () => {
     expect(await database.opsIncidentCluster.count({ where: { releaseSha } })).toBe(0);
     expect(await database.opsTelemetryRollup.count({ where: { releaseSha } })).toBe(0);
   }, 15_000);
+
+  it("counts each restricted ingress event once across parallel retries", async () => {
+    const recorder = new OpsTelemetryService(database, undefined, logger, {
+      enabled: true,
+      releaseSha,
+    });
+    const eventId = randomUUID().replaceAll("-", "");
+    try {
+      const event = {
+        eventId,
+        requestId: "ingress-qa-502",
+        status: 502 as const,
+        routeTemplate: "/api/:route" as const,
+      };
+      await Promise.all([
+        recorder.recordNginxIngress(event),
+        recorder.recordNginxIngress(event),
+        recorder.recordNginxIngress(event),
+      ]);
+      const incident = await database.opsIncidentCluster.findFirstOrThrow({
+        where: { releaseSha, flowKey: "nginx.ingress" },
+      });
+      expect(incident).toMatchObject({
+        occurrenceCount: 1,
+        alertDeliveryState: "PENDING",
+        errorCode: "NGINX_BAD_GATEWAY",
+        sampleRequestId: "ingress-qa-502",
+      });
+      expect(await database.opsNginxIngressReceipt.count({ where: { id: eventId } })).toBe(1);
+    } finally {
+      await database.opsNginxIngressReceipt.deleteMany({ where: { id: eventId } });
+    }
+  });
 });
