@@ -370,6 +370,8 @@ export const staffRoomsRepository = {
       guestDisplayName?: string;
       guestPhone?: string;
       nightlyRateSnapshot?: number;
+      roomId?: string;
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
       expectedUpdatedAt?: string | null;
     },
     signal?: AbortSignal,

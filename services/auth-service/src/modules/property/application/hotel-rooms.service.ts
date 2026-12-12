@@ -1433,6 +1433,19 @@ export class HotelRoomsService {
         )
       : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
 
+    const isRoomMove = Boolean(dto.roomId && dto.roomId !== stay.roomId);
+    if (isRoomMove && dto.roomId && this.hotelAccessService.assertRoomAccess) {
+      await this.hotelAccessService.assertRoomAccess(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        dto.roomId,
+      );
+    }
+
+    const effectiveRoomIdForCheck =
+      dto.roomId && dto.roomId !== stay.roomId ? dto.roomId : stay.roomId;
+
     if (dto.plannedCheckOutAt && dto.plannedCheckOutAt <= stay.plannedCheckInAt) {
       throw new BadRequestException("Thời gian check-out mới phải sau thời gian check-in");
     }
@@ -1440,7 +1453,7 @@ export class HotelRoomsService {
     if (dto.plannedCheckOutAt && dto.plannedCheckOutAt > stay.plannedCheckOutAt) {
       const nextReservation = await this.hotelRoomsRepository.findNextReservationInRoom(
         hotelId,
-        stay.roomId,
+        effectiveRoomIdForCheck,
         stay.plannedCheckInAt,
         dto.plannedCheckOutAt,
       );
@@ -1468,11 +1481,24 @@ export class HotelRoomsService {
       });
     }
 
-    await this.emitRoomStatusUpdated({
-      hotelId,
-      roomId: stay.roomId,
-      previousStatus: RoomStatus.OCCUPIED,
-    });
+    if (isRoomMove && dto.roomId) {
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: stay.roomId,
+        previousStatus: RoomStatus.OCCUPIED,
+      });
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: dto.roomId,
+        previousStatus: RoomStatus.AVAILABLE,
+      });
+    } else {
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: stay.roomId,
+        previousStatus: RoomStatus.OCCUPIED,
+      });
+    }
 
     return this.toStayData(updated);
   }

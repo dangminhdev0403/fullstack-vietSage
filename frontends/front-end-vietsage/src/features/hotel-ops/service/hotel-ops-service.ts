@@ -775,6 +775,8 @@ export class HotelOpsService {
       guestDisplayName?: string;
       guestPhone?: string;
       nightlyRateSnapshot?: number;
+      roomId?: string;
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
       expectedUpdatedAt?: string;
     },
     accessToken?: string,
