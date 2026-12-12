@@ -459,6 +459,7 @@ export function StaffBillingWorkspaceClient({
   const [discountReportCategory, setDiscountReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const [isGuestUnpaid, setIsGuestUnpaid] = useState(false);
   const [unpaidNote, setUnpaidNote] = useState("");
+  const [changeAmountInput, setChangeAmountInput] = useState("");
   const [refundOverride, setRefundOverride] = useState<boolean | null>(null);
   const [refundAmountInput, setRefundAmountInput] = useState<string | undefined>(undefined);
   const [refundNote, setRefundNote] = useState("");
@@ -487,6 +488,7 @@ export function StaffBillingWorkspaceClient({
       setSurchargeNote("");
       setIsGuestUnpaid(false);
       setUnpaidNote("");
+      setChangeAmountInput("");
       setRefundOverride(null);
       setRefundAmountInput(undefined);
       setRefundNote("");
@@ -1267,6 +1269,7 @@ export function StaffBillingWorkspaceClient({
         checkoutAttemptIdsRef.current = {};
         setIsGuestUnpaid(false);
         setUnpaidNote("");
+        setChangeAmountInput("");
         publishHotelRoomChange(hotelId);
         await showSuccessAlert(
           "Đã ghi nhận công nợ & Trả phòng",
@@ -1337,6 +1340,12 @@ export function StaffBillingWorkspaceClient({
                 amount: appliedAmount,
               };
 
+        const rawChangeAmount = Number(changeAmountInput.replace(/\D/g, ""));
+        const parsedChangeAmount =
+          Number.isFinite(rawChangeAmount) && rawChangeAmount > 0
+            ? Math.round(rawChangeAmount * 100) / 100
+            : 0;
+
         const paymentResponse = await requestInternalApiEnvelope<{
           payment: Payment;
           invoice: InvoiceDetail;
@@ -1347,6 +1356,7 @@ export function StaffBillingWorkspaceClient({
             method: "POST",
             body: {
               method: singleAllocation.method,
+              ...(parsedChangeAmount > 0 ? { changeAmount: parsedChangeAmount } : {}),
               ...(singleAllocation.splits ? { splits: singleAllocation.splits } : {}),
               note: "Thu tiền tại quầy lễ tân",
               amount: appliedAmount,
@@ -1356,6 +1366,7 @@ export function StaffBillingWorkspaceClient({
         );
         checkoutPaymentAttemptRef.current = null;
         checkoutAttemptIdsRef.current = {};
+        setChangeAmountInput("");
         publishHotelRoomChange(hotelId);
 
         const resData = paymentResponse?.data;
@@ -3301,6 +3312,7 @@ export function StaffBillingWorkspaceClient({
                             onChange={(e) => {
                               const checked = e.target.checked;
                               checkoutPaymentAttemptRef.current = null;
+                              setChangeAmountInput("");
                               setIsGuestUnpaid(checked);
                             }}
                             disabled={saving}
@@ -3324,21 +3336,49 @@ export function StaffBillingWorkspaceClient({
                             />
                           </div>
                         ) : (
-                          <PaymentMethodSplitInput
-                            label="Phương thức thanh toán"
-                            value={paymentSplit}
-                            onChange={(next) => {
-                              checkoutPaymentAttemptRef.current = null;
-                              setPaymentSplit(next);
-                            }}
-                            totalAmount={computedTotal}
-                            allowedMethods={["CASH", "BANK_TRANSFER"]}
-                            currency={currency}
-                            variant="gold-dark"
-                            compact
-                            disabled={saving}
-                            idPrefix="billing-single-payment"
-                          />
+                          <div className="space-y-2.5">
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-amber-100">
+                                  Tiền trả lại khách (VND)
+                                </span>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={changeAmountInput}
+                                  onChange={(e) => {
+                                    checkoutPaymentAttemptRef.current = null;
+                                    setChangeAmountInput(formatNumberInput(e.target.value));
+                                  }}
+                                  placeholder="0"
+                                  disabled={saving}
+                                  aria-label="Tiền trả lại khách (VND)"
+                                  className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                                />
+                              </div>
+                              {Number(changeAmountInput.replace(/\D/g, "")) > 0 ? (
+                                <p className="text-xs text-amber-200/90 text-pretty">
+                                  Hiển thị ở cột Khách trả lại trên Sổ doanh thu, không làm thay đổi doanh thu thực tế.
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <PaymentMethodSplitInput
+                              label="Phương thức thanh toán"
+                              value={paymentSplit}
+                              onChange={(next) => {
+                                checkoutPaymentAttemptRef.current = null;
+                                setPaymentSplit(next);
+                              }}
+                              totalAmount={computedTotal}
+                              allowedMethods={["CASH", "BANK_TRANSFER"]}
+                              currency={currency}
+                              variant="gold-dark"
+                              compact
+                              disabled={saving}
+                              idPrefix="billing-single-payment"
+                            />
+                          </div>
                         )}
                       </div>
                     ) : canManage && computedTotal === 0 ? (
