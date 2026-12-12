@@ -102,16 +102,16 @@ export function repairPrompt(repair, repo) {
   return details.join("\n");
 }
 
-export async function runCodexRepair(workspace, prompt, executable = "codex") {
+export async function runCodexRepair(workspace, prompt, executable = "codex", options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "vietsage-codex-fix-"));
   const reportFile = path.join(directory, "report.txt");
   try {
-    const env = Object.fromEntries(Object.entries(process.env).filter(
+    const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter(
       ([name]) => !/^(TELEGRAM_|ANTIGRAVITY_|VPS_)/i.test(name),
     ));
     await new Promise((resolve, reject) => {
       const child = execFile(executable, [
-        "-a", "never", "-c", "sandbox_workspace_write.network_access=true",
+        "-a", "never", "-c", `sandbox_workspace_write.network_access=${options.networkAccess ?? true}`,
         "exec", "--sandbox", "workspace-write", "--ephemeral", "--color", "never",
         "--output-last-message", reportFile, "-",
       ], { cwd: workspace, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },

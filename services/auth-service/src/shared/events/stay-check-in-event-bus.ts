@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { RequestContext } from "../../common/logging/request-context";
 import type {
   StayCheckedInEvent,
   StayCheckInEventPublisher,
@@ -25,23 +26,47 @@ export class StayCheckInEventBus implements StayCheckInEventPublisher {
   }
 
   publishStayCheckedIn(event: StayCheckedInEvent): void {
+    const parentContext = RequestContext.snapshot();
     for (const listener of this.listeners) {
       void Promise.resolve()
-        .then(() => listener(event))
+        .then(() =>
+          parentContext
+            ? RequestContext.run(
+                { ...parentContext, hotelId: event.hotelId, action: "stay_checked_in_listener" },
+                () => listener(event),
+              )
+            : listener(event),
+        )
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
-          this.logger.warn(`Stay check-in listener execution failed non-blocking: ${message}`);
+          this.logger.warn(
+            `Stay check-in listener execution failed non-blocking (requestId=${parentContext?.requestId ?? "n/a"}): ${message}`,
+          );
         });
     }
   }
 
   publishStayDepartureChanged(event: StayDepartureChangedEvent): void {
+    const parentContext = RequestContext.snapshot();
     for (const listener of this.departureListeners) {
       void Promise.resolve()
-        .then(() => listener(event))
+        .then(() =>
+          parentContext
+            ? RequestContext.run(
+                {
+                  ...parentContext,
+                  hotelId: event.hotelId,
+                  action: "stay_departure_changed_listener",
+                },
+                () => listener(event),
+              )
+            : listener(event),
+        )
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : String(error);
-          this.logger.warn(`Stay departure listener execution failed non-blocking: ${message}`);
+          this.logger.warn(
+            `Stay departure listener execution failed non-blocking (requestId=${parentContext?.requestId ?? "n/a"}): ${message}`,
+          );
         });
     }
   }

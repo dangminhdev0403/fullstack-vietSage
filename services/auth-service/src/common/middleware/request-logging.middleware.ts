@@ -1,10 +1,15 @@
-import { Injectable, NestMiddleware } from "@nestjs/common";
+import { Injectable, NestMiddleware, Optional } from "@nestjs/common";
 import { NextFunction, Request, Response } from "express";
 import { AppLogger } from "../logging/app-logger.service";
 import { RequestContext } from "../logging/request-context";
+import {
+  OpsTelemetryService,
+  sanitizeRouteTemplate,
+} from "../../modules/observability/observability-public";
 
 interface RequestWithId extends Request {
   requestId?: string;
+  __opsTelemetryRecorded?: boolean;
   user?: {
     userId?: string;
     email?: string;
@@ -19,7 +24,10 @@ interface RequestWithId extends Request {
 
 @Injectable()
 export class RequestLoggingMiddleware implements NestMiddleware {
-  constructor(private readonly logger: AppLogger) {}
+  constructor(
+    private readonly logger: AppLogger,
+    @Optional() private readonly opsTelemetry?: OpsTelemetryService,
+  ) {}
 
   use(req: RequestWithId, res: Response, next: NextFunction): void {
     const startedAt = Date.now();
@@ -55,6 +63,15 @@ export class RequestLoggingMiddleware implements NestMiddleware {
             }
           : undefined,
       });
+
+      if (!req.__opsTelemetryRecorded) {
+        this.opsTelemetry?.recordHttpOutcomeNonBlocking({
+          requestId: req.requestId,
+          method: req.method,
+          url: sanitizeRouteTemplate(req.originalUrl ?? req.url, req.route),
+          statusCode: res.statusCode,
+        });
+      }
     });
 
     next();

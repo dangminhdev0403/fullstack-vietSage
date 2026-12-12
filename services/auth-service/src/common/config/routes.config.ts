@@ -4,6 +4,8 @@ import { PublicRouteMatcher } from "./public-route.matcher";
 export const PUBLIC_PATTERNS = [
   "/health",
   "/health/ready",
+  // The internal BFF collector verifies its own service credential.
+  "/internal/ops/telemetry/bff",
   "/auth/login",
   "/auth/refresh",
   "/auth/scanner/account/login",

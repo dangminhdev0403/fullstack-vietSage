@@ -12,7 +12,8 @@ import {
 import { useRouter } from "next/navigation";
 import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { toast } from "sonner";
-import { SwalVietSage } from "@/libs/swal";
+import { extractErrorRequestId, SwalVietSage } from "@/libs/swal";
+import { formatSupportLookupCode } from "@/core/http/request-id";
 
 import { VsBottomNav } from "../../_components/vs-bottom-nav";
 import { VsIcon } from "../../_components/vs-icon";
@@ -431,7 +432,8 @@ function GuestServicesContent() {
         t("services.loadError"),
         t,
       );
-      setRequestError(userMsg);
+      const lookupCode = formatSupportLookupCode(extractErrorRequestId(error));
+      setRequestError(lookupCode ? `${userMsg} (${lookupCode})` : userMsg);
       toast.error(t("services.serviceDiscontinued"));
     } finally {
       SwalVietSage.close();

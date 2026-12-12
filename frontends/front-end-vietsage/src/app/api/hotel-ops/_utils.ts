@@ -4,6 +4,8 @@ import type { Session } from "next-auth";
 import { auth } from "@/auth";
 import { runtimeConsole } from "@/core/logging/runtime-console";
 import { HttpError } from "@/core/http/http-error";
+import { recordBffErrorTelemetry } from "@/core/http/bff-error-telemetry.server";
+import { REQUEST_ID_HEADER, resolveRequestId } from "@/core/http/request-id";
 import { refreshAndSaveSessionTokens } from "@/libs/auth-session-refresh";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
 import { resolveWorkspacePersona } from "@/features/workspace/config/workspace-registry";
@@ -16,6 +18,14 @@ type SessionTokenMetadata = {
 
 type AuthTokens = { accessToken: string; refreshToken: string | null };
 type BackendRequest<T> = (accessToken: string) => Promise<T>;
+
+export type BffErrorContext = {
+  requestId?: string | null;
+  operation?: string;
+  method?: string;
+  rawUrl?: string;
+  errorCode?: string;
+};
 
 const REFRESH_EARLY_MS = 30_000;
 
@@ -95,56 +105,98 @@ export async function executeHotelOpsBackendRequest<T>(
   }
 }
 
-export function validationErrorResponse(detail: string) {
+export function validationErrorResponse(detail: string, context?: BffErrorContext) {
+  const requestId = resolveRequestId(
+    context?.requestId ? { [REQUEST_ID_HEADER]: context.requestId } : undefined,
+  );
+  recordBffErrorTelemetry({
+    requestId,
+    origin: "bff_validation",
+    operation: context?.operation ?? "bff_validation",
+    method: context?.method,
+    rawUrl: context?.rawUrl,
+    status: 400,
+    errorCode: context?.errorCode ?? "VALIDATION_ERROR",
+  });
   return NextResponse.json(
-    { status: 400, message: "VALIDATION_ERROR", data: { detail } },
-    { status: 400 },
+    { status: 400, message: "VALIDATION_ERROR", data: { detail, requestId } },
+    { status: 400, headers: { [REQUEST_ID_HEADER]: requestId } },
   );
 }
 
-export function successResponse<T>(data: T, status = 200, message = "OK") {
-  return NextResponse.json({ status, error: null, message, data }, { status });
+export function successResponse<T>(
+  data: T,
+  status = 200,
+  message = "OK",
+  requestId?: string | null,
+) {
+  const headers = new Headers();
+  if (requestId) {
+    headers.set(REQUEST_ID_HEADER, resolveRequestId({ [REQUEST_ID_HEADER]: requestId }));
+  }
+  return NextResponse.json({ status, error: null, message, data }, { status, headers });
 }
 
-export function hotelOpsHttpErrorResponse(error: HttpError) {
+export function hotelOpsHttpErrorResponse(error: HttpError, context?: BffErrorContext) {
   const headers = new Headers();
   const status = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : 502;
   const retryAfter = error.headers?.get("retry-after");
   if (retryAfter) headers.set("Retry-After", retryAfter);
+  const requestId = resolveRequestId({ [REQUEST_ID_HEADER]: context?.requestId ?? error.requestId });
+  headers.set(REQUEST_ID_HEADER, requestId);
 
-  console.error(`[API_HOTEL_OPS_ERROR ${status}]`, {
-    url: error.requestUrl,
-    message: error.message,
+  recordBffErrorTelemetry({
+    requestId,
+    origin: "bff_upstream",
+    operation: context?.operation ?? "hotel_ops_proxy",
+    method: context?.method,
+    rawUrl: context?.rawUrl ?? error.requestUrl,
     status,
-    data: error.data,
   });
 
   if (error.status === 403) {
     return NextResponse.json(
-      { status: 403, message: "FORBIDDEN", data: { detail: "Không có quyền thực hiện thao tác này." } },
+      {
+        status: 403,
+        message: "FORBIDDEN",
+        data: { detail: "Không có quyền thực hiện thao tác này.", requestId },
+      },
       { status: 403, headers },
     );
   }
 
   if (error.status === 404) {
     return NextResponse.json(
-      { status: 404, message: "NOT_FOUND", data: { detail: "Không tìm thấy dữ liệu trong phạm vi khách sạn." } },
+      {
+        status: 404,
+        message: "NOT_FOUND",
+        data: { detail: "Không tìm thấy dữ liệu trong phạm vi khách sạn.", requestId },
+      },
       { status: 404, headers },
     );
   }
 
   return NextResponse.json(
-    error.data ?? { status, message: error.message },
+    error.data ?? { status, message: error.message, data: { requestId } },
     { status, headers },
   );
 }
 
-export function unknownServerErrorResponse(error?: unknown) {
-  if (error) {
-    console.error("[API_HOTEL_OPS_UNHANDLED_ERROR]", error);
-  }
+export function unknownServerErrorResponse(_error?: unknown, context?: BffErrorContext) {
+  const requestId = resolveRequestId(
+    context?.requestId ? { [REQUEST_ID_HEADER]: context.requestId } : undefined,
+  );
+  recordBffErrorTelemetry({
+    requestId,
+    origin: "bff_unhandled",
+    operation: context?.operation ?? "hotel_ops_unhandled",
+    method: context?.method,
+    rawUrl: context?.rawUrl,
+    status: 500,
+    errorCode: "INTERNAL_SERVER_ERROR",
+  });
   return NextResponse.json(
-    { status: 500, message: "INTERNAL_SERVER_ERROR" },
-    { status: 500 },
+    { status: 500, message: "INTERNAL_SERVER_ERROR", data: { requestId } },
+    { status: 500, headers: { [REQUEST_ID_HEADER]: requestId } },
   );
 }

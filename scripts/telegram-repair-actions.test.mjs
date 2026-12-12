@@ -79,7 +79,7 @@ test("Antigravity report sends follow-up buttons to the bound topic and rejects 
   try {
     await mkdir(scripts);
     await mkdir(stateDir, { recursive: true });
-    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs"]) {
+    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs", "telegram-prod-incident.mjs"]) {
       await copyFile(new URL(name, import.meta.url), path.join(scripts, name));
     }
     git("init", "-b", session.fixBranch);
@@ -130,7 +130,7 @@ test("clean worktree with no new commit resolves cleanly via --file report with 
     await mkdir(scripts);
     await mkdir(stateDir, { recursive: true });
     await mkdir(wt);
-    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs"]) {
+    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs", "telegram-prod-incident.mjs"]) {
       await copyFile(new URL(name, import.meta.url), path.join(scripts, name));
     }
     git("init", "-b", session.fixBranch);
@@ -182,7 +182,7 @@ test("committed local fix (clean & ahead) transitions to unverified with verify 
     await mkdir(scripts);
     await mkdir(stateDir, { recursive: true });
     await mkdir(wt);
-    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs"]) {
+    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs", "telegram-prod-incident.mjs"]) {
       await copyFile(new URL(name, import.meta.url), path.join(scripts, name));
     }
     git("init", "-b", session.fixBranch);

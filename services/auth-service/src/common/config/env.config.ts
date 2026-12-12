@@ -80,6 +80,15 @@ const ConfigSchema = z.object({
   MEDIA_STORAGE_DRIVER: z.enum(["local", "cloud"]).optional(),
   MEDIA_LOCAL_DIR: z.string().optional(),
   MEDIA_PUBLIC_BASE_URL: z.string().optional(),
+  RELEASE_SHA: z.string().optional(),
+  OPS_TELEMETRY_ENABLED: z.string().optional(),
+  OPS_ALERT_TELEGRAM_BOT_TOKEN: z.string().optional(),
+  OPS_ALERT_TELEGRAM_CHAT_ID: z.string().optional(),
+  OPS_WATCHDOG_OCCUPIED_ENABLED: z.string().optional(),
+  OPS_WATCHDOG_OCCUPIED_GRACE_MS: z.string().optional(),
+  OPS_WATCHDOG_OCCUPIED_MAX_HOTELS: z.string().optional(),
+  OPS_WATCHDOG_OCCUPIED_MAX_ROOMS: z.string().optional(),
+  OPS_WATCHDOG_OCCUPIED_BUDGET_MS: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof ConfigSchema>;
@@ -166,6 +175,21 @@ export interface MediaStorageConfig {
   publicBaseUrl: string;
 }
 
+export interface OpsAlertConfig {
+  telemetryEnabled: boolean;
+  releaseSha: string;
+  telegramBotToken: string | null;
+  telegramChatId: string | null;
+}
+
+export interface OpsWatchdogConfig {
+  occupiedEnabled: boolean;
+  occupiedGraceMs: number;
+  occupiedMaxHotels: number;
+  occupiedMaxRooms: number;
+  occupiedBudgetMs: number;
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
@@ -183,6 +207,8 @@ export interface AppConfig {
   stripe: StripeConfig;
   directBooking: DirectBookingConfig;
   media: MediaStorageConfig;
+  opsAlert: OpsAlertConfig;
+  opsWatchdog: OpsWatchdogConfig;
   rateLimits: {
     login: RateLimitConfig;
     refresh: RateLimitConfig;
@@ -572,6 +598,43 @@ export function loadAppConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       publicBaseUrl: (normalizeOptionalEnvText(validated.MEDIA_PUBLIC_BASE_URL) ?? "").replace(
         /\/+$/,
         "",
+      ),
+    },
+    opsAlert: {
+      telemetryEnabled: parseBooleanEnv(
+        validated.OPS_TELEMETRY_ENABLED,
+        validated.NODE_ENV !== "test",
+        "OPS_TELEMETRY_ENABLED",
+      ),
+      releaseSha: normalizeOptionalEnvText(validated.RELEASE_SHA) ?? "local-dev",
+      telegramBotToken: normalizeOptionalEnvText(validated.OPS_ALERT_TELEGRAM_BOT_TOKEN),
+      telegramChatId: normalizeOptionalEnvText(validated.OPS_ALERT_TELEGRAM_CHAT_ID),
+    },
+    opsWatchdog: {
+      occupiedEnabled: parseBooleanEnv(
+        validated.OPS_WATCHDOG_OCCUPIED_ENABLED,
+        false,
+        "OPS_WATCHDOG_OCCUPIED_ENABLED",
+      ),
+      occupiedGraceMs: parsePositiveIntegerEnv(
+        validated.OPS_WATCHDOG_OCCUPIED_GRACE_MS,
+        120_000,
+        "OPS_WATCHDOG_OCCUPIED_GRACE_MS",
+      ),
+      occupiedMaxHotels: parsePositiveIntegerEnv(
+        validated.OPS_WATCHDOG_OCCUPIED_MAX_HOTELS,
+        50,
+        "OPS_WATCHDOG_OCCUPIED_MAX_HOTELS",
+      ),
+      occupiedMaxRooms: parsePositiveIntegerEnv(
+        validated.OPS_WATCHDOG_OCCUPIED_MAX_ROOMS,
+        500,
+        "OPS_WATCHDOG_OCCUPIED_MAX_ROOMS",
+      ),
+      occupiedBudgetMs: parsePositiveIntegerEnv(
+        validated.OPS_WATCHDOG_OCCUPIED_BUDGET_MS,
+        3_000,
+        "OPS_WATCHDOG_OCCUPIED_BUDGET_MS",
       ),
     },
     rateLimits: {

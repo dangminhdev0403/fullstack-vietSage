@@ -47,7 +47,9 @@ import {
   showErrorAlert,
   showSuccessAlert,
   showWarningAlert,
+  extractErrorRequestId,
 } from "@/libs/swal";
+import { formatSupportLookupCode } from "@/core/http/request-id";
 
 const TECHNICAL_ERROR_PATTERN =
   /(\b[45]\d\d\b|internal server|failed to fetch|network|timeout|prisma|zod|invalid_|expected |undefined|null|stack|exception|\bat [\w.]+ \()/i;
@@ -2123,7 +2125,9 @@ function GroupCheckInForm({
           setCompletedIds((previous) => new Set([...previous, room.reservationId]));
         } catch (err: unknown) {
           failCount++;
-          const friendlyMsg = resolveFrontDeskCheckInReason(err);
+          const reason = resolveFrontDeskCheckInReason(err);
+          const lookupCode = formatSupportLookupCode(extractErrorRequestId(err));
+          const friendlyMsg = lookupCode ? `${reason} (${lookupCode})` : reason;
           failedRooms.push({ reservationId: room.reservationId, reason: friendlyMsg });
 
           newResults[room.reservationId] = {

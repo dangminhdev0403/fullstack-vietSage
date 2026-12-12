@@ -7,6 +7,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { HttpError } from "@/core/http/http-error";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import {
+  extractErrorRequestId,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
@@ -61,6 +62,10 @@ function errorMessage(error: unknown) {
     ? error.message
     : "Không thể thực hiện thao tác. Vui lòng thử lại.";
 }
+function revenueBookAlert(error: unknown) {
+  return { message: errorMessage(error), requestId: extractErrorRequestId(error) };
+}
+
 const sourceLabels: Record<RevenueBookSource, string> = {
   FOLIO: "Hóa đơn tự động",
   MANUAL: "Bổ sung",
@@ -442,7 +447,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         `${entry.description} (${money(amount, currency)})`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể chuyển công nợ", errorMessage(error));
+      await showErrorAlert("Không thể chuyển công nợ", revenueBookAlert(error));
     }
   }
   async function handleSettleReceivable(entry: RevenueBookEntry) {
@@ -473,7 +478,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         `${entry.description} (${money(amount, currency)})`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể tất toán công nợ", errorMessage(error));
+      await showErrorAlert("Không thể tất toán công nợ", revenueBookAlert(error));
     }
   }
   async function handleCancelDeferDebt(entry: RevenueBookEntry) {
@@ -514,7 +519,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           : entry.description,
       );
     } catch (error) {
-      await showErrorAlert("Không thể hủy chuyển công nợ", errorMessage(error));
+      await showErrorAlert("Không thể hủy chuyển công nợ", revenueBookAlert(error));
     }
   }
 
@@ -562,7 +567,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         const firstReason = (failed[0] as PromiseRejectedResult).reason;
         await showErrorAlert(
           "Không thể hủy chuyển công nợ hàng loạt",
-          errorMessage(firstReason),
+          revenueBookAlert(firstReason),
         );
       }
     } finally {
@@ -601,7 +606,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         `Tổng số tiền: ${money(result.totalAmount, currency)}`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể chuyển công nợ hàng loạt", errorMessage(error));
+      await showErrorAlert("Không thể chuyển công nợ hàng loạt", revenueBookAlert(error));
     } finally {
       setBulkBusy(false);
     }
@@ -655,7 +660,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           : `Tổng thu: ${money(result.totalAmount, currency)}`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể tất toán hàng loạt", errorMessage(error));
+      await showErrorAlert("Không thể tất toán hàng loạt", revenueBookAlert(error));
     } finally {
       setBulkBusy(false);
     }

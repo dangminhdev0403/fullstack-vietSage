@@ -24,6 +24,12 @@ on:
       - "scripts/deploy-production.sh"
       - "scripts/verify-production-*.py"
       - "scripts/ci-alerts.test.py"
+      - "scripts/telegram-antigravity-bridge.mjs"
+      - "scripts/telegram-bridge-queue.test.mjs"
+      - "scripts/telegram-ci-repair*.mjs"
+      - "scripts/telegram-repair-actions*.mjs"
+      - "scripts/telegram-prod-incident*.mjs"
+      - "scripts/prod-canary-allowlist*.mjs"
       - ".github/workflows/ci-gate.yml"
       - ".github/workflows/deploy-prod.yml"
 
@@ -107,7 +113,7 @@ jobs:
           QA_CHANGED="$(has_match '^(scripts/capture-qa-window\.ps1|\.github/workflows/ci-gate\.yml)$')"
           N8N_CHANGED="$(has_match '^(deploy/n8n/|\.github/workflows/ci-gate\.yml$)')"
           CONTRACT_CHANGED="$(has_match '^(shared/api-contract/|\.github/workflows/ci-gate\.yml$)')"
-          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|ci-alerts\.test\.py)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
+          COMPOSE_CHANGED="$(has_match '^(docker-compose.*\.ya?ml$|deploy/|scripts/(init-secrets\.sh|build-production-images\.sh|deploy-production\.sh|verify-production-.*\.py|ci-alerts\.test\.py|telegram-antigravity-bridge\.mjs|telegram-bridge-queue\.test\.mjs|telegram-ci-repair.*\.mjs|telegram-repair-actions.*\.mjs|telegram-prod-incident.*\.mjs|prod-canary-allowlist.*\.mjs)$|(services/auth-service|frontends/front-end-vietsage|tools/open-mrz)/(Dockerfile|\.dockerignore)$|\.github/workflows/(ci-gate|deploy-prod)\.yml$)')"
           OPEN_MRZ_CHANGED="$(has_match '^(tools/open-mrz/|\.github/workflows/ci-gate\.yml$)' '^tools/open-mrz/(Dockerfile$|\.dockerignore$|.*\.md$)')"
 
           {
@@ -252,6 +258,7 @@ jobs:
           node scripts/auth-session-contract-smoke.mjs
           node --test scripts/marketing-motion-smoke.test.mjs
           node --test src/features/kbtt/kbtt-contract.test.mjs
+          node scripts/run-unit-tests.mjs src/core/http/request-id-and-bff-telemetry.test.ts src/core/http/bff-error-telemetry.server.test.ts src/features/hotel-ops/qr-badge-multi-hotel.regression.test.ts
 
       - name: Build
         run: pnpm run build
@@ -331,7 +338,10 @@ jobs:
           python3 scripts/verify-production-topology.py
           python3 scripts/verify-production-migration.py
           python3 scripts/verify-production-hardening.py
+          python3 scripts/verify-production-nginx.py
+          python3 scripts/verify-production-nginx.test.py
           python3 scripts/ci-alerts.test.py
+          node --test scripts/telegram-prod-incident.test.mjs scripts/telegram-bridge-queue.test.mjs scripts/telegram-ci-repair.test.mjs scripts/telegram-repair-actions.test.mjs scripts/prod-canary-allowlist.test.mjs
 
       - name: Validate docker-compose.yml
         run: docker compose -f docker-compose.yml config --quiet
