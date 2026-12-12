@@ -2226,6 +2226,7 @@ export class BillingService {
       note?: string;
       amount?: number;
       cashReceived?: number;
+      changeAmount?: number;
       splits?: Array<{ method: PaymentMethod; amount: number }>;
       clientRequestId?: string;
     },
@@ -2537,6 +2538,8 @@ export class BillingService {
               throw new BadRequestException("CASH_RECEIVED_LESS_THAN_AMOUNT");
             }
             changeAmount = Number(cashDec.minus(appliedAmount));
+          } else if (input.changeAmount !== undefined && input.changeAmount > 0) {
+            changeAmount = Math.round(input.changeAmount * 100) / 100;
           }
 
           let primaryPayment: any;
@@ -2572,6 +2575,7 @@ export class BillingService {
                     splitIndex: idx,
                     splitCount: legDecimals.length,
                     splitTotal: appliedAmount.toString(),
+                    ...(idx === 0 && changeAmount > 0 ? { changeAmount } : {}),
                     ...(clientRequestId ? { clientRequestId } : {}),
                     ...(input.note ? { note: input.note } : {}),
                   },
@@ -2601,7 +2605,7 @@ export class BillingService {
                       splitGroupId,
                       splitIndex: idx,
                       splitCount: legDecimals.length,
-                      changeAmount: 0,
+                      changeAmount: idx === 0 ? changeAmount : 0,
                       clientRequestId,
                       note: input.note,
                     },

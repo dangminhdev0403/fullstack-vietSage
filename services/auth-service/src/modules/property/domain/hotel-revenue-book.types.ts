@@ -13,6 +13,7 @@ export interface RevenueBookCollection {
   reference: string | null;
   splitGroupId?: string | null;
   isRefund?: boolean;
+  changeAmount?: number;
 }
 export interface RevenueBookEntry {
   id: string;

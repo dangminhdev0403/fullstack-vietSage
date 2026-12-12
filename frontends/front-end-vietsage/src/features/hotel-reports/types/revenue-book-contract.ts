@@ -10,6 +10,7 @@ export type RevenueSettlementStatus = "SETTLED" | "UNPAID" | "OVERPAID";
 export type RevenueBookCollection = RawRevenueBookEntry["collections"][number] & {
   splitGroupId?: string | null;
   isRefund?: boolean;
+  changeAmount?: number;
 };
 export type RevenueBookEntry = Omit<RawRevenueBookEntry, "collections"> & {
   collections: RevenueBookCollection[];

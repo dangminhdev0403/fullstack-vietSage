@@ -20,6 +20,7 @@ export type MergedPayment = {
   bankTransferAmount: number;
   otherAmount: number;
   totalAmount: number;
+  changeAmount: number;
   collections: Collection[];
   references: string[];
 };
@@ -156,6 +157,7 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
     let cashAmount = 0;
     let bankTransferAmount = 0;
     let otherAmount = 0;
+    let changeAmount = 0;
     let bankTransferAt: string | null = null;
     const refSet = new Set<string>();
 
@@ -167,6 +169,9 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
         if (!bankTransferAt) bankTransferAt = item.receivedAt;
       } else {
         otherAmount = addMoney(otherAmount, item.amount);
+      }
+      if (item.changeAmount && item.changeAmount > 0) {
+        changeAmount = addMoney(changeAmount, item.changeAmount);
       }
       if (item.reference) refSet.add(item.reference);
     }
@@ -185,6 +190,7 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
       bankTransferAmount,
       otherAmount,
       totalAmount,
+      changeAmount,
       collections: group,
       references: [...refSet],
     };

@@ -71,6 +71,7 @@ type DayGroup = {
     bank: number;
     otherPayment: number;
     paidTotal: number;
+    changeAmount: number;
     refund: number;
     closingBalance: number;
     priorDebtCollected: number;
@@ -127,6 +128,7 @@ function resolveActivityAmounts(
       : 0;
 
   const refund = activityRefundAmount(act);
+  const changeAmount = payment?.changeAmount ?? collection?.changeAmount ?? 0;
 
   return {
     roomRevenue,
@@ -138,6 +140,7 @@ function resolveActivityAmounts(
     bank,
     otherPayment,
     paidTotal,
+    changeAmount,
     refund,
   };
 }
@@ -247,6 +250,7 @@ export function RevenueBookSpreadsheet({
             bank: 0,
             otherPayment: 0,
             paidTotal: 0,
+            changeAmount: 0,
             refund: 0,
             closingBalance: 0,
             priorDebtCollected: 0,
@@ -302,6 +306,10 @@ export function RevenueBookSpreadsheet({
       currentGroup.subtotal.paidTotal = addMoney(
         currentGroup.subtotal.paidTotal,
         amounts.paidTotal,
+      );
+      currentGroup.subtotal.changeAmount = addMoney(
+        currentGroup.subtotal.changeAmount,
+        amounts.changeAmount,
       );
       currentGroup.subtotal.refund = addMoney(
         currentGroup.subtotal.refund,
@@ -381,6 +389,10 @@ export function RevenueBookSpreadsheet({
         cashTotal: s.cashTotal,
         bankTotal: s.bankTransferTotal,
         paidTotal: s.collectedTotal,
+        changeAmountTotal: dayGroups.reduce(
+          (sum, g) => addMoney(sum, g.subtotal.changeAmount),
+          0,
+        ),
         otherPaidTotal: s.otherCollectedTotal,
         refundTotal:
           s.refundTotal ??
@@ -399,6 +411,7 @@ export function RevenueBookSpreadsheet({
     let cashTotal = 0;
     let bankTotal = 0;
     let paidTotal = 0;
+    let changeAmountTotal = 0;
     let otherPaidTotal = 0;
     let refundTotal = 0;
     let closingBalance = 0;
@@ -421,6 +434,10 @@ export function RevenueBookSpreadsheet({
       cashTotal = addMoney(cashTotal, group.subtotal.cash);
       bankTotal = addMoney(bankTotal, group.subtotal.bank);
       paidTotal = addMoney(paidTotal, group.subtotal.paidTotal);
+      changeAmountTotal = addMoney(
+        changeAmountTotal,
+        group.subtotal.changeAmount,
+      );
       otherPaidTotal = addMoney(otherPaidTotal, group.subtotal.otherPayment);
       refundTotal = addMoney(refundTotal, group.subtotal.refund);
       closingBalance = addMoney(closingBalance, group.subtotal.closingBalance);
@@ -443,6 +460,7 @@ export function RevenueBookSpreadsheet({
       cashTotal,
       bankTotal,
       paidTotal,
+      changeAmountTotal,
       otherPaidTotal,
       refundTotal,
       closingBalance,
@@ -469,7 +487,7 @@ export function RevenueBookSpreadsheet({
     (visibleColumns.docNumber ? 1 : 0) +
     1 +
     revenueColSpan +
-    4 +
+    5 +
     1 +
     (visibleColumns.otherPayment ? 1 : 0) +
     1 +
@@ -774,7 +792,7 @@ export function RevenueBookSpreadsheet({
                 Doanh thu dịch vụ
               </th>
               <th
-                colSpan={4}
+                colSpan={5}
                 className="px-2 py-1.5 bg-emerald-100/90 text-emerald-950 font-bold border-b border-emerald-300"
               >
                 Khách hàng thanh toán
@@ -876,6 +894,13 @@ export function RevenueBookSpreadsheet({
               >
                 Số tiền
               </th>
+              <th
+                rowSpan={3}
+                title="Tiền trả lại khách khi khách đưa thừa (chỉ để theo dõi, không ảnh hưởng doanh thu)"
+                className="px-2 py-1.5 w-24 bg-emerald-50/70 text-emerald-950"
+              >
+                Khách trả lại
+              </th>
             </tr>
 
             {/* Tier 3 */}
@@ -914,7 +939,7 @@ export function RevenueBookSpreadsheet({
                   Điều chỉnh công nợ không qua thu tiền
                 </td>
                 <td
-                  colSpan={revenueColSpan + 4}
+                  colSpan={revenueColSpan + 5}
                   className="px-3 py-1 text-right text-amber-700"
                 >
                   Phân bổ đặt cọc / cấn trừ công nợ:
@@ -1141,6 +1166,15 @@ export function RevenueBookSpreadsheet({
                             {renderReadOnlyMoney(amounts.bank)}
                           </td>
 
+                          {/* Khách trả lại (Read-only tracking value) */}
+                          <td className="px-2 py-2 text-right tabular-nums text-slate-700">
+                            {amounts.changeAmount > 0 ? (
+                              money(amounts.changeAmount, currency)
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+
                           {/* Tổng tiền thanh toán (Read-only system calculated) */}
                           <td
                             className={`px-2 py-2 text-right tabular-nums font-bold bg-emerald-50/40 ${
@@ -1338,6 +1372,13 @@ export function RevenueBookSpreadsheet({
                         <td className="px-2 py-1.5 text-right tabular-nums">
                           {money(sub.bank, currency)}
                         </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">
+                          {sub.changeAmount > 0 ? (
+                            money(sub.changeAmount, currency)
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
                         <td className="px-2 py-1.5 text-right tabular-nums text-emerald-900 font-extrabold">
                           {money(sub.paidTotal, currency)}
                         </td>
@@ -1436,6 +1477,13 @@ export function RevenueBookSpreadsheet({
               </td>
               <td className="px-2 py-2.5 text-right tabular-nums">
                 {money(grandTotals.bankTotal, currency)}
+              </td>
+              <td className="px-2 py-2.5 text-right tabular-nums text-slate-700">
+                {grandTotals.changeAmountTotal > 0 ? (
+                  money(grandTotals.changeAmountTotal, currency)
+                ) : (
+                  <span className="text-slate-400 font-normal">—</span>
+                )}
               </td>
               <td className="px-2 py-2.5 text-right tabular-nums font-black text-emerald-950">
                 {money(grandTotals.paidTotal, currency)}

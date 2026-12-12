@@ -23,6 +23,7 @@ const schema = z
     method: paymentMethodEnum.default("MANUAL"),
     note: z.string().trim().max(500).optional(),
     amount: z.number().finite().positive().optional(),
+    changeAmount: z.number().finite().nonnegative().max(9_999_999_999.99).optional(),
     splits: z.array(paymentSplitSchema).min(1).max(4).optional(),
     clientRequestId: z.string().trim().min(1).optional(),
   })

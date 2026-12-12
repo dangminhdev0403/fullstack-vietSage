@@ -232,6 +232,7 @@ export class BillingService {
       method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
       note?: string;
       amount?: number;
+      changeAmount?: number;
       splits?: Array<{ method: "CASH" | "BANK_TRANSFER" | "MANUAL"; amount: number }>;
       clientRequestId?: string;
     },
