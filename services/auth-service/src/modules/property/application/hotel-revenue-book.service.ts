@@ -51,6 +51,16 @@ function jsonText(value: Prisma.JsonValue | null, key: string): string | null {
     ? value[key]
     : null;
 }
+function jsonNumber(value: Prisma.JsonValue | null, key: string): number {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
+  const raw = value[key];
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === "string") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
+}
 function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -424,6 +434,7 @@ export class HotelRevenueBookService {
           if (jsonText(payment.metadataJson, "source") === "booking_deposit") continue;
           if (!payment.confirmedAt) continue;
           const paymentSplitGroupId = jsonText(payment.metadataJson, "splitGroupId");
+          const paymentChangeAmount = jsonNumber(payment.metadataJson, "changeAmount");
           if (payment.paidAmount.gt(0)) {
             collections.push({
               id: payment.id,
@@ -434,6 +445,7 @@ export class HotelRevenueBookService {
               ...(paymentSplitGroupId
                 ? { splitGroupId: `folio:${folio.id}:${paymentSplitGroupId}` }
                 : {}),
+              ...(paymentChangeAmount > 0 ? { changeAmount: paymentChangeAmount } : {}),
             });
           }
           if (payment.refundedAmount.gt(0)) {

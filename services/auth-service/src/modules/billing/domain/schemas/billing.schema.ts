@@ -161,6 +161,12 @@ export const confirmManualPaymentBodySchema = z
         z.number().positive(),
       )
       .optional(),
+    changeAmount: z
+      .preprocess(
+        (val) => (typeof val === "string" && val.trim() !== "" ? Number(val) : val),
+        z.number().finite().nonnegative().max(9_999_999_999.99),
+      )
+      .optional(),
     splits: z.array(paymentSplitItemSchema).min(1).max(4).optional(),
     clientRequestId: z.string().trim().min(1).optional(),
   })

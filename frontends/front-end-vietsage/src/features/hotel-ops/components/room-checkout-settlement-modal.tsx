@@ -153,6 +153,7 @@ function CheckoutSettlementForm({
   const [discountReportCategory, setDiscountReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const adjustmentAttemptIdsRef = useRef<Record<string, string>>({});
   const [paymentAmount, setPaymentAmount] = useState<string | undefined>(undefined);
+  const [changeAmountInput, setChangeAmountInput] = useState("");
   const [paymentSplit, setPaymentSplit] = useState<PaymentSplitState>(() =>
     createPaymentSplitState("CASH"),
   );
@@ -428,6 +429,7 @@ function CheckoutSettlementForm({
 
     paymentAttempt.current = null;
     setPaymentAmount(undefined);
+    setChangeAmountInput("");
     setRefundAmount(undefined);
 
     if (nextDelta === 0) {
@@ -484,6 +486,7 @@ function CheckoutSettlementForm({
   function handleToggleGuestUnpaid(checked: boolean) {
     paymentAttempt.current = null;
     setPaymentAmount(undefined);
+    setChangeAmountInput("");
     setRefundAmount(undefined);
     if (checked) {
       setSurchargeInput("");
@@ -783,6 +786,11 @@ function CheckoutSettlementForm({
     }
 
     const targetAmount = Number(paymentAmount ?? remainingDue);
+    const rawChangeAmount = Number(changeAmountInput.replace(/\D/g, ""));
+    const parsedChangeAmount =
+      Number.isFinite(rawChangeAmount) && rawChangeAmount > 0
+        ? Math.round(rawChangeAmount * 100) / 100
+        : 0;
     const splitCheck =
       remainingDue > 0 ? resolvePaymentSplit(paymentSplit, targetAmount, "VND") : null;
     if (splitCheck && !splitCheck.ok) {
@@ -817,6 +825,7 @@ function CheckoutSettlementForm({
         confirmPayment: (invoiceId, amount) => staffRoomsRepository.confirmCheckoutPayment(hotelId, invoiceId, {
           method: amount ? resolvedMethod : "MANUAL",
           amount,
+          ...(amount && parsedChangeAmount > 0 ? { changeAmount: parsedChangeAmount } : {}),
           ...(amount && resolvedSplits ? { splits: resolvedSplits } : {}),
           note: paymentNote.trim() || "Thanh toán trả phòng tại quầy",
           clientRequestId: paymentAttempt.current!,
@@ -1317,6 +1326,7 @@ function CheckoutSettlementForm({
                             onClick={() => {
                               paymentAttempt.current = null;
                               setPaymentAmount(undefined);
+    setChangeAmountInput("");
                               setServiceDecisions((prev) => ({ ...prev, [req.id]: "provided" }));
                             }}
                             className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
@@ -1332,6 +1342,7 @@ function CheckoutSettlementForm({
                             onClick={() => {
                               paymentAttempt.current = null;
                               setPaymentAmount(undefined);
+    setChangeAmountInput("");
                               setServiceDecisions((prev) => ({ ...prev, [req.id]: "cancelled" }));
                             }}
                             className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-bold transition cursor-pointer whitespace-nowrap ${
@@ -1409,6 +1420,7 @@ function CheckoutSettlementForm({
                           const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setSurchargeInput(nextVal);
                           if (hourlyDelta > 0) {
@@ -1472,6 +1484,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setSurchargeInput("5%");
                           if (!surchargeNote) setSurchargeNote("Phụ thu 5%");
@@ -1486,6 +1499,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setSurchargeInput("10%");
                           if (!surchargeNote) setSurchargeNote("Phụ thu 10%");
@@ -1500,6 +1514,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setSurchargeInput(formatNumberInput("50000"));
                           setSurchargeNote("Phụ thu nhận phòng sớm");
@@ -1514,6 +1529,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setSurchargeInput(formatNumberInput("100000"));
                           setSurchargeNote("Phụ thu trả phòng muộn");
@@ -1539,6 +1555,7 @@ function CheckoutSettlementForm({
                           const nextVal = formatNumberOrPercentInput(e.target.value);
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setDiscountInput(nextVal);
                           if (hourlyDelta < 0) {
@@ -1602,6 +1619,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setDiscountInput("5%");
                           setDiscountNote("Giảm giá 5% Khách VIP");
@@ -1616,6 +1634,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setDiscountInput("10%");
                           setDiscountNote("Giảm giá 10% Khách VIP");
@@ -1630,6 +1649,7 @@ function CheckoutSettlementForm({
                         onClick={() => {
                           paymentAttempt.current = null;
                           setPaymentAmount(undefined);
+    setChangeAmountInput("");
                           setRefundAmount(undefined);
                           setDiscountInput("15%");
                           setDiscountNote("Ưu đãi voucher -15%");
@@ -1753,22 +1773,29 @@ function CheckoutSettlementForm({
                       </div>
                     ) : (
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-amber-100">
-                            Số tiền thực thu (VND)
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1000"
-                            value={paymentAmount ?? (remainingDue > 0 ? String(remainingDue) : "0")}
-                            onChange={(e) => {
-                              paymentAttempt.current = null;
-                              setPaymentAmount(e.target.value);
-                            }}
-                            placeholder={remainingDue > 0 ? String(remainingDue) : "0"}
-                            className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
-                          />
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-extrabold text-amber-100">
+                              Tiền trả lại khách (VND)
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={changeAmountInput}
+                              onChange={(e) => {
+                                paymentAttempt.current = null;
+                                setChangeAmountInput(formatNumberInput(e.target.value));
+                              }}
+                              placeholder="0"
+                              aria-label="Tiền trả lại khách (VND)"
+                              className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                            />
+                          </div>
+                          {Number(changeAmountInput.replace(/\D/g, "")) > 0 ? (
+                            <p className="text-xs text-amber-200/90 text-pretty">
+                              Hiển thị ở cột Khách trả lại trên Sổ doanh thu, không làm thay đổi doanh thu thực tế.
+                            </p>
+                          ) : null}
                         </div>
 
                         <PaymentMethodSplitInput
@@ -1779,7 +1806,7 @@ function CheckoutSettlementForm({
                             paymentAttempt.current = null;
                             setPaymentSplit(next);
                           }}
-                          totalAmount={Number(paymentAmount ?? remainingDue) || 0}
+                          totalAmount={remainingDue || 0}
                           allowedMethods={["CASH", "BANK_TRANSFER"]}
                           variant="gold-dark"
                           compact
