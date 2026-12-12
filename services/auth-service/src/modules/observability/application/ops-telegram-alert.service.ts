@@ -50,8 +50,8 @@ export interface OpsTelegramAlertOptions {
   circuitCooldownMs?: number;
 }
 
-function escapeHtml(value: unknown): string {
-  return String(value ?? "")
+function escapeHtml(value: string): string {
+  return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -145,9 +145,7 @@ export class OpsTelegramAlertService {
     const safeId = incidentId;
     return {
       inline_keyboard: [
-        [
-          { text: "🔍 Xem đối chiếu A/B", callback_data: `prod_inc:${safeId}:summary` },
-        ],
+        [{ text: "🔍 Xem đối chiếu A/B", callback_data: `prod_inc:${safeId}:summary` }],
         [
           {
             text: "🧪 Tái hiện local (Antigravity)",

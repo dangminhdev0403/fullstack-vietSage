@@ -96,14 +96,16 @@ function createAtomicObsPrisma(initialRollups: SimulatedRollup[] = []) {
     clustersById,
     clustersByFp,
     opsTelemetryRollup: {
-      findMany: jest.fn().mockImplementation(async ({ where }: { where: Record<string, any> }) =>
-        rollups.filter(
-          (r) =>
-            r.releaseSha === where.releaseSha &&
-            r.flowKey === where.flowKey &&
-            r.roleCode === where.roleCode,
+      findMany: jest
+        .fn()
+        .mockImplementation(async ({ where }: { where: Record<string, any> }) =>
+          rollups.filter(
+            (r) =>
+              r.releaseSha === where.releaseSha &&
+              r.flowKey === where.flowKey &&
+              r.roleCode === where.roleCode,
+          ),
         ),
-      ),
     },
     $executeRaw: jest.fn().mockImplementation(async (query: Prisma.Sql) => {
       const sql = query.strings.join(" ");
@@ -438,7 +440,8 @@ describe("Observability telemetry, concurrency, durable delivery & mocked Telegr
     const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
       // Introduce async delay so concurrent workers contend on DB claim.
       await new Promise((resolve) => setTimeout(resolve, 10));
-      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
+      const body = JSON.parse(init.body);
       telegramCalls.push({ url, body });
       return new Response(JSON.stringify({ ok: true, result: { message_id: 778899 } }), {
         status: 200,

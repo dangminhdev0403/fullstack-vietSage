@@ -46,13 +46,11 @@ describe("Case #4 Regression: RBAC TENANT_OWNER vs HOTEL_FRONTDESK", () => {
     process.env.AUTHZ_ENFORCEMENT_ENABLED = "true";
     jest.spyOn(publicMatcher, "isPublic").mockReturnValue(false);
     authzService = {
-      checkUserBusinessPermission: jest.fn(
-        async (_userId: string, roleId: string, key: string) => {
-          if (roleId === "role-owner") return OWNER_PERMS.has(key);
-          if (roleId === "role-frontdesk") return FRONTDESK_PERMS.has(key);
-          return false;
-        },
-      ),
+      checkUserBusinessPermission: jest.fn(async (_userId: string, roleId: string, key: string) => {
+        if (roleId === "role-owner") return OWNER_PERMS.has(key);
+        if (roleId === "role-frontdesk") return FRONTDESK_PERMS.has(key);
+        return false;
+      }),
       checkUserAnyBusinessPermission: jest.fn(
         async (_userId: string, roleId: string, keys: string[]) => {
           const set = roleId === "role-owner" ? OWNER_PERMS : FRONTDESK_PERMS;

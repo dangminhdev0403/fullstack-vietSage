@@ -92,41 +92,43 @@ describe("Case #2 Regression: Total-row debt defer & cancel-defer read-back", ()
         findMany: jest.fn().mockResolvedValue([manualEntry1, manualEntry2]),
       },
       hotelRevenueNote: {
-        findUnique: jest.fn().mockImplementation(
-          async (arg: { where: { hotelId_accountKey: NoteKey } }) => {
+        findUnique: jest
+          .fn()
+          .mockImplementation(async (arg: { where: { hotelId_accountKey: NoteKey } }) => {
             const key = arg.where.hotelId_accountKey;
             return (
               notesStore.find(
                 (n) => n.hotelId === key.hotelId && n.accountKey === key.accountKey,
               ) ?? null
             );
-          },
-        ),
+          }),
         findMany: jest.fn().mockImplementation(async () => [...notesStore]),
-        upsert: jest.fn().mockImplementation(
-          async (arg: {
-            where: { hotelId_accountKey: NoteKey };
-            create: { hotelId: string; accountKey: string; roomId: string | null; notes: string };
-            update: { notes: string };
-          }) => {
-            const key = arg.where.hotelId_accountKey;
-            const idx = notesStore.findIndex(
-              (n) => n.hotelId === key.hotelId && n.accountKey === key.accountKey,
-            );
-            if (idx >= 0) {
-              notesStore[idx] = { ...notesStore[idx], notes: arg.update.notes };
-              return notesStore[idx];
-            }
-            const next = {
-              hotelId: arg.create.hotelId,
-              accountKey: arg.create.accountKey,
-              roomId: arg.create.roomId,
-              notes: arg.create.notes,
-            };
-            notesStore.push(next);
-            return next;
-          },
-        ),
+        upsert: jest
+          .fn()
+          .mockImplementation(
+            async (arg: {
+              where: { hotelId_accountKey: NoteKey };
+              create: { hotelId: string; accountKey: string; roomId: string | null; notes: string };
+              update: { notes: string };
+            }) => {
+              const key = arg.where.hotelId_accountKey;
+              const idx = notesStore.findIndex(
+                (n) => n.hotelId === key.hotelId && n.accountKey === key.accountKey,
+              );
+              if (idx >= 0) {
+                notesStore[idx] = { ...notesStore[idx], notes: arg.update.notes };
+                return notesStore[idx];
+              }
+              const next = {
+                hotelId: arg.create.hotelId,
+                accountKey: arg.create.accountKey,
+                roomId: arg.create.roomId,
+                notes: arg.create.notes,
+              };
+              notesStore.push(next);
+              return next;
+            },
+          ),
       },
       hotelRevenueDebtCarryover: {
         findMany: jest.fn().mockImplementation(async (arg: { where?: Record<string, any> }) =>
@@ -137,49 +139,53 @@ describe("Case #2 Regression: Total-row debt defer & cancel-defer read-back", ()
             return true;
           }),
         ),
-        findUnique: jest.fn().mockImplementation(
-          async (arg: { where: { hotelId_accountKey_sourceMonth: CarryKey } }) => {
-            const key = arg.where.hotelId_accountKey_sourceMonth;
-            return (
-              carryoverStore.find(
+        findUnique: jest
+          .fn()
+          .mockImplementation(
+            async (arg: { where: { hotelId_accountKey_sourceMonth: CarryKey } }) => {
+              const key = arg.where.hotelId_accountKey_sourceMonth;
+              return (
+                carryoverStore.find(
+                  (r) =>
+                    r.hotelId === key.hotelId &&
+                    r.accountKey === key.accountKey &&
+                    r.sourceMonth === key.sourceMonth,
+                ) ?? null
+              );
+            },
+          ),
+        upsert: jest
+          .fn()
+          .mockImplementation(
+            async (arg: {
+              where: { hotelId_accountKey_sourceMonth: CarryKey };
+              create: Omit<CarryoverRow, "id">;
+              update: Partial<CarryoverRow>;
+            }) => {
+              const key = arg.where.hotelId_accountKey_sourceMonth;
+              const idx = carryoverStore.findIndex(
                 (r) =>
                   r.hotelId === key.hotelId &&
                   r.accountKey === key.accountKey &&
                   r.sourceMonth === key.sourceMonth,
-              ) ?? null
-            );
-          },
-        ),
-        upsert: jest.fn().mockImplementation(
-          async (arg: {
-            where: { hotelId_accountKey_sourceMonth: CarryKey };
-            create: Omit<CarryoverRow, "id">;
-            update: Partial<CarryoverRow>;
-          }) => {
-            const key = arg.where.hotelId_accountKey_sourceMonth;
-            const idx = carryoverStore.findIndex(
-              (r) =>
-                r.hotelId === key.hotelId &&
-                r.accountKey === key.accountKey &&
-                r.sourceMonth === key.sourceMonth,
-            );
-            if (idx >= 0) {
-              carryoverStore[idx] = {
-                ...carryoverStore[idx],
-                ...arg.update,
-                amount: D(String(arg.update.amount ?? carryoverStore[idx].amount)),
+              );
+              if (idx >= 0) {
+                carryoverStore[idx] = {
+                  ...carryoverStore[idx],
+                  ...arg.update,
+                  amount: D(String(arg.update.amount ?? carryoverStore[idx].amount)),
+                };
+                return carryoverStore[idx];
+              }
+              const created: CarryoverRow = {
+                id: `carry-${carryoverStore.length + 1}`,
+                ...arg.create,
+                amount: D(String(arg.create.amount)),
               };
-              return carryoverStore[idx];
-            }
-            const created: CarryoverRow = {
-              id: `carry-${carryoverStore.length + 1}`,
-              ...arg.create,
-              amount: D(String(arg.create.amount)),
-            };
-            carryoverStore.push(created);
-            return created;
-          },
-        ),
+              carryoverStore.push(created);
+              return created;
+            },
+          ),
         delete: jest.fn().mockImplementation(async (arg: { where: { id: string } }) => {
           const idx = carryoverStore.findIndex((r) => r.id === arg.where.id);
           const [removed] = idx >= 0 ? carryoverStore.splice(idx, 1) : [null];

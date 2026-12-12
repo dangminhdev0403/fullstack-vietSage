@@ -365,10 +365,7 @@ export class OpsTelemetryService {
       .slice(0, 80);
     const hotelId = (input.hotelId ?? ctx?.hotelId ?? "global").slice(0, 64);
     const roleCode = (input.roleCode ?? ctx?.roleCode ?? "UNKNOWN").slice(0, 64);
-    const releaseSha = (input.releaseSha ?? ctx?.releaseSha ?? this.defaultReleaseSha).slice(
-      0,
-      64,
-    );
+    const releaseSha = (input.releaseSha ?? ctx?.releaseSha ?? this.defaultReleaseSha).slice(0, 64);
     const requestId = (input.requestId ?? ctx?.requestId ?? "n/a").slice(0, 128);
     const impact = ctx?.impact ?? deriveImpactLevel(flowKey, input.method ?? ctx?.method);
 
@@ -806,7 +803,7 @@ export class OpsTelemetryService {
     return {
       id: cluster.id,
       fingerprint: cluster.fingerprint,
-      severity: (cluster.severity === "P0" ? "P0" : classified.severity) as IncidentSeverity,
+      severity: cluster.severity === "P0" ? "P0" : classified.severity,
       classification: classified.classification,
       occurrenceCount: cluster.occurrenceCount,
       alertDelivered,
@@ -901,7 +898,7 @@ export class OpsTelemetryService {
     const sendResult = await this.alertService
       .sendOrUpdateAlert({
         incidentId: claimed.id,
-        severity: (claimed.severity === "P0" ? "P0" : "P1") as IncidentSeverity,
+        severity: claimed.severity === "P0" ? "P0" : "P1",
         classification: claimed.classification as IncidentClassification,
         flowKey: claimed.flowKey,
         action: claimed.action,

@@ -9,10 +9,7 @@ export type {
   RecordedIncidentSummary,
 } from "./application/ops-telemetry.service";
 export { OpsTelegramAlertService } from "./application/ops-telegram-alert.service";
-export type {
-  OpsAlertPayload,
-  OpsAlertSendResult,
-} from "./application/ops-telegram-alert.service";
+export type { OpsAlertPayload, OpsAlertSendResult } from "./application/ops-telegram-alert.service";
 export { OccupiedRoomIntegrityWatchdogService } from "./application/occupied-room-integrity-watchdog.service";
 export type {
   OccupiedWatchdogRunReport,

@@ -101,8 +101,7 @@ export class OccupiedRoomIntegrityWatchdogService {
     this.enabled = options?.enabled ?? config?.opsWatchdog.occupiedEnabled ?? false;
     this.defaultGraceWindowMs =
       options?.graceWindowMs ?? config?.opsWatchdog.occupiedGraceMs ?? 120_000;
-    this.defaultMaxHotels =
-      options?.maxHotelsPerRun ?? config?.opsWatchdog.occupiedMaxHotels ?? 50;
+    this.defaultMaxHotels = options?.maxHotelsPerRun ?? config?.opsWatchdog.occupiedMaxHotels ?? 50;
     this.defaultMaxRooms = options?.maxRoomsPerRun ?? config?.opsWatchdog.occupiedMaxRooms ?? 500;
     this.defaultBudgetMs = options?.queryBudgetMs ?? config?.opsWatchdog.occupiedBudgetMs ?? 3_000;
   }

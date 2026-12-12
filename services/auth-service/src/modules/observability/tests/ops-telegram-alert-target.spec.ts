@@ -26,33 +26,43 @@ describe("Ops Telegram alert chat binding", () => {
     [configuredChatId, "editMessageText", 17, true],
     ["-1000987654321", "sendMessage", undefined, false],
     [undefined, "sendMessage", undefined, false],
-  ])("routes a saved message from %s to the configured group", async (savedChatId, expectedMethod, expectedMessage, edited) => {
-    const fetchImpl = jest.fn(async (_url: string, _init?: RequestInit) =>
-      Response.json({ ok: true, result: { message_id: 123 } }),
-    );
-    const sender = new OpsTelegramAlertService(undefined, {
-      chatId: configuredChatId,
-      botToken: "123:test-only",
-      fetchImpl,
-      maxRetries: 1,
-    });
+  ])(
+    "routes a saved message from %s to the configured group",
+    async (savedChatId, expectedMethod, expectedMessage, edited) => {
+      const fetchImpl = jest.fn(async (_url: string, _init?: RequestInit) =>
+        Response.json({ ok: true, result: { message_id: 123 } }),
+      );
+      const sender = new OpsTelegramAlertService(undefined, {
+        chatId: configuredChatId,
+        botToken: "123:test-only",
+        fetchImpl,
+        maxRetries: 1,
+      });
 
-    await expect(sender.sendOrUpdateAlert({
-      ...payload,
-      existingTelegramChatId: savedChatId,
-      existingTelegramMessageId: "17",
-    })).resolves.toMatchObject({ delivered: true, chatId: configuredChatId, edited });
+      await expect(
+        sender.sendOrUpdateAlert({
+          ...payload,
+          existingTelegramChatId: savedChatId,
+          existingTelegramMessageId: "17",
+        }),
+      ).resolves.toMatchObject({ delivered: true, chatId: configuredChatId, edited });
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchImpl.mock.calls[0];
-    expect(url.endsWith("/" + expectedMethod)).toBe(true);
-    const body = JSON.parse(String(init?.body));
-    expect(body.chat_id).toBe(configuredChatId);
-    expect(body.message_id).toBe(expectedMessage);
-    expect(body.reply_markup.inline_keyboard.flat().map((button: { callback_data: string }) => button.callback_data)).toEqual([
-      "prod_inc:inc-test-target:summary",
-      "prod_inc:inc-test-target:repro:agy",
-      "prod_inc:inc-test-target:repro:codex",
-    ]);
-  });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchImpl.mock.calls[0];
+      expect(url.endsWith("/" + expectedMethod)).toBe(true);
+      if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
+      const body = JSON.parse(init.body);
+      expect(body.chat_id).toBe(configuredChatId);
+      expect(body.message_id).toBe(expectedMessage);
+      expect(
+        body.reply_markup.inline_keyboard
+          .flat()
+          .map((button: { callback_data: string }) => button.callback_data),
+      ).toEqual([
+        "prod_inc:inc-test-target:summary",
+        "prod_inc:inc-test-target:repro:agy",
+        "prod_inc:inc-test-target:repro:codex",
+      ]);
+    },
+  );
 });

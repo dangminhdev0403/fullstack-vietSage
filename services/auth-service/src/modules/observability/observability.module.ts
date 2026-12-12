@@ -10,16 +10,8 @@ import { OpsTelemetryService } from "./application/ops-telemetry.service";
 @Module({
   imports: [LoggingModule, PrismaModule],
   controllers: [OpsBffTelemetryController],
-  providers: [
-    OpsTelegramAlertService,
-    OpsTelemetryService,
-    OccupiedRoomIntegrityWatchdogService,
-  ],
-  exports: [
-    OpsTelegramAlertService,
-    OpsTelemetryService,
-    OccupiedRoomIntegrityWatchdogService,
-  ],
+  providers: [OpsTelegramAlertService, OpsTelemetryService, OccupiedRoomIntegrityWatchdogService],
+  exports: [OpsTelegramAlertService, OpsTelemetryService, OccupiedRoomIntegrityWatchdogService],
 })
 export class ObservabilityModule implements OnModuleInit {
   constructor(

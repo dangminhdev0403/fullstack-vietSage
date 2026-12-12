@@ -31,7 +31,8 @@ function createTransactionalWatchdogPrisma(options: {
         return [{ acquired: options.lockAcquired ?? true }];
       }
       if (sql.includes("set_config('statement_timeout'")) {
-        return [{ set_config: String(query.values[0] ?? "3000") }];
+        const value = query.values[0];
+        return [{ set_config: typeof value === "string" ? value : "3000" }];
       }
       return [];
     }),
