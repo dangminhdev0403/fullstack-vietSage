@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { RequestContext } from "../../common/logging/request-context";
 
 export type ChannexAriSyncHandler = (
   hotelId: string,
@@ -6,13 +7,26 @@ export type ChannexAriSyncHandler = (
   endDate: string,
 ) => unknown;
 
+export type ChannexAriSyncFailureHook = (params: {
+  hotelId: string;
+  requestId: string;
+  releaseSha?: string;
+  roleCode?: string;
+  errorCode: string;
+}) => unknown;
+
 @Injectable()
 export class ChannexAriSyncTrigger {
   private readonly logger = new Logger(ChannexAriSyncTrigger.name);
   private handler: ChannexAriSyncHandler | null = null;
+  private failureHook: ChannexAriSyncFailureHook | null = null;
 
   registerHandler(handler: ChannexAriSyncHandler): void {
     this.handler = handler;
+  }
+
+  registerFailureHook(hook: ChannexAriSyncFailureHook): void {
+    this.failureHook = hook;
   }
 
   triggerAvailabilitySync(hotelId: string, startDate: string, endDate: string): void {
@@ -20,13 +34,48 @@ export class ChannexAriSyncTrigger {
     if (!handler) {
       return;
     }
+
+    const parentContext = RequestContext.snapshot();
+    const propagatedContext = parentContext
+      ? {
+          ...parentContext,
+          hotelId,
+          flowKey: "channel.ari_sync",
+          action: "channex_availability_sync",
+          impact: "HIGH" as const,
+        }
+      : {
+          requestId: `bg-ari-${Date.now().toString(36)}`,
+          hotelId,
+          flowKey: "channel.ari_sync",
+          action: "channex_availability_sync",
+          impact: "HIGH" as const,
+        };
+
     setImmediate(() => {
-      Promise.resolve(handler(hotelId, startDate, endDate)).catch((error) => {
-        this.logger.debug(
-          `Channex availability sync skipped/failed for hotel=${hotelId}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
+      RequestContext.run(propagatedContext, () => {
+        Promise.resolve(handler(hotelId, startDate, endDate)).catch((error: unknown) => {
+          const errorCode =
+            error instanceof Error && error.name ? error.name : "CHANNEX_ARI_SYNC_FAILED";
+          this.logger.warn(
+            `Channex availability sync failed for hotel=${hotelId} requestId=${propagatedContext.requestId}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+          if (this.failureHook) {
+            Promise.resolve(
+              this.failureHook({
+                hotelId,
+                requestId: propagatedContext.requestId,
+                releaseSha: propagatedContext.releaseSha,
+                roleCode: propagatedContext.roleCode,
+                errorCode,
+              }),
+            ).catch(() => {
+              // Non-blocking: telemetry failure must never disrupt background sync handling.
+            });
+          }
+        });
       });
     });
   }

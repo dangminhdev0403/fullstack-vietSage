@@ -42,6 +42,19 @@ import {
   parseRepairAction,
   repairActions,
 } from "./telegram-repair-actions.mjs";
+import {
+  PROD_ALERT_DEFAULT_CHAT_ID,
+  buildProdIncidentDiagnosisPrompt,
+  canHandleProdIncident,
+  createProdIncidentActionGuard,
+  extractAlertSummaryText,
+  isProdAlertMessage,
+  parseAllowedChatIds,
+  parseProdIncidentCallback,
+  prepareProdIncidentWorktree,
+  readProdIncidentRelease,
+  telegramBotIdFromToken,
+} from "./telegram-prod-incident.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -93,7 +106,15 @@ function loadDotEnv(filePath) {
 loadDotEnv(process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE);
 
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+const BOT_ID = telegramBotIdFromToken(BOT_TOKEN);
 let ALLOWED_CHAT_ID = (process.env.TELEGRAM_ALLOWED_CHAT_ID || "").trim();
+const OPS_ALERT_CHAT_ID = (
+  process.env.OPS_ALERT_TELEGRAM_CHAT_ID || PROD_ALERT_DEFAULT_CHAT_ID
+).trim();
+const ALLOWED_CHAT_IDS = parseAllowedChatIds(
+  ALLOWED_CHAT_ID,
+  process.env.TELEGRAM_ALLOWED_CHAT_IDS
+);
 const ENV_FILE_PATH = process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE;
 const ALLOWED_USER_IDS = new Set(
   (process.env.TELEGRAM_ALLOWED_USER_IDS || "")
@@ -252,12 +273,12 @@ function isPidAlive(pid) {
   }
 }
 
-function execCmd(file, cmdArgs, timeoutMs = 15000, cwd = ROOT_DIR) {
+function execCmd(file, cmdArgs, timeoutMs = 15000, cwd = ROOT_DIR, env = process.env) {
   return new Promise((resolve) => {
     execFile(
       file,
       cmdArgs,
-      { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         resolve({
           ok: !error,
@@ -358,6 +379,7 @@ function persistMigratedChatId(newChatId) {
   if (!nextId || nextId === ALLOWED_CHAT_ID) return false;
   const prevId = ALLOWED_CHAT_ID;
   ALLOWED_CHAT_ID = nextId;
+  ALLOWED_CHAT_IDS.add(nextId);
   process.env.TELEGRAM_ALLOWED_CHAT_ID = nextId;
   try {
     if (fs.existsSync(ENV_FILE_PATH)) {
@@ -374,7 +396,7 @@ function persistMigratedChatId(newChatId) {
   return true;
 }
 
-async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration } = {}) {
+async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration, allowChatMigration = true } = {}) {
   const effectiveTimeout =
     timeoutMs ?? (method === "getUpdates" ? 45000 : 15000);
   const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
@@ -386,7 +408,7 @@ async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration 
   const data = await res.json();
   if (!res.ok || !data.ok) {
     const migratedId = data?.parameters?.migrate_to_chat_id;
-    if (migratedId && !_retriedMigration) {
+    if (migratedId && allowChatMigration && !_retriedMigration) {
       persistMigratedChatId(migratedId);
       const nextPayload = { ...payload };
       if ("chat_id" in nextPayload) nextPayload.chat_id = String(migratedId);
@@ -402,7 +424,7 @@ async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration 
   return data.result;
 }
 
-async function sendTelegramHtml(text, extra = {}) {
+async function sendTelegramHtml(text, extra = {}, { incident = false } = {}) {
   const payload = {
     chat_id: ALLOWED_CHAT_ID,
     text,
@@ -410,10 +432,10 @@ async function sendTelegramHtml(text, extra = {}) {
     disable_web_page_preview: true,
     ...extra,
   };
-  if (!payload.message_thread_id && process.env.TELEGRAM_THREAD_ID) {
+  if (!incident && !payload.message_thread_id && process.env.TELEGRAM_THREAD_ID) {
     payload.message_thread_id = Number(process.env.TELEGRAM_THREAD_ID);
   }
-  return telegramApi("sendMessage", payload);
+  return telegramApi("sendMessage", payload, { allowChatMigration: !incident });
 }
 
 async function registerBotMenu() {
@@ -573,6 +595,9 @@ async function createAntigravityConversation(item, session) {
 
 function formatTaskLabel(item) {
   if (item.kind === "audit") return "Mode Siêu Rà Soát";
+  if (item.kind === "prod_incident") {
+    return `Sự cố Prod #${item.incidentId || item.runId}`;
+  }
   if (item.kind === "chat") {
     return `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`;
   }
@@ -613,7 +638,7 @@ async function drainPendingQueue(session) {
 
     const remaining = [];
     for (const item of queue) {
-      if (["ci", "deploy"].includes(item.kind) && !item.workspace) continue;
+      if (item.kind === "prod_incident" || (["ci", "deploy"].includes(item.kind) && !item.workspace)) continue;
       try {
         const created = await createAntigravityConversation(item, session);
         const convId = created?.conversation?.id || "unknown";
@@ -626,7 +651,10 @@ async function drainPendingQueue(session) {
           await sendTelegramHtml(
             `🤖 <b>Antigravity đã đồng bộ phiên và tiếp nhận ${escapeHtml(label)}!</b>\n` +
               `• Hội thoại: <code>${escapeHtml(convId)}</code>`,
-            item.threadId ? { message_thread_id: Number(item.threadId) } : {}
+            {
+              ...(item.chatId ? { chat_id: item.chatId } : {}),
+              ...(item.threadId ? { message_thread_id: Number(item.threadId) } : {}),
+            }
           ).catch(() => {});
         }
       } catch (err) {
@@ -691,9 +719,10 @@ function resolveAgyCliExe() {
 
 async function dispatchToAntigravity(item, { quietAck = false } = {}) {
   const label = formatTaskLabel(item);
-  const threadExtra = item.threadId
-    ? { message_thread_id: Number(item.threadId) }
-    : {};
+  const threadExtra = {
+    ...(item.chatId ? { chat_id: item.chatId } : {}),
+    ...(item.threadId ? { message_thread_id: Number(item.threadId) } : {}),
+  };
 
   try {
     const { promptText } = buildAntigravityTask(item);
@@ -1491,8 +1520,17 @@ if (
   const mode = args[0];
   let restArgs = args.slice(1);
   const extra = {};
-  if (restArgs[0] === "--thread" && restArgs[1]) {
-    extra.message_thread_id = Number(restArgs[1]);
+  while (restArgs.length >= 2 && (restArgs[0] === "--thread" || restArgs[0] === "--chat")) {
+    if (restArgs[0] === "--thread") {
+      extra.message_thread_id = Number(restArgs[1]);
+    } else if (restArgs[0] === "--chat") {
+      const targetChat = String(restArgs[1] || "").trim();
+      if (!ALLOWED_CHAT_IDS.has(targetChat)) {
+        console.error(`[ERROR] Refusing --chat outside ALLOWED_CHAT_IDS: ${targetChat}`);
+        process.exit(2);
+      }
+      extra.chat_id = targetChat;
+    }
     restArgs = restArgs.slice(2);
   }
   const msg = restArgs.join(" ").replace(/\\n/g, "\n");
@@ -1586,6 +1624,7 @@ try {
 const recentTriggers = new Map();
 const inFlightOps = new Set();
 const pendingCustomPrompts = new Map();
+const prodIncidentActionGuard = createProdIncidentActionGuard(30_000);
 const DEDUPE_MS = 10 * 60 * 1000;
 
 function checkCooldown(key, windowMs) {
@@ -1624,7 +1663,7 @@ async function markButtonAsSent(cq, targetCallbackData, sentLabel) {
 }
 
 function isAuthorized(chatId, userId) {
-  if (String(chatId) !== ALLOWED_CHAT_ID) return false;
+  if (!ALLOWED_CHAT_IDS.has(String(chatId))) return false;
   if (ALLOWED_USER_IDS.size > 0 && !ALLOWED_USER_IDS.has(String(userId))) {
     return false;
   }
@@ -1643,10 +1682,102 @@ function formatUser(from) {
         String(from.id);
 }
 
+async function handleProdIncidentCallback(cq) {
+  const incident = parseProdIncidentCallback(cq.data);
+  const answer = (text, show_alert = false) => telegramApi("answerCallbackQuery", {
+    callback_query_id: cq.id, text, show_alert,
+  });
+  if (!incident || !canHandleProdIncident({
+    callback: cq, boundChatId: OPS_ALERT_CHAT_ID, allowedUserIds: ALLOWED_USER_IDS, botId: BOT_ID,
+  })) {
+    await answer("⛔ Nút sự cố không hợp lệ hoặc bạn chưa có quyền vận hành.", true);
+    return;
+  }
+
+  const { incidentId, runner } = incident;
+  const target = { chat_id: OPS_ALERT_CHAT_ID };
+  if (cq.message.message_thread_id) target.message_thread_id = cq.message.message_thread_id;
+  const send = (html) => sendTelegramHtml(html, target, { incident: true });
+  const summaryText = extractAlertSummaryText(cq.message);
+  const actionKey = [OPS_ALERT_CHAT_ID, incidentId, incident.action, runner ?? ""].join(":");
+  const acquired = prodIncidentActionGuard.tryAcquire(actionKey);
+  if (!acquired.ok) {
+    await answer(acquired.reason === "in_flight"
+      ? "⏳ Sự cố này đang được chẩn đoán."
+      : `⏳ Vui lòng đợi ${acquired.retryAfterSeconds}s rồi thử lại.`);
+    return;
+  }
+
+  if (incident.action === "summary") {
+    try {
+      await answer("🔍 Đang hiển thị thông tin sự cố.");
+      await send(`🔍 <b>ĐỐI CHIẾU SỰ CỐ <code>${escapeHtml(incidentId)}</code></b>\n\n` +
+        `<blockquote expandable>${escapeHtml(summaryText)}</blockquote>`);
+    } finally {
+      prodIncidentActionGuard.release(actionKey);
+    }
+    return;
+  }
+
+  const release = readProdIncidentRelease(cq.message);
+  if (!release) {
+    prodIncidentActionGuard.release(actionKey);
+    await answer("⚠️ Cảnh báo thiếu SHA triển khai hợp lệ.", true);
+    return;
+  }
+  try {
+    await answer("🧪 Đang kiểm tra SHA và chuẩn bị worktree local.");
+  } catch (error) {
+    prodIncidentActionGuard.release(actionKey);
+    throw error;
+  }
+  void (async () => {
+    let checkout;
+    try {
+      checkout = await prepareProdIncidentWorktree(ROOT_DIR, incidentId, release, execCmd);
+    } catch {
+      await send("⚠️ Chưa xác minh được commit triển khai hoặc worktree local. Chưa chạy agent.");
+      return;
+    }
+    const prompt = buildProdIncidentDiagnosisPrompt({
+      incidentId, runner, requestedBy: String(cq.from.id), repo: GITHUB_REPO,
+      workspace: checkout.workspace, releaseSha: checkout.sha, alertChatId: OPS_ALERT_CHAT_ID,
+      alertSummaryText: summaryText,
+    });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+      /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR|LANG|LC_.+|SHELL|TERM|CODEX_HOME)$/i.test(key),
+    ));
+    const runnerName = runner === "codex" ? "Codex" : "Antigravity";
+    let report;
+    try {
+      if (runner === "codex") {
+        report = await runCodexRepair(checkout.workspace, prompt, process.env.CODEX_EXE, { networkAccess: false, env });
+      } else {
+        const args = ["--output-format", "text", "--print-timeout", "30m"];
+        if (AGY_CLI_MODEL) args.push("--model", AGY_CLI_MODEL);
+        args.push(`-p=${prompt}`);
+        const result = await execCmd(resolveAgyCliExe(), args, 30 * 60_000, checkout.workspace, env);
+        if (!result.ok) throw new Error("local repro runner failed");
+        report = result.stdout;
+      }
+    } catch {
+      await send(`⚠️ ${runnerName} chưa hoàn tất chẩn đoán local cho <code>${escapeHtml(incidentId)}</code>.`);
+      return;
+    }
+    await send(`🧪 <b>CHẨN ĐOÁN LOCAL (${runnerName}) · <code>${escapeHtml(incidentId)}</code></b>\n\n` +
+      `<blockquote expandable>${escapeHtml((report || "Agent chưa trả về kết quả.").slice(0, 2800))}</blockquote>`);
+  })().catch(() => logLine("WARN", `Could not complete prod_inc response ${incidentId}`))
+    .finally(() => prodIncidentActionGuard.release(actionKey));
+}
+
 async function handleCallbackQuery(cq) {
   const data = String(cq.data || "");
   const chatId = String(cq.message?.chat?.id ?? "");
   const userId = String(cq.from?.id ?? "");
+  if (data.startsWith("prod_inc:")) {
+    await handleProdIncidentCallback(cq);
+    return;
+  }
   const userName = formatUser(cq.from);
 
   if (!isAuthorized(chatId, userId)) {
@@ -2026,8 +2157,13 @@ async function handleMessage(msg) {
   const threadId = msg.message_thread_id || null;
 
   // Direct reply to any bot message (or pending custom prompt) -> continue chatting without needing /ask
+  // Production alert messages are explicitly excluded so replying to an alert never auto-dispatches an agent.
   if (!text.startsWith("/")) {
     const replied = msg.reply_to_message;
+    if (isProdAlertMessage(replied)) {
+      logLine("INFO", `Ignored plain reply to production alert message in chat=${chatId}`);
+      return;
+    }
     const promptKey = `${chatId}:${userId}`;
     const pendingPrompt = pendingCustomPrompts.get(promptKey);
     const hasPendingCustom =

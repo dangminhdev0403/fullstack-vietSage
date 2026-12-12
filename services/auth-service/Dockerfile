@@ -33,6 +33,8 @@ RUN apk upgrade --no-cache \
     && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
     && mkdir -p /app/uploads \
     && chown node:node /app/uploads
+ARG RELEASE_SHA
+ENV RELEASE_SHA=${RELEASE_SHA}
 ENV NODE_ENV=production
 ENV PORT=8080
 

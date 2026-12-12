@@ -13,6 +13,8 @@ function resolveFile(base) {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // Next resolves this marker at build time. Node tests run the server modules directly.
+    if (specifier === "server-only") return { url: "data:text/javascript,export%20%7B%7D", shortCircuit: true };
     if (specifier.startsWith("@/")) {
       const resolved = resolveFile(path.join(root, "src", specifier.slice(2)));
       if (resolved) return nextResolve(context.conditions.includes("require") ? resolved : pathToFileURL(resolved).href, context);

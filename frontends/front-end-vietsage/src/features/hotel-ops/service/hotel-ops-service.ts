@@ -724,6 +724,7 @@ export class HotelOpsService {
     body: CreateHotelStayInput,
     accessToken?: string,
     accessTokenExpiresAt?: number | null,
+    requestId?: string,
   ): Promise<HotelCheckInResult> {
     const payload = await this.httpClient.request<
       unknown,
@@ -734,6 +735,7 @@ export class HotelOpsService {
       body,
       accessToken,
       accessTokenExpiresAt,
+      requestId,
     });
 
     return unwrapApiEnvelope<HotelCheckInResult>(payload).data;
@@ -984,6 +986,7 @@ export class HotelOpsService {
   async getRequestsSummary(
     hotelId: string,
     options: {
+      requestId?: string;
       query?: Pick<
         ListHotelRequestsQuery,
         "q" | "roomNumber" | "serviceItemId" | "priority" | "assignedToUserId"
@@ -996,6 +999,7 @@ export class HotelOpsService {
       query: options.query as HttpQuery,
       accessToken: options.accessToken,
       accessTokenExpiresAt: options.accessTokenExpiresAt,
+      requestId: options.requestId,
     });
 
     return unwrapApiEnvelope<StaffRequestSummaryResponse>(payload).data;

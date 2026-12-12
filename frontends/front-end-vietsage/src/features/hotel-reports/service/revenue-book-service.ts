@@ -21,6 +21,7 @@ export async function requestRevenueBookBackend(
     suffix?: string;
     query?: RevenueBookBackendQuery;
     body?: unknown;
+    requestId?: string;
   },
 ): Promise<unknown> {
   const response = await client.request({
@@ -29,6 +30,7 @@ export async function requestRevenueBookBackend(
     query: options.query,
     body: options.body,
     accessToken,
+    requestId: options.requestId,
   });
   return unwrapApiEnvelope(response).data;
 }

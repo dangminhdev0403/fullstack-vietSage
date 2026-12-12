@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { HttpError } from "@/core/http/http-error";
+import { createBffTrace, traceBffResponse } from "@/core/http/bff-error-telemetry.server";
 import { hotelOpsService } from "@/features/hotel-ops/service/hotel-ops-service-instance";
 import {
   executeHotelOpsBackendRequest,
@@ -94,21 +95,32 @@ export async function handleCreateAndCheckInStay(
   request: Request,
   context: CheckInStayRouteParams,
 ) {
+  const errContext = createBffTrace(request, "create_and_check_in_stay");
   const { hotelId } = await context.params;
-  if (!hotelId) return validationErrorResponse("hotelId is required");
+  if (!hotelId) return validationErrorResponse("hotelId is required", errContext);
   const parsed = createAndCheckInStaySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0];
     return validationErrorResponse(
-      parsed.error.issues[0]?.message || "Thông tin check-in không hợp lệ",
+      firstIssue?.message || "Thông tin check-in không hợp lệ",
+      {
+        ...errContext,
+        errorCode:
+          firstIssue?.code === "unrecognized_keys"
+            ? "BFF_SCHEMA_UNRECOGNIZED_KEYS"
+            : "VALIDATION_ERROR",
+      },
     );
   }
   try {
     const data = await executeHotelOpsBackendRequest("create and check in stay", (accessToken) =>
-      hotelOpsService.createAndCheckInStay(hotelId, parsed.data, accessToken),
+      hotelOpsService.createAndCheckInStay(hotelId, parsed.data, accessToken, undefined, errContext.requestId),
     );
-    if (data instanceof Response) return data;
-    return successResponse(data, 201, "Đã check-in và kích hoạt QR phòng");
+    if (data instanceof Response) return traceBffResponse(data, errContext);
+    return successResponse(data, 201, "Đã check-in và kích hoạt QR phòng", errContext.requestId);
   } catch (error) {
-    return error instanceof HttpError ? hotelOpsHttpErrorResponse(error) : unknownServerErrorResponse();
+    return error instanceof HttpError
+      ? hotelOpsHttpErrorResponse(error, errContext)
+      : unknownServerErrorResponse(error, errContext);
   }
 }

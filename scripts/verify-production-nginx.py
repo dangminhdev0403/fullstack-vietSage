@@ -12,6 +12,7 @@ COMPOSE_PATH = ROOT / "docker-compose.prod.yml"
 NGINX_PATH = ROOT / "deploy/nginx/docker-vietsage.conf"
 TLS_NGINX_PATH = ROOT / "deploy/nginx/docker-vietsage-tls.conf"
 HOST_NGINX_PATH = ROOT / "deploy/nginx/vietsage.conf"
+AUTH_MAIN_PATH = ROOT / "services/auth-service/src/main.ts"
 
 RATE_LIMIT_GLOBALS = (
     "set_real_ip_from 172.16.0.0/12;",
@@ -102,9 +103,118 @@ def verify_stripe_webhooks(label: str, config: str, upstream: str, failures: lis
                 fail(f"{label} {route} must preserve the signed request body and headers", failures)
 
 
+def parse_size_mb(raw: str) -> int | None:
+    match = re.match(r"^\s*(\d+)\s*([mk])b?\s*$", raw, re.IGNORECASE)
+    if not match:
+        return None
+    amount = int(match.group(1))
+    unit = match.group(2).lower()
+    return amount if unit == "m" else max(1, amount // 1024)
+
+
+def verify_request_id_and_upload_limits(
+    label: str,
+    config: str,
+    failures: list[str],
+    *,
+    require_log_format: bool = True,
+    min_api_body_mb: int = 22,
+    min_mobile_body_mb: int = 8,
+) -> None:
+    if "map $http_x_request_id $vietsage_request_id {" not in config:
+        fail(f"{label} is missing $vietsage_request_id correlation map", failures)
+    if "default $request_id;" not in config:
+        fail(f"{label} must fall back to Nginx $request_id for missing/invalid x-request-id", failures)
+    if "proxy_hide_header X-Request-ID;" not in config:
+        fail(f"{label} must hide duplicate upstream X-Request-ID header before echoing canonical header", failures)
+
+    echo_count = config.count("add_header X-Request-ID $vietsage_request_id always;")
+    if echo_count < 3:
+        fail(
+            f"{label} must echo X-Request-ID with 'always' on all 3 public server blocks (covers 413/502/504); found {echo_count}",
+            failures,
+        )
+
+    if "map $uri $vietsage_route_group {" not in config:
+        fail(f"{label} is missing $vietsage_route_group allowlisted route-group map", failures)
+
+    if require_log_format:
+        if "log_format vietsage_ingress escape=json" not in config:
+            fail(f"{label} is missing JSON-escaped structured vietsage_ingress log_format", failures)
+        else:
+            fmt_match = re.search(r"log_format vietsage_ingress .*?;", config, re.DOTALL)
+            fmt_block = fmt_match.group(0) if fmt_match else ""
+            if "$vietsage_request_id" not in fmt_block:
+                fail(f"{label} vietsage_ingress log_format must log $vietsage_request_id", failures)
+            if "$vietsage_route_group" not in fmt_block:
+                fail(
+                    f"{label} vietsage_ingress log_format must log normalized $vietsage_route_group instead of raw $uri",
+                    failures,
+                )
+            forbidden_vars = re.findall(
+                r"\$(?:uri|request_uri|args|query_string|request|remote_addr|binary_remote_addr|http_x_forwarded_for|realip_remote_addr|http_authorization|http_cookie)\b",
+                fmt_block,
+            )
+            if forbidden_vars:
+                uniq = ", ".join(sorted(set(forbidden_vars)))
+                fail(
+                    f"{label} vietsage_ingress log_format must exclude raw URI/query/IP/sensitive vars (found: {uniq})",
+                    failures,
+                )
+            access_log_count = config.count("access_log /var/log/nginx/access.log vietsage_ingress;")
+            if access_log_count < 3:
+                fail(
+                    f"{label} must attach structured vietsage_ingress access_log on all 3 public server blocks; found {access_log_count}",
+                    failures,
+                )
+
+    # Every proxied location block must forward X-Request-ID upstream.
+    for match in re.finditer(r"location\s+[^{]+\{", config):
+        blocks = location_blocks(config[match.start() :], match.group(0))
+        if not blocks:
+            continue
+        block = blocks[0]
+        if "proxy_pass " in block and "proxy_set_header X-Request-ID $vietsage_request_id;" not in block:
+            fail(f"{label} {match.group(0).strip()} must forward proxy_set_header X-Request-ID", failures)
+
+    # Case #1 regression guard (Upload 413 via ingress): Nginx client_max_body_size must stay >= app ceiling.
+    api_blocks = location_blocks(config, "location /api/ {")
+    if api_blocks:
+        for block in api_blocks:
+            size_match = re.search(r"client_max_body_size\s+([^;\s]+);", block)
+            size_mb = parse_size_mb(size_match.group(1)) if size_match else None
+            if size_mb is None or size_mb < min_api_body_mb:
+                fail(
+                    f"{label} location /api/ client_max_body_size must be >= {min_api_body_mb}m to avoid false 413 on multi-image uploads",
+                    failures,
+                )
+
+    mobile_blocks = location_blocks(config, "location ^~ /api/cccd-mobile/ {")
+    for block in mobile_blocks:
+        size_match = re.search(r"client_max_body_size\s+([^;\s]+);", block)
+        size_mb = parse_size_mb(size_match.group(1)) if size_match else None
+        if size_mb is None or size_mb < min_mobile_body_mb:
+            fail(
+                f"{label} location ^~ /api/cccd-mobile/ client_max_body_size must be >= {min_mobile_body_mb}m",
+                failures,
+            )
+
+
+def detect_app_upload_ceilings() -> tuple[int, int]:
+    if not AUTH_MAIN_PATH.is_file():
+        return (22, 8)
+    main_ts = AUTH_MAIN_PATH.read_text(encoding="utf-8")
+    media_match = re.search(r"direct-booking\\?/media[\s\S]{0,120}limit:\s*\"(\d+mb)\"", main_ts)
+    camera_match = re.search(r"/camera-events/photo[\s\S]{0,120}limit:\s*\"(\d+mb)\"", main_ts)
+    media_mb = parse_size_mb(media_match.group(1)) if media_match else 22
+    camera_mb = parse_size_mb(camera_match.group(1)) if camera_match else 8
+    return (media_mb or 22, camera_mb or 8)
+
+
 def main() -> int:
     compose = COMPOSE_PATH.read_text(encoding="utf-8")
     failures: list[str] = []
+    min_api_body_mb, min_mobile_body_mb = detect_app_upload_ceilings()
 
     if not NGINX_PATH.is_file():
         fail(f"missing Docker Nginx config: {NGINX_PATH.relative_to(ROOT)}", failures)
@@ -142,6 +252,13 @@ def main() -> int:
     if nginx:
         verify_rate_limits("Docker HTTP Nginx", nginx, failures)
         verify_stripe_webhooks("Docker HTTP Nginx", nginx, "http://auth-service:8080", failures)
+        verify_request_id_and_upload_limits(
+            "Docker HTTP Nginx",
+            nginx,
+            failures,
+            min_api_body_mb=min_api_body_mb,
+            min_mobile_body_mb=min_mobile_body_mb,
+        )
         if "127.0.0.1:3000" in nginx or "127.0.0.1:8080" in nginx:
             fail("Docker Nginx config must not use host-loopback upstreams", failures)
         required_routes = {
@@ -185,12 +302,27 @@ def main() -> int:
     else:
         verify_rate_limits("Docker TLS Nginx", tls_nginx, failures)
         verify_stripe_webhooks("Docker TLS Nginx", tls_nginx, "http://auth-service:8080", failures)
+        verify_request_id_and_upload_limits(
+            "Docker TLS Nginx",
+            tls_nginx,
+            failures,
+            min_api_body_mb=min_api_body_mb,
+            min_mobile_body_mb=min_mobile_body_mb,
+        )
 
     host_nginx = HOST_NGINX_PATH.read_text(encoding="utf-8") if HOST_NGINX_PATH.is_file() else ""
     if not host_nginx:
         fail("missing host Nginx config", failures)
     else:
         verify_stripe_webhooks("Host Nginx", host_nginx, "http://127.0.0.1:8080", failures)
+        verify_request_id_and_upload_limits(
+            "Host Nginx",
+            host_nginx,
+            failures,
+            require_log_format=True,
+            min_api_body_mb=min_api_body_mb,
+            min_mobile_body_mb=min_mobile_body_mb,
+        )
         webhook_blocks = location_blocks(
             host_nginx,
             "location = /api/v1/channel-manager/channex/webhook {",

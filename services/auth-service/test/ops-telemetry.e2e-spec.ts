@@ -1,0 +1,101 @@
+import { randomUUID } from "node:crypto";
+import { AppLogger } from "../src/common/logging/app-logger.service";
+import { OpsTelegramAlertService } from "../src/modules/observability/application/ops-telegram-alert.service";
+import { OpsTelemetryService } from "../src/modules/observability/application/ops-telemetry.service";
+import { PrismaService } from "../src/prisma/prisma.service";
+
+describe("Ops alerts on PostgreSQL", () => {
+  const logger = new AppLogger();
+  const database = new PrismaService(logger);
+  const releaseSha = `qa-ops-${randomUUID()}`;
+
+  beforeAll(async () => {
+    await database.$connect();
+  });
+
+  afterAll(async () => {
+    try {
+      await database.opsIncidentCluster.deleteMany({ where: { releaseSha } });
+      await database.opsTelemetryRollup.deleteMany({ where: { releaseSha } });
+    } finally {
+      await database.$disconnect();
+    }
+  });
+
+  it("retains concurrent failures and commits the alert ID when a restarted worker retries", async () => {
+    const settings = { enabled: true, releaseSha, retryBaseMs: 1_000 };
+    const recorder = new OpsTelemetryService(database, undefined, logger, settings);
+
+    await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        recorder.recordHttpOutcome({
+          requestId: `qa-upload-${index.toString().padStart(2, "0")}`,
+          method: "POST",
+          url: "/hotels/qa-hotel/rooms",
+          action: "qa_concurrent_room_errors",
+          statusCode: 500,
+          errorCode: "QA_SYNTHETIC_FAILURE",
+          roleCode: "HOTEL_FRONTDESK",
+          hotelId: index % 2 === 0 ? "qa-hotel-a" : "qa-hotel-b",
+        }),
+      ),
+    );
+
+    const incidents = await database.opsIncidentCluster.findMany({ where: { releaseSha } });
+    expect(incidents).toHaveLength(1);
+    const [incident] = incidents;
+    expect(incident).toMatchObject({
+      occurrenceCount: 12,
+      affectedHotelIds: expect.arrayContaining(["qa-hotel-a", "qa-hotel-b"]),
+      alertDeliveryState: "PENDING",
+    });
+
+    const sender = new OpsTelegramAlertService(logger, {
+      botToken: "synthetic-test",
+      chatId: "-12345",
+    });
+    const delivery = jest
+      .spyOn(sender, "sendOrUpdateAlert")
+      .mockResolvedValueOnce({
+        delivered: false,
+        skippedReason: "synthetic_unavailable",
+        attempts: 1,
+      })
+      .mockResolvedValueOnce({ delivered: true, chatId: "-12345", messageId: "42", attempts: 1 });
+
+    const firstWorker = new OpsTelemetryService(database, sender, logger, settings);
+    const failed = await firstWorker.claimAndDeliverIncident(incident.id, new Date());
+    expect(failed).toMatchObject({ claimed: true, delivered: false, finalState: "PENDING" });
+
+    const pending = await database.opsIncidentCluster.findUniqueOrThrow({
+      where: { id: incident.id },
+    });
+    expect(pending.alertNextRetryAt).toBeInstanceOf(Date);
+    const retryAt = new Date(pending.alertNextRetryAt!.getTime() + 1);
+    const retryWorker = new OpsTelemetryService(database, sender, logger, settings);
+    const results = await Promise.all([
+      retryWorker.claimAndDeliverIncident(incident.id, retryAt),
+      new OpsTelemetryService(database, sender, logger, settings).claimAndDeliverIncident(
+        incident.id,
+        retryAt,
+      ),
+    ]);
+    expect(results.filter((result) => result.delivered)).toHaveLength(1);
+    expect(delivery).toHaveBeenCalledTimes(2);
+    await expect(
+      database.opsIncidentCluster.findUnique({ where: { id: incident.id } }),
+    ).resolves.toMatchObject({ alertDeliveryState: "SENT", telegramMessageId: "42" });
+    const expiredAt = new Date(0);
+    await database.opsIncidentCluster.update({
+      where: { id: incident.id },
+      data: { expiresAt: expiredAt },
+    });
+    await database.opsTelemetryRollup.updateMany({
+      where: { releaseSha },
+      data: { expiresAt: expiredAt },
+    });
+    await retryWorker.pruneExpiredTelemetry();
+    expect(await database.opsIncidentCluster.count({ where: { releaseSha } })).toBe(0);
+    expect(await database.opsTelemetryRollup.count({ where: { releaseSha } })).toBe(0);
+  }, 15_000);
+});

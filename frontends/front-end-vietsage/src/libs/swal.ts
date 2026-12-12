@@ -109,6 +109,49 @@ function isTrustedAlertHtml(value: unknown): value is TrustedAlertHtml {
   );
 }
 
+const VALID_SUPPORT_REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{8,128}$/;
+
+export function extractErrorRequestId(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const rec = value as Record<string, unknown>;
+  const direct = rec.requestId;
+  if (typeof direct === "string" && VALID_SUPPORT_REQUEST_ID_PATTERN.test(direct.trim())) {
+    return direct.trim();
+  }
+  const headers = rec.headers as { get?: (key: string) => string | null } | undefined;
+  const fromHeader = typeof headers?.get === "function" ? headers.get("x-request-id") : null;
+  if (typeof fromHeader === "string" && VALID_SUPPORT_REQUEST_ID_PATTERN.test(fromHeader.trim())) {
+    return fromHeader.trim();
+  }
+  const data = rec.data;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    const dataRec = data as Record<string, unknown>;
+    if (
+      typeof dataRec.requestId === "string" &&
+      VALID_SUPPORT_REQUEST_ID_PATTERN.test(dataRec.requestId.trim())
+    ) {
+      return dataRec.requestId.trim();
+    }
+    const nested = dataRec.data;
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+      const nestedId = (nested as Record<string, unknown>).requestId;
+      if (
+        typeof nestedId === "string" &&
+        VALID_SUPPORT_REQUEST_ID_PATTERN.test(nestedId.trim())
+      ) {
+        return nestedId.trim();
+      }
+    }
+  }
+  return null;
+}
+
+export function formatErrorLookupCode(requestId: string | null): string | null {
+  if (!requestId || !VALID_SUPPORT_REQUEST_ID_PATTERN.test(requestId)) return null;
+  const compact = requestId.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return compact.length >= 6 ? `VS-${compact.slice(0, 8)}` : null;
+}
+
 export function resolveAlertContent(
   value: unknown,
   formatAsError = false,
@@ -116,7 +159,13 @@ export function resolveAlertContent(
   if (isTrustedAlertHtml(value)) return { html: value.html };
   const text = extractErrorMessage(value);
   const orphanSafe = preventOrphans(text);
-  return formatAsError ? { html: formatAlertErrorMessage(orphanSafe) } : { text: orphanSafe };
+  if (!formatAsError) return { text: orphanSafe };
+  const formatted = formatAlertErrorMessage(orphanSafe);
+  const lookupCode = formatErrorLookupCode(extractErrorRequestId(value));
+  if (!lookupCode) return { html: formatted };
+  return {
+    html: `${formatted}<div class="mt-3 flex justify-center"><span class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 font-mono text-xs font-semibold text-gray-600 whitespace-nowrap">Mã tra cứu: ${escapeHtml(lookupCode)}</span></div>`,
+  };
 }
 
 export interface AlertOptions {

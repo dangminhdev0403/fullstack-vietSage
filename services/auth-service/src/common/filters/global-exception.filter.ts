@@ -13,10 +13,40 @@ import { Request, Response } from "express";
 import { I18nService } from "../i18n/i18n.service";
 import { AppLogger } from "../logging/app-logger.service";
 import { isPrismaRecordNotFound } from "../prisma/prisma-record-not-found.util";
+import {
+  sanitizeRouteTemplate,
+  type OpsTelemetryService,
+} from "../../modules/observability/observability-public";
 
 interface RequestWithId extends Request {
   requestId?: string;
+  __opsTelemetryRecorded?: boolean;
 }
+
+const OPS_ERROR_CODES = new Set([
+  "AUTH_REFRESH_EXPIRED",
+  "AUTH_REFRESH_INVALID",
+  "AUTH_SESSION_INVALID",
+  "BAD_REQUEST",
+  "BUSINESS_CONFLICT",
+  "CONFLICT",
+  "FORBIDDEN",
+  "INTERNAL_SERVER_ERROR",
+  "NOT_FOUND",
+  "PRISMA_AUTHENTICATION_FAILED",
+  "PRISMA_CLIENT_INITIALIZATION_ERROR",
+  "PRISMA_CLIENT_KNOWN_REQUEST_ERROR",
+  "PRISMA_CLIENT_VALIDATION_ERROR",
+  "PRISMA_FOREIGN_KEY_CONSTRAINT_VIOLATION",
+  "PRISMA_NULL_CONSTRAINT_VIOLATION",
+  "PRISMA_UNIQUE_CONSTRAINT_VIOLATION",
+  "RECORD_NOT_FOUND",
+  "ROOM_NOT_AVAILABLE",
+  "ROOM_RESERVATION_OVERLAP",
+  "TOO_MANY_REQUESTS",
+  "UNAUTHORIZED",
+  "VALIDATION_ERROR",
+]);
 
 type DetailValue = string | string[];
 
@@ -63,7 +93,10 @@ interface ExtractedZodValidationMeta {
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly i18n = new I18nService();
 
-  constructor(private readonly logger: AppLogger = new AppLogger()) {}
+  constructor(
+    private readonly logger: AppLogger = new AppLogger(),
+    private readonly opsTelemetry?: OpsTelemetryService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
@@ -72,6 +105,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     const payload = this.localizeErrorResponse(this.toErrorResponse(exception, request), request);
     this.logException(exception, host, request, payload);
+    request.__opsTelemetryRecorded = true;
+    this.opsTelemetry?.recordHttpOutcomeNonBlocking({
+      requestId: request.requestId,
+      method: request.method,
+      url: sanitizeRouteTemplate(request.originalUrl ?? request.url, request.route),
+      statusCode: payload.status,
+      errorCode: OPS_ERROR_CODES.has(payload.message) ? payload.message : `HTTP_${payload.status}`,
+      action: `${this.resolveControllerName(host)}.${this.resolveHandlerName(host)}`,
+    });
 
     if (payload.status === HttpStatus.TOO_MANY_REQUESTS) {
       const raw = exception instanceof HttpException ? exception.getResponse() : null;

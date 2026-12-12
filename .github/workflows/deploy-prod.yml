@@ -349,6 +349,8 @@ jobs:
           context: ./services/auth-service
           file: ./services/auth-service/Dockerfile
           push: true
+          build-args: |
+            RELEASE_SHA=${{ steps.vps_precheck.outputs.target_sha }}
           tags: |
             ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:${{ steps.vps_precheck.outputs.target_sha }}
             ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:prod

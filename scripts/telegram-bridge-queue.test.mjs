@@ -31,7 +31,7 @@ test("--ensure-running syncs live session, drains queued repair, and keeps hook 
     await mkdir(scripts, { recursive: true });
     await mkdir(secrets, { recursive: true });
     await mkdir(fakeWorktree, { recursive: true });
-    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs"]) {
+    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs", "telegram-prod-incident.mjs"]) {
       await copyFile(new URL(name, import.meta.url), path.join(scripts, name));
     }
 
