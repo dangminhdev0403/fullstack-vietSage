@@ -6,6 +6,7 @@ export const PUBLIC_PATTERNS = [
   "/health/ready",
   // The internal BFF collector verifies its own service credential.
   "/internal/ops/telemetry/bff",
+  "/internal/ops/telemetry/nginx",
   "/auth/login",
   "/auth/refresh",
   "/auth/scanner/account/login",

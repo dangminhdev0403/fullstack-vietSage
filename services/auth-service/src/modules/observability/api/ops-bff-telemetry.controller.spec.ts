@@ -19,14 +19,16 @@ function createHarness(configuredToken?: string) {
     OPS_TELEMETRY_INGEST_TOKEN: configuredToken,
   });
   const record = jest.fn();
+  const recordIngress = jest.fn().mockResolvedValue(undefined);
   const controller = new OpsBffTelemetryController({
     recordHttpOutcomeNonBlocking: record,
+    recordNginxIngress: recordIngress,
   } as unknown as OpsTelemetryService);
   const request = {} as Request & { __opsTelemetryRecorded?: boolean };
   const end = jest.fn();
   const status = jest.fn(() => ({ end }));
   const response = { status } as unknown as Response;
-  return { controller, record, request, response, status, end };
+  return { controller, record, recordIngress, request, response, status, end };
 }
 
 afterEach(() => jest.restoreAllMocks());
@@ -109,5 +111,45 @@ describe("OpsBffTelemetryController", () => {
 
     expect(status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
     expect(record).not.toHaveBeenCalled();
+  });
+});
+
+describe("Nginx ingress intake", () => {
+  const valid = {
+    eventId: "e".repeat(32),
+    requestId: "req-test-nginx-504",
+    routeTemplate: "/api/:route",
+    status: 504,
+  };
+
+  it("requires authorization, validates the fixed route, and acknowledges only after recording", async () => {
+    const token = "test-ingress-secret";
+    const { controller, request, response, status, recordIngress } = createHarness(token);
+    await controller.ingestNginx("invalid", valid, request, response);
+    await controller.ingestNginx(
+      token,
+      { ...valid, routeTemplate: "/api/raw-user-value" },
+      request,
+      response,
+    );
+    await controller.ingestNginx(token, { ...valid, status: 413 }, request, response);
+    await controller.ingestNginx(token, valid, request, response);
+    expect(status.mock.calls).toEqual([
+      [HttpStatus.UNAUTHORIZED],
+      [HttpStatus.BAD_REQUEST],
+      [HttpStatus.BAD_REQUEST],
+      [HttpStatus.NO_CONTENT],
+    ]);
+    expect(recordIngress).toHaveBeenCalledTimes(1);
+    expect(recordIngress).toHaveBeenCalledWith(valid);
+    expect(request.__opsTelemetryRecorded).toBe(true);
+  });
+
+  it("returns retryable status when the incident cannot be persisted", async () => {
+    const token = "test-ingress-secret";
+    const { controller, request, response, status, recordIngress } = createHarness(token);
+    recordIngress.mockRejectedValueOnce(new Error("test DB unavailable"));
+    await controller.ingestNginx(token, valid, request, response);
+    expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
   });
 });

@@ -151,6 +151,9 @@ def verify_request_id_and_upload_limits(
                     f"{label} vietsage_ingress log_format must log normalized $vietsage_route_group instead of raw $uri",
                     failures,
                 )
+            for field in ('"upstream_headers":"$upstream_header_time"', '"ingress_id":"$request_id"'):
+                if field not in fmt_block:
+                    fail(f"{label} vietsage_ingress log_format is missing {field}", failures)
             forbidden_vars = re.findall(
                 r"\$(?:uri|request_uri|args|query_string|request|remote_addr|binary_remote_addr|http_x_forwarded_for|realip_remote_addr|http_authorization|http_cookie)\b",
                 fmt_block,

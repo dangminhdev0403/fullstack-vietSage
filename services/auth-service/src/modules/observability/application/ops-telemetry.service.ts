@@ -20,12 +20,14 @@ import {
   type AllowlistedHotelStructuralProfile,
   type AllowlistedIncidentSnapshot,
 } from "../domain/telemetry-sanitizer";
+import type { NginxIngressEvent } from "../domain/schemas/nginx-ingress.schema";
 import { OpsTelegramAlertService } from "./ops-telegram-alert.service";
 
 const ROLLUP_BUCKET_MS = 15 * 60_000;
 const CLUSTER_WINDOW_MS = 15 * 60_000;
 const ROLLUP_TTL_MS = 7 * 24 * 60 * 60_000;
 const INCIDENT_TTL_MS = 30 * 24 * 60 * 60_000;
+const INGRESS_RECEIPT_TTL_MS = 24 * 60 * 60_000;
 const MAX_AFFECTED_HOTELS = 50;
 const ALERT_UPDATE_THRESHOLDS = new Set([3, 5, 10, 25, 50, 100]);
 const DEFAULT_MAX_DELIVERY_ATTEMPTS = 5;
@@ -234,6 +236,13 @@ export class OpsTelemetryService {
         )
       `);
       await this.prisma.$executeRaw(Prisma.sql`
+        DELETE FROM "OpsNginxIngressReceipt" WHERE "id" IN (
+          SELECT "id" FROM "OpsNginxIngressReceipt"
+          WHERE "expiresAt" <= ${now}
+          ORDER BY "expiresAt" LIMIT 500 FOR UPDATE SKIP LOCKED
+        )
+      `);
+      await this.prisma.$executeRaw(Prisma.sql`
         DELETE FROM "OpsIncidentCluster" WHERE "id" IN (
           SELECT "id" FROM "OpsIncidentCluster"
           WHERE "expiresAt" <= ${now} AND "alertDeliveryState" <> 'SENDING'
@@ -425,6 +434,24 @@ export class OpsTelemetryService {
         httpStatus: input.statusCode,
         ...(authzDecisionReason ? { authzDecisionReason } : {}),
       },
+    });
+  }
+
+  async recordNginxIngress(event: NginxIngressEvent): Promise<void> {
+    if (!this.enabled || !this.prisma) throw new Error("Ops telemetry unavailable");
+    await this.upsertAndMaybeAlert({
+      now: new Date(),
+      releaseSha: this.defaultReleaseSha,
+      flowKey: "nginx.ingress",
+      action: "nginx.proxy",
+      routeTemplate: event.routeTemplate,
+      errorCode: event.status === 504 ? "NGINX_UPSTREAM_TIMEOUT" : "NGINX_BAD_GATEWAY",
+      httpStatus: event.status,
+      roleCode: "SYSTEM_INGRESS",
+      hotelId: null,
+      requestId: event.requestId,
+      impact: "HIGH",
+      ingressEventId: event.eventId,
     });
   }
 
@@ -622,6 +649,7 @@ export class OpsTelemetryService {
     isPostCommitAsyncFailure?: boolean;
     isInvariantViolation?: boolean;
     explicitOccurrenceDelta?: number;
+    ingressEventId?: string;
     entityShape?: Record<string, unknown>;
     prebuiltSnapshot?: AllowlistedIncidentSnapshot;
   }): Promise<RecordedIncidentSummary | null> {
@@ -688,8 +716,25 @@ export class OpsTelemetryService {
     const newId = `inc_${randomUUID().replaceAll("-", "")}`;
     const snapshotJsonParam = snapshot ? JSON.stringify(snapshot) : null;
 
+    // Ingress receipts and grouped counts commit together so replay after a lost ACK is safe.
+    const receipt = params.ingressEventId
+      ? Prisma.sql`WITH accepted AS (
+          INSERT INTO "OpsNginxIngressReceipt" ("id", "expiresAt")
+          VALUES (
+            ${params.ingressEventId},
+            ${new Date(params.now.getTime() + INGRESS_RECEIPT_TTL_MS)}
+          )
+          ON CONFLICT ("id") DO NOTHING
+          RETURNING "id"
+        )`
+      : Prisma.empty;
+    const accepted = params.ingressEventId
+      ? Prisma.sql`WHERE EXISTS (SELECT 1 FROM accepted)`
+      : Prisma.empty;
+
     // Atomic PostgreSQL upsert eliminates findUnique -> create/update lost-count races.
     const upsertedRows = await this.prisma.$queryRaw<OpsIncidentClusterRow[]>(Prisma.sql`
+      ${receipt}
       INSERT INTO "OpsIncidentCluster" (
         "id", "fingerprint", "status", "severity", "classification",
         "flowKey", "action", "routeTemplate", "errorCode", "httpStatus",
@@ -699,7 +744,7 @@ export class OpsTelemetryService {
         "alertDeliveryState", "alertRevision", "alertDeliveredRevision",
         "alertAttemptCount", "alertNextRetryAt",
         "expiresAt", "createdAt", "updatedAt"
-      ) VALUES (
+      ) SELECT
         ${newId}, ${fingerprint}, 'OPEN', ${initialClass.severity}, ${initialClass.classification},
         ${params.flowKey}, ${params.action}, ${params.routeTemplate}, ${params.errorCode},
         ${params.httpStatus}::integer, ${params.releaseSha}, ${params.roleCode},
@@ -709,7 +754,7 @@ export class OpsTelemetryService {
         'PENDING', 1, 0,
         0, ${params.now},
         ${expiresAt}, ${params.now}, ${params.now}
-      )
+      ${accepted}
       ON CONFLICT ("fingerprint") DO UPDATE SET
         "status" = CASE
           WHEN "OpsIncidentCluster"."status" = 'MUTED'
@@ -791,7 +836,7 @@ export class OpsTelemetryService {
     let finalState = toAlertDeliveryState(cluster.alertDeliveryState);
     let telegramMessageId = cluster.telegramMessageId;
 
-    if (!isMuted && this.alertService?.isConfigured()) {
+    if (!params.ingressEventId && !isMuted && this.alertService?.isConfigured()) {
       const delivery = await this.claimAndDeliverIncident(cluster.id, params.now);
       alertDelivered = delivery.delivered;
       if (delivery.finalState) finalState = delivery.finalState;

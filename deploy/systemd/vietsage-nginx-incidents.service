@@ -1,0 +1,15 @@
+[Unit]
+Description=VietSage structured Nginx gateway incident collector
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /var/www/fullstack-vietSage/scripts/collect-nginx-incidents.py
+StateDirectory=vietsage-nginx-incidents
+StateDirectoryMode=0700
+TimeoutStartSec=45s
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
