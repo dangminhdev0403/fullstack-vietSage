@@ -2900,6 +2900,8 @@ export class HotelRoomsRepository {
       guestDisplayName?: string;
       guestPhone?: string;
       nightlyRateSnapshot?: number;
+      roomId?: string;
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
       expectedUpdatedAt?: Date;
     },
   ) {
@@ -2923,21 +2925,25 @@ export class HotelRoomsRepository {
         throw new ConflictException("Dữ liệu lưu trú đã thay đổi, vui lòng làm mới");
       }
 
-      if (
-        input.nightlyRateSnapshot !== undefined &&
-        (existingStay.checkedOutAt ||
-          existingStay.status === GuestStayStatus.CHECKED_OUT ||
-          existingStay.status === GuestStayStatus.CANCELLED)
-      ) {
+      const isEndedStay = Boolean(
+        existingStay.checkedOutAt ||
+        existingStay.status === GuestStayStatus.CHECKED_OUT ||
+        existingStay.status === GuestStayStatus.CANCELLED,
+      );
+      const isRoomMove = Boolean(input.roomId && input.roomId !== existingStay.roomId);
+
+      if (isRoomMove && isEndedStay) {
+        throw new ConflictException("Không thể đổi phòng cho lượt lưu trú đã kết thúc");
+      }
+
+      if (input.nightlyRateSnapshot !== undefined && isEndedStay) {
         throw new ConflictException("Không thể đổi giá lượt lưu trú đã kết thúc");
       }
 
       if (
         input.plannedCheckOutAt &&
         input.plannedCheckOutAt.getTime() !== existingStay.plannedCheckOutAt.getTime() &&
-        (existingStay.checkedOutAt ||
-          existingStay.status === GuestStayStatus.CHECKED_OUT ||
-          existingStay.status === GuestStayStatus.CANCELLED)
+        isEndedStay
       ) {
         throw new ConflictException("Không thể gia hạn lượt lưu trú đã kết thúc");
       }
@@ -2952,19 +2958,123 @@ export class HotelRoomsRepository {
         throw new BadRequestException("Thời gian gia hạn phải ở tương lai");
       }
 
+      const effectiveCheckOutAt = input.plannedCheckOutAt ?? existingStay.plannedCheckOutAt;
+      const effectiveRoomId = isRoomMove && input.roomId ? input.roomId : existingStay.roomId;
+      const stayStartBound = existingStay.plannedCheckInAt ?? existingStay.plannedCheckOutAt;
+      const hotelTimezone = resolveTimeZone((existingStay as any).hotel?.timezone);
+
+      if (isRoomMove && input.roomId) {
+        const roomIdsToLock = [existingStay.roomId, input.roomId].sort((a, b) =>
+          a.localeCompare(b),
+        );
+        for (const rId of roomIdsToLock) {
+          await lockHotelRoomForUpdate(tx, hotelId, rId);
+        }
+
+        const targetRoom = await tx.room.findFirst({
+          where: { id: input.roomId, hotelId },
+          select: { id: true, roomNumber: true, status: true },
+        });
+        if (!targetRoom) {
+          throw new NotFoundException("Không tìm thấy phòng đích trong khách sạn");
+        }
+        if (
+          targetRoom.status === RoomStatus.BLOCKED ||
+          targetRoom.status === RoomStatus.MAINTENANCE ||
+          targetRoom.status === RoomStatus.OUT_OF_SERVICE
+        ) {
+          throw new ConflictException(
+            `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng đang bị khóa hoặc bảo trì`,
+          );
+        }
+
+        const activeStayInTarget = await tx.guestStay.findFirst({
+          where: {
+            hotelId,
+            roomId: input.roomId,
+            id: { not: existingStay.id },
+            checkedOutAt: null,
+            status: {
+              in: [
+                GuestStayStatus.CHECKED_IN,
+                GuestStayStatus.ACTIVE,
+                GuestStayStatus.CHECKOUT_PENDING,
+              ],
+            },
+          },
+          select: { id: true, guestDisplayName: true },
+        });
+        if (activeStayInTarget) {
+          throw new ConflictException(
+            `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng đang có khách ${activeStayInTarget.guestDisplayName} lưu trú`,
+          );
+        }
+
+        const nextReservationInTarget = await tx.reservation.findFirst({
+          where: {
+            hotelId,
+            roomId: input.roomId,
+            ...(existingStay.reservationId ? { id: { not: existingStay.reservationId } } : {}),
+            status: { in: ACTIVE_RESERVATION_STATUSES },
+            plannedCheckInAt: { lt: effectiveCheckOutAt },
+            plannedCheckOutAt: { gt: stayStartBound },
+          },
+          select: { id: true, guestDisplayName: true, plannedCheckInAt: true },
+          orderBy: [{ plannedCheckInAt: "asc" }],
+        });
+        if (nextReservationInTarget) {
+          const nextDate = toYmd(nextReservationInTarget.plannedCheckInAt, hotelTimezone);
+          throw new ConflictException(
+            `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng đã có lịch đặt của khách ${nextReservationInTarget.guestDisplayName} từ ngày ${nextDate}`,
+          );
+        }
+
+        const reservedStayInTarget = await tx.guestStay.findFirst({
+          where: {
+            hotelId,
+            roomId: input.roomId,
+            id: { not: existingStay.id },
+            status: GuestStayStatus.RESERVED,
+            plannedCheckInAt: { lt: effectiveCheckOutAt },
+            plannedCheckOutAt: { gt: stayStartBound },
+          },
+          select: { id: true, guestDisplayName: true, plannedCheckInAt: true },
+          orderBy: [{ plannedCheckInAt: "asc" }],
+        });
+        if (reservedStayInTarget) {
+          const nextDate = toYmd(reservedStayInTarget.plannedCheckInAt, hotelTimezone);
+          throw new ConflictException(
+            `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng đã có lịch đặt của khách ${reservedStayInTarget.guestDisplayName} từ ngày ${nextDate}`,
+          );
+        }
+
+        const blockInTarget = await findOverlappingRoomBlock(tx, {
+          hotelId,
+          roomId: input.roomId,
+          checkInAt: stayStartBound,
+          checkOutAt: effectiveCheckOutAt,
+        });
+        if (blockInTarget) {
+          const blockFromDate = toYmd(new Date(blockInTarget.startAt), hotelTimezone);
+          const blockToDate = toYmd(new Date(blockInTarget.endAt), hotelTimezone);
+          throw new ConflictException(
+            `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng có lịch khóa/bảo trì từ ngày ${blockFromDate} đến ngày ${blockToDate}`,
+          );
+        }
+      }
+
       if (
+        !isRoomMove &&
         input.plannedCheckOutAt &&
         input.plannedCheckOutAt > existingStay.plannedCheckOutAt &&
-        existingStay.roomId
+        effectiveRoomId
       ) {
         const hasReservationCheck = typeof tx.reservation?.findFirst === "function";
         const hasReservedStayCheck = typeof tx.guestStay?.findFirst === "function";
         const hasRoomBlockCheck = typeof (tx as any).roomBlock?.findFirst === "function";
         if (hasReservationCheck || hasReservedStayCheck || hasRoomBlockCheck) {
-          await lockHotelRoomForUpdate(tx, hotelId, existingStay.roomId);
+          await lockHotelRoomForUpdate(tx, hotelId, effectiveRoomId);
         }
-        const stayStartBound = existingStay.plannedCheckInAt ?? existingStay.plannedCheckOutAt;
-        const hotelTimezone = resolveTimeZone((existingStay as any).hotel?.timezone);
 
         if (hasReservationCheck) {
           const nextReservation = await tx.reservation.findFirst({
@@ -3075,9 +3185,109 @@ export class HotelRoomsRepository {
         });
       }
 
+      if (isRoomMove && input.roomId) {
+        if (existingStay.reservationId && typeof tx.reservation?.updateMany === "function") {
+          await tx.reservation.updateMany({
+            where: { id: existingStay.reservationId, hotelId },
+            data: { roomId: input.roomId },
+          });
+        }
+
+        if (typeof (tx as any).folio?.updateMany === "function") {
+          await (tx as any).folio.updateMany({
+            where: {
+              hotelId,
+              stayId,
+              status: { in: [FolioStatus.OPEN, FolioStatus.CHECKOUT_PENDING] },
+            },
+            data: { roomId: input.roomId },
+          });
+        }
+
+        if (typeof (tx as any).guestRequest?.updateMany === "function") {
+          await (tx as any).guestRequest.updateMany({
+            where: {
+              hotelId,
+              stayId,
+              status: { in: ["PENDING", "ACKNOWLEDGED"] },
+            },
+            data: { roomId: input.roomId },
+          });
+        }
+
+        if (typeof (tx as any).guestSession?.updateMany === "function") {
+          const targetQr =
+            typeof (tx as any).roomQRCode?.findFirst === "function"
+              ? await (tx as any).roomQRCode.findFirst({
+                  where: {
+                    hotelId,
+                    roomId: input.roomId,
+                    status: RoomQRCodeStatus.ACTIVE,
+                  },
+                  orderBy: [{ activatedAt: "desc" }, { createdAt: "desc" }],
+                  select: { id: true },
+                })
+              : null;
+          if (targetQr?.id) {
+            await (tx as any).guestSession.updateMany({
+              where: {
+                hotelId,
+                stayId,
+                status: { in: [GuestSessionStatus.ACTIVE, GuestSessionStatus.IDLE] },
+              },
+              data: {
+                roomId: input.roomId,
+                roomQrCodeId: targetQr.id,
+              },
+            });
+          } else {
+            await (tx as any).guestSession.updateMany({
+              where: {
+                hotelId,
+                stayId,
+                status: {
+                  in: [
+                    GuestSessionStatus.ACTIVE,
+                    GuestSessionStatus.IDLE,
+                    GuestSessionStatus.CREATED,
+                  ],
+                },
+              },
+              data: {
+                status: GuestSessionStatus.CLOSED,
+                closedAt: new Date(),
+              },
+            });
+          }
+        }
+
+        const isCheckedInStay =
+          !existingStay.checkedOutAt &&
+          existingStay.status !== GuestStayStatus.RESERVED &&
+          existingStay.status !== GuestStayStatus.CANCELLED &&
+          existingStay.status !== GuestStayStatus.CHECKED_OUT;
+
+        if (isCheckedInStay && typeof tx.room?.update === "function") {
+          await tx.room.update({
+            where: { id: existingStay.roomId },
+            data: {
+              status:
+                input.previousRoomStatus === "AVAILABLE"
+                  ? RoomStatus.AVAILABLE
+                  : RoomStatus.PROCESSING,
+            },
+          });
+          await tx.room.update({
+            where: { id: input.roomId },
+            data: { status: RoomStatus.OCCUPIED },
+          });
+        }
+      }
+
       const updatedStay = await tx.guestStay.update({
         where: { id: stayId },
         data: {
+          ...(isRoomMove && input.roomId ? { roomId: input.roomId } : {}),
           ...(input.plannedCheckOutAt ? { plannedCheckOutAt: input.plannedCheckOutAt } : {}),
           ...(input.guestDisplayName ? { guestDisplayName: input.guestDisplayName } : {}),
           ...(input.guestPhone !== undefined ? { guestPhone: input.guestPhone } : {}),

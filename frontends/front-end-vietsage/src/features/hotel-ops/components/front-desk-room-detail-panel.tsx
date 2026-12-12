@@ -418,6 +418,10 @@ export function FrontDeskRoomDetailPanel({
   const [nowTimestamp] = useState(() => Date.now());
   const queryClient = useQueryClient();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isMoveRoomModalOpen, setIsMoveRoomModalOpen] = useState(false);
+  const [moveTargetRoomId, setMoveTargetRoomId] = useState("");
+  const [movePreviousRoomStatus, setMovePreviousRoomStatus] = useState<"PROCESSING" | "AVAILABLE">("PROCESSING");
+  const [isMovingRoom, setIsMovingRoom] = useState(false);
   const [isCheckoutSettlementOpen, setIsCheckoutSettlementOpen] = useState(false);
   const [conflictCheckoutTarget, setConflictCheckoutTarget] = useState<{
     room: HotelRoomSummary;
@@ -494,7 +498,7 @@ export function FrontDeskRoomDetailPanel({
 
   const { data: roomsPage } = useQuery({
     ...staffRoomsResource.bind({ hotelId }).queries.allRooms.options(),
-    enabled: Boolean(isOpen && isEditModalOpen),
+    enabled: Boolean(isOpen && (isEditModalOpen || isMoveRoomModalOpen)),
     staleTime: 30_000,
   });
 
@@ -524,6 +528,62 @@ export function FrontDeskRoomDetailPanel({
     enabled: Boolean(isOpen && isEditModalOpen && editPlanQueryRange),
     staleTime: 30_000,
   });
+
+  const moveStayRange = useMemo(() => {
+    const startRaw = stay?.checkedInAt ?? stay?.plannedCheckInAt;
+    const endRaw = stay?.plannedCheckOutAt;
+    if (!startRaw || !endRaw) return null;
+    return parseHotelDateRange(startRaw, endRaw);
+  }, [stay?.checkedInAt, stay?.plannedCheckInAt, stay?.plannedCheckOutAt]);
+
+  const movePlanQueryRange = useMemo(() => {
+    if (!moveStayRange) return null;
+    return clampRoomPlanRange(moveStayRange.inYmd, moveStayRange.outYmd, 30);
+  }, [moveStayRange]);
+
+  const { data: moveRoomPlanData } = useQuery({
+    ...roomPlanResource.bind({ hotelId }).queries.plan.options({
+      from: movePlanQueryRange?.from ?? todayYmd,
+      to: movePlanQueryRange?.to ?? todayYmd,
+    }),
+    enabled: Boolean(isOpen && isMoveRoomModalOpen && movePlanQueryRange),
+    staleTime: 30_000,
+  });
+
+  const movableRooms = useMemo(() => {
+    const items = roomsPage?.items || [];
+    const planBlocks = moveRoomPlanData?.blocks;
+    const excludeReservationId = stay?.reservationId ?? reservation?.id ?? undefined;
+
+    return items
+      .filter((r) => {
+        if (!room || r.id === room.id) return false;
+        const physical = (r.physicalStatus || r.status || "").toUpperCase();
+        if (isNonSellablePhysicalStatus(physical)) return false;
+        if (physical === "OVERDUE") return false;
+        if (r.activeStay && !r.activeStay.checkedOutAt) return false;
+        if (physical === "OCCUPIED") return false;
+        if (moveStayRange && planBlocks) {
+          if (
+            hasRoomPlanConflictForRoom(
+              planBlocks,
+              r.id,
+              moveStayRange,
+              excludeReservationId,
+            )
+          ) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const statusA = (a.physicalStatus || a.status || "").toUpperCase() === "AVAILABLE" ? 0 : 1;
+        const statusB = (b.physicalStatus || b.status || "").toUpperCase() === "AVAILABLE" ? 0 : 1;
+        if (statusA !== statusB) return statusA - statusB;
+        return String(a.roomNumber || "").localeCompare(String(b.roomNumber || ""), "vi", { numeric: true });
+      });
+  }, [roomsPage?.items, moveRoomPlanData?.blocks, moveStayRange, room, stay?.reservationId, reservation?.id]);
 
   const availableRooms = useMemo(() => {
     const items = roomsPage?.items || [];
@@ -884,6 +944,72 @@ export function FrontDeskRoomDetailPanel({
       );
     } finally {
       setIsResolvingConflict(false);
+    }
+  }
+
+  async function handleConfirmMoveRoom(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    if (!room?.id || !effectiveStay?.id || !moveTargetRoomId || isMovingRoom) return;
+    const targetRoom = movableRooms.find((r) => r.id === moveTargetRoomId);
+    if (!targetRoom) {
+      await showErrorAlert(
+        "Chưa chọn phòng đích",
+        "Vui lòng chọn một phòng hợp lệ từ danh sách.",
+      );
+      return;
+    }
+
+    const oldStatusLabel =
+      movePreviousRoomStatus === "AVAILABLE" ? "Trống sẵn sàng" : "Chờ dọn";
+    const confirmation = await showConfirmDialog({
+      icon: "question",
+      title: `Xác nhận đổi phòng ${roomNumberDisplay} → ${targetRoom.roomNumber}?`,
+      details: [
+        {
+          label: "Khách lưu trú",
+          value: effectiveStay.guestDisplayName || "Khách đang ở",
+        },
+        {
+          label: "Chuyển phòng",
+          value: `Phòng ${roomNumberDisplay} → Phòng ${targetRoom.roomNumber}`,
+        },
+        {
+          label: `Phòng ${roomNumberDisplay} sau khi đổi`,
+          value: oldStatusLabel,
+        },
+        {
+          label: "Chi phí & hóa đơn",
+          value: "Giữ nguyên đơn giá, số đêm và dịch vụ đã ghi",
+        },
+      ],
+      confirmText: "Xác nhận đổi phòng",
+      cancelText: "Hủy",
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setIsMovingRoom(true);
+    try {
+      await staffRoomsRepository.updateStay(hotelId, effectiveStay.id, {
+        roomId: targetRoom.id,
+        previousRoomStatus: movePreviousRoomStatus,
+        expectedUpdatedAt: effectiveStay.updatedAt ?? undefined,
+      });
+      await invalidateHotelRealtimeQueries(queryClient, hotelId);
+      setIsMoveRoomModalOpen(false);
+      setMoveTargetRoomId("");
+      setMovePreviousRoomStatus("PROCESSING");
+      onClose();
+      await showSuccessAlert(
+        "Đổi phòng thành công",
+        `Đã chuyển khách ${effectiveStay.guestDisplayName || ""} từ phòng ${roomNumberDisplay} sang phòng ${targetRoom.roomNumber}.`,
+      );
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể đổi phòng",
+        formatFriendlyHotelOpsError(error),
+      );
+    } finally {
+      setIsMovingRoom(false);
     }
   }
 
@@ -1885,6 +2011,20 @@ export function FrontDeskRoomDetailPanel({
                       <span>Gia hạn lưu trú</span>
                     </button>
                   )}
+                  {canManageStays && !isFutureDate && effectiveStay && !isOccupiedWithoutStay && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoveTargetRoomId("");
+                        setMovePreviousRoomStatus("PROCESSING");
+                        setIsMoveRoomModalOpen(true);
+                      }}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <VsIcon name="swap_horiz" className="text-lg text-slate-700 shrink-0" />
+                      <span>Đổi phòng</span>
+                    </button>
+                  )}
                   {isOccupiedWithoutStay &&
                     !isFutureDate &&
                     (canManageStays || canCheckOutStay) && (
@@ -2203,6 +2343,190 @@ export function FrontDeskRoomDetailPanel({
             }}
           />
         )}
+
+        {isOccupiedMode && effectiveStay && isMoveRoomModalOpen && (() => {
+          const selectedTargetRoom =
+            movableRooms.find((r) => r.id === moveTargetRoomId) ?? null;
+          const selectedTargetStatus = (
+            selectedTargetRoom?.physicalStatus ||
+            selectedTargetRoom?.status ||
+            ""
+          ).toUpperCase();
+          const isTargetProcessing =
+            selectedTargetStatus === "PROCESSING" || selectedTargetStatus === "DIRTY";
+
+          return (
+            <div
+              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget && !isMovingRoom) {
+                  setIsMoveRoomModalOpen(false);
+                }
+              }}
+            >
+              <form
+                onSubmit={(e) => void handleConfirmMoveRoom(e)}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Đổi phòng cho khách đang ở"
+                className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
+                  <div className="min-w-0">
+                    <h3 className="text-lg font-bold text-slate-900 text-balance">
+                      Đổi phòng cho khách đang ở
+                    </h3>
+                    <p className="mt-0.5 text-sm text-slate-600 text-pretty">
+                      Khách:{" "}
+                      <strong className="text-slate-900">
+                        {effectiveStay.guestDisplayName || "Khách lưu trú"}
+                      </strong>{" "}
+                      · Hiện tại:{" "}
+                      <strong className="text-slate-900">
+                        Phòng {roomNumberDisplay}
+                      </strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isMovingRoom}
+                    onClick={() => setIsMoveRoomModalOpen(false)}
+                    aria-label="Đóng hộp thoại đổi phòng"
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <VsIcon name="close" className="text-xl" />
+                  </button>
+                </div>
+
+                <div className="space-y-4 px-6 py-5">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-sm text-sky-900">
+                    <VsIcon
+                      name="info"
+                      className="mt-0.5 text-lg text-sky-700 shrink-0"
+                    />
+                    <p className="text-pretty">
+                      Đơn giá, số đêm, dịch vụ đã ghi và hóa đơn hiện tại được giữ nguyên.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="move-room-target-select"
+                      className="block text-sm font-bold text-slate-800"
+                    >
+                      Chọn phòng mới
+                    </label>
+                    <select
+                      id="move-room-target-select"
+                      value={moveTargetRoomId}
+                      disabled={isMovingRoom}
+                      onChange={(e) => setMoveTargetRoomId(e.target.value)}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 shadow-2xs focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 disabled:opacity-60"
+                    >
+                      <option value="">
+                        {movableRooms.length > 0
+                          ? "-- Chọn phòng đích khả dụng --"
+                          : "Không có phòng trống phù hợp trong khoảng lưu trú"}
+                      </option>
+                      {movableRooms.map((r) => {
+                        const physical = (
+                          r.physicalStatus ||
+                          r.status ||
+                          ""
+                        ).toUpperCase();
+                        const statusNote =
+                          physical === "PROCESSING" || physical === "DIRTY"
+                            ? " (Chờ dọn)"
+                            : "";
+                        const parts = [
+                          `Phòng ${r.roomNumber || r.id}`,
+                          r.floor ? `Tầng ${r.floor}` : null,
+                          r.type || null,
+                        ].filter(Boolean);
+                        return (
+                          <option key={r.id} value={r.id}>
+                            {parts.join(" · ")}
+                            {statusNote}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    {isTargetProcessing && (
+                      <p className="flex items-center gap-1.5 text-xs font-medium text-amber-800">
+                        <VsIcon
+                          name="warning"
+                          className="text-sm text-amber-700 shrink-0"
+                        />
+                        <span>
+                          Phòng đích đang ở trạng thái chờ dọn. Hãy chắc chắn phòng đã sẵn sàng trước khi chuyển khách.
+                        </span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-sm font-bold text-slate-800">
+                      Trạng thái phòng {roomNumberDisplay} sau khi chuyển
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isMovingRoom}
+                        onClick={() => setMovePreviousRoomStatus("PROCESSING")}
+                        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                          movePreviousRoomStatus === "PROCESSING"
+                            ? "border-amber-400 bg-amber-50 text-amber-950 ring-1 ring-amber-300"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <VsIcon
+                          name="cleaning_services"
+                          className="text-base text-amber-700 shrink-0"
+                        />
+                        <span>Chờ dọn</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isMovingRoom}
+                        onClick={() => setMovePreviousRoomStatus("AVAILABLE")}
+                        className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer whitespace-nowrap ${
+                          movePreviousRoomStatus === "AVAILABLE"
+                            ? "border-emerald-400 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-300"
+                            : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <VsIcon
+                          name="check_circle"
+                          className="text-base text-emerald-700 shrink-0"
+                        />
+                        <span>Trống sẵn sàng</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
+                  <button
+                    type="button"
+                    disabled={isMovingRoom}
+                    onClick={() => setIsMoveRoomModalOpen(false)}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer whitespace-nowrap disabled:opacity-50"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={!moveTargetRoomId || isMovingRoom}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#00003c] via-[#091540] to-[#172554] hover:from-[#0a0f30] hover:to-[#1e3a8a] disabled:opacity-50 px-5 py-2 text-sm font-black text-white shadow-md transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                  >
+                    <VsIcon name="swap_horiz" className="text-lg text-amber-300 shrink-0" />
+                    <span>{isMovingRoom ? "Đang đổi phòng..." : "Xác nhận đổi phòng"}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
 
         {isOccupiedMode && effectiveStay && (
           <RoomCheckoutSettlementModal
