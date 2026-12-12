@@ -10,6 +10,7 @@ import {
 } from "../hooks/use-channel-manager";
 import type { DirectBookingRoomTypeItem } from "../types/channel-manager.types";
 import { SafeMediaImage } from "./safe-media-image";
+import { FormattedDescriptionEditor } from "@/components/formatted-description";
 
 interface RoomTypeShowcaseModalProps {
   hotelId: string;
@@ -357,17 +358,15 @@ export function RoomTypeShowcaseModal({
             </label>
           </div>
 
-          <label className="block space-y-1.5 text-sm">
-            <span className="block text-xs font-bold text-[#24473d]">Mô tả hạng phòng</span>
-            <textarea
-              rows={3}
-              value={description}
-              disabled={!canManage}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Mô tả không gian, ban công, nội thất..."
-              className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none"
-            />
-          </label>
+          <FormattedDescriptionEditor
+            id="room-type-showcase-description"
+            label="Mô tả hạng phòng"
+            rows={4}
+            value={description}
+            disabled={!canManage}
+            onChange={setDescription}
+            placeholder={"VD:\nMỗi phòng tiêu chuẩn dành cho **02 người lớn** và **01 trẻ em dưới 06 tuổi** (miễn phí).\n- Ban công riêng hướng phố\n- Trang bị bếp nhỏ và máy giặt"}
+          />
 
           <label className="block space-y-1.5 text-sm">
             <span className="block text-xs font-bold text-[#24473d]">
