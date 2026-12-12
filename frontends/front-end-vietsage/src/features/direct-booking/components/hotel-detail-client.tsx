@@ -41,6 +41,7 @@ import {
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
 import { extractErrorMessage, showErrorAlert, SwalVietSage } from "../utils/booking-swal";
 import type { PublicRoomTypeItem } from "../types/direct-booking-contract";
+import { FormattedDescription } from "@/components/formatted-description";
 
 interface HotelDetailClientProps {
   slug: string;
@@ -599,9 +600,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                           </div>
 
                           {rt.description ? (
-                            <p className="text-sm text-on-surface-variant text-pretty line-clamp-2">
-                              {rt.description}
-                            </p>
+                            <FormattedDescription text={rt.description} />
                           ) : null}
 
                           {rt.amenities?.length > 0 ? (

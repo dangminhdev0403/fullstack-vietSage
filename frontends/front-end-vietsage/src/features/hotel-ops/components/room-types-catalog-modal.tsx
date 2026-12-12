@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { showConfirmDialog, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { ownerRoomTypesResource } from "@/features/hotel-ops/resources/owner-room-types-resource";
 import { ownerRoomsResource } from "@/features/hotel-ops/resources/owner-rooms-resource";
@@ -61,6 +61,7 @@ export function RoomTypesCatalogModal({
   const [editingPrices, setEditingPrices] = useState<Record<string, string>>({});
   const [editingCapacities, setEditingCapacities] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [isSavingAll, setIsSavingAll] = useState(false);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTypeName, setNewTypeName] = useState("");
@@ -83,6 +84,18 @@ export function RoomTypesCatalogModal({
   );
 
   const items: HotelRoomType[] = useMemo(() => roomTypeData?.items ?? [], [roomTypeData]);
+
+  const dirtyItems = useMemo(() => {
+    return items.filter((item) => {
+      const savedPrice = item.basePrice ? String(item.basePrice) : "";
+      const currentPrice =
+        editingPrices[item.id] !== undefined ? editingPrices[item.id] : savedPrice;
+      const savedCapacity = item.maxOccupancy != null ? String(item.maxOccupancy) : "";
+      const currentCapacity =
+        editingCapacities[item.id] !== undefined ? editingCapacities[item.id] : savedCapacity;
+      return currentPrice !== savedPrice || currentCapacity !== savedCapacity;
+    });
+  }, [items, editingPrices, editingCapacities]);
 
   const stats = useMemo(() => {
     const total = items.length;
@@ -164,6 +177,119 @@ export function RoomTypesCatalogModal({
     }
   };
 
+  const handleSaveAll = async () => {
+    if (dirtyItems.length === 0 || isSavingAll || savingId !== null) return;
+
+    const prepared: Array<{
+      item: HotelRoomType;
+      numericPrice: number;
+      numericCapacity: number | null;
+    }> = [];
+
+    for (const item of dirtyItems) {
+      const inputValue = editingPrices[item.id] ?? (item.basePrice ? String(item.basePrice) : "");
+      const capacityInput = editingCapacities[item.id] ?? String(item.maxOccupancy ?? "");
+      const numericPrice = Number(inputValue);
+      const numericCapacity = capacityInput ? Number(capacityInput) : null;
+
+      if (!numericPrice || numericPrice <= 0) {
+        await showErrorAlert(
+          "Giá gốc không hợp lệ",
+          `Hạng phòng "${item.name}" cần có giá gốc lớn hơn 0 (VNĐ).`,
+        );
+        return;
+      }
+      if (
+        numericCapacity !== null &&
+        (!Number.isInteger(numericCapacity) || numericCapacity < 1 || numericCapacity > 50)
+      ) {
+        await showErrorAlert(
+          "Sức chứa không hợp lệ",
+          `Sức chứa của hạng phòng "${item.name}" phải từ 1 đến 50 khách.`,
+        );
+        return;
+      }
+
+      prepared.push({ item, numericPrice, numericCapacity });
+    }
+
+    const confirmResult = await showConfirmDialog({
+      icon: "question",
+      title: "Xác nhận lưu toàn bộ?",
+      text: `Áp dụng thay đổi giá gốc và sức chứa cho ${prepared.length} hạng phòng đã chỉnh sửa.`,
+      details: prepared.map(({ item, numericPrice, numericCapacity }) => ({
+        label: item.name,
+        value: `${formatVndDisplay(numericPrice)}${numericCapacity !== null ? ` · ${numericCapacity} khách` : ""}`,
+      })),
+      confirmText: "Lưu toàn bộ",
+      cancelText: "Hủy",
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    const succeededIds: string[] = [];
+    const failedMessages: string[] = [];
+
+    try {
+      setIsSavingAll(true);
+
+      for (const { item, numericPrice, numericCapacity } of prepared) {
+        try {
+          if (item.id.startsWith("legacy:")) {
+            await createTypeMutation.mutateAsync({
+              name: item.name,
+              basePrice: numericPrice,
+              maxOccupancy: numericCapacity,
+            });
+          } else {
+            await updatePriceMutation.mutateAsync({
+              roomTypeId: item.id,
+              basePrice: numericPrice,
+              maxOccupancy: numericCapacity,
+            });
+          }
+          succeededIds.push(item.id);
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : "Lỗi không xác định";
+          failedMessages.push(`${item.name}: ${msg}`);
+        }
+      }
+
+      if (succeededIds.length > 0) {
+        await refetch();
+        await roomTypesScope.invalidate(queryClient);
+        await ownerRoomsResource.bind({ hotelId }).invalidate(queryClient);
+
+        setEditingPrices((prev) => {
+          const next = { ...prev };
+          for (const id of succeededIds) delete next[id];
+          return next;
+        });
+        setEditingCapacities((prev) => {
+          const next = { ...prev };
+          for (const id of succeededIds) delete next[id];
+          return next;
+        });
+
+        onUpdated?.();
+      }
+
+      if (failedMessages.length === 0) {
+        await showSuccessAlert(
+          "Đã lưu toàn bộ thành công",
+          `Đã cập nhật ${succeededIds.length} hạng phòng và sẵn sàng đồng bộ sang kênh bán phòng.`,
+        );
+      } else {
+        await showErrorAlert(
+          "Lưu chưa hoàn tất",
+          `Đã lưu ${succeededIds.length}/${prepared.length} hạng phòng. Chưa lưu được: ${failedMessages.join("; ")}`,
+        );
+      }
+    } finally {
+      setIsSavingAll(false);
+    }
+  };
+
   const handleCreateNewType = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = newTypeName.trim();
@@ -225,7 +351,7 @@ export function RoomTypesCatalogModal({
         aria-hidden="true"
       />
 
-      <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col rounded-3xl border border-[var(--outline-variant)] bg-white shadow-2xl overflow-hidden">
+      <div className="relative flex max-h-[92vh] w-full max-w-6xl flex-col rounded-2xl border border-[var(--outline-variant)] bg-white shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between border-b border-[var(--outline-variant)] px-6 py-5 sm:px-8">
           <div>
@@ -233,11 +359,11 @@ export function RoomTypesCatalogModal({
               <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
                 <VsIcon name="tune" className="text-xl" />
               </span>
-              <h2 id={titleId} className="text-2xl font-bold tracking-tight text-[var(--primary)]">
+              <h2 id={titleId} className="text-2xl font-bold tracking-tight text-[var(--primary)] text-balance">
                 Danh mục loại phòng & Giá gốc ARI
               </h2>
             </div>
-            <p className="mt-1.5 text-sm text-[var(--on-surface-variant)] leading-relaxed max-w-2xl">
+            <p className="mt-1.5 text-sm text-[var(--on-surface-variant)] leading-relaxed max-w-2xl text-pretty">
               Cấu hình giá gốc tiêu chuẩn cho từng hạng phòng. Khi đồng bộ Channex hoặc các kênh OTA, giá gốc là điều kiện bắt buộc để đẩy quỹ phòng (ARI) thành công.
             </p>
           </div>
@@ -310,31 +436,31 @@ export function RoomTypesCatalogModal({
               <p className="mt-1 text-sm text-slate-500">Hãy tạo loại phòng mới hoặc cấu hình phòng trong khách sạn.</p>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-xs">
-              <table className="w-full text-left text-sm">
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 shadow-xs">
+              <table className="w-full min-w-[820px] text-left text-sm">
                 <colgroup>
-                  <col className="w-[26%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[12%]" />
-                  <col className="w-[18%]" />
+                  <col className="w-[24%]" />
+                  <col className="w-[10%]" />
+                  <col className="w-[10%]" />
                   <col className="w-[16%]" />
-                  <col className="w-[16%]" />
+                  <col className="w-[13%]" />
+                  <col className="w-[27%]" />
                 </colgroup>
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-600">
                   <tr>
-                    <th scope="col" className="px-5 py-3.5">Hạng phòng</th>
-                    <th scope="col" className="px-4 py-3.5 text-center">Số phòng</th>
-                    <th scope="col" className="px-4 py-3.5 text-center">Sức chứa</th>
-                    <th scope="col" className="px-4 py-3.5 text-center">Trạng thái ARI</th>
-                    <th scope="col" className="px-5 py-3.5">Giá gốc niêm yết</th>
-                    <th scope="col" className="px-5 py-3.5 text-right">Cập nhật giá</th>
+                    <th scope="col" className="px-4 py-3.5">Hạng phòng</th>
+                    <th scope="col" className="px-3 py-3.5 text-center whitespace-nowrap">Số phòng</th>
+                    <th scope="col" className="px-3 py-3.5 text-center whitespace-nowrap">Sức chứa</th>
+                    <th scope="col" className="px-3 py-3.5 text-center whitespace-nowrap">Trạng thái ARI</th>
+                    <th scope="col" className="px-4 py-3.5 whitespace-nowrap">Giá gốc niêm yết</th>
+                    <th scope="col" className="px-4 py-3.5 text-right whitespace-nowrap">Cập nhật</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((item) => {
                     const isLegacy = item.id.startsWith("legacy:");
                     const isReady = item.readiness === "READY" && (item.basePrice ?? 0) > 0;
-                    const isBusy = savingId === item.id;
+                    const isBusy = savingId === item.id || isSavingAll;
                     const showcaseRt = !isLegacy ? directBookingById.get(item.id) : undefined;
                     const imageCount = showcaseRt?.images?.length ?? 0;
                     const rawInput = editingPrices[item.id] !== undefined
@@ -343,10 +469,10 @@ export function RoomTypesCatalogModal({
 
                     return (
                       <tr key={item.id} className="transition-colors hover:bg-slate-50/60">
-                        <td className="px-5 py-4">
+                        <td className="px-4 py-4">
                           <div className="font-semibold text-slate-900">{item.name}</div>
                           {isLegacy ? (
-                            <span className="inline-block mt-0.5 text-xs font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">
+                            <span className="inline-block mt-0.5 text-xs font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60 whitespace-nowrap">
                               Từ danh sách phòng hiện hữu
                             </span>
                           ) : (
@@ -355,12 +481,12 @@ export function RoomTypesCatalogModal({
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-4 text-center">
-                          <span className="inline-flex items-center justify-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                        <td className="px-3 py-4 text-center">
+                          <span className="inline-flex items-center justify-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 whitespace-nowrap">
                             {item.roomCount} phòng
                           </span>
                         </td>
-                        <td className="px-4 py-4 text-center">
+                        <td className="px-3 py-4 text-center">
                           <input
                             type="number"
                             min={1}
@@ -369,28 +495,28 @@ export function RoomTypesCatalogModal({
                             onChange={(e) => handleCapacityChange(item.id, e.target.value)}
                             disabled={isBusy}
                             aria-label={`Sức chứa hạng ${item.name}`}
-                            className="w-20 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-center text-sm font-semibold outline-none focus:border-[var(--primary)]"
+                            className="w-16 rounded-xl border border-slate-300 bg-white px-2 py-1.5 text-center text-sm font-semibold outline-none focus:border-[var(--primary)] disabled:opacity-50"
                           />
                         </td>
-                        <td className="px-4 py-4 text-center">
+                        <td className="px-3 py-4 text-center">
                           {isReady ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200/60">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 border border-emerald-200/60 whitespace-nowrap">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
                               Sẵn sàng đẩy OTA
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200/60">
-                              <span className="h-1.5 w-1.5 rounded-full bg-amber-600 animate-pulse" />
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 border border-amber-200/60 whitespace-nowrap">
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-600 animate-pulse" />
                               Chưa có giá gốc
                             </span>
                           )}
                         </td>
-                        <td className="px-5 py-4 font-semibold text-slate-800">
+                        <td className="px-4 py-4 font-semibold text-slate-800 whitespace-nowrap tabular-nums">
                           {formatVndDisplay(item.basePrice)}
                         </td>
-                        <td className="px-5 py-4 text-right">
+                        <td className="px-4 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            <div className="relative w-36">
+                            <div className="relative w-32">
                               <input
                                 type="text"
                                 inputMode="numeric"
@@ -404,17 +530,17 @@ export function RoomTypesCatalogModal({
                                   }
                                 }}
                                 disabled={isBusy}
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-right text-sm font-semibold outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/10 disabled:opacity-50"
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-right text-sm font-semibold outline-none transition focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/10 disabled:opacity-50 tabular-nums"
                               />
                             </div>
                             <button
                               type="button"
                               onClick={() => void handleSavePrice(item)}
                               disabled={isBusy || !rawInput || Number(rawInput) <= 0}
-                              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-bold text-white shadow-xs transition hover:bg-[color:rgba(0,0,60,0.88)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                              className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3 text-xs font-bold text-white shadow-xs transition hover:bg-[color:rgba(0,0,60,0.88)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
                               title="Lưu giá gốc"
                             >
-                              {isBusy ? (
+                              {savingId === item.id ? (
                                 <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
                               ) : (
                                 <>
@@ -427,7 +553,8 @@ export function RoomTypesCatalogModal({
                               <button
                                 type="button"
                                 onClick={() => setEditingShowcaseRoomType(showcaseRt)}
-                                className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-3 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap cursor-pointer"
+                                disabled={isSavingAll}
+                                className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-2.5 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap cursor-pointer disabled:opacity-50"
                                 title="Cấu hình hình ảnh và mô tả riêng của hạng phòng"
                               >
                                 <VsIcon name="photo_library" className="text-sm" />
@@ -536,17 +663,41 @@ export function RoomTypesCatalogModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[var(--outline-variant)] bg-slate-50/80 px-6 py-4 sm:px-8">
-          <p className="text-xs text-[var(--on-surface-variant)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--outline-variant)] bg-slate-50/80 px-6 py-4 sm:px-8">
+          <p className="text-xs text-[var(--on-surface-variant)] text-pretty">
             * Sau khi lưu giá gốc, bạn có thể vào mục Quản lý kênh phân phối để đẩy ARI sang Channex.
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-slate-200 px-5 text-sm font-bold text-slate-800 transition hover:bg-slate-300 active:scale-[0.98]"
-          >
-            Đóng
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSavingAll}
+              className="inline-flex min-h-10 items-center justify-center rounded-xl bg-slate-200 px-5 text-sm font-bold text-slate-800 transition hover:bg-slate-300 active:scale-[0.98] disabled:opacity-50 whitespace-nowrap"
+            >
+              Đóng
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSaveAll()}
+              disabled={dirtyItems.length === 0 || isSavingAll || savingId !== null}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-5 text-sm font-bold text-white shadow-xs transition hover:bg-[color:rgba(0,0,60,0.88)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
+              title="Lưu toàn bộ các hạng phòng đã chỉnh sửa"
+            >
+              {isSavingAll ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  <span>Đang lưu...</span>
+                </>
+              ) : (
+                <>
+                  <VsIcon name="save" className="text-base" />
+                  <span>
+                    {dirtyItems.length > 0 ? `Lưu tất cả (${dirtyItems.length})` : "Lưu tất cả"}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
