@@ -1489,7 +1489,7 @@ function CheckoutSettlementForm({
                         }}
                         placeholder="0 hoặc 10%"
                         disabled={isSubmitting}
-                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="h-11 w-40 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
                     <input
@@ -1498,7 +1498,7 @@ function CheckoutSettlementForm({
                       onChange={(e) => setSurchargeNote(e.target.value)}
                       placeholder="Lý do phụ thu..."
                       disabled={isSubmitting}
-                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
@@ -1624,7 +1624,7 @@ function CheckoutSettlementForm({
                         }}
                         placeholder="0 hoặc 10%"
                         disabled={isSubmitting}
-                        className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="h-11 w-40 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                     </div>
                     <input
@@ -1633,7 +1633,7 @@ function CheckoutSettlementForm({
                       onChange={(e) => setDiscountNote(e.target.value)}
                       placeholder="Lý do giảm giá..."
                       disabled={isSubmitting}
-                      className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                     />
                     <div className="flex items-center justify-between gap-2 pt-0.5">
                       <span className="text-xs font-medium text-amber-100/80 whitespace-nowrap">
@@ -1771,7 +1771,7 @@ function CheckoutSettlementForm({
                               setRefundAmount(e.target.value);
                             }}
                             placeholder={refundDue > 0 ? String(refundDue) : "Nhập số tiền"}
-                            className="h-9 w-36 rounded-xl border border-sky-400/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                            className="h-11 w-40 rounded-xl border border-sky-400/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black tabular-nums text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                           />
                         </div>
 
@@ -1796,7 +1796,7 @@ function CheckoutSettlementForm({
                           value={paymentNote}
                           onChange={(e) => setPaymentNote(e.target.value)}
                           placeholder="Ghi chú hoàn tiền (VD: Trả lại tiền cọc dư)..."
-                          className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                          className="h-11 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                         />
                       </div>
                     ) : refundDue > 0 ? (
@@ -1839,7 +1839,7 @@ function CheckoutSettlementForm({
                               }}
                               placeholder="0"
                               disabled={isSubmitting}
-                              className="h-9 w-36 rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-2.5 py-1 text-right text-sm font-bold tabular-nums text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                              className="h-11 w-40 rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-3 py-1.5 text-right text-base font-bold tabular-nums text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
                             />
                           </div>
                           {unpaidPaidNow > 0 ? (
@@ -1878,7 +1878,7 @@ function CheckoutSettlementForm({
                           value={unpaidNote}
                           onChange={(e) => setUnpaidNote(e.target.value)}
                           placeholder="Lý do chưa trả (VD: Hẹn chuyển khoản sau)..."
-                          className="h-9 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                          className="h-11 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
                         />
                       </div>
                     ) : (
@@ -1898,7 +1898,7 @@ function CheckoutSettlementForm({
                               }}
                               placeholder="0"
                               aria-label="Tiền trả lại khách (VND)"
-                              className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                              className="h-11 w-40 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                             />
                           </div>
                           {Number(changeAmountInput.replace(/\D/g, "")) > 0 ? (
@@ -1929,7 +1929,7 @@ function CheckoutSettlementForm({
                           value={paymentNote}
                           onChange={(e) => setPaymentNote(e.target.value)}
                           placeholder="Ghi chú thanh toán (VD: Thu tiền tại quầy)..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                         />
                       </div>
                     )}

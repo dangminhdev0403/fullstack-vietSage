@@ -23,6 +23,12 @@ import type {
   OnboardingExcelPreviewResponse,
   OnboardingExcelTemplateResponse,
 } from "@/features/admin/types/hotel-onboarding-excel-contract";
+import type {
+  AdminHotelReportDetailQuery,
+  AdminHotelReportDetailResponse,
+  AdminHotelReportsOverviewQuery,
+  AdminHotelReportsOverviewResponse,
+} from "@/features/admin-hotel-reports/types/admin-hotel-reports-contract";
 import { readServerSessionTokens } from "@/libs/server-session-tokens";
 
 export type AdminServiceOptions = {
@@ -266,6 +272,34 @@ export class AdminService {
     });
 
     return unwrapApiEnvelope<OnboardingExcelCommitResponse>(payload).data;
+  }
+
+  async getAdminHotelReportsOverview(
+    options: { query?: AdminHotelReportsOverviewQuery; accessToken?: string } = {},
+  ): Promise<AdminHotelReportsOverviewResponse> {
+    const payload = await this.authenticatedRequest<unknown>({
+      method: "GET",
+      path: "/admin/hotel-reports/overview",
+      query: options.query as HttpQuery,
+      accessToken: options.accessToken,
+    });
+
+    return unwrapApiEnvelope<AdminHotelReportsOverviewResponse>(payload).data;
+  }
+
+  async getAdminHotelReportDetail(options: {
+    hotelId: string;
+    query?: AdminHotelReportDetailQuery;
+    accessToken?: string;
+  }): Promise<AdminHotelReportDetailResponse> {
+    const payload = await this.authenticatedRequest<unknown>({
+      method: "GET",
+      path: `/admin/hotel-reports/${encodeURIComponent(options.hotelId)}`,
+      query: options.query as HttpQuery,
+      accessToken: options.accessToken,
+    });
+
+    return unwrapApiEnvelope<AdminHotelReportDetailResponse>(payload).data;
   }
 }
 

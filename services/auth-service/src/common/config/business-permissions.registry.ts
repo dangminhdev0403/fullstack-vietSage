@@ -6,6 +6,7 @@ export type BusinessPermissionKey =
   | "platform.permissions.manage"
   | "platform.hotels.view"
   | "platform.hotels.manage"
+  | "platform.hotel-reports.view"
   | "platform.hotel-features.manage"
   | "platform.billing.view"
   | "platform.billing.manage"
@@ -98,6 +99,11 @@ export const BUSINESS_PERMISSIONS: readonly BusinessPermissionDefinition[] = [
   ),
   permission("platform.hotels.view", "platform-hotels", "Xem danh sách khách sạn"),
   permission("platform.hotels.manage", "platform-hotels", "Quản lý khách sạn"),
+  permission(
+    "platform.hotel-reports.view",
+    "platform-hotels",
+    "Xem báo cáo vận hành khách sạn (chỉ đọc, ẩn danh)",
+  ),
   permission(
     "platform.hotel-features.manage",
     "platform-hotels",

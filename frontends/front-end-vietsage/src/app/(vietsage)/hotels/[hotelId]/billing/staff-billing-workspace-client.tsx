@@ -459,6 +459,9 @@ export function StaffBillingWorkspaceClient({
   const [discountReportCategory, setDiscountReportCategory] = useState<"ROOM" | "OTHER">("OTHER");
   const [isGuestUnpaid, setIsGuestUnpaid] = useState(false);
   const [unpaidNote, setUnpaidNote] = useState("");
+  const [unpaidPaidInput, setUnpaidPaidInput] = useState("");
+  const [unpaidPaidMethod, setUnpaidPaidMethod] = useState<"CASH" | "BANK_TRANSFER">("CASH");
+  const unpaidPaymentAttemptRef = useRef<string | null>(null);
   const [changeAmountInput, setChangeAmountInput] = useState("");
   const [refundOverride, setRefundOverride] = useState<boolean | null>(null);
   const [refundAmountInput, setRefundAmountInput] = useState<string | undefined>(undefined);
@@ -791,6 +794,15 @@ export function StaffBillingWorkspaceClient({
   })();
 
   const effectiveIsGuestUnpaid = !isClosedFolio && isGuestUnpaid && computedTotal > 0;
+  const unpaidPaidRaw = Number(unpaidPaidInput.replace(/\D/g, ""));
+  const unpaidPaidNow =
+    effectiveIsGuestUnpaid && Number.isFinite(unpaidPaidRaw) && unpaidPaidRaw > 0
+      ? Math.round(unpaidPaidRaw * 100) / 100
+      : 0;
+  const unpaidDebtAmount = Math.max(
+    0,
+    Math.round((computedTotal - unpaidPaidNow) * 100) / 100,
+  );
 
   const refundDue = useMemo(() => {
     if (isClosedFolio) return 0;
@@ -1057,6 +1069,14 @@ export function StaffBillingWorkspaceClient({
       return;
     }
 
+    if (unpaidMode && unpaidPaidNow >= computedTotal) {
+      const msg =
+        "Số tiền khách đã trả bằng hoặc lớn hơn tổng phải thu. Vui lòng bỏ chọn ghi nhận công nợ và thu tiền như bình thường.";
+      setCheckoutError(msg);
+      await showWarningAlert("Khách đã trả đủ", msg);
+      return;
+    }
+
     if (refundMode && (!Number.isFinite(effectiveRefundAmount) || effectiveRefundAmount <= 0)) {
       const msg = "Vui lòng nhập số tiền trả lại khách lớn hơn 0.";
       setCheckoutError(msg);
@@ -1125,7 +1145,18 @@ export function StaffBillingWorkspaceClient({
           : []),
         ...(unpaidMode
           ? [
-              { label: "Ghi nhận công nợ", value: formatMoney(computedTotal, currency) },
+              ...(unpaidPaidNow > 0
+                ? [
+                    {
+                      label: `Khách đã trả (${unpaidPaidMethod === "BANK_TRANSFER" ? "Chuyển khoản" : "Tiền mặt"})`,
+                      value: formatMoney(unpaidPaidNow, currency),
+                    },
+                  ]
+                : []),
+              {
+                label: "Ghi nhận công nợ",
+                value: formatMoney(unpaidDebtAmount, currency),
+              },
               {
                 label: "Lý do công nợ",
                 value: unpaidNote.trim() || "Khách chưa trả tiền khi trả phòng",
@@ -1250,6 +1281,32 @@ export function StaffBillingWorkspaceClient({
 
       const invoiceBalance = toNumber(invoice.balanceAmount ?? invoice.totalAmount);
       if (unpaidMode && stayId) {
+        const paidNow = unpaidPaidNow;
+        const paidLabel = unpaidPaidMethod === "BANK_TRANSFER" ? "chuyển khoản" : "tiền mặt";
+        const baseNote = unpaidNote.trim() || "Khách chưa trả tiền khi trả phòng";
+
+        if (paidNow > 0) {
+          unpaidPaymentAttemptRef.current ??= generateFallbackAttemptId("unpaid-partial");
+          await requestInternalApiEnvelope(
+            `${apiBase}/invoices/${encodeURIComponent(invoice.id)}/manual-payment`,
+            {
+              method: "POST",
+              body: {
+                method: unpaidPaidMethod,
+                amount: paidNow,
+                note: `Khách trả trước ${formatMoney(paidNow, currency)} khi trả phòng (phần còn lại ghi công nợ)`,
+                clientRequestId: unpaidPaymentAttemptRef.current,
+              },
+            },
+          );
+        }
+
+        const remainingDebt = Math.max(
+          0,
+          Math.round(((invoiceBalance > 0 ? invoiceBalance : computedTotal) - paidNow) * 100) / 100,
+        );
+        const debtAmount = remainingDebt > 0 ? remainingDebt : unpaidDebtAmount;
+
         await requestInternalApiEnvelope(
           `${apiBase}/stays/${encodeURIComponent(stayId)}/transfer-to-receivable`,
           {
@@ -1260,20 +1317,29 @@ export function StaffBillingWorkspaceClient({
                 selectedFolio.stay?.guestNameSnapshot ||
                 "Khách lưu trú",
               debtorType: "GUEST",
-              amount: invoiceBalance > 0 ? invoiceBalance : computedTotal,
-              notes: unpaidNote.trim() || "Khách chưa trả tiền khi trả phòng",
+              amount: debtAmount,
+              notes:
+                paidNow > 0
+                  ? `${baseNote} · Khách đã trả ${formatMoney(paidNow, currency)} (${paidLabel})`
+                  : baseNote,
             },
           },
         );
         checkoutPaymentAttemptRef.current = null;
+        unpaidPaymentAttemptRef.current = null;
         checkoutAttemptIdsRef.current = {};
         setIsGuestUnpaid(false);
+        setUnpaidPaidInput("");
         setUnpaidNote("");
         setChangeAmountInput("");
         publishHotelRoomChange(hotelId);
+        const paidSummary =
+          paidNow > 0
+            ? ` Khách đã trả ${formatMoney(paidNow, currency)} (${paidLabel}).`
+            : "";
         await showSuccessAlert(
           "Đã ghi nhận công nợ & Trả phòng",
-          `Đã chuyển ${formatMoney(invoiceBalance > 0 ? invoiceBalance : computedTotal, currency)} vào công nợ khách hàng. Phòng đang chờ dọn.`,
+          `Đã chuyển ${formatMoney(debtAmount, currency)} vào công nợ khách hàng.${paidSummary} Phòng đang chờ dọn.`,
         );
       } else if (refundMode) {
         if (invoiceBalance > 0) {
@@ -2574,7 +2640,7 @@ export function StaffBillingWorkspaceClient({
                               )
                             }
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
                           />
                         </dd>
                       </div>
@@ -2585,7 +2651,7 @@ export function StaffBillingWorkspaceClient({
                           value={groupSurchargeNote}
                           onChange={(e) => setGroupSurchargeNote(e.target.value)}
                           placeholder="Lý do phụ thu đoàn..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                         />
                       ) : null}
 
@@ -2669,7 +2735,7 @@ export function StaffBillingWorkspaceClient({
                               )
                             }
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner"
                           />
                         </dd>
                       </div>
@@ -2680,7 +2746,7 @@ export function StaffBillingWorkspaceClient({
                           value={groupDiscountNote}
                           onChange={(e) => setGroupDiscountNote(e.target.value)}
                           placeholder="Lý do giảm giá đoàn..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                          className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                         />
                       ) : null}
 
@@ -3082,7 +3148,7 @@ export function StaffBillingWorkspaceClient({
                               );
                             }}
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                         </dd>
                       </div>
@@ -3094,7 +3160,7 @@ export function StaffBillingWorkspaceClient({
                           disabled={saving}
                           onChange={(e) => setSurchargeNote(e.target.value)}
                           placeholder="Lý do phụ thu..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#ffe270] placeholder-[#ffe270]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       ) : null}
 
@@ -3207,7 +3273,7 @@ export function StaffBillingWorkspaceClient({
                               );
                             }}
                             placeholder="0 hoặc 10%"
-                            className="h-9 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="h-11 w-full min-w-0 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] shadow-inner disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                         </dd>
                       </div>
@@ -3219,7 +3285,7 @@ export function StaffBillingWorkspaceClient({
                           disabled={saving}
                           onChange={(e) => setDiscountNote(e.target.value)}
                           placeholder="Lý do giảm giá..."
-                          className="h-8 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="h-11 w-full rounded-xl border border-[#d4af37]/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-[#fef08a] placeholder-[#fef08a]/60 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24] disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       ) : null}
 
@@ -3312,7 +3378,9 @@ export function StaffBillingWorkspaceClient({
                             onChange={(e) => {
                               const checked = e.target.checked;
                               checkoutPaymentAttemptRef.current = null;
+                              unpaidPaymentAttemptRef.current = null;
                               setChangeAmountInput("");
+                              if (!checked) setUnpaidPaidInput("");
                               setIsGuestUnpaid(checked);
                             }}
                             disabled={saving}
@@ -3322,9 +3390,59 @@ export function StaffBillingWorkspaceClient({
                         </label>
 
                         {effectiveIsGuestUnpaid ? (
-                          <div className="space-y-2 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
+                          <div className="space-y-2.5 rounded-xl border border-rose-400/50 bg-rose-950/50 p-3">
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label
+                                  htmlFor="billing-unpaid-paid"
+                                  className="text-xs font-extrabold text-rose-100"
+                                >
+                                  Khách đã trả (VND)
+                                </label>
+                                <input
+                                  id="billing-unpaid-paid"
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={unpaidPaidInput}
+                                  onChange={(e) => {
+                                    unpaidPaymentAttemptRef.current = null;
+                                    setUnpaidPaidInput(formatNumberInput(e.target.value));
+                                  }}
+                                  placeholder="0"
+                                  disabled={saving}
+                                  className="h-11 w-40 rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-3 py-1.5 text-right text-base font-bold tabular-nums text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                                />
+                              </div>
+                              {unpaidPaidNow > 0 ? (
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {(["CASH", "BANK_TRANSFER"] as const).map((method) => (
+                                    <button
+                                      key={method}
+                                      type="button"
+                                      disabled={saving}
+                                      aria-pressed={unpaidPaidMethod === method}
+                                      onClick={() => {
+                                        unpaidPaymentAttemptRef.current = null;
+                                        setUnpaidPaidMethod(method);
+                                      }}
+                                      className={`rounded-lg border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                                        unpaidPaidMethod === method
+                                          ? "border-rose-300 bg-rose-500/30 text-rose-50"
+                                          : "border-rose-400/40 bg-transparent text-rose-200 hover:bg-rose-500/10"
+                                      }`}
+                                    >
+                                      {method === "CASH" ? "Tiền mặt" : "Chuyển khoản"}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
                             <p className="text-xs font-semibold text-rose-200 text-pretty">
-                              Số tiền chưa thanh toán ({formatMoney(computedTotal, currency)}) sẽ được chuyển vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.
+                              {unpaidPaidNow > 0
+                                ? unpaidPaidNow >= computedTotal
+                                  ? `Khách đã trả đủ ${formatMoney(computedTotal, currency)}. Vui lòng bỏ chọn ghi nhận công nợ để thu tiền như bình thường.`
+                                  : `Khách trả trước ${formatMoney(unpaidPaidNow, currency)}; phần còn lại ${formatMoney(unpaidDebtAmount, currency)} sẽ được ghi nhận vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.`
+                                : `Số tiền chưa thanh toán (${formatMoney(computedTotal, currency)}) sẽ được chuyển vào công nợ khách hàng và đồng bộ lên Sổ doanh thu.`}
                             </p>
                             <input
                               type="text"
@@ -3332,7 +3450,7 @@ export function StaffBillingWorkspaceClient({
                               onChange={(e) => setUnpaidNote(e.target.value)}
                               placeholder="Lý do chưa trả (VD: Hẹn chuyển khoản sau)..."
                               disabled={saving}
-                              className="h-9 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
+                              className="h-11 w-full rounded-xl border border-rose-400/50 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-rose-100 placeholder-rose-200/60 outline-none focus:border-rose-400 focus:ring-1 focus:ring-rose-400"
                             />
                           </div>
                         ) : (
@@ -3353,7 +3471,7 @@ export function StaffBillingWorkspaceClient({
                                   placeholder="0"
                                   disabled={saving}
                                   aria-label="Tiền trả lại khách (VND)"
-                                  className="h-9 w-36 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
+                                  className="h-11 w-40 rounded-xl border border-[#d4af37]/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black tabular-nums text-[#ffe270] placeholder-[#ffe270]/50 outline-none focus:border-[#fbbf24] focus:ring-1 focus:ring-[#fbbf24]"
                                 />
                               </div>
                               {Number(changeAmountInput.replace(/\D/g, "")) > 0 ? (
@@ -3426,7 +3544,7 @@ export function StaffBillingWorkspaceClient({
                                 }}
                                 placeholder={refundDue > 0 ? formatNumberInput(refundDue) : "Nhập số tiền"}
                                 disabled={saving}
-                                className="h-9 w-36 rounded-xl border border-sky-400/70 bg-[#1c1204] px-2.5 py-1 text-right text-sm font-black text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                                className="h-11 w-40 rounded-xl border border-sky-400/70 bg-[#1c1204] px-3 py-1.5 text-right text-base font-black text-sky-200 placeholder-sky-200/50 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                               />
                             </div>
 
@@ -3452,7 +3570,7 @@ export function StaffBillingWorkspaceClient({
                               onChange={(e) => setRefundNote(e.target.value)}
                               placeholder="Ghi chú hoàn tiền (VD: Trả lại tiền cọc dư)..."
                               disabled={saving}
-                              className="h-8 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-2.5 py-1 text-xs font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
+                              className="h-11 w-full rounded-xl border border-sky-400/40 bg-[#1c1204]/90 px-3.5 py-2 text-sm font-medium text-sky-100 placeholder-sky-200/60 outline-none focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                             />
                           </div>
                         ) : refundDue > 0 ? (
