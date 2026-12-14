@@ -362,8 +362,7 @@ export class AdminHotelReportsService {
     query: AdminHotelReportsOverviewQuery,
   ): Promise<AdminHotelReportsOverviewResponse> {
     const now = new Date();
-    const { fromYmd, toYmd, startUtc, endExclusiveUtc } =
-      this.resolveOverviewPeriod(query);
+    const { fromYmd, toYmd, startUtc, endExclusiveUtc } = this.resolveOverviewPeriod(query);
     const searchTerm = query.search?.trim();
 
     const hotels = await this.prisma.hotel.findMany({
@@ -546,15 +545,9 @@ export class AdminHotelReportsService {
       roomStatsByHotel.set(row.hotelId, current);
     }
 
-    const activeStayMap = new Map(
-      activeStayGroups.map((r) => [r.hotelId, r._count._all]),
-    );
-    const checkInMap = new Map(
-      checkInGroups.map((r) => [r.hotelId, r._count._all]),
-    );
-    const checkOutMap = new Map(
-      checkOutGroups.map((r) => [r.hotelId, r._count._all]),
-    );
+    const activeStayMap = new Map(activeStayGroups.map((r) => [r.hotelId, r._count._all]));
+    const checkInMap = new Map(checkInGroups.map((r) => [r.hotelId, r._count._all]));
+    const checkOutMap = new Map(checkOutGroups.map((r) => [r.hotelId, r._count._all]));
     const expectedArrivalMap = new Map(
       expectedArrivalGroups.map((r) => [r.hotelId, r._count._all]),
     );
@@ -567,12 +560,8 @@ export class AdminHotelReportsService {
         r._max.updatedAt ? r._max.updatedAt.toISOString() : null,
       ]),
     );
-    const kbttAlertMap = new Map(
-      kbttAlertGroups.map((r) => [r.hotelId, r._count._all]),
-    );
-    const otaErrorMap = new Map(
-      otaErrorGroups.map((r) => [r.hotelId, r._count._all]),
-    );
+    const kbttAlertMap = new Map(kbttAlertGroups.map((r) => [r.hotelId, r._count._all]));
+    const otaErrorMap = new Map(otaErrorGroups.map((r) => [r.hotelId, r._count._all]));
 
     const allItems: AdminHotelReportOverviewItem[] = hotels.map((hotel) => {
       const roomStat = roomStatsByHotel.get(hotel.id) ?? {
@@ -626,39 +615,19 @@ export class AdminHotelReportsService {
 
     // Platform-wide summary across all search-matched hotels
     const totalRooms = allItems.reduce((sum, item) => sum + item.totalRooms, 0);
-    const occupiedRooms = allItems.reduce(
-      (sum, item) => sum + item.occupiedRooms,
-      0,
-    );
-    const availableCleanRooms = allItems.reduce(
-      (sum, item) => sum + item.availableCleanRooms,
-      0,
-    );
-    const totalCheckIns = allItems.reduce(
-      (sum, item) => sum + item.checkInsCount,
-      0,
-    );
-    const expectedArrivals = allItems.reduce(
-      (sum, item) => sum + item.expectedArrivalsCount,
-      0,
-    );
-    const totalCheckOuts = allItems.reduce(
-      (sum, item) => sum + item.checkOutsCount,
-      0,
-    );
+    const occupiedRooms = allItems.reduce((sum, item) => sum + item.occupiedRooms, 0);
+    const availableCleanRooms = allItems.reduce((sum, item) => sum + item.availableCleanRooms, 0);
+    const totalCheckIns = allItems.reduce((sum, item) => sum + item.checkInsCount, 0);
+    const expectedArrivals = allItems.reduce((sum, item) => sum + item.expectedArrivalsCount, 0);
+    const totalCheckOuts = allItems.reduce((sum, item) => sum + item.checkOutsCount, 0);
     const expectedDepartures = allItems.reduce(
       (sum, item) => sum + item.expectedDeparturesCount,
       0,
     );
-    const activeHotels = allItems.filter(
-      (item) => item.activityLevel !== "inactive",
-    ).length;
-    const busyHotels = allItems.filter(
-      (item) => item.activityLevel === "busy",
-    ).length;
+    const activeHotels = allItems.filter((item) => item.activityLevel !== "inactive").length;
+    const busyHotels = allItems.filter((item) => item.activityLevel === "busy").length;
     const quietOrInactiveHotels = allItems.filter(
-      (item) =>
-        item.activityLevel === "quiet" || item.activityLevel === "inactive",
+      (item) => item.activityLevel === "quiet" || item.activityLevel === "inactive",
     ).length;
     const hotelsWithSystemAlerts = allItems.filter(
       (item) => item.kbttAlertCount > 0 || item.otaErrorCount > 0,
@@ -758,8 +727,7 @@ export class AdminHotelReportsService {
     const todayYmd = toVnYmd(now);
     const todayStartUtc = parseVnDayStartUtc(todayYmd);
     const todayEndExclusiveUtc = new Date(todayStartUtc.getTime() + DAY_MS);
-    const { fromYmd, toYmd, startUtc, endExclusiveUtc } =
-      this.resolveDetailPeriod(query);
+    const { fromYmd, toYmd, startUtc, endExclusiveUtc } = this.resolveDetailPeriod(query);
 
     const [
       rooms,
@@ -803,10 +771,7 @@ export class AdminHotelReportsService {
             { checkedOutAt: { gte: startUtc, lt: endExclusiveUtc } },
             {
               checkedInAt: { lt: endExclusiveUtc },
-              OR: [
-                { checkedOutAt: null },
-                { checkedOutAt: { gte: startUtc } },
-              ],
+              OR: [{ checkedOutAt: null }, { checkedOutAt: { gte: startUtc } }],
             },
           ],
         },
@@ -903,8 +868,7 @@ export class AdminHotelReportsService {
     >();
 
     for (const room of rooms) {
-      const isOccupied =
-        room.status === RoomStatus.OCCUPIED || activeStayRoomIds.has(room.id);
+      const isOccupied = room.status === RoomStatus.OCCUPIED || activeStayRoomIds.has(room.id);
       const isMaintenance =
         room.status === RoomStatus.MAINTENANCE ||
         room.status === RoomStatus.OUT_OF_SERVICE ||
@@ -923,8 +887,7 @@ export class AdminHotelReportsService {
       }
 
       const rtKey = room.roomType?.id ?? room.type?.trim() ?? "UNASSIGNED";
-      const rtName =
-        room.roomType?.name ?? (room.type?.trim() || "Chưa phân hạng");
+      const rtName = room.roomType?.name ?? (room.type?.trim() || "Chưa phân hạng");
 
       const currentRt = roomTypeMap.get(rtKey) ?? {
         roomTypeKey: rtKey,
@@ -936,8 +899,7 @@ export class AdminHotelReportsService {
       };
       currentRt.totalRooms += 1;
       if (isOccupied) currentRt.occupiedRooms += 1;
-      else if (room.status === RoomStatus.AVAILABLE)
-        currentRt.availableCleanRooms += 1;
+      else if (room.status === RoomStatus.AVAILABLE) currentRt.availableCleanRooms += 1;
       else if (isMaintenance) currentRt.maintenanceOrBlockedRooms += 1;
 
       roomTypeMap.set(rtKey, currentRt);
@@ -952,9 +914,7 @@ export class AdminHotelReportsService {
         occupancyRate: roundPercent(rt.occupiedRooms, rt.totalRooms),
       }))
       .sort(
-        (a, b) =>
-          b.occupancyRate - a.occupancyRate ||
-          a.roomTypeName.localeCompare(b.roomTypeName),
+        (a, b) => b.occupancyRate - a.occupancyRate || a.roomTypeName.localeCompare(b.roomTypeName),
       );
 
     // Today's live operational counters
@@ -979,9 +939,7 @@ export class AdminHotelReportsService {
     }
 
     const expectedDeparturesToday = activeStays.filter(
-      (s) =>
-        s.plannedCheckOutAt >= todayStartUtc &&
-        s.plannedCheckOutAt < todayEndExclusiveUtc,
+      (s) => s.plannedCheckOutAt >= todayStartUtc && s.plannedCheckOutAt < todayEndExclusiveUtc,
     ).length;
 
     let expectedArrivalsToday = 0;
@@ -1008,10 +966,7 @@ export class AdminHotelReportsService {
       }
     }
 
-    const totalSourceCount = Array.from(sourceCountMap.values()).reduce(
-      (sum, c) => sum + c,
-      0,
-    );
+    const totalSourceCount = Array.from(sourceCountMap.values()).reduce((sum, c) => sum + c, 0);
     const bookingSourceBreakdown = Array.from(sourceCountMap.entries())
       .map(([source, count]) => ({
         source,
@@ -1031,11 +986,7 @@ export class AdminHotelReportsService {
       let dayOccupied = 0;
 
       for (const stay of staysInWindow) {
-        if (
-          stay.checkedInAt &&
-          stay.checkedInAt >= dayStart &&
-          stay.checkedInAt < dayEnd
-        ) {
+        if (stay.checkedInAt && stay.checkedInAt >= dayStart && stay.checkedInAt < dayEnd) {
           dayCheckIns += 1;
         }
         if (
@@ -1104,8 +1055,7 @@ export class AdminHotelReportsService {
         acknowledgedRequestsCount = row._count._all;
       }
     }
-    const openGuestRequestsCount =
-      pendingRequestsCount + acknowledgedRequestsCount;
+    const openGuestRequestsCount = pendingRequestsCount + acknowledgedRequestsCount;
 
     const activityLevel = classifyActivityLevel({
       occupancyRate,
@@ -1158,9 +1108,7 @@ export class AdminHotelReportsService {
           ? lastStayAgg._max.updatedAt.toISOString()
           : null,
         kbtt: {
-          connected: Boolean(
-            kbttConnection && kbttConnection.status === "CONNECTED",
-          ),
+          connected: Boolean(kbttConnection && kbttConnection.status === "CONNECTED"),
           status: kbttConnection?.status ?? "NOT_CONFIGURED",
           autoSubmitEnabled: kbttConnection?.autoSubmitEnabled ?? false,
           lastCheckedAt: kbttConnection?.lastCheckedAt

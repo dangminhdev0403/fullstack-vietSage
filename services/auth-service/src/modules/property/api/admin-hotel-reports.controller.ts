@@ -14,9 +14,7 @@ import { hotelIdParamSchema } from "../domain/schemas/shared.schema";
 @ApiTags("admin-hotel-reports")
 @Controller("admin/hotel-reports")
 export class AdminHotelReportsController {
-  constructor(
-    private readonly adminHotelReportsService: AdminHotelReportsService,
-  ) {}
+  constructor(private readonly adminHotelReportsService: AdminHotelReportsService) {}
 
   @SuccessMessage("Lấy báo cáo vận hành tổng hợp khách sạn thành công")
   @RequirePermission("platform.hotel-reports.view")
@@ -35,10 +33,7 @@ export class AdminHotelReportsController {
   @ApiOkResponse({ description: "Báo cáo vận hành tổng hợp các khách sạn" })
   @Get("overview")
   async getOverview(@Query() query: unknown) {
-    const parsedQuery = parseWithZod(
-      adminHotelReportsOverviewQuerySchema,
-      query,
-    );
+    const parsedQuery = parseWithZod(adminHotelReportsOverviewQuerySchema, query);
     return this.adminHotelReportsService.getOverview(parsedQuery);
   }
 
@@ -53,10 +48,7 @@ export class AdminHotelReportsController {
   @ApiQuery({ name: "to", required: false, type: String })
   @ApiOkResponse({ description: "Báo cáo vận hành chi tiết khách sạn" })
   @Get(":hotelId")
-  async getHotelDetail(
-    @Param("hotelId") hotelIdParam: string,
-    @Query() query: unknown,
-  ) {
+  async getHotelDetail(@Param("hotelId") hotelIdParam: string, @Query() query: unknown) {
     const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
     const parsedQuery = parseWithZod(adminHotelReportDetailQuerySchema, query);
     return this.adminHotelReportsService.getHotelDetail(hotelId, parsedQuery);
