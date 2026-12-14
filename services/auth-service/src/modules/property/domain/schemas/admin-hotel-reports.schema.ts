@@ -4,10 +4,7 @@ const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export const adminHotelReportsOverviewQuerySchema = z
   .object({
-    range: z
-      .enum(["today", "yesterday", "7d", "30d", "this_month"])
-      .optional()
-      .default("today"),
+    range: z.enum(["today", "yesterday", "7d", "30d", "this_month"]).optional().default("today"),
     from: z
       .string()
       .trim()
@@ -19,10 +16,7 @@ export const adminHotelReportsOverviewQuerySchema = z
       .regex(DATE_REGEX, "Ngày kết thúc (to) phải có định dạng YYYY-MM-DD")
       .optional(),
     search: z.string().trim().max(120).optional(),
-    activityLevel: z
-      .enum(["all", "busy", "normal", "quiet", "inactive"])
-      .optional()
-      .default("all"),
+    activityLevel: z.enum(["all", "busy", "normal", "quiet", "inactive"]).optional().default("all"),
     sortBy: z
       .enum(["occupancy", "checkIns", "checkOuts", "name", "lastActivity"])
       .optional()
@@ -45,9 +39,7 @@ export const adminHotelReportsOverviewQuerySchema = z
     },
   );
 
-export type AdminHotelReportsOverviewQuery = z.infer<
-  typeof adminHotelReportsOverviewQuerySchema
->;
+export type AdminHotelReportsOverviewQuery = z.infer<typeof adminHotelReportsOverviewQuerySchema>;
 
 export const adminHotelReportDetailQuerySchema = z
   .object({
@@ -77,6 +69,4 @@ export const adminHotelReportDetailQuerySchema = z
     },
   );
 
-export type AdminHotelReportDetailQuery = z.infer<
-  typeof adminHotelReportDetailQuerySchema
->;
+export type AdminHotelReportDetailQuery = z.infer<typeof adminHotelReportDetailQuerySchema>;

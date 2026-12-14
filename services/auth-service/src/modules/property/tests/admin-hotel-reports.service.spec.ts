@@ -89,9 +89,7 @@ describe("AdminHotelReportsService", () => {
         },
       ]);
 
-    prisma.reservation.groupBy.mockResolvedValue([
-      { hotelId: "hotel-a21", _count: { _all: 3 } },
-    ]);
+    prisma.reservation.groupBy.mockResolvedValue([{ hotelId: "hotel-a21", _count: { _all: 3 } }]);
     prisma.bcaSubmissionQueue.groupBy.mockResolvedValue([
       { hotelId: "hotel-a21", _count: { _all: 2 } },
     ]);
@@ -146,9 +144,9 @@ describe("AdminHotelReportsService", () => {
     prisma.hotel.findUnique.mockResolvedValue(null);
 
     const service = new AdminHotelReportsService(prisma as never);
-    await expect(
-      service.getHotelDetail("missing-id", { range: "14d" }),
-    ).rejects.toThrow(NotFoundException);
+    await expect(service.getHotelDetail("missing-id", { range: "14d" })).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it("builds room-type breakdown, trend, and KBTT/OTA system health for a hotel", async () => {
@@ -286,8 +284,6 @@ describe("AdminHotelReportsService", () => {
     expect(detail.systemHealth.kbtt.failedOrReviewCount).toBe(1);
     expect(detail.systemHealth.kbtt.successCount).toBe(14);
     expect(detail.systemHealth.ota.activeConnections).toBe(1);
-    expect(detail.systemHealth.enabledFeatures).toEqual([
-      "HOTEL_CHANNEL_MANAGER",
-    ]);
+    expect(detail.systemHealth.enabledFeatures).toEqual(["HOTEL_CHANNEL_MANAGER"]);
   });
 });
