@@ -104,6 +104,27 @@ export const revenueBookResource = createResource<Scope>()({
         ),
       invalidates: [{ type: "query", operation: "list" }],
     }),
+    settleFolio: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        Scope,
+        {
+          folioId: string;
+          body: {
+            amount: number;
+            paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+          };
+        }
+      >) =>
+        revenueBookRepository.settleFolio(
+          scope.hotelId,
+          variables.folioId,
+          variables.body,
+        ),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
     void: defineMutation({
       mutationFn: ({
         scope,

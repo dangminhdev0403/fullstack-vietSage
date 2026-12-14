@@ -32,6 +32,7 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const collectReceivable = useMutation(
     resource.mutations.collectReceivable.options(),
   );
+  const settleFolio = useMutation(resource.mutations.settleFolio.options());
   const cancel = useMutation(resource.mutations.void.options());
   const note = useMutation(resource.mutations.updateNote.options());
   const defer = useMutation(resource.mutations.deferDebt.options());
@@ -54,6 +55,7 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       update.isPending ||
       collect.isPending ||
       collectReceivable.isPending ||
+      settleFolio.isPending ||
       cancel.isPending ||
       note.isPending ||
       defer.isPending ||
@@ -80,6 +82,15 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       },
     ) {
       await collectReceivable.mutateAsync({ receivableId, body });
+    },
+    async settleFolio(
+      folioId: string,
+      body: {
+        amount: number;
+        paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+      },
+    ) {
+      await settleFolio.mutateAsync({ folioId, body });
     },
     async voidEntry(id: string, body: VoidRevenueEntryInput) {
       await cancel.mutateAsync({ id, body });
