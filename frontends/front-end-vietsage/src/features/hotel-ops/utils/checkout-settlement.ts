@@ -82,9 +82,25 @@ export async function settleUnpaidCheckout(input: {
   issueInvoice: () => Promise<InvoiceBalance>;
   transferToReceivable: () => Promise<unknown>;
   markRoomReady: () => Promise<unknown>;
+  /** Existing issued invoice id, used when no re-issue is needed before an upfront payment. */
+  existingInvoiceId?: string;
+  /** Partial amount the guest pays now; the remainder becomes the receivable. */
+  upfrontPayment?: {
+    amount: number;
+    confirm: (invoiceId: string, amount: number) => Promise<unknown>;
+  };
 }) {
+  let invoiceId = input.existingInvoiceId;
   if (input.folioId && (!input.hasInvoice || input.hasPendingReconciliations)) {
-    await input.issueInvoice();
+    invoiceId = (await input.issueInvoice()).id;
+  }
+  const upfrontAmount = input.upfrontPayment?.amount ?? 0;
+  if (input.upfrontPayment && Number.isFinite(upfrontAmount) && upfrontAmount > 0) {
+    if (!invoiceId) {
+      if (!input.folioId) throw new Error("CHECKOUT_INVOICE_REQUIRED");
+      invoiceId = (await input.issueInvoice()).id;
+    }
+    await input.upfrontPayment.confirm(invoiceId, upfrontAmount);
   }
   await input.transferToReceivable();
 
