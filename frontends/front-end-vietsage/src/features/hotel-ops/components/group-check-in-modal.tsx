@@ -235,6 +235,7 @@ export type GroupGuestItem = {
 };
 
 const HOURLY_QUICK_PRESETS = [2, 3, 4] as const;
+const NIGHTLY_QUICK_PRESETS = [1, 2, 3] as const;
 
 function formatHourlyPriceInput(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -255,6 +256,35 @@ function parseHourlyPriceInput(raw?: string): number | null {
 function computeHourlyCheckOutIso(hours: number): string {
   const safeHours = Math.max(1, Math.min(72, Math.round(hours || 2)));
   return new Date(Date.now() + safeHours * 60 * 60 * 1000).toISOString();
+}
+
+function computeNightlyCheckOutIso(nights: number, plannedCheckInAt?: string): string {
+  const safeNights = Math.max(1, Math.min(90, Math.round(nights || 1)));
+  const checkInYmd = toVietnamYmd(plannedCheckInAt) || toVietnamYmd(new Date().toISOString()) || "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(checkInYmd);
+  if (!match) {
+    return new Date(Date.now() + safeNights * 24 * 60 * 60 * 1000).toISOString();
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const target = new Date(Date.UTC(year, month - 1, day + safeNights));
+  const yyyy = target.getUTCFullYear();
+  const mm = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(target.getUTCDate()).padStart(2, "0");
+  return parseHotelDatetimeToIso(`${yyyy}-${mm}-${dd}T12:00`) || target.toISOString();
+}
+
+function computeNightsBetween(plannedCheckInAt?: string, plannedCheckOutAt?: string): number | null {
+  const inYmd = toVietnamYmd(plannedCheckInAt) || toVietnamYmd(new Date().toISOString()) || "";
+  const outYmd = toVietnamYmd(plannedCheckOutAt) || "";
+  const inMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inYmd);
+  const outMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(outYmd);
+  if (!inMatch || !outMatch) return null;
+  const inUtc = Date.UTC(Number(inMatch[1]), Number(inMatch[2]) - 1, Number(inMatch[3]));
+  const outUtc = Date.UTC(Number(outMatch[1]), Number(outMatch[2]) - 1, Number(outMatch[3]));
+  const diffDays = Math.round((outUtc - inUtc) / (24 * 60 * 60 * 1000));
+  return diffDays >= 1 ? diffDays : null;
 }
 
 export type GroupRoomCheckInState = {
@@ -2997,6 +3027,76 @@ function GroupCheckInForm({
                 )}
               </div>
             </div>
+
+            {/* NIGHTLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
+            {activeRoom.billingMode !== "HOURLY" && (() => {
+              const currentNights = computeNightsBetween(
+                activeRoom.plannedCheckInAt,
+                activeRoom.plannedCheckOutAt,
+              );
+              return (
+                <div className="flex flex-wrap items-center justify-start gap-2 border-t border-slate-100 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-600 whitespace-nowrap">Số đêm:</span>
+                    {NIGHTLY_QUICK_PRESETS.map((preset) => {
+                      const isSelected = currentNights === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            const nextOut = computeNightlyCheckOutIso(preset, activeRoom.plannedCheckInAt);
+                            setRoomsState((prev) => {
+                              const next = [...prev];
+                              next[activeRoomIndex] = {
+                                ...next[activeRoomIndex],
+                                plannedCheckOutAt: nextOut,
+                                nightlyCheckOutAtBackup: nextOut,
+                              };
+                              return next;
+                            });
+                          }}
+                          className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-sm font-bold tabular-nums transition cursor-pointer whitespace-nowrap ${
+                            isSelected
+                              ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          {preset} đêm
+                        </button>
+                      );
+                    })}
+                    <div className="flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-sm">
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        inputMode="numeric"
+                        aria-label="Số đêm tùy chỉnh"
+                        value={currentNights ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === "") return;
+                          const parsed = Math.max(1, Math.min(90, Number.parseInt(raw, 10) || 1));
+                          const nextOut = computeNightlyCheckOutIso(parsed, activeRoom.plannedCheckInAt);
+                          setRoomsState((prev) => {
+                            const next = [...prev];
+                            next[activeRoomIndex] = {
+                              ...next[activeRoomIndex],
+                              plannedCheckOutAt: nextOut,
+                              nightlyCheckOutAtBackup: nextOut,
+                            };
+                            return next;
+                          });
+                        }}
+                        className="w-10 bg-transparent text-center text-sm font-bold text-slate-900 tabular-nums outline-none"
+                      />
+                      <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">đêm</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* HOURLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
             {activeRoom.reservationId.startsWith("walkin-") && activeRoom.billingMode === "HOURLY" && (
