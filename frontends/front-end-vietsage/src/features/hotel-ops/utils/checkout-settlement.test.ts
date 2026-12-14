@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node strip-types requires explicit extensions.
-import { settleCheckout, checkoutErrorMessage, checkoutRemainingBalance, isFolioMissingRoomCharge } from "./checkout-settlement.ts";
+import { settleCheckout, settleUnpaidCheckout, checkoutErrorMessage, checkoutRemainingBalance, isFolioMissingRoomCharge } from "./checkout-settlement.ts";
 
 function fixture() {
   const calls: string[] = [];
@@ -175,4 +175,61 @@ test("checkoutErrorMessage unwraps nested NestJS GlobalExceptionFilter details a
     },
   };
   assert.match(checkoutErrorMessage(activeServiceErr), /Yêu cầu dịch vụ "Nước suối" phòng 101 chưa được xử lý/);
+});
+
+function unpaidFixture() {
+  const calls: string[] = [];
+  return {
+    calls,
+    input: {
+      folioId: "folio",
+      hasInvoice: false,
+      hasPendingReconciliations: false,
+      autoMarkReady: false,
+      issueInvoice: async () => { calls.push("invoice"); return { id: "issued", balanceAmount: 8_100_000 }; },
+      transferToReceivable: async () => { calls.push("transfer"); },
+      markRoomReady: async () => { calls.push("ready"); },
+    },
+  };
+}
+
+test("unpaid checkout with upfront payment pays on the issued invoice before transferring the remainder", async () => {
+  const f = unpaidFixture();
+  await settleUnpaidCheckout({
+    ...f.input,
+    upfrontPayment: {
+      amount: 3_000_000,
+      confirm: async (invoiceId: string, amount: number) => { f.calls.push(`pay:${invoiceId}:${amount}`); },
+    },
+  });
+  assert.deepEqual(f.calls, ["invoice", "pay:issued:3000000", "transfer"]);
+});
+
+test("unpaid checkout reuses an existing invoice for the upfront payment without re-issuing", async () => {
+  const f = unpaidFixture();
+  await settleUnpaidCheckout({
+    ...f.input,
+    hasInvoice: true,
+    existingInvoiceId: "existing",
+    upfrontPayment: {
+      amount: 500_000,
+      confirm: async (invoiceId: string, amount: number) => { f.calls.push(`pay:${invoiceId}:${amount}`); },
+    },
+  });
+  assert.deepEqual(f.calls, ["pay:existing:500000", "transfer"]);
+});
+
+test("failed upfront payment never transfers the stay to receivable", async () => {
+  const f = unpaidFixture();
+  await assert.rejects(settleUnpaidCheckout({
+    ...f.input,
+    upfrontPayment: { amount: 1_000, confirm: async () => { throw new Error("payment failed"); } },
+  }), /payment failed/);
+  assert.deepEqual(f.calls, ["invoice"]);
+});
+
+test("unpaid checkout without upfront payment keeps the original transfer-only flow", async () => {
+  const f = unpaidFixture();
+  await settleUnpaidCheckout({ ...f.input, upfrontPayment: { amount: 0, confirm: async () => { f.calls.push("pay"); } } });
+  assert.deepEqual(f.calls, ["invoice", "transfer"]);
 });
