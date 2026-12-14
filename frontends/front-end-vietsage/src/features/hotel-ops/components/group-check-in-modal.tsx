@@ -260,7 +260,7 @@ function computeHourlyCheckOutIso(hours: number): string {
 
 function computeNightlyCheckOutIso(nights: number, plannedCheckInAt?: string): string {
   const safeNights = Math.max(1, Math.min(90, Math.round(nights || 1)));
-  const checkInYmd = toVietnamYmd(plannedCheckInAt) || toVietnamYmd(new Date().toISOString()) || "";
+  const checkInYmd = (plannedCheckInAt ? toVietnamYmd(plannedCheckInAt) : "") || toVietnamYmd(new Date().toISOString()) || "";
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(checkInYmd);
   if (!match) {
     return new Date(Date.now() + safeNights * 24 * 60 * 60 * 1000).toISOString();
@@ -276,8 +276,8 @@ function computeNightlyCheckOutIso(nights: number, plannedCheckInAt?: string): s
 }
 
 function computeNightsBetween(plannedCheckInAt?: string, plannedCheckOutAt?: string): number | null {
-  const inYmd = toVietnamYmd(plannedCheckInAt) || toVietnamYmd(new Date().toISOString()) || "";
-  const outYmd = toVietnamYmd(plannedCheckOutAt) || "";
+  const inYmd = (plannedCheckInAt ? toVietnamYmd(plannedCheckInAt) : "") || toVietnamYmd(new Date().toISOString()) || "";
+  const outYmd = (plannedCheckOutAt ? toVietnamYmd(plannedCheckOutAt) : "") || "";
   const inMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inYmd);
   const outMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(outYmd);
   if (!inMatch || !outMatch) return null;
