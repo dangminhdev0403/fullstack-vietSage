@@ -764,15 +764,25 @@ export class HotelRevenueBookService {
         summary: totalRevenueBook(entries),
         serviceCategories: data.serviceCategories,
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
-        canManage: actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true,
-        canImportExcel:
-          actor.isSuperAdmin === true ||
-          actor.isTenantOwner === true ||
-          actor.permissions?.has("hotel.billing.manage") === true,
+        canManage: this.canManageBook(actor),
+        canImportExcel: this.canManageBook(actor),
       };
     } catch (error) {
       return this.storageError(error);
     }
+  }
+
+  private canManageBook(actor: { isSuperAdmin?: boolean; isTenantOwner?: boolean }): boolean {
+    return actor.isSuperAdmin === true || actor.isTenantOwner === true;
+  }
+
+  private async assertCanManageBook(userId: string, roleId: string, hotelId: string) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const actor = await this.access.loadActorContext(userId, roleId);
+    if (!this.canManageBook(actor)) {
+      throw new ForbiddenException("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    }
+    return { scope, actor };
   }
 
   private async room(scope: HotelRoomScope, roomId?: string | null) {
@@ -823,7 +833,7 @@ export class HotelRevenueBookService {
       );
   }
   async create(userId: string, roleId: string, hotelId: string, input: CreateRevenueEntry) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const roomNumberSnapshot = await this.room(scope, input.roomId);
     const requestHash = fingerprint(input);
     if (input.collection) this.collectionTime(input.collection.receivedAt);
@@ -926,7 +936,7 @@ export class HotelRevenueBookService {
     id: string,
     input: UpdateRevenueEntry,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const roomNumberSnapshot = await this.room(scope, input.roomId);
     try {
       return await this.prisma.$transaction(
@@ -991,7 +1001,7 @@ export class HotelRevenueBookService {
     id: string,
     input: CollectRevenueEntry,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const receivedAt = this.collectionTime(input.receivedAt);
     const requestHash = fingerprint({ entryId: id, ...input });
     const legs = normalizeRevenueCollectionLegs(input);
@@ -1086,7 +1096,7 @@ export class HotelRevenueBookService {
     }
   }
   async void(userId: string, roleId: string, hotelId: string, id: string, input: VoidRevenueEntry) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1115,11 +1125,7 @@ export class HotelRevenueBookService {
   }
 
   async updateNote(userId: string, roleId: string, hotelId: string, input: UpdateRevenueNote) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
-    const actor = await this.access.loadActorContext(userId, roleId);
-    if (!actor.isSuperAdmin && !actor.permissions?.has("hotel.billing.manage")) {
-      throw new ForbiddenException("Không có quyền quản lý sổ doanh thu");
-    }
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const cleanNote = input.notes?.trim() || "";
     try {
       return await this.prisma.$transaction(
@@ -1268,7 +1274,7 @@ export class HotelRevenueBookService {
   }
 
   async deferDebt(userId: string, roleId: string, hotelId: string, input: DeferRevenueDebt) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1356,7 +1362,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: CancelDeferRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1452,7 +1458,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: BulkDeferRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const sourceMonth = input.to.slice(0, 7);
     const [year, month] = sourceMonth.split("-").map(Number);
@@ -1510,7 +1516,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: BulkSettleRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const manual = debts.filter((debt) => debt.source === "MANUAL");
     const skipped = debts

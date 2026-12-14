@@ -74,9 +74,11 @@ describe("Case #2 Regression: Total-row debt defer & cancel-defer read-back", ()
     };
     const access = {
       resolveRoomScope: jest.fn().mockResolvedValue(scope),
-      loadActorContext: jest
-        .fn()
-        .mockResolvedValue({ isSuperAdmin: false, permissions: new Set(["hotel.billing.manage"]) }),
+      loadActorContext: jest.fn().mockResolvedValue({
+        isSuperAdmin: false,
+        isTenantOwner: true,
+        permissions: new Set(["hotel.billing.manage"]),
+      }),
       assertRoomAccess: jest.fn(),
     };
 
