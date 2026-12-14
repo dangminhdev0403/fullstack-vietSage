@@ -102,6 +102,49 @@ export const revenueBookRepository = {
       )
     ).data;
   },
+  async settleFolio(
+    hotelId: string,
+    folioId: string,
+    body: {
+      amount: number;
+      paymentMethod?: "CASH" | "BANK_TRANSFER" | "MANUAL";
+    },
+  ) {
+    const invoice = (
+      await requestInternalApiEnvelope<{
+        id: string;
+        status?: string;
+        balanceAmount?: number | string;
+      }>(
+        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/folios/${encodeURIComponent(folioId)}/invoice`,
+        {
+          method: "POST",
+          body: { reconciliations: [] },
+        },
+      )
+    ).data;
+    const balance = Number(invoice.balanceAmount ?? body.amount);
+    if (invoice.status === "PAID" || !Number.isFinite(balance) || balance <= 0) {
+      return invoice;
+    }
+    const clientRequestId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `revbook-folio-${folioId}-${crypto.randomUUID()}`
+        : `revbook-folio-${folioId}-${Date.now()}`;
+    return (
+      await requestInternalApiEnvelope<unknown>(
+        `/api/hotel-ops/hotels/${encodeURIComponent(hotelId)}/billing/invoices/${encodeURIComponent(invoice.id)}/manual-payment`,
+        {
+          method: "POST",
+          body: {
+            method: body.paymentMethod ?? "CASH",
+            amount: Math.min(body.amount, balance),
+            clientRequestId,
+          },
+        },
+      )
+    ).data;
+  },
   async void(hotelId: string, id: string, body: VoidRevenueEntryInput) {
     return (
       await requestInternalApiEnvelope<unknown>(
