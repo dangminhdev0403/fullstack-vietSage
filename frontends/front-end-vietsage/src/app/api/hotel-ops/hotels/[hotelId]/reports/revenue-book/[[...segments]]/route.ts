@@ -27,7 +27,11 @@ async function forward(request: Request, context: Context) {
         : request.method === "DELETE"
           ? segments.length === 1 && entries === "debt-carryover"
           : request.method === "POST" &&
-            ((segments.length === 1 && entries === "debt-carryover") ||
+            (((segments.length === 1 || (segments.length === 2 && id === "bulk")) &&
+              entries === "debt-carryover") ||
+              (segments.length === 2 &&
+                entries === "debts" &&
+                id === "settle-bulk") ||
               (segments.length === 2 &&
                 entries === "import-excel" &&
                 (id === "preview" || id === "commit")) ||
