@@ -504,6 +504,7 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         }),
         loadActorContext: jest.fn().mockResolvedValue({
           isSuperAdmin: false,
+          isTenantOwner: true,
           permissions: new Set(["hotel.billing.manage"]),
         }),
         assertRoomAccess: jest.fn(),
@@ -575,6 +576,7 @@ describe("Cash Receipt Destinations Suite (Deposits, Checkout, Supplemental Reve
         }),
         loadActorContext: jest.fn().mockResolvedValue({
           isSuperAdmin: false,
+          isTenantOwner: true,
           permissions: new Set(["hotel.billing.manage"]),
         }),
         assertRoomAccess: jest.fn(),

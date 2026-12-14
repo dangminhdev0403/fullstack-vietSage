@@ -511,15 +511,28 @@ describe("HotelRevenueBookExcelService", () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it("allows HOTEL_FRONTDESK with hotel.billing.manage to generate Revenue Book Excel template", async () => {
+  it("blocks HOTEL_FRONTDESK even with hotel.billing.manage from Revenue Book Excel import", async () => {
     const { prisma } = createRevenuePrismaMock();
     const frontdeskService = new HotelRevenueBookExcelService(
       prisma as never,
       buildAccessMock({ isSuperAdmin: false, isTenantOwner: false }) as never,
     );
 
-    const tpl = await frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID);
-    expect(tpl.fileName).toContain("mau_nhap_so_doanh_thu");
+    await expect(frontdeskService.generateTemplate(USER_ID, ROLE_ID, HOTEL_ID)).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      frontdeskService.previewImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      frontdeskService.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+        fileName: "rev.xlsx",
+        fileBase64: "UEsDBAo=",
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 
   it("allows TENANT_OWNER to generate template, preview, and commit Revenue Book Excel import", async () => {

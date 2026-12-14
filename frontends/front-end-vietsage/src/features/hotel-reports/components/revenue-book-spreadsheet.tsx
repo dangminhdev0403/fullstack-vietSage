@@ -598,18 +598,29 @@ export function RevenueBookSpreadsheet({
       );
     }
 
+    if (!canManage) {
+      return (
+        <div className="px-1.5 py-0.5 text-left text-xs">
+          {currentNote ? (
+            <span
+              className="block truncate max-w-xs text-slate-700 font-medium"
+              title={currentNote}
+            >
+              {currentNote}
+            </span>
+          ) : (
+            <span className="text-slate-300 font-normal">—</span>
+          )}
+        </div>
+      );
+    }
+
     return (
       <button
         type="button"
         onClick={() => startEditingNote(accountKey, currentNote)}
-        className={`group w-full rounded px-1.5 py-0.5 text-left text-xs transition-colors focus-visible:outline-none ${
-          canManage ? "hover:bg-amber-100/60 cursor-pointer" : "cursor-default"
-        }`}
-        title={
-          canManage
-            ? "Click để sửa ghi chú cho dòng này (lưu chung mọi ca/thiết bị)"
-            : undefined
-        }
+        className="group w-full rounded px-1.5 py-0.5 text-left text-xs transition-colors focus-visible:outline-none hover:bg-amber-100/60 cursor-pointer"
+        title="Click để sửa ghi chú cho dòng này (lưu chung mọi ca/thiết bị)"
       >
         {currentNote ? (
           <span
