@@ -31,6 +31,7 @@ Do not load every markdown file by default.
 | File | Purpose |
 | --- | --- |
 | `ARCHITECTURE.md` | Cross-system modular-monolith architecture overview. |
+| [VietSage Hotel Radar](market-growth/HOTEL_RADAR.md) | Market expansion pilot using Places Insights and verified pre-opening leads. |
 | `DOMAIN_MAP.md` | Bounded context ownership map and allowed dependencies. |
 | `SERVICE_EVOLUTION.md` | Criteria and roadmap for future service extraction. |
 | `RULES.md` | Documentation governance, plan-mode rules, and [type-safety review](RULES.md#type-safety-and-review). |

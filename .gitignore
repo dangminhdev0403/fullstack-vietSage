@@ -91,5 +91,8 @@ backups/
 *.sql
 !services/auth-service/prisma/**/*.sql
 !services/auth-service/scripts/**/*.sql
+!docs/market-growth/hotel-radar-hanoi.sql
+!docs/market-growth/hotel-radar-vietnam.sql
+!docs/market-growth/hotel-radar-nationwide.sql
 .release-images.env
 .release-images.env.rollback
