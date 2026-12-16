@@ -10,6 +10,9 @@ import {
   prepareRepairWorktree,
   repairPrompt,
   verifiedFailure,
+  repairJobs,
+  parseRepairResult,
+  verifiedRepairDeployment,
 } from "./telegram-ci-repair.mjs";
 
 const sha = "a".repeat(40);
@@ -32,6 +35,55 @@ test("old alert opens Antigravity and new alert opens Codex", () => {
   for (const data of ["fix_run:42:ci:other", "fix_run:42:chat", "fix_run:42:ci:codex:extra"]) {
     assert.equal(parseFixCallback(data), null);
   }
+});
+
+test("automatic repair carries one persisted budget and explicit deployment authorization", () => {
+  const repair = { id: "a".repeat(16), version: 2, automatic: true, repairRound: 1,
+    branch: "master", workspace: "wt", bridgeScript: "C:/bridge/scripts/bridge.mjs" };
+  const local = repairPrompt(repair, repo);
+  assert.match(local, /--repair-round a{16} 2/);
+  assert.match(local, /--repair-check a{16} 2/);
+  assert.match(local, /Do not push, create PRs, merge, rerun Actions or deploy/);
+  const full = repairPrompt({ ...repair, deliveryAuthorized: true }, repo);
+  assert.match(full, /explicitly authorized repair through production deployment/);
+  assert.match(full, /actual MERGED SHA/);
+  assert.match(full, /SAME two-round budget/);
+  assert.doesNotMatch(full, /Do not commit, push, open a PR, deploy/);
+  assert.deepEqual(parseRepairResult('Done\nREPAIR_RESULT {"status":"ready"}'), { text: "Done", result: { status: "ready" } });
+  for (const line of ['null', '{"status":"invented"}', '{broken}']) {
+    assert.equal(parseRepairResult(`Done\nREPAIR_RESULT ${line}`).result, null);
+  }
+});
+
+test("Local CI uses actual workflow scope selectors, including compose-only repairs", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/ci-gate.yml", import.meta.url), "utf8");
+  assert.deepEqual(repairJobs(workflow, ["scripts/telegram-ci-repair.mjs"]), ["changes", "compose"]);
+  assert.deepEqual(repairJobs(workflow, [".github/workflows/deploy-prod.yml"]), ["changes", "compose"]);
+  assert.deepEqual(repairJobs(workflow, ["docs/DEPLOYMENT.md"]), ["changes"]);
+  assert.deepEqual(repairJobs(workflow, ["frontends/front-end-vietsage/src/app/page.tsx"]), ["changes", "frontend"]);
+  assert.deepEqual(repairJobs(workflow, ["services/auth-service/docs/README.md"]), ["changes"]);
+  assert.deepEqual(repairJobs(workflow, ["shared/api-contract/openapi/v1/openapi.json"]),
+    ["changes", "auth-service", "frontend", "api-contract"]);
+  assert.throws(() => repairJobs("broken workflow", ["x"]), /Không đọc được scope/);
+});
+
+test("deploy success requires merged repair, successful rollout and actual deployed SHA", () => {
+  const deployed = "b".repeat(40);
+  const session = { verifiedSha: sha, fixBranch: "fix/telegram-42", branch: "master" };
+  const result = { sha: deployed };
+  const pr = { state: "MERGED", headRefOid: sha, headRefName: session.fixBranch,
+    baseRefName: "master", mergeCommit: { oid: deployed } };
+  // The workflow revision may differ from the actual target recorded by the deployment.
+  const run = { path: ".github/workflows/deploy-prod.yml", head_sha: "c".repeat(40),
+    head_repository: { full_name: repo }, event: "workflow_run", status: "completed", conclusion: "success" };
+  const jobs = { jobs: [{ conclusion: "success", steps: [{ name: "Deploy on VPS", conclusion: "success" }] }] };
+  const logs = `=== Deployment succeeded at ${deployed} ===`;
+  assert.equal(verifiedRepairDeployment(session, result, pr, run, jobs, logs, repo), true);
+  assert.equal(verifiedRepairDeployment(session, result, pr, { ...run, event: "workflow_dispatch" }, jobs, logs, repo), true);
+  for (const [candidate, candidateJobs, candidateLogs] of [
+    [{ ...pr, state: "OPEN" }, jobs, logs], [{ ...pr, headRefOid: "d".repeat(40) }, jobs, logs],
+    [pr, { jobs: [] }, logs], [pr, jobs, `=== Deployment succeeded at ${sha} ===`],
+  ]) assert.equal(Boolean(verifiedRepairDeployment(session, result, candidate, run, candidateJobs, candidateLogs, repo)), false);
 });
 
 test("a group member must be in the repair allowlist", () => {

@@ -35,6 +35,121 @@ test("actions reflect the current repair state", () => {
   assert.equal(publishedPr.inline_keyboard[0][0].url, "https://github.com/owner/project/pull/6");
 });
 
+test("automatic repairs expose one full-delivery authorization and no manual intermediate checks", () => {
+  assert.deepEqual(actionsFor({ automatic: true, status: "ready", repairRound: 1 }), ["deliver", "diff"]);
+  for (const status of ["blocked", "exhausted", "deployed", "resolved"]) {
+    assert.deepEqual(actionsFor({ automatic: true, status, repairRound: 2 }), ["ops:runs", "diff"]);
+  }
+  assert.deepEqual(actionsFor({ automatic: true, status: "running" }), ["pause", "diff"]);
+});
+
+test("automatic repair persists two-round budget across failed CI, verifies exact SHA and rejects stale results", async () => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "vietsage-auto-repair-"));
+  const scripts = path.join(fixture, "scripts");
+  const stateDir = path.join(fixture, "secrets", ".telegram-repairs");
+  const stateFile = path.join(stateDir, `${id}.json`);
+  const wt = path.join(fixture, "wt");
+  const capture = path.join(fixture, "telegram.json");
+  const git = (...args) => execFileSync("git", args, { cwd: wt, stdio: "pipe", encoding: "utf8" }).trim();
+  try {
+    await mkdir(scripts);
+    await mkdir(stateDir, { recursive: true });
+    await mkdir(path.join(wt, ".github", "workflows"), { recursive: true });
+    for (const name of ["telegram-antigravity-bridge.mjs", "telegram-ci-repair.mjs", "telegram-repair-actions.mjs", "telegram-prod-incident.mjs"]) {
+      await copyFile(new URL(name, import.meta.url), path.join(scripts, name));
+    }
+    await copyFile(new URL("../.github/workflows/ci-gate.yml", import.meta.url), path.join(wt, ".github", "workflows", "ci-gate.yml"));
+    git("init", "-b", session.fixBranch);
+    git("config", "user.name", "Fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    git("add", ".");
+    git("commit", "-m", "base");
+    const baseSha = git("rev-parse", "HEAD");
+    await writeFile(stateFile, JSON.stringify({ ...session, status: "running", automatic: true,
+      repairRound: 0, runner: "antigravity", workspace: wt, baseSha }));
+    const mocks = `
+      import cp from "node:child_process";
+      import { syncBuiltinESMExports } from "node:module";
+      import { writeFileSync } from "node:fs";
+      const original = cp.execFile;
+      cp.execFile = (file, args, options, callback) => {
+        if (file === process.execPath) {
+          if (process.env.CI_OUTCOME === "fail") callback({ code: 1 }, "", "Local CI failed step compose: regression");
+          else {
+            if (process.env.CI_OUTCOME === "stop") writeFileSync(process.env.FIXTURE_STOP_PATH, JSON.stringify({ version: 4 }));
+            callback(null, "PASS", "");
+          }
+          return;
+        }
+        if (file === "gh") throw new Error("No external publication is authorized in this fixture");
+        return original(file, args, options, callback);
+      };
+      syncBuiltinESMExports();
+      globalThis.fetch = async (url, options) => {
+        if (!url.endsWith("/sendMessage")) throw new Error("Unexpected network");
+        writeFileSync(process.env.FIXTURE_CAPTURE, options.body);
+        return { ok: true, json: async () => ({ ok: true, result: { message_id: 1 } }) };
+      };
+    `;
+    const invoke = (mode, outcome = "pass", report) => execFileSync(process.execPath, [
+      "--import=data:text/javascript," + encodeURIComponent(mocks), path.join(scripts, "telegram-antigravity-bridge.mjs"),
+      mode, id, "3", ...(report ? [report] : []),
+    ], { cwd: fixture, encoding: "utf8", stdio: "pipe", env: { ...process.env,
+      TELEGRAM_BOT_TOKEN: "fixture", TELEGRAM_ALLOWED_CHAT_ID: "-111", FIXTURE_CAPTURE: capture,
+      FIXTURE_STOP_PATH: path.join(stateDir, `${id}.stop.json`), CI_OUTCOME: outcome } });
+    assert.throws(() => invoke("--repair-check"), (error) => error.status === 1);
+    assert.match(invoke("--repair-round"), /1\/2/);
+    await mkdir(path.join(wt, "scripts"));
+    await writeFile(path.join(wt, "scripts", "telegram-ci-repair.mjs"), "first fix\n");
+    assert.throws(() => invoke("--repair-check", "fail"), (error) => error.status === 1);
+    let saved = JSON.parse(await readFile(stateFile, "utf8"));
+    assert.equal(saved.repairRound, 1);
+    assert.equal(saved.verifiedSha, null);
+    assert.deepEqual(saved.failedSteps, ["Local CI failed step compose: regression"]);
+    assert.throws(() => invoke("--repair-check"), (error) => error.status === 1);
+    assert.match(invoke("--repair-round"), /2\/2/);
+    await writeFile(path.join(wt, "scripts", "telegram-ci-repair.mjs"), "second fix\n");
+    assert.match(invoke("--repair-check"), /Local CI PASS/);
+    saved = JSON.parse(await readFile(stateFile, "utf8"));
+    assert.equal(saved.verifiedSha, git("rev-parse", "HEAD"));
+    assert.deepEqual(saved.verifiedJobs, ["changes", "compose"]);
+    assert.throws(() => invoke("--repair-round"), (error) => error.status === 1);
+    invoke("--repair-report", "pass", 'Kết luận: Đã sửa.\nREPAIR_RESULT {"status":"ready"}');
+    saved = JSON.parse(await readFile(stateFile, "utf8"));
+    assert.equal(saved.status, "ready");
+    assert.equal(saved.repairRound, 2);
+    assert.throws(() => invoke("--repair-report", "pass", "duplicate"), (error) => error.status === 1);
+
+    // An old PASS cannot certify a changed candidate, even when the agent claims ready.
+    await writeFile(stateFile, JSON.stringify({ ...saved, status: "running", version: 3 }));
+    await writeFile(path.join(wt, "scripts", "telegram-ci-repair.mjs"), "unverified change\n");
+    invoke("--repair-report", "pass", 'Kết luận: Xong.\nREPAIR_RESULT {"status":"ready"}');
+    saved = JSON.parse(await readFile(stateFile, "utf8"));
+    assert.equal(saved.status, "blocked");
+    assert.doesNotMatch(JSON.parse(await readFile(capture, "utf8")).text, /REPAIR_RESULT/);
+
+    await writeFile(stateFile, JSON.stringify({ ...saved, status: "running", version: 3 }));
+    invoke("--repair-report", "pass", 'Kết luận: Hết lượt.\nREPAIR_RESULT {"status":"exhausted"}');
+    assert.equal(JSON.parse(await readFile(stateFile, "utf8")).status, "exhausted");
+
+    // A claimed deploy cannot pass without the operator's explicit delivery authorization.
+    await writeFile(stateFile, JSON.stringify({ ...saved, status: "running", version: 3, deliveryAuthorized: false }));
+    invoke("--repair-report", "pass", `Kết luận: Xong.\nREPAIR_RESULT {"status":"deployed","sha":"${sha}","pr":1,"runId":"42"}`);
+    assert.equal(JSON.parse(await readFile(stateFile, "utf8")).status, "blocked");
+
+    // Stop remains effective while a check holds the lock; its PASS must not certify a candidate.
+    await writeFile(stateFile, JSON.stringify({ ...saved, status: "running", version: 3,
+      repairRound: 1, checkedRound: 0, verifiedSha: null, deliveryAuthorized: false }));
+    assert.throws(() => invoke("--repair-state"), (error) => error.status === 1);
+    assert.throws(() => invoke("--repair-check", "stop"), (error) => error.status === 1);
+    assert.equal(JSON.parse(await readFile(stateFile, "utf8")).verifiedSha, null);
+    assert.throws(() => invoke("--repair-round"), (error) => error.status === 1);
+    assert.throws(() => invoke("--repair-report", "pass", 'REPAIR_RESULT {"status":"ready"}'), (error) => error.status === 1);
+  } finally {
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
 test("formatRepairReportHtml renders mobile sections safely and tucks details into expandable quote", () => {
   const html = formatRepairReportHtml(
     { ...session, runner: "antigravity", workspace: "C:\\worktree\\wt" },

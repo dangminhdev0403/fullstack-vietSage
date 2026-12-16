@@ -77,8 +77,10 @@ export function repairPrompt(repair, repo) {
     "If the current branch already contains the fix, keep this worktree completely clean without unnecessary edits and clearly state that upstream already fixed it.",
     "When a scoped code fix is needed, implement and validate it now. The authenticated Fix request already authorizes local edits and tests. Keep the main checkout untouched.",
     "Apply the global batch-validation and parallel-execution rules. Group related edits before running the affected suite together. Run independent checks concurrently and delegate independent work to sub-agents where available and useful. Apply and verify small improvements within this repair scope when evidence supports them.",
-    "Keep protections in place. Do not commit, push, open a PR, deploy, rerun GitHub Actions, modify production or send secrets. If the cause needs such an action, report the precise blocker.",
-    "The Telegram bridge will wrap your report in a mobile card and attach contextual action buttons based on the worktree state (commit & check CI, run local CI, approve push, view diff, or check runs). Do NOT invent button lists or use raw HTML tags.",
+    ...(repair.automatic ? automaticRepairInstructions(repair, repo) : ["Keep protections in place. Do not commit, push, open a PR, deploy, rerun GitHub Actions, modify production or send secrets. If the cause needs such an action, report the precise blocker."]),
+    repair.automatic
+      ? "The Telegram bridge renders your final report and attaches only applicable actions. Do not invent buttons, send intermediate reports or use raw HTML tags."
+      : "The Telegram bridge will wrap your report in a mobile card and attach contextual action buttons based on the worktree state (commit & check CI, run local CI, approve push, view diff, or check runs). Do NOT invent button lists or use raw HTML tags.",
     [
       "Format your final Vietnamese report as clean plain text using these exact section prefixes (omit Lưu ý/Chi tiết if none):",
       "Kết luận: <1 short sentence: đã sửa cục bộ / nhánh đích đã có bản sửa / còn lỗi / bị chặn>",
@@ -102,6 +104,58 @@ export function repairPrompt(repair, repo) {
   return details.join("\n");
 }
 
+export const MAX_REPAIR_ROUNDS = 2;
+
+export function automaticRepairInstructions(repair, repo) {
+  const cli = `node ${JSON.stringify(repair.bridgeScript)} `;
+  return [
+    `Bounded automatic repair: at most ${MAX_REPAIR_ROUNDS} rounds TOTAL for this incident, shared across local CI, GitHub CI and deployment. Reuse this worktree/session. Do not reset the budget on a new SHA, run or continuation.`,
+    `Before EACH repair/verification round, reserve it with: ${cli}--repair-round ${repair.id} ${repair.version}. A nonzero exit means STOP; do not edit, publish or retry. The persisted counter is authoritative.`,
+    `Current persisted state at dispatch: round ${repair.repairRound ?? 0}/${MAX_REPAIR_ROUNDS}, verified SHA ${repair.verifiedSha || "none"}. If the clean current HEAD already matches that verified SHA, reuse its PASS and proceed to the authorized publication without reserving another repair round. If another fix becomes necessary, reserve the next round first.`,
+    `Before each remote mutation (push, PR creation, merge or deploy retry), confirm this session remains active with ${cli}--repair-state ${repair.id} ${repair.version}; stop if it fails.`,
+    `Gather confirmed causes, make the smallest coherent fix, then run: ${cli}--repair-check ${repair.id} ${repair.version}. This commits the isolated changes and runs scoped Local CI on that exact commit. Do not run another blanket suite first.`,
+    "When a check fails, inspect its actual failed-step logs, fix in the next available round and rerun only affected checks plus required gates. Never weaken checks, add speculative hardening or extend retries to hide a failure. A second failed round ends the task. Stop immediately on unavailable tools, missing permission/secret, unreachable VPS or other external blocker; do not spend the remaining rounds on code guesses. Transient read-only network calls may retry once, never retry a publication with an unknown outcome without reading remote state.",
+    repair.deliveryAuthorized
+      ? `The operator explicitly authorized repair through production deployment for ${repo}, target branch ${repair.branch}, environment production. After Local CI passes, publish ONLY the verified SHA to ${repair.fixBranch}, create/reuse a PR into ${repair.branch}, wait for required GitHub CI/reviews on its exact head, merge through normal protections, then follow CI and Deploy Production for the actual MERGED SHA. Never push directly to master/main, force push, bypass review/protection, change credentials, modify the VPS manually or apply unapproved data operations. Do not ask again for these already-authorized Git/normal deploy steps. If CI/deploy fails, read its logs and continue within the SAME two-round budget; if needed bring this repair branch onto the latest target without discarding unrelated changes. Before retrying production, require passing applicable Local CI and GitHub CI for the exact target. Distinguish workflow ref/SHA from actual deployment target for workflow_dispatch. Check remote state before retrying push/merge. Only declare success after the exact merged SHA's production deploy AND its health/readiness steps pass. If the deploy is skipped or awaits approval, report blocked, not success. No unrelated cleanup or infrastructure changes.`
+      : "Local repair authorization includes scoped commits and Local CI in this isolated worktree ONLY. Do not push, create PRs, merge, rerun Actions or deploy. After Local CI passes, finish with ready; publication requires the separate Sửa đến deploy action.",
+    'Send no intermediate Telegram reports or requests for each step. Report only a final result: success, both rounds exhausted, or a blocker requiring the operator. End the plain-text report with one machine-readable line REPAIR_RESULT {"status":"ready|resolved|blocked|exhausted|deployed",...}. Use ready only after --repair-check succeeds, resolved only when upstream already fixed the incident with no pending deploy/blocker. For deployed include "pr":<PR number>, "runId":"<successful Deploy Production run id>", "sha":"<actual merged/deployed 40-char SHA>". Never invent evidence.',
+  ];
+}
+
+export function parseRepairResult(message) {
+  const match = /(?:^|\n)REPAIR_RESULT (\{[^\n]+\})\s*$/.exec(message);
+  if (!match) return { text: message, result: null };
+  let result;
+  try { result = JSON.parse(match[1]); } catch { return { text: message, result: null }; }
+  if (!result || !["ready", "resolved", "blocked", "exhausted", "deployed"].includes(result.status)) result = null;
+  return { text: message.slice(0, match.index).trim(), result };
+}
+
+export function verifiedRepairDeployment(session, result, pr, run, jobs, logs, repo) {
+  return pr.state === "MERGED" && pr.headRefOid === session.verifiedSha &&
+    pr.headRefName === session.fixBranch && pr.baseRefName === session.branch && pr.mergeCommit?.oid === result.sha &&
+    run.head_repository?.full_name?.toLowerCase() === repo.toLowerCase() &&
+    run.path?.split("@")[0] === ".github/workflows/deploy-prod.yml" &&
+    ["workflow_run", "workflow_dispatch"].includes(run.event) && run.status === "completed" && run.conclusion === "success" &&
+    jobs.jobs?.some((job) => job.conclusion === "success" && job.steps?.some((step) =>
+      step.name === "Deploy on VPS" && step.conclusion === "success")) &&
+    logs.includes(`=== Deployment succeeded at ${result.sha} ===`);
+}
+
+// Reuse the workflow's own selectors so Local CI cannot drift from GitHub scopes.
+export function repairJobs(workflow, files) {
+  const jobs = ["changes"];
+  for (const [variable, job] of [["AUTH", "auth-service"], ["FRONTEND", "frontend"],
+    ["N8N", "localmate-workflows"], ["CONTRACT", "api-contract"], ["COMPOSE", "compose"], ["OPEN_MRZ", "open-mrz"]]) {
+    const selector = new RegExp(`${variable}_CHANGED="\\$\\(has_match '([^']+)'(?: '([^']+)')?\\)"`).exec(workflow);
+    if (!selector) throw new Error(`Không đọc được scope ${job} từ CI Gate.`);
+    const include = new RegExp(selector[1]);
+    const exclude = selector[2] ? new RegExp(selector[2]) : null;
+    if (files.some((file) => include.test(file) && !exclude?.test(file))) jobs.push(job);
+  }
+  return jobs;
+}
+
 export async function runCodexRepair(workspace, prompt, executable = "codex", options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "vietsage-codex-fix-"));
   const reportFile = path.join(directory, "report.txt");
@@ -113,8 +167,9 @@ export async function runCodexRepair(workspace, prompt, executable = "codex", op
       const child = execFile(executable, [
         "-a", "never", "-c", `sandbox_workspace_write.network_access=${options.networkAccess ?? true}`,
         "exec", "--sandbox", "workspace-write", "--ephemeral", "--color", "never",
+        ...(options.writableRoots ?? []).flatMap((directory) => ["--add-dir", directory]),
         "--output-last-message", reportFile, "-",
-      ], { cwd: workspace, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      ], { cwd: workspace, env, timeout: options.timeoutMs ?? 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (error) => error ? reject(error) : resolve());
       child.stdin?.on("error", () => {});
       child.stdin?.end(prompt);
