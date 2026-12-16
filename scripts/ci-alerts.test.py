@@ -141,6 +141,21 @@ class NotificationTest(unittest.TestCase):
         self.assertNotIn("sensitive log", payload["text"])
         self.assertEqual(self.buttons(payload), ["fix_run:123:deploy", "fix_run:123:deploy:codex"])
 
+    def test_ssh_precheck_failures_report_failed_step_with_fix_buttons(self):
+        for step in ("ssh-keyscan", "ssh-connect"):
+            with self.subTest(failed_step=step):
+                payload, _ = self.run_alert(
+                    self.deploy_result,
+                    {
+                        "JOB_STATUS": "failure",
+                        "DEPLOY_RESULT": "FAILED_PRECHECK",
+                        "FAILED_STEP": step,
+                    },
+                )
+                self.assertIn("THẤT BẠI", payload["text"])
+                self.assertIn(step, payload["text"])
+                self.assertEqual(self.buttons(payload), ["fix_run:123:deploy", "fix_run:123:deploy:codex"])
+
     def test_success_cancellation_and_lock_have_no_fix_buttons(self):
         for status, result in (("success", "SUCCESS"), ("cancelled", ""), ("failure", "LOCKED")):
             with self.subTest(status=status, result=result):
