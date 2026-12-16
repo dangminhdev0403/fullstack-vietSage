@@ -13,6 +13,8 @@ const BUSINESS_PERMISSION_MENU_PATHS: Record<BusinessPermissionKey, string | nul
   "platform.hotel-features.manage": "/admin/hotels",
   "platform.billing.view": "/admin/billing",
   "platform.billing.manage": "/admin/billing",
+  "platform.radar.view": "/sales/radar",
+  "platform.radar.manage": "/sales/radar",
   "platform.marketplace.view": "/admin/marketplace",
   "platform.marketplace.manage": "/admin/marketplace",
   "platform.localmate.view": "/localmate/guides",

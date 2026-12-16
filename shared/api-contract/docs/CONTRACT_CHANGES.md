@@ -1,3 +1,9 @@
+## 2026-12-17 — VietRadar
+
+- `GET /vietradar/leads` trả danh sách theo `batchId`, thị trường, trạng thái và từ khóa. Mặc định 25 dòng, tối đa 100 dòng mỗi trang. Cần quyền `platform.radar.view`.
+- `PATCH /vietradar/leads/{id}` nhận phụ trách hoặc cập nhật trạng thái, ghi chú và ngày hẹn. Cần `platform.radar.manage`. Máy chủ lấy người thao tác từ phiên. Trả 409 nếu đã có người nhận và 403 khi người khác muốn cập nhật.
+- Hai tuyến dành cho tài khoản nền tảng với vai trò hiện hành `PLATFORM_SALES` hoặc `SUPER_ADMIN`. Thông tin xác thực BigQuery và Zalo chỉ nằm ở máy chủ.
+
 ## 2026-12-14 — Ghi nhận người đi qua vùng phòng
 
 - Mỗi lần một người được theo dõi xuất hiện trong vùng phòng được coi là một lượt vào phòng, theo quy tắc vận hành. Sự kiện mới dùng `direction: IN`. Người còn trong cùng vùng chỉ tạo một lượt. Một lượt mới cần người đó đã được quan sát ngoài vùng ít nhất một giây.

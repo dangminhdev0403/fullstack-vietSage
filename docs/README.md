@@ -8,6 +8,8 @@ VietSage is currently a **modular monolith**: one deployed NestJS core API under
 
 ## Documentation Structure
 
+[VietRadar](market-growth/vietradar-bigquery.md) covers BigQuery results, the sales workspace and delivery to an approved Zalo group.
+
 | Scope | Location | Purpose |
 | --- | --- | --- |
 | Root / cross-system | `docs/` | System architecture, bounded contexts, service evolution, API/event/secret/RBAC policies, deployment and validation. |

@@ -6,6 +6,8 @@ This guide covers API contracts, authorization, data ownership, migrations, real
 
 ## API Contracts
 
+VietRadar uses [versioned sales endpoints](../../shared/api-contract/docs/CONTRACT_CHANGES.md). The browser passes only filters or a validated claim/update mutation. Active platform permissions and the authenticated session determine access and assignment. See [VietRadar operations](../../docs/market-growth/vietradar-bigquery.md) for the separate feed and bot settings.
+
 - OpenAPI is the HTTP contract source of truth.
 - Controllers must use stable tags and response shapes.
 - Route paths, security schemes, and response structures must not change silently.
