@@ -28450,6 +28450,209 @@
           "housekeeping"
         ]
       }
+    },
+    "/vietradar/leads": {
+      "get": {
+        "operationId": "VietRadarSalesController_listLeads",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "batchId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "NEW",
+                "CLAIMED",
+                "CONTACTED",
+                "DEMO_BOOKED",
+                "WON",
+                "CLOSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "market",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VietRadarLeadPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List VietRadar leads, newest first",
+        "tags": [
+          "vietradar"
+        ]
+      }
+    },
+    "/vietradar/leads/{id}": {
+      "patch": {
+        "operationId": "VietRadarSalesController_changeLead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "claim"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "status"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "update"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "CLAIMED",
+                          "CONTACTED",
+                          "DEMO_BOOKED",
+                          "WON",
+                          "CLOSED"
+                        ]
+                      },
+                      "notes": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "nullable": true
+                      },
+                      "nextFollowUpAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VietRadarLeadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access or not the assignee"
+          },
+          "404": {
+            "description": "Lead does not exist"
+          },
+          "409": {
+            "description": "Lead is no longer available to claim"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Claim a new lead or update one assigned to the current user",
+        "tags": [
+          "vietradar"
+        ]
+      }
     }
   },
   "info": {
@@ -28474,6 +28677,123 @@
         "description": "Opaque credential issued to the paired VietSage station"
       }
     },
-    "schemas": {}
+    "schemas": {
+      "VietRadarLeadDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "batchId": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string"
+          },
+          "hotelName": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "website": {
+            "type": "string",
+            "nullable": true
+          },
+          "firstSeen": {
+            "type": "string",
+            "format": "date"
+          },
+          "roomCount": {
+            "type": "integer",
+            "nullable": true
+          },
+          "roomCountSourceUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NEW",
+              "CLAIMED",
+              "CONTACTED",
+              "DEMO_BOOKED",
+              "WON",
+              "CLOSED"
+            ]
+          },
+          "assigneeId": {
+            "type": "string",
+            "nullable": true
+          },
+          "assigneeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "ownedByMe": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "nextFollowUpAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "batchId",
+          "market",
+          "hotelName",
+          "address",
+          "phone",
+          "website",
+          "firstSeen",
+          "roomCount",
+          "roomCountSourceUrl",
+          "status",
+          "assigneeId",
+          "assigneeName",
+          "ownedByMe",
+          "notes",
+          "nextFollowUpAt"
+        ]
+      },
+      "VietRadarLeadPageDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VietRadarLeadDto"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
+        ]
+      }
+    }
   }
 }

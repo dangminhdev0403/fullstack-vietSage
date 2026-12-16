@@ -1,3 +1,9 @@
+## 2026-12-17 — VietRadar
+
+- `GET /vietradar/leads` trả danh sách theo `batchId`, thị trường, trạng thái và từ khóa. Mặc định 25 dòng, tối đa 100 dòng mỗi trang. Cần quyền `platform.radar.view`.
+- `PATCH /vietradar/leads/{id}` nhận phụ trách hoặc cập nhật trạng thái, ghi chú và ngày hẹn. Cần `platform.radar.manage`. Máy chủ lấy người thao tác từ phiên. Trả 409 nếu đã có người nhận và 403 khi người khác muốn cập nhật.
+- Hai tuyến dành cho tài khoản nền tảng với vai trò hiện hành `PLATFORM_SALES` hoặc `SUPER_ADMIN`. Thông tin xác thực BigQuery và Zalo chỉ nằm ở máy chủ.
+
 ## 2026-12-09 — Bộ lọc phòng đặt trước
 
 - `GET /hotels/{hotelId}/rooms?status=RESERVED` lọc phòng đặt trước. Khi bỏ qua `businessDate`, `byStatus.reserved` đếm phòng đặt trước và phòng trống có đặt trước hiệu lực trong toàn bộ phạm vi phòng được phép xem, kể cả phòng nằm ngoài trang kết quả hiện tại.
