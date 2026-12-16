@@ -2,6 +2,7 @@ import { CameraDirection, CameraOccupancyStatus } from "@prisma/client";
 import type { PrismaService } from "../../../prisma/prisma.service";
 import {
   assignCameraRoomsSchema,
+  cameraQuerySchema,
   registerHotelCameraSchema,
   syncCameraInventorySchema,
 } from "../domain/schemas/camera.schema";
@@ -345,6 +346,45 @@ describe("Camera inventory and room assignments", () => {
     ]);
   });
 
+  it("preserves each passage through one or more doors on the same day, with idempotent writes", async () => {
+    const arrivals = ["IN", "OUT", "IN", "IN"].map((direction, index) => ({
+      eventId: `evt-${index}`,
+      occurredAt: new Date(1_800_000_000_000 + index * 1000),
+      cameraId: "door_" + (index === 3 ? "b" : "a").repeat(32),
+      direction: direction === "IN" ? CameraDirection.IN : CameraDirection.OUT,
+      delta: 1,
+      occupancyAtEvent: CameraOccupancyStatus.NOT_CHECKED_IN,
+      roomId: index === 3 ? "202" : "201",
+    }));
+    const tx = {
+      $queryRaw: jest.fn(),
+      cameraEvent: {
+        createManyAndReturn: jest.fn().mockResolvedValue(arrivals),
+        findMany: jest.fn(),
+      },
+    };
+    const repository = new CameraRepository({
+      $transaction: (callback: (transaction: typeof tx) => unknown) => callback(tx),
+    } as unknown as PrismaService);
+    await expect(repository.ingestEvents("hotel-a", arrivals)).resolves.toEqual({
+      ingested: 4,
+      total: 4,
+    });
+    expect(tx.cameraEvent.findMany).not.toHaveBeenCalled();
+    expect(tx.cameraEvent.createManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: arrivals.map((event) => ({ ...event, hotelId: "hotel-a" })),
+        skipDuplicates: true,
+      }),
+    );
+  });
+
+  it("accepts only explicit true/false for the active entry filter", () => {
+    expect(cameraQuerySchema.parse({ vacantEntryOnly: "true" }).vacantEntryOnly).toBe(true);
+    expect(cameraQuerySchema.parse({ vacantEntryOnly: "false" }).vacantEntryOnly).toBe(false);
+    expect(cameraQuerySchema.safeParse({ vacantEntryOnly: "0" }).success).toBe(false);
+  });
+
   it("returns the authoritative counts and a bounded newest-first journal page", async () => {
     const latestEventAt = new Date("2026-11-30T05:00:00.000Z");
     const queryRaw = jest.fn().mockResolvedValue([
@@ -354,6 +394,8 @@ describe("Camera inventory and room assignments", () => {
         appearanceTotal: 5004n,
         checkedInCount: 3000n,
         notCheckedInCount: 2003n,
+        vacantEntryCount: 2n,
+        roomEstimates: [],
         areaCount: 1n,
         latestEventAt,
         total: 53n,
@@ -394,11 +436,24 @@ describe("Camera inventory and room assignments", () => {
       occurredAt: "2026-11-30T04:25:10.000Z",
     });
     expect(summary.stats.totalEvents).toBe(5004);
+    expect(summary.stats.vacantEntryCount).toBe(2);
+    expect(summary.stats.roomEstimates).toEqual([]);
     expect(summary.stats.lastUpdatedAt).toBe(latestEventAt.toISOString());
     expect(queryRaw).toHaveBeenCalledWith(
       expect.objectContaining({
         sql: expect.stringContaining('ORDER BY "occurredAt" DESC, id DESC'),
-        values: ["Asia/Ho_Chi_Minh", "hotel-a", "NOT_CHECKED_IN", "phòng 200", 20, 20],
+        values: [
+          "^door_[0-9a-f]{32}$",
+          "Asia/Ho_Chi_Minh",
+          "hotel-a",
+          expect.any(Date),
+          expect.any(Date),
+          "hotel-a",
+          "NOT_CHECKED_IN",
+          "phòng 200",
+          20,
+          20,
+        ],
       }),
     );
   });

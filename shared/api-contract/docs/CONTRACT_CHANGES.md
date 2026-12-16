@@ -1,3 +1,15 @@
+## 2026-12-14 — Ghi nhận người đi qua vùng phòng
+
+- Mỗi lần một người được theo dõi xuất hiện trong vùng phòng được coi là một lượt vào phòng, theo quy tắc vận hành. Sự kiện mới dùng `direction: IN`. Người còn trong cùng vùng chỉ tạo một lượt. Một lượt mới cần người đó đã được quan sát ngoài vùng ít nhất một giây.
+- Cảnh báo chỉ áp dụng khi phòng được xác nhận Trống. Phòng đang dọn hoặc đang khóa tiếp tục được loại khỏi cảnh báo.
+- `stats.roomEstimates` trả mảng rỗng để duy trì tương thích. Giao diện hiển thị nhật ký lượt qua vùng và giữ nguyên hướng của các sự kiện lịch sử.
+
+## 2026-12-14 — Giám sát cửa phòng từ hành lang
+
+- Mỗi vùng cửa đồng bộ một mã `door_<32 ký tự hex thường>` cố định để gán phòng độc lập. Mỗi lượt qua cửa có một `eventId`. Gửi lại cùng mã trong khách sạn chỉ ghi một lần.
+- `GET /hotels/{hotelId}/camera/events` hỗ trợ `vacantEntryOnly=true`, trả thêm `events[].vacantEntry`, `stats.vacantEntryCount` và `stats.roomEstimates[]` gồm `roomNumber`, `estimatedPeople` trong kỳ.
+- Cảnh báo chỉ áp dụng với lượt vào khi phòng vẫn Trống từ lúc xảy ra sự kiện. Máy chủ kiểm tra lại trước khi chuyển ảnh tới Telegram qua `POST /camera-events/photo`. Các lượt khác vẫn có trong nhật ký.
+
 ## 2026-12-09 — Bộ lọc phòng đặt trước
 
 - `GET /hotels/{hotelId}/rooms?status=RESERVED` lọc phòng đặt trước. Khi bỏ qua `businessDate`, `byStatus.reserved` đếm phòng đặt trước và phòng trống có đặt trước hiệu lực trong toàn bộ phạm vi phòng được phép xem, kể cả phòng nằm ngoài trang kết quả hiện tại.

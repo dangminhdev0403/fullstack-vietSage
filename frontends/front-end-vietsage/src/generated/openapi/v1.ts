@@ -14621,6 +14621,7 @@ export interface operations {
     CameraController_getSummary: {
         parameters: {
             query?: {
+                vacantEntryOnly?: boolean;
                 eventOccupancy?: "CHECKED_IN" | "NOT_CHECKED_IN" | "AREA";
                 q?: string;
                 limit?: number;
@@ -14634,11 +14635,55 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Nhật ký, cảnh báo vào phòng trống và số người ước tính từ các lượt qua cửa trong kỳ */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        stats: {
+                            inTotal?: number;
+                            outTotal?: number;
+                            appearanceTotal?: number;
+                            checkedInCount?: number;
+                            notCheckedInCount?: number;
+                            vacantEntryCount?: number;
+                            areaCount?: number;
+                            totalEvents?: number;
+                            camerasCount?: number;
+                            onlineCamerasCount?: number;
+                            workstationBound?: boolean;
+                            workstationOnline?: boolean;
+                            /** Format: date-time */
+                            lastUpdatedAt?: string | null;
+                            roomEstimates?: {
+                                roomNumber: string;
+                                estimatedPeople: number;
+                            }[];
+                        };
+                        events: {
+                            id?: string;
+                            eventId?: string;
+                            cameraId?: string;
+                            cameraName?: string;
+                            /** Format: date-time */
+                            occurredAt?: string;
+                            /** @enum {string} */
+                            direction?: "IN" | "OUT" | "APPEARANCE" | "UNKNOWN";
+                            delta?: number;
+                            /** @enum {string} */
+                            occupancyAtEvent?: "CHECKED_IN" | "NOT_CHECKED_IN" | "AREA";
+                            vacantEntry?: boolean;
+                            roomNumber?: string | null;
+                            guestName?: string | null;
+                            reservationCode?: string | null;
+                        }[];
+                        total: number;
+                        page: number;
+                        limit: number;
+                    };
+                };
             };
         };
     };

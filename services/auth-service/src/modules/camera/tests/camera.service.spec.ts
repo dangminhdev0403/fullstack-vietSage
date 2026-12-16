@@ -32,7 +32,7 @@ describe("CameraService", () => {
       authenticateWorkstation: jest.fn(),
       syncInventory: jest.fn(),
       findHotelCameraByCode: jest.fn(),
-      findActiveGuestStay: jest.fn(),
+      findEventContexts: jest.fn(),
       roomBelongsToHotel: jest.fn(),
       ingestEvents: jest.fn(),
       listCameras: jest.fn(),
@@ -166,16 +166,9 @@ describe("CameraService", () => {
         FRONTDESK_CAMERA_INTEGRATION,
       ]);
 
-      mockRepository.findHotelCameraByCode!.mockResolvedValue({
-        id: "cam-db-102",
-        code: "cam-102",
-        roomId: "room-102",
-        zone: "FLOOR_1",
-        status: "ACTIVE",
-      });
-
-      // Phòng chưa có ai check-in tại thời điểm xảy ra sự kiện
-      mockRepository.findActiveGuestStay!.mockResolvedValue(null);
+      mockRepository.findEventContexts!.mockResolvedValue([
+        { hotelCameraId: "cam-db-102", roomId: "room-102", guestStayId: null },
+      ]);
 
       mockRepository.ingestEvents!.mockResolvedValue({
         ingested: 1,
@@ -222,19 +215,9 @@ describe("CameraService", () => {
         FRONTDESK_CAMERA_INTEGRATION,
       ]);
 
-      mockRepository.findHotelCameraByCode!.mockResolvedValue({
-        id: "cam-db-102",
-        code: "cam-102",
-        roomId: "room-102",
-        zone: "FLOOR_1",
-        status: "ACTIVE",
-      });
-
-      mockRepository.findActiveGuestStay!.mockResolvedValue({
-        id: "stay-999",
-        reservationCode: "RES-999",
-        guestDisplayName: "Nguyễn Văn A",
-      });
+      mockRepository.findEventContexts!.mockResolvedValue([
+        { hotelCameraId: "cam-db-102", roomId: "room-102", guestStayId: "stay-999" },
+      ]);
 
       mockRepository.ingestEvents!.mockResolvedValue({
         ingested: 1,
@@ -279,13 +262,9 @@ describe("CameraService", () => {
         FRONTDESK_CAMERA_INTEGRATION,
       ]);
 
-      mockRepository.findHotelCameraByCode!.mockResolvedValue({
-        id: "cam-lobby-id",
-        code: "cam-front-desk",
-        roomId: null,
-        zone: "LOBBY",
-        status: "ACTIVE",
-      });
+      mockRepository.findEventContexts!.mockResolvedValue([
+        { hotelCameraId: "cam-lobby-id", roomId: null, guestStayId: null },
+      ]);
 
       mockRepository.ingestEvents!.mockResolvedValue({
         ingested: 1,
@@ -335,6 +314,8 @@ describe("CameraService", () => {
           appearanceTotal: 4,
           checkedInCount: 12,
           notCheckedInCount: 6,
+          vacantEntryCount: 1,
+          roomEstimates: [{ roomNumber: "201", estimatedPeople: 1 }],
           areaCount: 4,
           totalEvents: 22,
           camerasCount: 3,
@@ -932,7 +913,7 @@ describe("CameraService", () => {
             timeZone: "Asia/Ho_Chi_Minh",
             cameraName: "Cửa chính",
             roomNumber: "201",
-            occupancyAtEvent: "CHECKED_IN",
+            occurredAt: new Date(OCCURRED_AT),
           }),
         } as never,
         mockEntitlementsService as never,
@@ -969,6 +950,43 @@ describe("CameraService", () => {
       expect(second).toEqual({ success: true, delivered: true, duplicate: true });
       expect(mockTelegram.sendCameraEventPhoto).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+      ["IN", null],
+      ["OUT", { occurredAt: new Date(OCCURRED_AT) }],
+      ["IN", { occurredAt: new Date("2026-11-30T08:00:00Z") }],
+    ] as const)(
+      "suppresses %s without a matching confirmed vacant entry (%j)",
+      async (direction, ctx) => {
+        const telegram = { sendCameraEventPhoto: jest.fn() };
+        const findPhotoDeliveryContext = jest.fn().mockResolvedValue(ctx);
+        const camera = new CameraService(
+          { ...mockRepository, findPhotoDeliveryContext } as never,
+          mockEntitlementsService as never,
+          liveSessionStore,
+          photoTicketStore,
+          telegram as never,
+        );
+        mockRepository.authenticateWorkstation!.mockResolvedValue({
+          id: "ws-1",
+          hotelId: HOTEL_ID,
+        });
+        mockEntitlementsService.getEnabledFeaturesForHotel!.mockResolvedValue([
+          FRONTDESK_CAMERA_INTEGRATION,
+        ]);
+        await expect(
+          camera.uploadEventPhoto(WORKSTATION_TOKEN, {
+            eventId: "evt-a",
+            cameraId: "door-a",
+            occurredAt: OCCURRED_AT,
+            direction,
+            photoBase64: Buffer.from([0xff, 0xd8, 0, 0, 0xff, 0xd9]).toString("base64"),
+          }),
+        ).resolves.toEqual({ success: true, delivered: false, reason: "NOT_VACANT_ENTRY" });
+        expect(findPhotoDeliveryContext).toHaveBeenCalledWith(HOTEL_ID, "ws-1", "door-a", "evt-a");
+        expect(telegram.sendCameraEventPhoto).not.toHaveBeenCalled();
+      },
+    );
 
     it("rejects non-JPEG payloads before touching Telegram", async () => {
       const mockTelegram = { sendCameraEventPhoto: jest.fn() };

@@ -142,19 +142,22 @@ A service that owns tables owns:
 
 ### Camera Integration Contract (Lễ tân & Hành lang)
 
+- A corridor camera reports one logical input per configured door with a persistent `door_<32 lowercase hex digits>` code and a display name combining camera and door. Each input is assigned to its own room through the existing camera assignment endpoint. The video source, polygon and tracks stay on the workstation.
 - `POST /camera-inventory/sync`: Workstation-authenticated snapshot of up to 500 configured cameras with `cameraId`, `name`, and `status` (`RUNNING`, `CONNECTING`, `STOPPED`, `ERROR`). An empty snapshot retires cameras from the list. The workstation credential determines the hotel. Snapshots update names and connection status independently of assignments and event volume. Response returns `success: true` and `photoContexts: Array<{ cameraCode: string, cameraName: string, room: null | { id: string, name: string }, expiresAt: string }>` confirming active station ownership and room display identity with bounded 5-minute validity refreshed via heartbeat.
 - `POST /camera-events/batch`: Public transport endpoint protected by Bearer workstation token (`Authorization: Bearer <workstationToken>`).
   - Resolves `hotelId` via active `BiometricWorkstation` credential.
   - Requires `frontdesk.camera_integration` feature entitlement (returns `403` when disabled by Super Admin).
   - Payload: `{ events: Array<{ eventId: string, cameraId: string, occurredAt: string, direction?: "IN"|"OUT"|"APPEARANCE"|"UNKNOWN", type?: string, delta?: number }> }` (max 500 items).
-  - Idempotency: `eventId` is deduplicated per hotel by a unique database index. A retry keeps the same ID.
+  - Configured room regions record a visit whenever a tracked person is observed inside the polygon. New region events use `direction: IN` by the room-entry business convention and retain each visit. One tracked person remains one visit while inside the same region. Re-arming requires an observed absence from that region for at least one second. A retry keeps the same `eventId` and is deduplicated by the per-hotel index. Legacy sources retain their daily limit per room or area camera.
   - Room occupancy reconciliation rule:
     - If the camera has a `roomId` effective at `occurredAt`: checks for active `GuestStay` where `checkedInAt <= occurredAt` and (`checkedOutAt IS NULL` or `checkedOutAt > occurredAt`).
     - If an active stay exists: `occupancyAtEvent = "CHECKED_IN"`, links `guestStayId`.
     - If no active stay exists: `occupancyAtEvent = "NOT_CHECKED_IN"` (tự đếm kể cả phòng trống / chưa check-in).
     - If camera is not mapped to a room (e.g. sảnh, quầy lễ tân): `occupancyAtEvent = "AREA"`.
-  - Privacy guarantee: RTSP URLs and event snapshots remain strictly local on the hotel workstation machine; the app synchronizes camera inventory, connection status and count events.
+- `POST /camera-events/photo` accepts a workstation-authenticated JPEG when the hotel enables the Telegram camera route. The station waits for the event acknowledgement. The server forwards an image only for a matching event, timestamp, station, assigned room and confirmed vacant entry. Ineligible uploads return `delivered: false` with reason `NOT_VACANT_ENTRY`. Local photo retention is independent of Telegram delivery.
 - `GET /hotels/:hotelId/camera/events`: Private endpoint (`hotel.stays.view` / `hotel.stays.manage`) returning event log and summary statistics (`inTotal`, `outTotal`, `appearanceTotal`, `checkedInCount`, `notCheckedInCount`, `areaCount`, `onlineCamerasCount`).
+  - `events[].vacantEntry` and `stats.vacantEntryCount` indicate unresolved entries into a room still confirmed AVAILABLE. `vacantEntryOnly=true` filters the journal. Active stays, same-day reservations, housekeeping and room blocks suppress alerts. A later room update also suppresses an alert because status history cannot establish uninterrupted vacancy. The original event stays in the journal.
+  - `stats.roomEstimates` is retained as an empty array for client compatibility. Region visits do not distinguish exits and therefore cannot estimate the number of people remaining inside a room. Historical OUT events retain their recorded direction.
 - `GET /hotels/:hotelId/cameras`: Private list (`hotel.stays.view` / `hotel.stays.manage`) including `assignment` and `connectionStatus`. `OFFLINE` indicates a missing or stale station heartbeat. A null status indicates an unsynced or removed camera.
 - `PATCH /hotels/:hotelId/cameras`: Private batch assignment (`hotel.stays.manage`). Each item includes `cameraId`, `assignment`, and `roomId`. Rooms must belong to the hotel. `AREA` and `UNASSIGNED` require a null room. Changes take effect for new events.
 - Legacy `POST /hotels/:hotelId/cameras` and `DELETE /hotels/:hotelId/cameras/:cameraId` apply to manually registered cameras. Once a profile has synced, the app manages its identity and source.
