@@ -19,6 +19,7 @@ import { runtimeConsole } from "./core/logging/runtime-console";
 const protectedPrefixes = [
   "/admin",
   "/finance",
+  "/sales",
   "/localmate",
   "/owner",
   "/staff",
@@ -398,5 +399,6 @@ export const config = {
     "/((?!api|_next/static|_next/image|.*\\..*).*)",
     "/api/biometric-workstations/hotels/:hotelId/pairing",
     "/api/auth/scanner/account/authorize",
+    "/api/vietradar/leads/:id",
   ],
 };

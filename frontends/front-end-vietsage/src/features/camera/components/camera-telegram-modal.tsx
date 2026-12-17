@@ -113,7 +113,7 @@ export function CameraTelegramModal({
       setNotice({
         tone: "ok",
         text: saved.isActive
-          ? "Đã lưu kênh Telegram nhận ảnh camera."
+          ? "Đã lưu kênh Telegram nhận cảnh báo vào phòng trống."
           : "Đã lưu và tạm tắt gửi ảnh qua Telegram.",
       });
     } catch (err: unknown) {
@@ -152,7 +152,7 @@ export function CameraTelegramModal({
       <div className="flex flex-col">
         <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <h3 id={titleId} className="text-lg font-bold text-balance">
-            Gửi ảnh camera qua Telegram
+            Cảnh báo phòng trống qua Telegram
           </h3>
           <button
             type="button"
@@ -197,8 +197,8 @@ export function CameraTelegramModal({
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="h-4 w-4 accent-[#123d2a]"
                 />
-                <span className="text-sm font-medium text-slate-800 text-pretty">
-                  Bật tự động gửi ảnh sự kiện camera về Telegram
+                <span className="text-base font-medium text-slate-800 text-pretty">
+                  Gửi ảnh khi có người vào phòng và phòng vẫn ở trạng thái Trống
                 </span>
               </label>
 

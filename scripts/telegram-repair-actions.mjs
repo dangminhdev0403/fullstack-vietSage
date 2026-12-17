@@ -7,6 +7,19 @@ export function repairActions(session, repo) {
     url: `https://github.com/${repo}/actions/runs/${session.runId}/attempts/${session.attempt}`,
   };
   const rows = [];
+  if (session.automatic) {
+    if (session.status === "running") {
+      rows.push([button("⏸ Dừng sau bước hiện tại", "pause")]);
+    } else if (["blocked", "exhausted", "deployed", "resolved"].includes(session.status)) {
+      rows.push([{ text: "🔁 Xem runs CI/CD", callback_data: "ops:runs" }]);
+    } else if (session.status === "ready" && !session.deliveryAuthorized) {
+      rows.push([button("🚀 Sửa đến deploy (ngân sách 2 vòng)", "deliver")]);
+    } else if (session.status === "paused" && session.repairRound < 2) {
+      rows.push([button("▶️ Tiếp tục", "continue")]);
+    }
+    rows.push([button("📄 Xem thay đổi", "diff"), logButton]);
+    return { inline_keyboard: rows };
+  }
   if (session.status === "paused") {
     rows.push([button("▶️ Tiếp tục sửa", "continue")]);
   } else if (session.status === "resolved") {
@@ -165,7 +178,7 @@ export function formatRepairReportHtml(session, bannerHtml, rawMessage) {
 }
 
 export function parseRepairAction(value) {
-  const match = /^repair:([a-f0-9]{16}):([1-9]\d{0,8}):(continue|prepare|verify|diff|pause|review|cancel|push)$/.exec(value);
+  const match = /^repair:([a-f0-9]{16}):([1-9]\d{0,8}):(continue|prepare|verify|diff|pause|review|cancel|push|deliver)$/.exec(value);
   return match ? { id: match[1], version: Number(match[2]), action: match[3] } : null;
 }
 

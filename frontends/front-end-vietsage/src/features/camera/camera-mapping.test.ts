@@ -2,7 +2,47 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssignCameraRoomsPayload, ConfiguredCamera } from "./types/camera-contract";
 // @ts-expect-error Node strip-types requires explicit extension.
-import { getChangedCameraAssignments, getSyncedCameras } from "./camera-mapping.ts";
+import { getChangedCameraAssignments, getDoorwayLabel, getJournalFilterQuery, getSyncedCameras, isDoorway } from "./camera-mapping.ts";
+
+test("door labels match persistent region IDs independently of their name or list order", () => {
+  const first = "door_abc12345678901234567890123456789";
+  const second = "door_fed98765432109876543210987654321";
+  assert.equal(getDoorwayLabel(first), "Vùng ABC12345");
+  assert.equal(getDoorwayLabel(second), "Vùng FED98765");
+  assert.deepEqual([second, first].map(getDoorwayLabel), ["Vùng FED98765", "Vùng ABC12345"]);
+  assert.equal(getDoorwayLabel("CAM-01"), null);
+  assert.equal(getDoorwayLabel("door_abc12345"), null);
+});
+
+test("vacant alerts use the server check independently of unchecked-in history", () => {
+  assert.deepEqual(getJournalFilterQuery("VACANT_ENTRY"), { vacantEntryOnly: true });
+  assert.deepEqual(getJournalFilterQuery("NOT_CHECKED_IN"), { eventOccupancy: "NOT_CHECKED_IN" });
+  assert.deepEqual(getJournalFilterQuery("ALL"), {});
+});
+
+test("doors on a shared camera have independent room assignments and ignore retired doors", () => {
+  const doors: ConfiguredCamera[] = ["201", "202", "203"].map((number) => ({
+    id: `id-${number}`,
+    code: `door_${number.padStart(32, "0")}`,
+    name: `Hành lang · Cửa ${number}`,
+    zone: null,
+    roomId: null,
+    status: "ACTIVE",
+    connectionStatus: number === "203" ? null : "RUNNING",
+    lastSeenAt: null,
+  }));
+  assert.equal(isDoorway(doors[0].code), true);
+  assert.equal(isDoorway("door_sanh"), false);
+  const assignments = getChangedCameraAssignments(getSyncedCameras(doors), {
+    "id-201": "ROOM:room-201",
+    "id-202": "ROOM:room-202",
+    "id-203": "ROOM:room-203",
+  });
+  assert.deepEqual(assignments, [
+    { cameraId: "id-201", assignment: "ROOM", roomId: "room-201" },
+    { cameraId: "id-202", assignment: "ROOM", roomId: "room-202" },
+  ]);
+});
 
 test("getSyncedCameras hides legacy cameras where connectionStatus is null or undefined", () => {
   const mockCameras: ConfiguredCamera[] = [
