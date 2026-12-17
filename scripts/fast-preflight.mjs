@@ -138,14 +138,16 @@ function main() {
       cwd: root,
     });
   }
-  if (
-    feFiles.some((f) => /\.(ts|tsx|mts|cts)$/.test(f)) &&
-    fs.existsSync(path.join(feDir, "node_modules"))
-  ) {
+  const feTsFiles = feFiles
+    .filter((f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(f))
+    .map((f) => f.slice("frontends/front-end-vietsage/".length))
+    .filter((rel) => fs.existsSync(path.join(feDir, rel)));
+
+  if (feTsFiles.length > 0 && fs.existsSync(path.join(feDir, "node_modules"))) {
     steps.push({
-      label: "Frontend TypeScript check (tsc --noEmit)",
+      label: `Frontend ESLint (${feTsFiles.length} changed file(s))`,
       cmd: "pnpm",
-      args: ["-C", "frontends/front-end-vietsage", "exec", "tsc", "--noEmit"],
+      args: ["-C", "frontends/front-end-vietsage", "exec", "eslint", "--max-warnings=0", ...feTsFiles],
       cwd: root,
     });
   }
