@@ -10,6 +10,7 @@ services:
       - "127.0.0.1:8097:8097"
     networks: [vietsage]
     read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=512m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     stop_grace_period: 50s

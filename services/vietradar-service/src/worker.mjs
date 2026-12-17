@@ -1,11 +1,18 @@
 import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fetchRelease } from './bigquery.mjs';
+import { fetchOverture } from './overture.mjs';
+import { fetchStaged } from './staged.mjs';
+import { qualify } from './qualification.mjs';
 import { reserveBudget } from './budget.mjs';
 import { attachGers } from './gers.mjs';
 import { latest, accept, publish } from './store.mjs';
 
-export async function synchronize(pool, channels, env, dryRun = false, source = fetchRelease) {
+export async function synchronize(pool, channels, env, dryRun = false, source) {
+  const sources = { staged: fetchStaged, overture: fetchOverture, bigquery: fetchRelease };
+  const feed = env.VIETRADAR_SOURCE ?? 'staged';
+  if (!Object.hasOwn(sources, feed)) throw new Error('Unknown Radar source');
+  source ??= sources[feed];
   const c = await pool.connect();
   c.on('error', () => console.error('RADAR_SYNC_SESSION_FAILED'));
   try {
@@ -20,9 +27,10 @@ export async function synchronize(pool, channels, env, dryRun = false, source = 
       authorize: (summary) => reserveBudget(c, summary, env),
     });
     if (!batch || dryRun) return batch;
+    if (source === fetchOverture) qualify(batch.rows, batch.release);
     await publish(
       pool,
-      await attachGers(batch, env),
+      source === fetchRelease ? await attachGers(batch, env) : batch,
       channels.map((ch) => ch.destination ?? ch.name),
     );
     const { rows, ...summary } = batch;
