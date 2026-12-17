@@ -182,6 +182,34 @@
         ]
       }
     },
+    "/internal/ops/telemetry/bff": {
+      "post": {
+        "operationId": "OpsBffTelemetryController_ingest",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "OpsBffTelemetry"
+        ]
+      }
+    },
+    "/internal/ops/telemetry/nginx": {
+      "post": {
+        "operationId": "OpsBffTelemetryController_ingestNginx",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "OpsBffTelemetry"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "AuthController_login",
@@ -5075,6 +5103,48 @@
         ]
       }
     },
+    "/hotels/onboarding-excel/template": {
+      "get": {
+        "operationId": "HotelsController_downloadOnboardingExcelTemplate",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/onboarding-excel/preview": {
+      "post": {
+        "operationId": "HotelsController_previewOnboardingExcel",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/onboarding-excel/commit": {
+      "post": {
+        "operationId": "HotelsController_commitOnboardingExcel",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
     "/hotels": {
       "post": {
         "operationId": "HotelsController_createHotel",
@@ -8164,6 +8234,140 @@
         ]
       }
     },
+    "/admin/hotel-reports/overview": {
+      "get": {
+        "operationId": "AdminHotelReportsController_getOverview",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "sortDir",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "activityLevel",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Báo cáo vận hành tổng hợp các khách sạn"
+          }
+        },
+        "tags": [
+          "admin-hotel-reports"
+        ]
+      }
+    },
+    "/admin/hotel-reports/{hotelId}": {
+      "get": {
+        "operationId": "AdminHotelReportsController_getHotelDetail",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "range",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Báo cáo vận hành chi tiết khách sạn"
+          }
+        },
+        "tags": [
+          "admin-hotel-reports"
+        ]
+      }
+    },
     "/hotels/{hotelId}/reports/revenue-book": {
       "get": {
         "operationId": "HotelRevenueBookController_getBook",
@@ -8299,6 +8503,9 @@
                         "serviceCategories",
                         "rooms",
                         "canManage",
+                        "canOwnerEdit",
+                        "canToggleFrontdeskEdit",
+                        "allowFrontdeskEdit",
                         "canImportExcel"
                       ],
                       "properties": {
@@ -8326,6 +8533,15 @@
                           "format": "date"
                         },
                         "canManage": {
+                          "type": "boolean"
+                        },
+                        "canOwnerEdit": {
+                          "type": "boolean"
+                        },
+                        "canToggleFrontdeskEdit": {
+                          "type": "boolean"
+                        },
+                        "allowFrontdeskEdit": {
                           "type": "boolean"
                         },
                         "canImportExcel": {
@@ -9266,6 +9482,117 @@
         ]
       }
     },
+    "/hotels/{hotelId}/reports/revenue-book/frontdesk-edit-permission": {
+      "patch": {
+        "operationId": "HotelRevenueBookController_toggleFrontdeskEditPermission",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "allowFrontdeskEdit"
+                ],
+                "properties": {
+                  "allowFrontdeskEdit": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/revenue-book/inline-cell": {
+      "patch": {
+        "operationId": "HotelRevenueBookController_editInlineCell",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accountKey",
+                  "field",
+                  "amount"
+                ],
+                "properties": {
+                  "accountKey": {
+                    "type": "string",
+                    "maxLength": 160
+                  },
+                  "field": {
+                    "type": "string",
+                    "enum": [
+                      "ROOM_REVENUE",
+                      "OTHER_REVENUE",
+                      "PAYMENT_CASH",
+                      "PAYMENT_BANK_TRANSFER",
+                      "PAYMENT_OTHER"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "paymentId": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "collectionId": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
     "/hotels/{hotelId}/reports/revenue-book/notes": {
       "patch": {
         "operationId": "HotelRevenueBookController_updateNote",
@@ -9402,6 +9729,129 @@
         ],
         "responses": {
           "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/revenue-book/debt-carryover/bulk": {
+      "post": {
+        "operationId": "HotelRevenueBookController_bulkDeferDebt",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "accountKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 160
+                    },
+                    "description": "Giới hạn theo các dòng đang hiển thị; bỏ trống để xử lý mọi khoản nợ trong kỳ"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "hotel-reports"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/reports/revenue-book/debts/settle-bulk": {
+      "post": {
+        "operationId": "HotelRevenueBookController_bulkSettleDebt",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to",
+                  "method",
+                  "idempotencyKey"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "accountKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 160
+                    }
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "CASH",
+                      "BANK_TRANSFER",
+                      "OTHER"
+                    ]
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "maxLength": 80
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
             "description": ""
           }
         },
@@ -17814,6 +18264,209 @@
         },
         "tags": [
           "emergency"
+        ]
+      }
+    },
+    "/vietradar/leads": {
+      "get": {
+        "operationId": "VietRadarSalesController_listLeads",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "batchId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "NEW",
+                "CLAIMED",
+                "CONTACTED",
+                "DEMO_BOOKED",
+                "WON",
+                "CLOSED"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "market",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VietRadarLeadPageDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List VietRadar leads, newest first",
+        "tags": [
+          "vietradar"
+        ]
+      }
+    },
+    "/vietradar/leads/{id}": {
+      "patch": {
+        "operationId": "VietRadarSalesController_changeLead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "claim"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "status"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "update"
+                        ]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "CLAIMED",
+                          "CONTACTED",
+                          "DEMO_BOOKED",
+                          "WON",
+                          "CLOSED"
+                        ]
+                      },
+                      "notes": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "nullable": true
+                      },
+                      "nextFollowUpAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VietRadarLeadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient access or not the assignee"
+          },
+          "404": {
+            "description": "Lead does not exist"
+          },
+          "409": {
+            "description": "Lead is no longer available to claim"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Claim a new lead or update one assigned to the current user",
+        "tags": [
+          "vietradar"
         ]
       }
     },
@@ -28605,209 +29258,6 @@
         },
         "tags": [
           "housekeeping"
-        ]
-      }
-    },
-    "/vietradar/leads": {
-      "get": {
-        "operationId": "VietRadarSalesController_listLeads",
-        "parameters": [
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 25
-            }
-          },
-          {
-            "name": "page",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1000000,
-              "default": 1
-            }
-          },
-          {
-            "name": "batchId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]+$"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "enum": [
-                "NEW",
-                "CLAIMED",
-                "CONTACTED",
-                "DEMO_BOOKED",
-                "WON",
-                "CLOSED"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "name": "market",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 120
-            }
-          },
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "maxLength": 120
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VietRadarLeadPageDto"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List VietRadar leads, newest first",
-        "tags": [
-          "vietradar"
-        ]
-      }
-    },
-    "/vietradar/leads/{id}": {
-      "patch": {
-        "operationId": "VietRadarSalesController_changeLead",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "maxLength": 128,
-              "pattern": "^[A-Za-z0-9_-]+$"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "action"
-                    ],
-                    "properties": {
-                      "action": {
-                        "type": "string",
-                        "enum": [
-                          "claim"
-                        ]
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "required": [
-                      "action",
-                      "status"
-                    ],
-                    "properties": {
-                      "action": {
-                        "type": "string",
-                        "enum": [
-                          "update"
-                        ]
-                      },
-                      "status": {
-                        "type": "string",
-                        "enum": [
-                          "CLAIMED",
-                          "CONTACTED",
-                          "DEMO_BOOKED",
-                          "WON",
-                          "CLOSED"
-                        ]
-                      },
-                      "notes": {
-                        "type": "string",
-                        "maxLength": 2000,
-                        "nullable": true
-                      },
-                      "nextFollowUpAt": {
-                        "type": "string",
-                        "format": "date-time",
-                        "nullable": true
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VietRadarLeadDto"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Insufficient access or not the assignee"
-          },
-          "404": {
-            "description": "Lead does not exist"
-          },
-          "409": {
-            "description": "Lead is no longer available to claim"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Claim a new lead or update one assigned to the current user",
-        "tags": [
-          "vietradar"
         ]
       }
     }

@@ -1,3 +1,8 @@
+## 2026-12-17 — Sổ doanh thu
+
+- `PATCH /hotels/{hotelId}/reports/revenue-book/frontdesk-edit-permission` cho phép chủ tài khoản bật hoặc tắt quyền sửa ô của lễ tân.
+- `PATCH /hotels/{hotelId}/reports/revenue-book/inline-cell` cập nhật một ô sổ doanh thu. Máy chủ kiểm tra quyền sửa và phạm vi khách sạn.
+
 ## 2026-12-17 — VietRadar
 
 - `GET /vietradar/leads` trả danh sách theo `batchId`, thị trường, trạng thái và từ khóa. Mặc định 25 dòng, tối đa 100 dòng mỗi trang. Cần quyền `platform.radar.view`.
