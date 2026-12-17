@@ -26,6 +26,7 @@ export const cameraResource = createResource<Scope>()({
         query.roomId ?? "",
         query.occupancyAtEvent ?? "",
         query.eventOccupancy ?? "",
+        query.vacantEntryOnly ?? false,
         query.q ?? "",
         query.page ?? 1,
         query.limit ?? 50,

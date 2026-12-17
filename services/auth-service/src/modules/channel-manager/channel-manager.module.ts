@@ -1,4 +1,4 @@
-import { Module, OnModuleInit, Optional } from "@nestjs/common";
+import { ConflictException, Logger, Module, OnModuleInit, Optional } from "@nestjs/common";
 import { ChannexAriSyncTrigger } from "../../shared/events";
 import { PrismaModule } from "../../prisma/prisma.module";
 import { PropertyModule } from "../property/property.module";
@@ -56,18 +56,71 @@ import { IcalService } from "./services/ical.service";
   ],
 })
 export class ChannelManagerModule implements OnModuleInit {
+  private readonly logger = new Logger(ChannelManagerModule.name);
+
   constructor(
     private readonly channexAriSyncService: ChannexAriSyncService,
+    private readonly channexMappingReadinessService: ChannexMappingReadinessService,
     @Optional() private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {}
 
   onModuleInit(): void {
-    this.channexAriSyncTrigger?.registerHandler((hotelId, startDate, endDate) =>
-      this.channexAriSyncService.pushAri(hotelId, {
+    this.channexAriSyncTrigger?.registerHandler(async (hotelId, startDate, endDate) => {
+      const readiness = await this.channexMappingReadinessService.resolveReadiness(hotelId);
+      if (!readiness.propertyReady) {
+        this.logger.debug(
+          `[ChannexAriSyncTrigger] Skipped availability sync for hotel=${hotelId}: property not mapped (${readiness.propertyBlockers.join(", ")})`,
+        );
+        return;
+      }
+
+      if (readiness.allReady) {
+        await this.pushAvailabilityQuietlyOnUnmapped(hotelId, startDate, endDate);
+        return;
+      }
+
+      const readyRoomTypes = readiness.roomTypes.filter((rt) => rt.isReady);
+      if (readyRoomTypes.length === 0) {
+        this.logger.debug(
+          `[ChannexAriSyncTrigger] Skipped availability sync for hotel=${hotelId}: no mapped room types ready`,
+        );
+        return;
+      }
+
+      for (const rt of readyRoomTypes) {
+        await this.pushAvailabilityQuietlyOnUnmapped(hotelId, startDate, endDate, rt.roomType);
+      }
+    });
+  }
+
+  private async pushAvailabilityQuietlyOnUnmapped(
+    hotelId: string,
+    startDate: string,
+    endDate: string,
+    roomType?: string,
+  ): Promise<void> {
+    try {
+      await this.channexAriSyncService.pushAri(hotelId, {
         availabilityOnly: true,
         startDate,
         endDate,
-      }),
-    );
+        ...(roomType ? { roomType } : {}),
+      });
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        const response = error.getResponse();
+        const code =
+          typeof response === "object" && response !== null && "code" in response
+            ? (response as { code?: unknown }).code
+            : undefined;
+        if (code === "CHANNEX_MAPPING_REQUIRED") {
+          this.logger.debug(
+            `[ChannexAriSyncTrigger] Skipped availability sync for hotel=${hotelId}${roomType ? ` roomType=${roomType}` : ""}: CHANNEX_MAPPING_REQUIRED`,
+          );
+          return;
+        }
+      }
+      throw error;
+    }
   }
 }

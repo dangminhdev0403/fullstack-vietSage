@@ -18,6 +18,8 @@ export type CameraStats = {
   appearanceTotal: number;
   checkedInCount: number;
   notCheckedInCount: number;
+  vacantEntryCount: number;
+  roomEstimates: Array<{ roomNumber: string; estimatedPeople: number }>;
   areaCount: number;
   totalEvents: number;
   camerasCount: number;
@@ -36,6 +38,7 @@ export type CameraEventRow = {
   direction: CameraDirection;
   delta: number;
   occupancyAtEvent: CameraOccupancyStatus;
+  vacantEntry: boolean;
   roomNumber: string | null;
   guestName: string | null;
   reservationCode: string | null;
@@ -86,6 +89,7 @@ export type CameraEventsQuery = {
   roomId?: string;
   occupancyAtEvent?: CameraOccupancyStatus;
   eventOccupancy?: CameraOccupancyStatus;
+  vacantEntryOnly?: boolean;
   q?: string;
   page?: number;
   limit?: number;

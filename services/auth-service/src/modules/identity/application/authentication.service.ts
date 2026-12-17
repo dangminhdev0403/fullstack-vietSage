@@ -342,6 +342,8 @@ export class AuthService {
     return {
       userId: session.user.id,
       email: session.user.email,
+      fullName: session.user.fullName,
+      userType: session.user.userType,
       roleId: session.roleId,
       sessionId: session.id,
     };

@@ -116,6 +116,25 @@ test("reauth clears secure/plain legacy and chunked auth cookies while preservin
   assert.equal(new NextResponse(null, response).cookies.has("hotel-preference"), false);
 });
 
+test("VietRadar retains batch links at login and isolates the active sales role", async () => {
+  const path = "/sales/radar?batchId=batch-1";
+  const signIn = new URL((await request(path, null)).headers.get("location"));
+  assert.equal(signIn.pathname, "/dangnhap");
+  assert.equal(signIn.searchParams.get("callbackUrl"), path);
+  const sales = session({ activeRoleCode: "PLATFORM_SALES", user: { roles: ["SUPER_ADMIN"] } });
+  assert.equal((await request(path, sales)).headers.get("location"), null);
+  assert.equal((await request(path, session({ activeRoleCode: "SUPER_ADMIN" }))).headers.get("location"), null);
+  for (const denied of ["/admin/dashboard", "/finance/billing", "/owner/dashboard", "/staff"]) {
+    const location = (await request(denied, sales)).headers.get("location");
+    assert.equal(new URL(location).pathname, "/sales/radar");
+  }
+  const { resolveSafeRedirectByRoles } = await import("./libs/rbac.ts");
+  assert.equal(resolveSafeRedirectByRoles(["PLATFORM_SALES"], path), path);
+  assert.equal(resolveSafeRedirectByRoles(["PLATFORM_SALES"], "/admin/dashboard"), "/sales/radar");
+  assert.equal(resolveSafeRedirectByRoles(["TENANT_OWNER", "SUPER_ADMIN"], path), "/owner/dashboard");
+  assert.equal(resolveSafeRedirectByRoles(["PLATFORM_FINANCE"], path), "/finance/billing");
+});
+
 test("valid session keeps its rolling cookie and accesses its workspace", async () => {
   const response = await request("/owner/dashboard", session());
   assert.equal(response.status, 200);

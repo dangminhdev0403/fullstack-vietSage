@@ -160,12 +160,12 @@ export function CameraEventDetailModal({
         <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-3.5 sm:px-6">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h3 id={titleId} className="text-lg font-bold text-slate-900 text-balance whitespace-nowrap">
-              Chi tiết sự kiện lượt vào/ra
+              Chi tiết lượt ghi nhận
             </h3>
-            {event.occupancyAtEvent === "NOT_CHECKED_IN" && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-800 whitespace-nowrap">
-                <VsIcon name="warning" className="text-xs" />
-                <span>Chưa check-in</span>
+            {event.vacantEntry && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-rose-100 px-2.5 py-0.5 text-sm font-bold text-rose-800 whitespace-nowrap">
+                <VsIcon name="warning" className="text-sm" />
+                <span>Vào phòng trống</span>
               </span>
             )}
           </div>

@@ -56,6 +56,7 @@ function isKnownRedirectPath(pathname: string): boolean {
 
   return (
     pathname === "/" ||
+    pathname === "/sales/radar" ||
     isScannerApprovalPath(pathname) ||
     routePolicies.some((policy) => matchesPrefix(pathname, policy.prefix))
   );
@@ -121,6 +122,13 @@ export function canAccessPathByRoles(
   }
 
   const pathname = normalized.split("?")[0] ?? normalized;
+  if (matchesPrefix(pathname, "/sales")) {
+    return (pathname === "/sales/radar" || pathname === "/sales") &&
+      (roles?.[0] === "PLATFORM_SALES" || roles?.[0] === "SUPER_ADMIN");
+  }
+  if (roles?.[0] === "PLATFORM_SALES" && pathname !== "/") {
+    return false;
+  }
   if (pathname === "/hotels" || pathname === "/hotels/") {
     return false;
   }
