@@ -79,7 +79,7 @@ function catalogSql(table) {
   return template.replace('/*OSM_URL*/', `CONCAT('https://www.openstreetmap.org/', ${source})`);
 }
 
-async function results(request, jobId) {
+export async function results(request, jobId) {
   const rows = [];
   const seen = new Set();
   let pageToken = '',
@@ -124,12 +124,9 @@ async function results(request, jobId) {
   return rows;
 }
 
-export async function fetchRelease({
+export async function bigQueryRequest({
   env = process.env,
-  lastRelease,
-  dryRun = false,
   fetchImpl = fetch,
-  authorize = async () => false,
   getToken = () => serviceToken(env.VIETRADAR_BQ_CREDENTIALS_FILE, fetchImpl),
 } = {}) {
   const token = await getToken();
@@ -147,6 +144,17 @@ export async function fetchRelease({
     return response.json();
   }
 
+  return request;
+}
+
+export async function fetchRelease({
+  lastRelease,
+  dryRun = false,
+  authorize = async () => false,
+  env = process.env,
+  ...options
+} = {}) {
+  const request = await bigQueryRequest({ env, ...options });
   const metadata = async () => {
     const table = await request(
       'bigquery-public-data/datasets/overture_maps/tables/place?fields=labels,location,lastModifiedTime',

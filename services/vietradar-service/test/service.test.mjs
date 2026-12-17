@@ -178,16 +178,41 @@ test(
       throw Error('unexpected');
     };
     await assert.rejects(synchronize(pool, [], {}, false, stub), /evidence/);
-    next.rows[0].first_seen = '2026-12-16';
+    for (const [i, decision] of ['KEEP', 'DUPLICATE', 'REVIEW', null, 'KEEP'].entries()) {
+      Object.assign(next.rows[i], {
+        first_seen: '2026-12-16',
+        sales_decision: decision,
+        geo_status: i === 4 ? 'OUT' : 'LAND',
+      });
+    }
+    next.rows[1].sales_reason = 'same phone';
+    next.rows[1].related_ids = next.rows[0].overture_id;
     next.rows.push({ market: 'Hà Nội', overture_id: 'sparse' });
     await publish(pool, next, ['telegram', 'zalo']);
-    assert.equal((await search('mới tháng này')).total, 1);
+    const fresh = await search('mới tháng này');
+    assert.equal(fresh.total, 1);
+    assert.equal(fresh.rows[0].radar_id, 'VR060');
+    const selected = await (await get('/v1/sales.csv?scope=qualified')).text();
+    assert.equal(selected.trim().split('\r\n').length, 2);
+    assert.match(selected, /VR060/);
+    const summary = await search('thống kê');
+    assert.equal(summary.stats.reduce((n, s) => n + s.fresh, 0), 5);
+    assert.equal(summary.stats.reduce((n, s) => n + s.qualified, 0), 1);
+    assert.equal((await search('có SĐT')).total, 59);
+    const duplicate = (await search('VR059')).rows[0];
+    assert.equal(duplicate.sales_reason, 'same phone');
+    assert.equal(duplicate.related_ids, next.rows[0].overture_id);
     assert.equal((await search('không có website')).total, 1);
     assert.equal((await search('VR001')).rows[0].assignee, 'a');
     assert.equal((await search('VR001')).rows[0].overture_id, pilot.rows[0].overture_id);
     assert.equal((await search('VR001')).rows[0].room_count, null);
     assert.equal((await search('VR001')).rows[0].status, 'CALLED');
     assert.equal(await publish(pool, next, ['zalo']), false);
+    const digest = await pool.query("SELECT body FROM deliveries WHERE event_id LIKE 'digest:%'");
+    for (const { body } of digest.rows) {
+      assert.match(body, /Mới tháng này · 5 trong 5/);
+      assert.match(body, /Qua sàng lọc cho Sales · 1/);
+    }
     assert.equal(
       (await pool.query("SELECT 1 FROM deliveries WHERE event_id LIKE 'digest:%'")).rowCount,
       2,
@@ -200,10 +225,11 @@ test(
     }));
     await publish(pool, {
       ...next,
-      rows: [...next.rows, ...bulk],
+      rows: [...next.rows.map((r) => ({ ...r, first_seen: null })), ...bulk],
       release: '2027-01-10.0',
       jobId: 'bulk',
     });
+    assert.equal((await search('VR060')).rows[0].first_seen, '2026-12-16');
     assert.equal((await search('VR1001')).rows[0].radar_id, 'VR1001');
     assert.equal((await (await get('/v1/sales.csv')).text()).split('\r\n').length, 1113);
   },

@@ -1,11 +1,18 @@
 import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fetchRelease } from './bigquery.mjs';
+import { fetchOverture } from './overture.mjs';
+import { fetchStaged } from './staged.mjs';
+import { qualify } from './qualification.mjs';
 import { reserveBudget } from './budget.mjs';
 import { attachGers } from './gers.mjs';
 import { latest, accept, publish } from './store.mjs';
 
-export async function synchronize(pool, channels, env, dryRun = false, source = fetchRelease) {
+export async function synchronize(pool, channels, env, dryRun = false, source) {
+  const sources = { staged: fetchStaged, overture: fetchOverture, bigquery: fetchRelease };
+  const feed = env.VIETRADAR_SOURCE ?? 'staged';
+  if (!Object.hasOwn(sources, feed)) throw new Error('Unknown Radar source');
+  source ??= sources[feed];
   const c = await pool.connect();
   c.on('error', () => console.error('RADAR_SYNC_SESSION_FAILED'));
   try {
@@ -20,9 +27,10 @@ export async function synchronize(pool, channels, env, dryRun = false, source = 
       authorize: (summary) => reserveBudget(c, summary, env),
     });
     if (!batch || dryRun) return batch;
+    if (source === fetchOverture) qualify(batch.rows, batch.release);
     await publish(
       pool,
-      await attachGers(batch, env),
+      source === fetchRelease ? await attachGers(batch, env) : batch,
       channels.map((ch) => ch.destination ?? ch.name),
     );
     const { rows, ...summary } = batch;
@@ -94,19 +102,21 @@ export async function pollOnce(pool, channel, secret) {
     startedAt: Number(cursor.start_ms),
     offset: cursor.next_offset,
   });
-  for (const event of events) {
-    const actor =
-      channel.name +
-      '-' +
-      createHmac('sha256', secret)
-        .update(channel.name + ':' + event.sender)
-        .digest('hex')
-        .slice(0, 20);
-    await accept(pool, destination, event, actor);
-  }
+  for (const event of events) await handleEvent(pool, channel, secret, event);
   if (offset !== cursor.next_offset)
     await pool.query('UPDATE cursors SET next_offset=$2 WHERE channel=$1', [destination, offset]);
 }
+export function handleEvent(pool, channel, secret, event) {
+  const actor =
+    channel.name +
+    '-' +
+    createHmac('sha256', secret)
+      .update(channel.name + ':' + event.sender)
+      .digest('hex')
+      .slice(0, 20);
+  return accept(pool, channel.destination ?? channel.name, event, actor);
+}
+
 export async function runLoop(signal, label, task, interval) {
   while (!signal.aborted) {
     let wait = interval;
@@ -128,9 +138,10 @@ export function startWorkers(pool, channels, env, signal) {
   if (env.VIETRADAR_SYNC_ENABLED === 'true')
     tasks.push(runLoop(signal, 'sync', () => daily(pool, channels, env), 60000));
   for (const ch of channels) {
-    tasks.push(
-      runLoop(signal, 'poll:' + ch.name, () => pollOnce(pool, ch, env.RADAR_ACTOR_SECRET), 500),
-    );
+    if (!ch.receive)
+      tasks.push(
+        runLoop(signal, 'poll:' + ch.name, () => pollOnce(pool, ch, env.RADAR_ACTOR_SECRET), 500),
+      );
     tasks.push(
       runLoop(
         signal,

@@ -2,6 +2,7 @@ import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { renderDigest, renderReply, parseCommand } from './sales.mjs';
+import { migrateSales } from './sales-migration.mjs';
 
 export function database(env) {
   const connectionString = env.RADAR_DATABASE_URL;
@@ -66,6 +67,7 @@ export async function migrate(pool) {
       await c.query('INSERT INTO radar_migrations VALUES(1,$1)', [hash]);
     }
   });
+  await migrateSales(pool);
 }
 
 export async function latest(c) {
@@ -83,6 +85,10 @@ function normalize(r, pilot, i) {
     'category',
     'entity_keyword',
     'room_count_source_url',
+    'sales_decision',
+    'sales_reason',
+    'related_ids',
+    'geo_status',
   ])
     if (r[key] != null && typeof r[key] !== 'string') throw new Error('Invalid text column');
   if (
@@ -101,13 +107,18 @@ function normalize(r, pilot, i) {
     .trim();
   return { ...r, search_key, ordinal: i + 1 };
 }
+const fresh = "to_char(c.first_seen,'YYYY-MM')=left(c.release,7)";
+const inScope = "c.geo_status IS DISTINCT FROM 'OUT'";
+const qualified = fresh + " AND c.sales_decision='KEEP' AND " + inScope;
+
 export async function stats(c, release) {
   return (
     await c.query(
       'SELECT market,count(*)::int total,count(phone)::int phones,count(website)::int websites,' +
         'count(room_count)::int rooms,count(first_seen)::int verified,' +
-        "count(*) FILTER(WHERE to_char(first_seen,'YYYY-MM')=left(release,7))::int fresh " +
-        'FROM catalog WHERE release=$1 GROUP BY market ORDER BY market',
+        'count(*) FILTER(WHERE ' + fresh + ')::int fresh,' +
+        'count(*) FILTER(WHERE ' + qualified + ')::int qualified ' +
+        'FROM catalog c WHERE release=$1 GROUP BY market ORDER BY market',
       [release],
     )
   ).rows;
@@ -158,19 +169,30 @@ export async function publish(pool, { release, jobId, rows }, channels = [], pil
     }
     await c.query(
       'INSERT INTO catalog(release,overture_id,market,hotel_name,category,address,phone,website,latitude,longitude,' +
-        'entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key) ' +
+        'entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key,' +
+        'sales_decision,sales_reason,related_ids,geo_status) ' +
         "SELECT $1,overture_id,market,nullif(hotel_name,''),nullif(category,''),nullif(address,''),nullif(phone,'')," +
-        "nullif(website,''),latitude,longitude,entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key " +
+        "nullif(website,''),latitude,longitude,entity_keyword,matching_records,room_count,room_count_source_url,first_seen,search_key," +
+        'sales_decision,sales_reason,related_ids,geo_status ' +
         'FROM jsonb_populate_recordset(NULL::catalog,$2)',
       [release, payload],
     );
+    if (prev && !prev.pilot) {
+      // Only added IDs are looked up again in GERS.
+      await c.query(
+        'UPDATE catalog cur SET first_seen=prior.first_seen FROM catalog prior ' +
+          'WHERE cur.release=$1 AND prior.release=$2 AND cur.overture_id=prior.overture_id ' +
+          'AND cur.first_seen IS NULL AND prior.first_seen IS NOT NULL',
+        [release, prev.release],
+      );
+    }
     if (!pilot && channels.length) {
-      const body = renderDigest({ release, stats: await stats(c, release) });
+      const report = await stats(c, release);
       for (const channel of channels)
         await c.query('INSERT INTO deliveries(channel,event_id,body) VALUES($1,$2,$3)', [
           channel,
           'digest:' + release,
-          body,
+          renderDigest({ release, stats: report }, channel.split(':')[0]),
         ]);
     }
     return true;
@@ -180,7 +202,7 @@ export async function publish(pool, { release, jobId, rows }, channels = [], pil
 const fields =
   'c.market,c.hotel_name,c.category,c.address,c.phone,c.website,c.latitude,c.longitude,c.entity_keyword,' +
   "c.overture_id,c.matching_records,c.room_count,c.room_count_source_url,to_char(c.first_seen,'YYYY-MM-DD') AS first_seen," +
-  'h.radar_id,h.status,h.assignee';
+  'c.sales_decision,c.sales_reason,c.related_ids,c.geo_status,h.radar_id,h.status,h.assignee';
 export async function find(c, cmd, actor) {
   const head = await latest(c);
   if (!head) return {};
@@ -221,6 +243,7 @@ export async function find(c, cmd, actor) {
     }
   }
   if (cmd.id) add('h.radar_id=', cmd.id);
+  if (cmd.type === 'list') filters.push(inScope);
   if (cmd.type === 'mine') add('h.assignee=', actor);
   if (cmd.market) add('c.market=', cmd.market);
   if (cmd.minRooms != null) add('c.room_count>=', cmd.minRooms);
@@ -240,7 +263,7 @@ export async function find(c, cmd, actor) {
       params,
     );
     if (!verified.rowCount) return { error: 'Chưa có ngày ghi nhận GERS cho phạm vi này.' };
-    filters.push("to_char(c.first_seen,'YYYY-MM')=left(c.release,7)");
+    filters.push(qualified);
   }
   const from = ' FROM catalog c JOIN hotels h USING(overture_id) WHERE ' + filters.join(' AND ');
   const total = (await c.query('SELECT count(*)::int AS n' + from, params)).rows[0].n;
@@ -253,13 +276,14 @@ export async function find(c, cmd, actor) {
   return { ...result, rows, total };
 }
 
-export async function exportPage(c, release, after) {
+export async function exportPage(c, release, after, onlyQualified = false) {
   return (
     await c.query(
       'SELECT h.code,' +
         fields +
         ' FROM catalog c JOIN hotels h USING(overture_id) ' +
-        'WHERE c.release=$1 AND h.code>$2 ORDER BY h.code LIMIT 500',
+        'WHERE c.release=$1 AND h.code>$2 ' + (onlyQualified ? 'AND ' + qualified : '') +
+        ' ORDER BY h.code LIMIT 500',
       [release, after],
     )
   ).rows;
@@ -275,7 +299,7 @@ export async function accept(pool, channel, event, actor) {
       key,
     );
     if (!insert.rowCount) return false;
-    const body = renderReply(cmd, await find(c, cmd, actor));
+    const body = renderReply(cmd, await find(c, cmd, actor), { provider: channel.split(':')[0], input: event.text, actor });
     await c.query('UPDATE deliveries SET body=$3 WHERE channel=$1 AND event_id=$2', [...key, body]);
     return true;
   });

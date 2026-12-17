@@ -6,9 +6,10 @@ import { parseCommand, renderReply } from './sales.mjs';
 import { toCsv } from './columns.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest();
-export function api(pool, token) {
+export function api(pool, token, bridge) {
   if (!token || token.length < 32) throw new Error('Missing private service token');
   const expected = digest('Bearer ' + token);
+  const bridgeToken = bridge && digest('Bearer ' + bridge.secret);
   return createServer(async (req, res) => {
     const reply = (code, obj) => {
       res.writeHead(code, {
@@ -19,6 +20,24 @@ export function api(pool, token) {
     };
     try {
       const url = new URL(req.url, 'http://localhost');
+      if (bridge && req.method === 'POST' && url.pathname === '/telegram') {
+        if (!timingSafeEqual(bridgeToken, digest(req.headers.authorization || '')))
+          return reply(401, { error: 'UNAUTHORIZED' });
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > 65536) return reply(413, { error: 'TOO_LARGE' });
+          chunks.push(chunk);
+        }
+        let update;
+        try {
+          update = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          return reply(400, { error: 'INVALID_JSON' });
+        }
+        return reply(200, { ok: true, accepted: await bridge.receive(update) });
+      }
       if (req.method !== 'GET') return reply(405, { error: 'METHOD' });
       if (url.pathname === '/health') {
         await pool.query('SELECT 1 FROM releases LIMIT 1');
@@ -49,7 +68,7 @@ export function api(pool, token) {
           });
           let after = 0;
           while (!res.destroyed) {
-            const rows = await exportPage(client, head.release, after);
+            const rows = await exportPage(client, head.release, after, url.searchParams.get('scope') === 'qualified');
             const csv = toCsv(rows);
             if (!res.write(after ? csv.slice(csv.indexOf('\n') + 1) : csv)) {
               await once(res, 'drain', { signal: AbortSignal.timeout(10000) });
@@ -65,7 +84,7 @@ export function api(pool, token) {
       if (!command || ['claim', 'called', 'mine'].includes(command.type))
         return reply(400, { error: 'READ_ONLY' });
       const result = await transaction(pool, (c) => find(c, command));
-      return reply(200, { ...result, text: renderReply(command, result) });
+      return reply(200, { ...result, text: renderReply(command, result, { input: url.searchParams.get('q') }) });
     } catch {
       if (res.headersSent) res.destroy();
       else reply(503, { error: 'RADAR_UNAVAILABLE' });

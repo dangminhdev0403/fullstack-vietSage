@@ -1,13 +1,4 @@
-const HELP = [
-  'VietRadar · Gắn thẻ @Bot Vietsage rồi nhập lệnh',
-  '• thống kê / mới tháng này',
-  '• tìm Hilton / Hà Nội / Sa Pa trang 2',
-  '• TP.HCM trên 100 phòng / từ 20 đến 50 phòng',
-  '• có số phòng / có SĐT / không có website',
-  '• VR001 để xem chi tiết',
-  '• nhận VR001 / đã gọi VR001 / của tôi',
-  'Mới tính theo lần đầu GERS ghi nhận trong tháng phát hành. Ngày khai trương chưa được xác minh.',
-].join('\n');
+import { help, expand, acceptsPageNumber } from './menu.mjs';
 
 const MARKETS = new Map([
   ['ha noi', 'Hà Nội'],
@@ -48,6 +39,7 @@ export function parseCommand(text) {
     .replace(prefix, '')
     .replace(/[.!?]+$/, '')
     .trim();
+  q = expand(q);
   const help = { type: 'help' };
   if (/^(help|menu|huong dan|tro giup|lenh)$/.test(q)) return help;
   if (/^(thong ke|tong quan|bao cao|stats|co bao nhieu khach san)$/.test(q)) return { type: 'stats' };
@@ -142,22 +134,30 @@ function clean(value, limit = 150) {
 const noData = 'VietRadar chưa có dữ liệu phát hành.';
 const firstSeen = '“Mới” tính theo lần đầu GERS ghi nhận trong tháng phát hành. Ngày khai trương chưa được xác minh.';
 
-export function renderDigest({ release, stats = [] }) {
+export function displayDate(value) {
+  return String(value ?? '').replace(/^(\d{4})-(\d{2})-(\d{2})(?:\.\d+)?/, '$3/$2/$1');
+}
+const mention = provider => provider === 'zalo' ? '@Bot Vietsage ' : '';
+
+export function renderDigest({ release, stats = [] }, provider) {
   if (!release) return noData;
   const sum = (key) => stats.reduce((n, row) => n + (row[key] ?? 0), 0);
   const verified = sum('verified');
   return cleanLines([
-    'VietRadar · ' + release,
+    'VietRadar · ' + displayDate(release),
     sum('total') + ' cơ sở · ' + stats.length + ' thị trường',
     sum('phones') + ' có SĐT · ' + sum('websites') + ' có website · ' + sum('rooms') + ' có số phòng',
     ...stats.map(
-      (s) => clean(s.market) + ' · ' + s.total + (s.verified ? ' · ' + s.fresh + ' mới' : ''),
+      (s) =>
+        clean(s.market) + ' · ' + s.total +
+        (s.verified ? ' · ' + s.fresh + ' mới · ' + (s.qualified ?? 0) + ' đạt' : ''),
     ),
     verified
       ? 'Mới tháng này · ' + sum('fresh') + ' trong ' + verified + ' hồ sơ có ngày ghi nhận'
       : 'Chưa có ngày ghi nhận để xác định số cơ sở mới.',
-    ...(verified ? [firstSeen] : []),
-    'Gửi “hướng dẫn” để xem các lệnh.',
+    ...(verified ? ['Qua sàng lọc cho Sales · ' + sum('qualified'), firstSeen] : []),
+    'Xem hồ sơ mới · ' + mention(provider) + '/moi',
+    'Hướng dẫn · ' + mention(provider) + '/menu',
   ]);
 }
 
@@ -184,30 +184,59 @@ function detail(row) {
     'Từ khóa · ' + clean(row.entity_keyword, 100),
     'Mã Overture · ' + clean(row.overture_id, 80),
     'Bản ghi khớp · ' + clean(row.matching_records, 20),
-    'GERS ghi nhận lần đầu · ' + clean(row.first_seen, 10),
+    'GERS ghi nhận lần đầu · ' + displayDate(clean(row.first_seen, 10)),
     'Trạng thái · ' + (status[row.status] ?? ''),
     'Phụ trách · ' + clean(row.assignee, 70),
   ];
 }
 
-export function renderReply(command, result = {}) {
-  if (command.type === 'help') return HELP;
-  if (result.error) return clean(result.error, 1900);
-  if (command.type === 'stats') return renderDigest(result);
+function pageCommand(input, command, page) {
+  const raw = (input || '').trim().replace(/^@?(?:bot\s*vietsage|vietsage|viet\s*radar)\b[,: ]*/i, '')
+    .replace(/\s+/g, ' ').replace(/[.!?]+$/, '').trim();
+  const key = raw.match(/^\/(\w+)(?: (?:(?:trang )?\d+))?$/i)?.[1]?.toLowerCase();
+  if (acceptsPageNumber(key)) return '/' + key + ' ' + page;
+  const base = raw.replace(/ trang \d+$/i, '').trim();
+  if (base.startsWith('/')) return base + ' trang ' + page;
+  const action = { new: '/moi', mine: '/cuatoi', list: '/tim' }[command.type];
+  const parts = [action, command.market, command.search];
+  for (const [field, label] of [['hasPhone','SĐT'], ['hasWebsite','website'], ['hasRooms','số phòng']]) {
+    if (field in command) parts.push((command[field] ? 'có ' : 'không có ') + label);
+  }
+  const { minRooms: lo, maxRooms: hi } = command;
+  if (lo != null && hi != null) parts.push(lo + '-' + hi + ' phòng');
+  else if (lo != null) parts.push('từ ' + lo + ' phòng');
+  else if (hi != null) parts.push('tối đa ' + hi + ' phòng');
+  return parts.filter(Boolean).join(' ') + ' trang ' + page;
+}
+
+export function renderReply(command, result = {}, { provider, input, actor } = {}) {
+  const prefix = mention(provider);
+  const hint = (label, action) => label + ' · ' + prefix + action;
+  const go = page => pageCommand(input, command, page);
+  if (command.type === 'help') return help(prefix);
+  if (result.error) return cleanLines([result.error, command.type === 'called' && result.error.includes('cần nhận')
+    ? hint('Nhận phụ trách', '/nhan ' + command.id) : hint('Hướng dẫn', '/menu')]);
+  if (command.type === 'stats') return renderDigest(result, provider);
   const { release, rows = [], total = 0, page = command.page ?? 1 } = result;
   if (!release) return noData;
-  const lines = ['VietRadar · ' + release];
+  const lines = ['VietRadar · ' + displayDate(release)];
   if (command.id) {
-    if (!rows.length) return 'Không tìm thấy mã ' + command.id + '.';
+    if (!rows.length) return 'Không tìm thấy mã ' + command.id + '.\n' + hint('Xem hồ sơ mới', '/moi');
     if (command.type === 'claim') lines.push('Bạn đã nhận phụ trách ' + command.id + '.');
     if (command.type === 'called') lines.push('Đã ghi nhận cuộc gọi cho ' + command.id + '.');
-    return cleanLines([...lines, ...detail(rows[0])]);
+    const row = rows[0];
+    lines.push(...detail(row));
+    if (row.status === 'NEW') lines.push(hint('Nhận phụ trách', '/nhan ' + command.id));
+    else if (row.status === 'CLAIMED' && actor && row.assignee === actor)
+      lines.push(hint('Đánh dấu đã gọi', '/dagoi ' + command.id));
+    lines.push(hint('Hồ sơ của tôi', '/cuatoi'));
+    return cleanLines(lines);
   }
-  if (command.type === 'new') lines.push(firstSeen);
+  if (command.type === 'new') lines.push('Hồ sơ đã qua sàng lọc cho Sales', firstSeen);
   if (command.type === 'mine') lines.push('Hồ sơ của tôi');
-  if (!total) return cleanLines([...lines, 'Không có hồ sơ khớp.']);
+  if (!total) return cleanLines([...lines, 'Không có hồ sơ khớp.', hint('Hướng dẫn', '/menu')]);
   const pages = Math.ceil(total / PAGE_SIZE);
-  if (page > pages || page < 1) return 'Hãy chọn trang từ 1 đến ' + pages + '.';
+  if (page > pages || page < 1) return 'Hãy chọn trang từ 1 đến ' + pages + '.\n' + hint('Về trang 1', go(1));
   lines.push(total + ' kết quả · trang ' + page + '/' + pages);
   for (const row of rows.slice(0, PAGE_SIZE)) {
     lines.push(
@@ -221,7 +250,8 @@ export function renderReply(command, result = {}) {
         .join(' · '),
     );
   }
-  lines.push('Gửi mã VR để xem chi tiết.');
-  if (page < pages) lines.push('Thêm “trang ' + (page + 1) + '” sau lệnh để xem tiếp.');
+  if (rows[0]?.radar_id) lines.push(hint('Xem chi tiết', '/xem ' + rows[0].radar_id));
+  if (page < pages) lines.push(hint('Sang trang ' + (page + 1), go(page + 1)));
+  if (page > 1) lines.push(hint('Về trang ' + (page - 1), go(page - 1)));
   return cleanLines(lines);
 }

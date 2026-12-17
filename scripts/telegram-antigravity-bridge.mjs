@@ -2515,6 +2515,8 @@ async function handleMessage(msg) {
 }
 
 async function runBridge() {
+  const { createRadarRoute } = await import("./telegram-radar-route.mjs");
+  const routeRadar = createRadarRoute(process.env, logLine);
   try {
     await telegramApi("getChat", { chat_id: ALLOWED_CHAT_ID });
   } catch (err) {
@@ -2764,6 +2766,7 @@ async function runBridge() {
 
       for (const upd of updates) {
         offset = upd.update_id + 1;
+        if (await routeRadar(upd)) continue;
         if (upd.callback_query) {
           logLine("INFO", `Callback: ${upd.callback_query.data} from ${upd.callback_query.from?.id}`);
           await handleCallbackQuery(upd.callback_query);
