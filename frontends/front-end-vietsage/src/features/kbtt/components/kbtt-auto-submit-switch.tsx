@@ -35,29 +35,29 @@ export function KbttAutoSubmitSwitch({ hotelId, canManage, isConnected }: {
         aria-busy={updating || enabled.isPending}
         disabled={!canManage || updating || unavailable}
         onClick={() => void toggle()}
-        className={`inline-flex min-h-10 items-center gap-2.5 rounded-xl border px-3.5 py-1.5 shadow-2xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9F1239]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap ${
+        className={`inline-flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2 shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9F1239]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap ${
           isEnabled
-            ? "border-[#003B2A]/25 bg-white hover:bg-slate-50 hover:border-[#003B2A]/40"
-            : "border-[#9F1239]/25 bg-[#FFF5F7]/75 hover:bg-[#FFF0F3] hover:border-[#9F1239]/40"
+            ? "border-[#003B2A]/30 bg-white hover:bg-slate-50 hover:border-[#003B2A]/45"
+            : "border-[#9F1239]/30 bg-[#FFF5F7]/85 hover:bg-[#FFF0F3] hover:border-[#9F1239]/45"
         }`}
       >
-        <span id={labelId} className="text-[15px] leading-snug font-bold tracking-tight text-[#9F1239]">
+        <span id={labelId} className="text-lg sm:text-[19px] leading-none font-extrabold tracking-tight text-[#9F1239]">
           Tự động gửi BCA
         </span>
         <span
           aria-hidden="true"
-          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out ${
             isEnabled ? "bg-[#003B2A]" : "bg-slate-300"
           }`}
         >
           <span
-            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
-              isEnabled ? "translate-x-4" : "translate-x-0"
+            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
+              isEnabled ? "translate-x-5" : "translate-x-0"
             }`}
           />
         </span>
         <span
-          className={`text-sm font-semibold ${isEnabled ? "text-[#003B2A]" : "text-slate-600"}`}
+          className={`text-sm sm:text-base font-bold ${isEnabled ? "text-[#003B2A]" : "text-slate-600"}`}
           aria-live="polite"
         >
           {updating ? "Đang lưu…" : enabled.isPending ? "Đang tải…" : enabled.isError ? "Chưa rõ" : isEnabled ? "Bật" : "Tắt"}
