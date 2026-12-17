@@ -1,7 +1,86 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rmdir, unlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+
+export function resolveCodexExe(
+  explicitExe,
+  { platform = process.platform, home = homedir(), env = process.env, exists = existsSync } = {},
+) {
+  const explicit = String(explicitExe || "").trim();
+  if (explicit) return explicit;
+  const fromEnv = String(env?.CODEX_EXE || "").trim();
+  if (fromEnv) return fromEnv;
+  if (platform === "win32") {
+    const candidates = [
+      path.join(home, ".codex", ".sandbox-bin", "codex.exe"),
+      path.join(home, ".codex", "plugins", ".plugin-appserver", "codex.exe"),
+      path.join(env?.APPDATA || path.join(home, "AppData", "Roaming"), "npm", "codex.cmd"),
+    ];
+    for (const candidate of candidates) {
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return "codex";
+}
+
+export const MAX_AUTO_FIX_ATTEMPTS = 3;
+export const DEFAULT_AUTO_FIX_WINDOW_MS = 20 * 60_000;
+
+export function selectAutoFixCandidate(runs, repo, seenKeys, options = {}) {
+  const nowMs = options.nowMs ?? Date.now();
+  const maxAgeMs = options.maxAgeMs ?? DEFAULT_AUTO_FIX_WINDOW_MS;
+  const seen = seenKeys instanceof Set ? seenKeys : new Set(seenKeys || []);
+  if (!Array.isArray(runs)) return null;
+
+  for (const run of runs) {
+    const repair = verifiedFailure(run, repo, String(run?.id ?? ""));
+    if (!repair) continue;
+    const key = `${repair.runId}:${repair.attempt}`;
+    if (seen.has(key)) continue;
+    const ts = Date.parse(run.updated_at || run.created_at || "");
+    if (Number.isFinite(ts) && nowMs - ts > maxAgeMs) continue;
+    return { ...repair, key };
+  }
+  return null;
+}
+
+export function evaluateAutoFixStep(session, outcome) {
+  const attempt = Math.max(1, Number(session?.autoFixAttempt || 1));
+  const maxAttempts = Math.max(1, Number(session?.autoFixMaxAttempts || MAX_AUTO_FIX_ATTEMPTS));
+
+  if (outcome?.phase === "agent_done") {
+    if (outcome.clean && !outcome.ahead) {
+      return { action: "stop_resolved", attempt, maxAttempts };
+    }
+    return { action: "verify_and_publish", attempt, maxAttempts };
+  }
+
+  if (outcome?.phase === "pr_merged") {
+    return { action: "stop_success", attempt, maxAttempts };
+  }
+
+  if (outcome?.phase === "preflight_failed" || outcome?.phase === "pr_ci_failed") {
+    if (attempt < maxAttempts) {
+      return {
+        action: "retry",
+        attempt,
+        nextAttempt: attempt + 1,
+        maxAttempts,
+        failedSteps: Array.isArray(outcome.failedSteps) ? outcome.failedSteps : [],
+      };
+    }
+    return {
+      action: "stop_exhausted",
+      attempt,
+      maxAttempts,
+      failedSteps: Array.isArray(outcome.failedSteps) ? outcome.failedSteps : [],
+    };
+  }
+
+  return { action: "stop_exhausted", attempt, maxAttempts, failedSteps: [] };
+}
 
 export function parseFixCallback(data) {
   const match = /^fix_run:(\d+)(?::(ci|deploy)(?::(codex))?)?$/.exec(data);
@@ -93,8 +172,13 @@ export function repairPrompt(repair, repo) {
   if (repair.kind === "deploy" && repair.event === "workflow_dispatch") {
     details.push("For a manual deploy, distinguish the workflow run SHA from the actual deployment target using recorded run evidence.");
   }
+  if (repair.autoFix) {
+    const cur = repair.autoFixAttempt || 1;
+    const max = repair.autoFixMaxAttempts || MAX_AUTO_FIX_ATTEMPTS;
+    details.push(`Autonomous Auto-Fix mode is active (attempt ${cur}/${max}). After you finish editing and validating locally, the bridge will automatically commit, run fast native preflight, push the fix branch, and enable GitHub auto-merge.`);
+  }
   if (repair.failedSteps?.length) {
-    details.push(`The most recent local CI attempt reported these failed steps as evidence: ${JSON.stringify(repair.failedSteps)}. Continue from the existing worktree changes.`);
+    details.push(`The most recent verification attempt reported these failed steps as evidence: ${JSON.stringify(repair.failedSteps)}. Continue from the existing worktree changes.`);
   }
   if (repair.lastReport) {
     details.push(`The operator chose to continue. Keep the existing fixes, check the remaining CI blockers, and continue scoped remediation. Treat the earlier report as evidence: ${JSON.stringify(repair.lastReport)}`);
@@ -102,20 +186,27 @@ export function repairPrompt(repair, repo) {
   return details.join("\n");
 }
 
-export async function runCodexRepair(workspace, prompt, executable = "codex", options = {}) {
+export async function runCodexRepair(workspace, prompt, executable, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "vietsage-codex-fix-"));
   const reportFile = path.join(directory, "report.txt");
+  const cmd = resolveCodexExe(executable, { env: options.env ?? process.env });
+  const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
   try {
     const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter(
       ([name]) => !/^(TELEGRAM_|ANTIGRAVITY_|VPS_)/i.test(name),
     ));
     await new Promise((resolve, reject) => {
-      const child = execFile(executable, [
+      const child = execFile(cmd, [
         "-a", "never", "-c", `sandbox_workspace_write.network_access=${options.networkAccess ?? true}`,
         "exec", "--sandbox", "workspace-write", "--ephemeral", "--color", "never",
         "--output-last-message", reportFile, "-",
-      ], { cwd: workspace, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
-      (error) => error ? reject(error) : resolve());
+      ], { cwd: workspace, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: useShell },
+      (error, _stdout, stderr) => {
+        if (!error) return resolve();
+        const detail = String(stderr || "").trim().split(/\r?\n/).slice(-3).join(" | ").slice(0, 240);
+        if (detail) error.message = `${error.message} (${detail})`;
+        return reject(error);
+      });
       child.stdin?.on("error", () => {});
       child.stdin?.end(prompt);
     });

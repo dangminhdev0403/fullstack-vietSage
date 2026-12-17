@@ -21,15 +21,15 @@ export function repairActions(session, repo) {
     return { inline_keyboard: rows };
   } else if (session.status === "ready") {
     rows.push([button("📤 Duyệt push nhánh sửa", "review")]);
-    rows.push([button("🧪 Chạy lại CI local", "verify"), button("⏸ Tạm dừng", "pause")]);
-  } else if (session.status === "published") {
+    rows.push([button("🧪 Chạy lại Fast Preflight", "verify"), button("⏸ Tạm dừng", "pause")]);
+  } else if (session.status === "published" || session.status === "auto_watching_pr") {
     const branch = encodeURIComponent(session.fixBranch);
     const prUrl = session.prUrl || `https://github.com/${repo}/compare/${session.branch}...${branch}?expand=1`;
     rows.push([{ text: "🔀 Mở PR", url: prUrl }]);
-  } else if (session.status !== "running") {
+  } else if (!["running", "auto_verify_pending"].includes(session.status)) {
     rows.push([button("🔧 Tiếp tục sửa", "continue")]);
     rows.push([button(
-      session.dirty ? "🧪 Commit cục bộ & kiểm tra" : "🧪 Chạy CI local",
+      session.dirty ? "🧪 Commit cục bộ & kiểm tra" : "🧪 Chạy Fast Preflight",
       session.dirty ? "prepare" : "verify",
     ), button("⏸ Tạm dừng", "pause")]);
   }

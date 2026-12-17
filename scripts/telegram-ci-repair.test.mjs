@@ -5,10 +5,14 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  MAX_AUTO_FIX_ATTEMPTS,
   canDispatchRepair,
+  evaluateAutoFixStep,
   parseFixCallback,
   prepareRepairWorktree,
   repairPrompt,
+  resolveCodexExe,
+  selectAutoFixCandidate,
   verifiedFailure,
 } from "./telegram-ci-repair.mjs";
 
@@ -117,4 +121,62 @@ test("isolated repair uses the current upstream base and leaves the dirty checko
     else process.env.USERPROFILE = previousProfile;
     await rm(sandbox, { recursive: true, force: true });
   }
+});
+
+test("selectAutoFixCandidate picks only recent unseen verified CI/Deploy failures", () => {
+  const now = Date.parse("2026-12-17T03:00:00Z");
+  const recent = { ...run, id: 101, updated_at: "2026-12-17T02:55:00Z" };
+  const old = { ...run, id: 102, updated_at: "2026-12-17T01:00:00Z" };
+  const deployFail = {
+    ...run,
+    id: 103,
+    path: ".github/workflows/deploy-prod.yml",
+    event: "workflow_run",
+    updated_at: "2026-12-17T02:58:00Z",
+  };
+
+  assert.equal(selectAutoFixCandidate([old], repo, new Set(), { nowMs: now }), null);
+  assert.equal(selectAutoFixCandidate([recent], repo, new Set(["101:2"]), { nowMs: now }), null);
+  const picked = selectAutoFixCandidate([recent, deployFail], repo, new Set(["101:2"]), { nowMs: now });
+  assert.equal(picked?.runId, "103");
+  assert.equal(picked?.kind, "deploy");
+  assert.equal(picked?.key, "103:2");
+});
+
+test("evaluateAutoFixStep retries up to 3 attempts then stops with exhausted error", () => {
+  assert.equal(MAX_AUTO_FIX_ATTEMPTS, 3);
+  assert.equal(
+    evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "agent_done", clean: true, ahead: false }).action,
+    "stop_resolved",
+  );
+  assert.equal(
+    evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "agent_done", clean: false, ahead: false }).action,
+    "verify_and_publish",
+  );
+  const r1 = evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "preflight_failed", failedSteps: ["tsc"] });
+  assert.deepEqual(r1, { action: "retry", attempt: 1, nextAttempt: 2, maxAttempts: 3, failedSteps: ["tsc"] });
+
+  const r2 = evaluateAutoFixStep({ autoFixAttempt: 2 }, { phase: "pr_ci_failed", failedSteps: ["CI Gate"] });
+  assert.deepEqual(r2, { action: "retry", attempt: 2, nextAttempt: 3, maxAttempts: 3, failedSteps: ["CI Gate"] });
+
+  const r3 = evaluateAutoFixStep({ autoFixAttempt: 3 }, { phase: "pr_ci_failed", failedSteps: ["CI Gate"] });
+  assert.deepEqual(r3, { action: "stop_exhausted", attempt: 3, maxAttempts: 3, failedSteps: ["CI Gate"] });
+
+  assert.equal(evaluateAutoFixStep({ autoFixAttempt: 2 }, { phase: "pr_merged" }).action, "stop_success");
+});
+
+test("resolveCodexExe resolves explicit path, env, and Windows Codex install locations", () => {
+  assert.equal(resolveCodexExe("C:\\custom\\codex.exe", { platform: "win32", exists: () => false }), "C:\\custom\\codex.exe");
+  assert.equal(resolveCodexExe("", { platform: "win32", env: { CODEX_EXE: "C:\\env\\codex.exe" }, exists: () => false }), "C:\\env\\codex.exe");
+  const expectedSandbox = path.join("C:\\Users\\Demo", ".codex", ".sandbox-bin", "codex.exe");
+  assert.equal(
+    resolveCodexExe("", {
+      platform: "win32",
+      home: "C:\\Users\\Demo",
+      env: {},
+      exists: (p) => p === expectedSandbox,
+    }),
+    expectedSandbox,
+  );
+  assert.equal(resolveCodexExe("", { platform: "linux", env: {}, exists: () => false }), "codex");
 });
