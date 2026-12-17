@@ -1615,7 +1615,7 @@ describe("hotel revenue book workflows", () => {
     expect(tx.hotelRevenueCollection.create).toHaveBeenCalledTimes(1);
   });
 
-  it("allows TENANT_OWNER to manage revenue book but blocks HOTEL_FRONTDESK from editing", async () => {
+  it("allows TENANT_OWNER and hotel.billing.manage actors to manage revenue book, while restricting Excel import and unauthorized actors", async () => {
     const { service, access } = setup();
 
     access.loadActorContext.mockResolvedValue({
@@ -1639,51 +1639,64 @@ describe("hotel revenue book workflows", () => {
       from: "2026-11-01",
       to: "2026-11-30",
     });
-    expect(frontdeskBook.canManage).toBe(false);
+    expect(frontdeskBook.canManage).toBe(true);
     expect(frontdeskBook.canImportExcel).toBe(false);
 
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: false,
+      permissions: new Set(["hotel.billing.view"]),
+    });
+    const viewerBook = await service.getBook("user-viewer", "role-viewer", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(viewerBook.canManage).toBe(false);
+    expect(viewerBook.canImportExcel).toBe(false);
+
     await expect(
-      service.create("user-fd", "role-fd", "hotel-a", {
+      service.create("user-viewer", "role-viewer", "hotel-a", {
         date: "2026-11-10",
         description: "Test",
-        category: "OTHER_SERVICE",
+        category: "OTHER",
         amount: 100,
         idempotencyKey: "k-1",
       }),
-    ).rejects.toThrow("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
 
     await expect(
-      service.update("user-fd", "role-fd", "hotel-a", "entry-1", {
+      service.update("user-viewer", "role-viewer", "hotel-a", "entry-1", {
         date: "2026-11-10",
         description: "Edit",
-        category: "OTHER_SERVICE",
+        category: "OTHER",
         amount: 100,
         version: 1,
       }),
-    ).rejects.toThrow("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
 
     await expect(
-      service.updateNote("user-fd", "role-fd", "hotel-a", {
+      service.updateNote("user-viewer", "role-viewer", "hotel-a", {
         accountKey: "entry-1",
         notes: "Note",
       }),
-    ).rejects.toThrow("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
 
     await expect(
-      service.deferDebt("user-fd", "role-fd", "hotel-a", {
+      service.deferDebt("user-viewer", "role-viewer", "hotel-a", {
         accountKey: "entry-1",
         sourceMonth: "2026-11",
         targetMonth: "2026-12",
+        amount: 100,
       }),
-    ).rejects.toThrow("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
 
     await expect(
-      service.bulkSettleDebt("user-fd", "role-fd", "hotel-a", {
+      service.bulkSettleDebt("user-viewer", "role-viewer", "hotel-a", {
         from: "2026-11-01",
         to: "2026-11-30",
         method: "CASH",
         idempotencyKey: "k-2",
       }),
-    ).rejects.toThrow("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
   });
 });
