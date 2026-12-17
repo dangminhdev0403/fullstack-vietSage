@@ -146,6 +146,37 @@ export const updateRevenueNoteSchema = z
     expectedPriorNote: z.string().trim().max(1000).nullable().optional(),
   })
   .strict();
+export const editRevenueBookCellFieldSchema = z.enum([
+  "ROOM_REVENUE",
+  "OTHER_REVENUE",
+  "PAYMENT_CASH",
+  "PAYMENT_BANK_TRANSFER",
+  "PAYMENT_OTHER",
+]);
+const nonNegativeMoney = z
+  .number()
+  .finite()
+  .nonnegative("Số tiền không được âm")
+  .max(9_999_999_999.99)
+  .refine(
+    (value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.0001,
+    "Số tiền chỉ có tối đa hai chữ số thập phân",
+  );
+export const editRevenueBookCellSchema = z
+  .object({
+    accountKey: text(160),
+    field: editRevenueBookCellFieldSchema,
+    amount: nonNegativeMoney,
+    date: date.optional(),
+    paymentId: optionalText(120),
+    collectionId: optionalText(120),
+  })
+  .strict();
+export const toggleFrontdeskRevenueEditSchema = z
+  .object({
+    allowFrontdeskEdit: z.boolean(),
+  })
+  .strict();
 const yearMonth = z
   .string()
   .trim()
@@ -202,6 +233,9 @@ export type UpdateRevenueEntry = z.infer<typeof updateRevenueEntrySchema>;
 export type CollectRevenueEntry = z.infer<typeof collectRevenueEntrySchema>;
 export type VoidRevenueEntry = z.infer<typeof voidRevenueEntrySchema>;
 export type UpdateRevenueNote = z.infer<typeof updateRevenueNoteSchema>;
+export type EditRevenueBookCellField = z.infer<typeof editRevenueBookCellFieldSchema>;
+export type EditRevenueBookCell = z.infer<typeof editRevenueBookCellSchema>;
+export type ToggleFrontdeskRevenueEdit = z.infer<typeof toggleFrontdeskRevenueEditSchema>;
 export type DeferRevenueDebt = z.infer<typeof deferRevenueDebtSchema>;
 export type CancelDeferRevenueDebt = z.infer<typeof cancelDeferRevenueDebtSchema>;
 export type BulkDeferRevenueDebt = z.infer<typeof bulkDeferRevenueDebtSchema>;

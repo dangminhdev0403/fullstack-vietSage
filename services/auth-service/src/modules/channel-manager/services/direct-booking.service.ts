@@ -260,25 +260,54 @@ export class DirectBookingService {
       select: { roomId: true },
     });
 
-    const activeStays = this.prisma.guestStay?.findMany
-      ? await this.prisma.guestStay.findMany({
-          where: {
-            hotelId,
-            roomId: { in: candidateRoomIds },
-            status: {
-              in: [
-                GuestStayStatus.CHECKED_IN,
-                GuestStayStatus.ACTIVE,
-                GuestStayStatus.CHECKOUT_PENDING,
-                GuestStayStatus.RESERVED,
-              ],
+    const [activeStays, activeRoomBlocks, unassignedReservations] = await Promise.all([
+      this.prisma.guestStay?.findMany
+        ? this.prisma.guestStay.findMany({
+            where: {
+              hotelId,
+              roomId: { in: candidateRoomIds },
+              status: {
+                in: [
+                  GuestStayStatus.CHECKED_IN,
+                  GuestStayStatus.ACTIVE,
+                  GuestStayStatus.CHECKOUT_PENDING,
+                  GuestStayStatus.RESERVED,
+                ],
+              },
+              plannedCheckInAt: { lt: checkOutAt },
+              plannedCheckOutAt: { gt: checkInAt },
             },
-            plannedCheckInAt: { lt: checkOutAt },
-            plannedCheckOutAt: { gt: checkInAt },
-          },
-          select: { roomId: true },
-        })
-      : [];
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).roomBlock?.findMany === "function"
+        ? (this.prisma as any).roomBlock.findMany({
+            where: {
+              hotelId,
+              roomId: { in: candidateRoomIds },
+              releasedAt: null,
+              startAt: { lt: checkOutAt },
+              endAt: { gt: checkInAt },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      this.prisma.reservation?.findMany
+        ? this.prisma.reservation.findMany({
+            where: {
+              hotelId,
+              roomId: null,
+              roomTypeId,
+              status: {
+                in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY],
+              },
+              plannedCheckInAt: { lt: checkOutAt },
+              plannedCheckOutAt: { gt: checkInAt },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     const reservedRoomIdSet = new Set<string>();
     for (const r of activeReservations) {
@@ -286,6 +315,9 @@ export class DirectBookingService {
     }
     for (const s of activeStays) {
       if (s.roomId) reservedRoomIdSet.add(s.roomId);
+    }
+    for (const b of activeRoomBlocks as Array<{ roomId: string | null }>) {
+      if (b.roomId) reservedRoomIdSet.add(b.roomId);
     }
 
     // 3. Tính toán các hold đang giữ chỗ chưa hết hạn trong bộ nhớ
@@ -306,7 +338,11 @@ export class DirectBookingService {
       }
     }
 
-    const availableInventory = candidateRoomIds.length - reservedRoomIdSet.size - currentHeldCount;
+    const availableInventory =
+      candidateRoomIds.length -
+      reservedRoomIdSet.size -
+      unassignedReservations.length -
+      currentHeldCount;
 
     if (availableInventory < requestedRoomsCount) {
       throw new ConflictException("ROOM_NOT_AVAILABLE");

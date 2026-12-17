@@ -2010,7 +2010,7 @@ export class HotelRoomsRepository {
 
         const room = await tx.room.findFirst({
           where: { id: input.roomId, hotelId: input.hotelId },
-          select: { id: true, hotelId: true },
+          select: { id: true, hotelId: true, roomTypeId: true },
         });
         if (!room) {
           throw new NotFoundException("Không tìm thấy phòng");
@@ -2074,6 +2074,16 @@ export class HotelRoomsRepository {
             "Phòng đã có lịch khóa hoặc bảo trì trùng khoảng thời gian này",
           );
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          roomTypeId: room.roomTypeId,
+          checkInAt: input.startAt,
+          checkOutAt: input.endAt,
+          errorMessage:
+            "Không thể khóa/bảo trì phòng vì hạng phòng này đang có đơn đặt trước chưa gán số phòng cần giữ chỗ trong khoảng thời gian đã chọn",
+        });
 
         return tx.roomBlock.create({
           data: {

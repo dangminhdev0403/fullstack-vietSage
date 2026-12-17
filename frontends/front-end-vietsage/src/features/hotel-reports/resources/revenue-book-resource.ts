@@ -14,7 +14,9 @@ import type {
   CollectRevenueInput,
   CreateRevenueEntryInput,
   DeferRevenueDebtInput,
+  EditRevenueBookCellInput,
   RevenueBookQuery,
+  ToggleFrontdeskRevenueEditInput,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
   VoidRevenueEntryInput,
@@ -150,6 +152,22 @@ export const revenueBookResource = createResource<Scope>()({
         }
       >) =>
         revenueBookRepository.updateNote(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    editInlineCell: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, EditRevenueBookCellInput>) =>
+        revenueBookRepository.editInlineCell(scope.hotelId, variables),
+      invalidates: [{ type: "query", operation: "list" }],
+    }),
+    toggleFrontdeskEdit: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<Scope, ToggleFrontdeskRevenueEditInput>) =>
+        revenueBookRepository.toggleFrontdeskEdit(scope.hotelId, variables),
       invalidates: [{ type: "query", operation: "list" }],
     }),
     deferDebt: defineMutation({

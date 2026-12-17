@@ -167,7 +167,12 @@ export function FrontDeskArrivalsTable({
                   }}>
                   {arrival.guestDisplayName}
                 </button>
-                <BookingSourceBadge bookingChannel={arrival.bookingChannel} />
+                <BookingSourceBadge
+                  bookingChannel={arrival.bookingChannel}
+                  sourceCategory={arrival.sourceCategory}
+                  groupCode={arrival.groupCode}
+                  reservationCode={arrival.reservationCode}
+                />
               </div>
               <span className="block text-sm text-slate-600 sm:hidden">{formatDateTime(arrival.plannedCheckInAt)}</span>
             </div>

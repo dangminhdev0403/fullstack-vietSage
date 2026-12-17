@@ -215,8 +215,9 @@ describe("ReservationsRepository arrival reads", () => {
       expect(countArg.where.status).toBeUndefined();
     });
 
-    it("filters to only individual bookings with groupCode null when view is individual-bookings", async () => {
+    it("filters individual-bookings to groupCode null or single-room CHANNEX OTA bookings while preserving q search OR", async () => {
       const prisma = {
+        $queryRaw: jest.fn().mockResolvedValue([{ groupCode: "CHANNEX:multi-1" }]),
         reservation: {
           count: jest.fn().mockResolvedValue(1),
           findMany: jest
@@ -236,7 +237,12 @@ describe("ReservationsRepository arrival reads", () => {
       });
 
       const countArg = prisma.reservation.count.mock.calls[0][0];
-      expect(countArg.where.groupCode).toBeNull();
+      expect(countArg.where.AND).toContainEqual({
+        OR: [
+          { groupCode: null },
+          { groupCode: { startsWith: "CHANNEX:", notIn: ["CHANNEX:multi-1"] } },
+        ],
+      });
       expect(countArg.where.status).toBeUndefined();
       expect(countArg.where.hotelId).toBe("hotel-1");
       expect(countArg.where.roomId).toEqual({ in: ["room-1"] });

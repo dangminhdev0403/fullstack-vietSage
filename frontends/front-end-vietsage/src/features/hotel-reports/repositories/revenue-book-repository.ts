@@ -12,10 +12,12 @@ import type {
   CollectRevenueInput,
   CreateRevenueEntryInput,
   DeferRevenueDebtInput,
+  EditRevenueBookCellInput,
   RevenueBook,
   RevenueBookQuery,
   RevenueExcelCommitResponse,
   RevenueExcelPreviewResponse,
+  ToggleFrontdeskRevenueEditInput,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
   UpsertRevenueTargetResponse,
@@ -165,6 +167,26 @@ export const revenueBookRepository = {
     return (
       await requestInternalApiEnvelope<{ accountKey: string; notes: string }>(
         path(hotelId, "/notes"),
+        { method: "PATCH", body },
+      )
+    ).data;
+  },
+  async editInlineCell(hotelId: string, body: EditRevenueBookCellInput) {
+    return (
+      await requestInternalApiEnvelope<{
+        accountKey: string;
+        field: string;
+        amount: number;
+      }>(path(hotelId, "/inline-cell"), { method: "PATCH", body })
+    ).data;
+  },
+  async toggleFrontdeskEdit(
+    hotelId: string,
+    body: ToggleFrontdeskRevenueEditInput,
+  ) {
+    return (
+      await requestInternalApiEnvelope<{ allowFrontdeskEdit: boolean }>(
+        path(hotelId, "/frontdesk-edit-permission"),
         { method: "PATCH", body },
       )
     ).data;

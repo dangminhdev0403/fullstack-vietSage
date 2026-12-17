@@ -5,9 +5,10 @@ import vm from "node:vm";
 import ts from "typescript";
 import { Temporal } from "@js-temporal/polyfill";
 
-import type { HotelPriorityAlertsResponse } from "../types/hotel-ops-contract.ts";
+import type { HotelArrival, HotelPriorityAlertsResponse } from "../types/hotel-ops-contract.ts";
 import type { mapBackendPriorityAlerts as MapBackendPriorityAlertsFn } from "./priority-room-alerts.ts";
 import type { buildPriorityRoomAlerts as BuildPriorityRoomAlertsFn } from "./priority-room-alerts.ts";
+import type { buildUpcomingReservationItems as BuildUpcomingReservationItemsFn } from "./priority-room-alerts.ts";
 
 function loadTsModule<T>(relativePath: string, customRequire?: (id: string) => unknown): T {
   const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
@@ -30,9 +31,10 @@ const vietnamTemporalMod = loadTsModule<Record<string, unknown>>(
     throw new Error(`Unexpected temporal import: ${id}`);
   },
 );
-const { mapBackendPriorityAlerts, buildPriorityRoomAlerts } = loadTsModule<{
+const { mapBackendPriorityAlerts, buildPriorityRoomAlerts, buildUpcomingReservationItems } = loadTsModule<{
   mapBackendPriorityAlerts: typeof MapBackendPriorityAlertsFn;
   buildPriorityRoomAlerts: typeof BuildPriorityRoomAlertsFn;
+  buildUpcomingReservationItems: typeof BuildUpcomingReservationItemsFn;
 }>("./priority-room-alerts.ts", (id) => {
   if (id === "@/libs/vietnam-temporal") return vietnamTemporalMod;
   throw new Error(`Unexpected runtime import in priority-room-alerts test: ${id}`);
@@ -281,6 +283,39 @@ for (const roomId of ["room-1", null]) {
     assert.equal(item.actionLabel, "Xử lý quá hạn");
   });
 }
+
+test("upcoming list shows future pre-bookings within the window, excluding today, covered ids and the selected date", () => {
+  const arrival = (
+    id: string,
+    checkIn: string,
+    roomId: string | null,
+    status: HotelArrival["status"] = "CONFIRMED",
+  ): HotelArrival => ({
+    id, hotelId: "hotel-1", roomId, reservationCode: `RES-${id}`, status,
+    guestDisplayName: `Khách ${id}`, guestPhone: null,
+    plannedCheckInAt: checkIn, plannedCheckOutAt: "2026-11-25T05:00:00.000Z",
+  });
+  const items = buildUpcomingReservationItems({
+    rooms: [{ id: "room-1", roomNumber: "101", floor: null, type: "Deluxe", status: "AVAILABLE" }],
+    arrivalsList: [
+      arrival("today", "2026-11-13T07:00:00.000Z", "room-1"),
+      arrival("d3", "2026-11-16T07:00:00.000Z", null),
+      arrival("d1", "2026-11-14T07:00:00.000Z", "room-1"),
+      arrival("covered", "2026-11-15T07:00:00.000Z", "room-1"),
+      arrival("selected", "2026-11-17T07:00:00.000Z", "room-1"),
+      arrival("cancelled", "2026-11-15T07:00:00.000Z", "room-1", "CANCELLED"),
+      arrival("far", "2026-11-22T07:00:00.000Z", "room-1"),
+    ],
+    otaBookings: [], todayYmd: "2026-11-13", untilYmd: "2026-11-20",
+    excludeYmd: "2026-11-17", excludeReservationIds: ["covered"],
+  });
+  assert.deepEqual([...items.map((i) => i.reservationId)], ["d1", "d3"]);
+  assert.equal(items[0].bucket, "upcoming");
+  assert.equal(items[0].badgeLabel, "Đến ngày mai");
+  assert.equal(items[0].actionKind, "resolve-room");
+  assert.equal(items[1].badgeLabel, "Đến sau 3 ngày");
+  assert.equal(items[1].actionKind, "assign-room");
+});
 
 test("resolution dispatches only with reservation-management or check-in permission", () => {
   const controlSource = readFileSync(new URL("../components/priority-rooms-control-section.tsx", import.meta.url), "utf8");

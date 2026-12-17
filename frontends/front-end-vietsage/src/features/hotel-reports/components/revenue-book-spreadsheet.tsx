@@ -4,6 +4,8 @@ import { Fragment, useMemo, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type {
+  EditRevenueBookCellField,
+  EditRevenueBookCellInput,
   RevenueBook,
   RevenueBookEntry,
 } from "../types/revenue-book-contract";
@@ -42,6 +44,11 @@ interface RevenueBookSpreadsheetProps {
   filter: string;
   onFilterChange?: (value: string) => void;
   canManage: boolean;
+  canOwnerEdit: boolean;
+  canToggleFrontdeskEdit?: boolean;
+  allowFrontdeskEdit?: boolean;
+  togglingFrontdeskEdit?: boolean;
+  onToggleFrontdeskEdit?: (nextValue: boolean) => void;
   onSelectEntry: (id: string) => void;
   onCancelDeferEntry?: (entry: RevenueBookEntry) => void;
   onClickGrandDebtTotal?: (entries: RevenueBookEntry[]) => void;
@@ -56,6 +63,7 @@ interface RevenueBookSpreadsheetProps {
     entry: RevenueBookEntry,
     description: string,
   ) => Promise<void>;
+  onEditCell?: (input: EditRevenueBookCellInput) => Promise<void>;
 }
 
 type DayGroup = {
@@ -151,12 +159,18 @@ export function RevenueBookSpreadsheet({
   filter,
   onFilterChange,
   canManage,
+  canOwnerEdit,
+  canToggleFrontdeskEdit = false,
+  allowFrontdeskEdit = false,
+  togglingFrontdeskEdit = false,
+  onToggleFrontdeskEdit,
   onSelectEntry,
   onCancelDeferEntry,
   onClickGrandDebtTotal,
   onClickGrandDeferredTotal,
   onUpdateNote,
   onUpdateDescription,
+  onEditCell,
 }: RevenueBookSpreadsheetProps) {
   const showChannelRevenue = useRevenueBookCustomStore((state) =>
     Boolean(state.showChannelRevenueByHotel[book.hotelId]),
@@ -208,13 +222,16 @@ export function RevenueBookSpreadsheet({
     declaration: false,
   });
 
-  // Active inline editor state for durable notes and manual descriptions.
+  // Active inline editor state for durable notes, manual descriptions, and owner Excel cells.
   const [activeNoteKey, setActiveNoteKey] = useState<string | null>(null);
   const [tempNoteInput, setTempNoteInput] = useState("");
   const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
   const [activeDescKey, setActiveDescKey] = useState<string | null>(null);
   const [tempDescInput, setTempDescInput] = useState("");
   const [savingDescKey, setSavingDescKey] = useState<string | null>(null);
+  const [activeMoneyCellKey, setActiveMoneyCellKey] = useState<string | null>(null);
+  const [tempMoneyInput, setTempMoneyInput] = useState("");
+  const [savingMoneyCellKey, setSavingMoneyCellKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
 
@@ -498,7 +515,7 @@ export function RevenueBookSpreadsheet({
 
   function startEditingDescription(entry: RevenueBookEntry) {
     if (
-      !canManage ||
+      !canOwnerEdit ||
       entry.source !== "MANUAL" ||
       Boolean(entry.voidedAt) ||
       !onUpdateDescription
@@ -545,6 +562,89 @@ export function RevenueBookSpreadsheet({
         setSavingNoteKey(null);
       }
     }
+  }
+
+  function startEditingMoneyCell(cellKey: string, currentAmount: number) {
+    if (!canOwnerEdit || !onEditCell) return;
+    setActiveMoneyCellKey(cellKey);
+    setTempMoneyInput(currentAmount > 0 ? String(Math.round(currentAmount)) : "");
+  }
+
+  async function commitMoneyCell(
+    cellKey: string,
+    currentAmount: number,
+    payload: Omit<EditRevenueBookCellInput, "amount">,
+  ) {
+    const cleaned = tempMoneyInput.trim().replace(/[.,\s₫đ]/g, "");
+    setActiveMoneyCellKey(null);
+    const parsed = cleaned === "" ? 0 : Number(cleaned);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    if (Math.abs(parsed - currentAmount) < 0.01) return;
+    if (onEditCell) {
+      try {
+        setSavingMoneyCellKey(cellKey);
+        await onEditCell({ ...payload, amount: parsed });
+      } finally {
+        setSavingMoneyCellKey(null);
+      }
+    }
+  }
+
+  function renderEditableMoneyCell(
+    cellKey: string,
+    amount: number,
+    canEditThisCell: boolean,
+    payload: Omit<EditRevenueBookCellInput, "amount">,
+  ) {
+    if (!canOwnerEdit || !canEditThisCell || !onEditCell) {
+      return renderReadOnlyMoney(amount);
+    }
+
+    const isEditing = activeMoneyCellKey === cellKey;
+    const isSaving = savingMoneyCellKey === cellKey;
+
+    if (isEditing) {
+      return (
+        <input
+          type="text"
+          inputMode="numeric"
+          autoFocus
+          value={tempMoneyInput}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setTempMoneyInput(e.target.value)}
+          onBlur={() => void commitMoneyCell(cellKey, amount, payload)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            }
+            if (e.key === "Escape") {
+              setActiveMoneyCellKey(null);
+            }
+          }}
+          placeholder="0"
+          className="w-24 rounded border border-emerald-500 bg-white px-1.5 py-0.5 text-right text-xs font-medium tabular-nums text-slate-900 shadow-xs outline-none ring-2 ring-emerald-300"
+        />
+      );
+    }
+
+    if (isSaving) {
+      return (
+        <span className="text-xs text-emerald-700 italic animate-pulse whitespace-nowrap">
+          Đang lưu…
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => startEditingMoneyCell(cellKey, amount)}
+        className="w-full rounded px-1 py-0.5 text-right tabular-nums transition-colors hover:bg-emerald-50 hover:ring-1 hover:ring-emerald-300 cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-600"
+        title="Click để sửa trực tiếp như Excel (Chủ khách sạn)"
+      >
+        {renderReadOnlyMoney(amount)}
+      </button>
+    );
   }
 
   function renderReadOnlyMoney(amount: number) {
@@ -662,6 +762,54 @@ export function RevenueBookSpreadsheet({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
+          {canOwnerEdit && (
+            <span
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 whitespace-nowrap"
+              title="Click trực tiếp vào ô tiền để chỉnh sửa như Excel"
+            >
+              <VsIcon name="edit" className="text-sm" />
+              Sửa trực tiếp như Excel
+            </span>
+          )}
+          {canToggleFrontdeskEdit && onToggleFrontdeskEdit && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowFrontdeskEdit}
+              disabled={togglingFrontdeskEdit}
+              onClick={() => onToggleFrontdeskEdit(!allowFrontdeskEdit)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                allowFrontdeskEdit
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+              title={
+                allowFrontdeskEdit
+                  ? "Đang bật: Lễ tân được sửa trực tiếp số tiền và khoản phát sinh như chủ khách sạn. Click để tắt."
+                  : "Đang tắt: Lễ tân chỉ được sửa ghi chú, tất toán và chuyển công nợ. Click để cho phép lễ tân sửa như chủ khách sạn."
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  allowFrontdeskEdit ? "bg-emerald-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
+                    allowFrontdeskEdit ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+              <span>
+                {togglingFrontdeskEdit
+                  ? "Đang lưu…"
+                  : allowFrontdeskEdit
+                    ? "Lễ tân được sửa như chủ KS"
+                    : "Cho lễ tân sửa như chủ KS"}
+              </span>
+            </button>
+          )}
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap">
             Cột:
           </span>
@@ -1017,9 +1165,37 @@ export function RevenueBookSpreadsheet({
                       const bankTimeText =
                         amounts.bank !== 0 && bankLocal ? bankLocal.time : "";
 
+                      const rowKey = `${entry.id}-${act.date}-${payment?.id ?? collection?.id ?? "rev"}-${seq}`;
+                      const isRowOwnerEditable =
+                        (entry.source === "FOLIO" || entry.source === "MANUAL") &&
+                        !entry.voidedAt;
+                      const canEditRoomRevenue =
+                        isRowOwnerEditable &&
+                        (entry.source === "FOLIO" ||
+                          (entry.source === "MANUAL" && entry.category === "ROOM"));
+                      const canEditOtherRevenue =
+                        isRowOwnerEditable &&
+                        (entry.source === "FOLIO" ||
+                          (entry.source === "MANUAL" && entry.category !== "ROOM"));
+                      const paymentIdForEdit =
+                        entry.source === "FOLIO"
+                          ? (payment?.id ?? collection?.id ?? null)
+                          : null;
+                      const collectionIdForEdit =
+                        entry.source === "MANUAL" ? (collection?.id ?? null) : null;
+                      const buildCellPayload = (
+                        field: EditRevenueBookCellField,
+                      ): Omit<EditRevenueBookCellInput, "amount"> => ({
+                        accountKey: entry.id,
+                        field,
+                        date: act.date || entry.date,
+                        paymentId: paymentIdForEdit,
+                        collectionId: collectionIdForEdit,
+                      });
+
                       return (
                         <tr
-                          key={`act-${entry.id}-${act.date}-${payment?.id ?? collection?.id ?? "rev"}-${seq}`}
+                          key={`act-${rowKey}`}
                           className="hover:bg-sky-50/30 transition-colors divide-x divide-slate-100"
                         >
                           <td className="px-2 py-2 text-center text-slate-500 font-mono">
@@ -1072,7 +1248,7 @@ export function RevenueBookSpreadsheet({
                                   <span className="text-xs text-emerald-700 italic animate-pulse">
                                     Đang lưu...
                                   </span>
-                                ) : canManage &&
+                                ) : canOwnerEdit &&
                                   entry.source === "MANUAL" &&
                                   !entry.voidedAt &&
                                   onUpdateDescription ? (
@@ -1109,9 +1285,14 @@ export function RevenueBookSpreadsheet({
                             </div>
                           </td>
 
-                          {/* Doanh thu Tiền phòng (Read-only system value) */}
+                          {/* Doanh thu Tiền phòng */}
                           <td className="px-2 py-2 text-right tabular-nums text-slate-800">
-                            {renderReadOnlyMoney(amounts.roomRevenue)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:ROOM_REVENUE`,
+                              amounts.roomRevenue,
+                              canEditRoomRevenue,
+                              buildCellPayload("ROOM_REVENUE"),
+                            )}
                           </td>
 
                           {/* Doanh thu Kênh bán (OTA / Đại lý) */}
@@ -1133,10 +1314,15 @@ export function RevenueBookSpreadsheet({
                             </td>
                           ))}
 
-                          {/* Doanh thu Dịch vụ khác (Read-only system value) */}
+                          {/* Doanh thu Dịch vụ khác */}
                           {visibleColumns.otherRevenue && (
                             <td className="px-2 py-2 text-right tabular-nums text-slate-800">
-                              {renderReadOnlyMoney(amounts.otherRevenue)}
+                              {renderEditableMoneyCell(
+                                `${rowKey}:OTHER_REVENUE`,
+                                amounts.otherRevenue,
+                                canEditOtherRevenue,
+                                buildCellPayload("OTHER_REVENUE"),
+                              )}
                             </td>
                           )}
 
@@ -1160,21 +1346,31 @@ export function RevenueBookSpreadsheet({
                             )}
                           </td>
 
-                          {/* Tiền mặt (Read-only system value) */}
+                          {/* Tiền mặt */}
                           <td className="px-2 py-2 text-right tabular-nums">
-                            {renderReadOnlyMoney(amounts.cash)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:PAYMENT_CASH`,
+                              amounts.cash,
+                              isRowOwnerEditable,
+                              buildCellPayload("PAYMENT_CASH"),
+                            )}
                           </td>
 
-                          {/* Giờ CK (Read-only system value) */}
+                          {/* Giờ CK */}
                           <td className="px-2 py-2 text-center font-mono whitespace-nowrap text-slate-700">
                             {bankTimeText || (
                               <span className="text-slate-300">—</span>
                             )}
                           </td>
 
-                          {/* Số tiền CK (Read-only system value) */}
+                          {/* Số tiền CK */}
                           <td className="px-2 py-2 text-right tabular-nums">
-                            {renderReadOnlyMoney(amounts.bank)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:PAYMENT_BANK_TRANSFER`,
+                              amounts.bank,
+                              isRowOwnerEditable,
+                              buildCellPayload("PAYMENT_BANK_TRANSFER"),
+                            )}
                           </td>
 
                           {/* Khách trả lại (Read-only tracking value) */}
@@ -1199,10 +1395,15 @@ export function RevenueBookSpreadsheet({
                               : "—"}
                           </td>
 
-                          {/* Thanh toán khác (Read-only system value) */}
+                          {/* Thanh toán khác */}
                           {visibleColumns.otherPayment && (
                             <td className="px-2 py-2 text-right tabular-nums">
-                              {renderReadOnlyMoney(amounts.otherPayment)}
+                              {renderEditableMoneyCell(
+                                `${rowKey}:PAYMENT_OTHER`,
+                                amounts.otherPayment,
+                                isRowOwnerEditable,
+                                buildCellPayload("PAYMENT_OTHER"),
+                              )}
                             </td>
                           )}
 

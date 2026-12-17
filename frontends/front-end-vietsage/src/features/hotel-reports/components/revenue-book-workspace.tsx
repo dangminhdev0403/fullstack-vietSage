@@ -15,6 +15,7 @@ import {
 import { useRevenueBook } from "../hooks/use-revenue-book";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type {
+  EditRevenueBookCellInput,
   RevenueBook,
   RevenueBookCategoryFilter,
   RevenueBookEntry,
@@ -222,6 +223,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     entries: RevenueBookEntry[];
   } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [togglingFrontdeskEdit, setTogglingFrontdeskEdit] = useState(false);
   const [rangeError, setRangeError] = useState("");
   const selected = book?.entries.find((entry) => entry.id === selectedId);
   const currency = book?.currency ?? "VND";
@@ -775,6 +777,29 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
       await query.refetch();
     }
   }
+  async function handleEditInlineCell(input: EditRevenueBookCellInput) {
+    try {
+      await query.editInlineCell(input);
+    } catch (error) {
+      await showErrorAlert("Không thể cập nhật số tiền", errorMessage(error));
+      await query.refetch();
+    }
+  }
+  async function handleToggleFrontdeskEdit(nextValue: boolean) {
+    if (togglingFrontdeskEdit) return;
+    try {
+      setTogglingFrontdeskEdit(true);
+      await query.toggleFrontdeskEdit(nextValue);
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể cập nhật quyền lễ tân",
+        errorMessage(error),
+      );
+      await query.refetch();
+    } finally {
+      setTogglingFrontdeskEdit(false);
+    }
+  }
   async function handleUpdateDescription(
     entry: RevenueBookEntry,
     description: string,
@@ -917,7 +942,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
                 Nhập Excel
               </button>
             )}
-            {book?.canManage && (
+            {book?.canOwnerEdit && (
               <button
                 type="button"
                 disabled={query.busy || query.isFetching}
@@ -1186,6 +1211,13 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             filter={filter}
             onFilterChange={setFilter}
             canManage={Boolean(book.canManage)}
+            canOwnerEdit={Boolean(book.canOwnerEdit)}
+            canToggleFrontdeskEdit={Boolean(book.canToggleFrontdeskEdit)}
+            allowFrontdeskEdit={Boolean(book.allowFrontdeskEdit)}
+            togglingFrontdeskEdit={togglingFrontdeskEdit}
+            onToggleFrontdeskEdit={(nextValue) =>
+              void handleToggleFrontdeskEdit(nextValue)
+            }
             onSelectEntry={(id) => setSelectedId(id)}
             onCancelDeferEntry={(entry) => void handleCancelDeferDebt(entry)}
             onClickGrandDebtTotal={(entries) =>
@@ -1196,6 +1228,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             }
             onUpdateNote={handleUpdateNote}
             onUpdateDescription={handleUpdateDescription}
+            onEditCell={handleEditInlineCell}
           />
         </>
       )}
@@ -1305,7 +1338,7 @@ function RevenueEntryDetail({
     "CASH",
   );
   const editable =
-    book.canManage && entry.source === "MANUAL" && !entry.voidedAt;
+    Boolean(book.canOwnerEdit) && entry.source === "MANUAL" && !entry.voidedAt;
   const collectedTotal = entry.collections.reduce(
     (sum, payment) => addMoney(sum, payment.amount),
     0,

@@ -862,7 +862,7 @@ export function FrontDeskArrivalDetailPanel({
                     <span>Gán phòng ngay</span>
                   </button>
                 ))}
-              {activeArrival.groupCode && (
+              {activeArrival.groupCode && !activeArrival.groupCode.startsWith("CHANNEX:") && (
                 <button
                   type="button"
                   onClick={() => setIsGroupDrawerOpen(true)}
@@ -954,7 +954,12 @@ export function FrontDeskArrivalDetailPanel({
                     <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
                       <span className="text-sm font-semibold text-slate-600">Mã đặt phòng:</span>
                       <div className="flex items-center gap-2">
-                        <BookingSourceBadge bookingChannel={activeArrival.bookingChannel} />
+                        <BookingSourceBadge
+                          bookingChannel={activeArrival.bookingChannel}
+                          sourceCategory={activeArrival.sourceCategory}
+                          groupCode={activeArrival.groupCode}
+                          reservationCode={activeArrival.reservationCode}
+                        />
                         <span className="font-mono font-bold text-slate-800 bg-slate-200 px-2.5 py-0.5 rounded text-sm">
                           #{activeArrival.reservationCode}
                         </span>
@@ -962,7 +967,7 @@ export function FrontDeskArrivalDetailPanel({
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-semibold text-slate-600">Đoàn / Ghi chú:</span>
-                      {activeArrival.groupCode ? (
+                      {activeArrival.groupCode && !activeArrival.groupCode.startsWith("CHANNEX:") ? (
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-purple-700 text-sm font-mono bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
                             #{activeArrival.groupCode}
@@ -1617,7 +1622,11 @@ export function FrontDeskArrivalDetailPanel({
                 className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-slate-700 font-bold text-xs sm:text-sm shadow-2xs transition-all hover:bg-slate-50 hover:text-slate-900 cursor-pointer whitespace-nowrap"
               >
                 <VsIcon name="print" className="text-base text-slate-600" />
-                <span>{arrival.groupCode ? "In phiếu đoàn" : "In phiếu xác nhận"}</span>
+                <span>
+                  {arrival.groupCode && !arrival.groupCode.startsWith("CHANNEX:")
+                    ? "In phiếu đoàn"
+                    : "In phiếu xác nhận"}
+                </span>
               </button>
 
               <button
@@ -1759,12 +1768,16 @@ export function FrontDeskArrivalDetailPanel({
           onClose={() => setIsConfirmationOpen(false)}
           hotelId={hotelId}
           reservationId={arrival.id}
-          groupCode={arrival.groupCode}
-          mode={arrival.groupCode ? "group" : "single"}
+          groupCode={
+            arrival.groupCode && !arrival.groupCode.startsWith("CHANNEX:")
+              ? arrival.groupCode
+              : null
+          }
+          mode={arrival.groupCode && !arrival.groupCode.startsWith("CHANNEX:") ? "group" : "single"}
         />
       ) : null}
 
-      {arrival.groupCode ? (
+      {arrival.groupCode && !arrival.groupCode.startsWith("CHANNEX:") ? (
         <GroupOperationsDrawer
           isOpen={isGroupDrawerOpen}
           onClose={() => setIsGroupDrawerOpen(false)}

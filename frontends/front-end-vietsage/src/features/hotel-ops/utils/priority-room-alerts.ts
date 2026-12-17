@@ -9,7 +9,7 @@ import type {
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { toVietnamYmd } from "@/libs/vietnam-temporal";
 
-export type PriorityRoomBucket = "overdue" | "urgent" | "due";
+export type PriorityRoomBucket = "overdue" | "urgent" | "due" | "upcoming";
 
 export type PriorityActionKind =
   | "check-in"
@@ -715,6 +715,81 @@ export function mapBackendPriorityAlerts(
     if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
     if (a.sortTimestamp !== b.sortTimestamp) return a.sortTimestamp - b.sortTimestamp;
     return (a.roomNumber ?? "ZZZ").localeCompare(b.roomNumber ?? "ZZZ", undefined, { numeric: true });
+  });
+}
+
+export type BuildUpcomingReservationItemsInput = {
+  rooms: HotelRoomSummary[];
+  arrivalsList: HotelArrival[];
+  otaBookings: SimulatedBookingItem[];
+  todayYmd: string;
+  /** Inclusive last check-in date to list. */
+  untilYmd: string;
+  /** Check-in dates already covered by the priority list (e.g. the selected future date). */
+  excludeYmd?: string | null;
+  /** Reservation ids already present in the priority list. */
+  excludeReservationIds?: Iterable<string>;
+};
+
+/**
+ * Lists confirmed pre-bookings arriving after today (up to untilYmd) so the
+ * front desk can prepare before the arrival day.
+ */
+export function buildUpcomingReservationItems(
+  input: BuildUpcomingReservationItemsInput,
+): PriorityRoomAlertItem[] {
+  const { rooms, arrivalsList, otaBookings, todayYmd, untilYmd, excludeYmd } = input;
+  if (!todayYmd || !untilYmd) return [];
+  const excludedIds = new Set(input.excludeReservationIds ?? []);
+  const { candidates, roomById } = buildReservationCandidates({ rooms, arrivalsList, otaBookings });
+  const items: PriorityRoomAlertItem[] = [];
+
+  for (const candidate of candidates) {
+    if (candidate.checkInYmd <= todayYmd || candidate.checkInYmd > untilYmd) continue;
+    if (excludeYmd && candidate.checkInYmd === excludeYmd) continue;
+    if (candidate.reservationId && excludedIds.has(candidate.reservationId)) continue;
+
+    const assignedRoom = candidate.roomId ? roomById.get(candidate.roomId) ?? null : null;
+    const daysAway = calendarDaysDiff(todayYmd, candidate.checkInYmd);
+    const checkInMs = parseTimestampMs(candidate.plannedCheckInAt);
+    const hasRoom = Boolean(assignedRoom || candidate.roomNumber);
+
+    items.push({
+      id: `res-upcoming-${candidate.key}`,
+      bucket: "upcoming",
+      priorityRank: 5,
+      badgeLabel: daysAway <= 1 ? "Đến ngày mai" : `Đến sau ${daysAway} ngày`,
+      reasonText: `Lịch nhận ${formatVnDateTime(candidate.plannedCheckInAt)}`,
+      readinessLabel: hasRoom
+        ? `Phòng gán ${assignedRoom?.roomNumber ?? candidate.roomNumber ?? "--"}`
+        : "Chưa gán số phòng",
+      actionKind: hasRoom ? "resolve-room" : "assign-room",
+      actionLabel: hasRoom ? "Chi tiết đơn" : "Gán phòng",
+      roomId: assignedRoom?.id ?? candidate.roomId,
+      roomNumber: assignedRoom?.roomNumber ?? candidate.roomNumber,
+      floorLabel: formatFloorLabel(assignedRoom?.floor),
+      roomTypeName:
+        assignedRoom?.roomTypeName ?? assignedRoom?.type ?? candidate.otaBooking?.roomType ?? null,
+      guestName: candidate.guestName,
+      guestPhone: candidate.guestPhone,
+      guestCount: candidate.guestCount,
+      code: candidate.code,
+      groupCode: candidate.groupCode,
+      sourceLabel: candidate.sourceLabel,
+      scheduleText: describeScheduleRange(candidate.plannedCheckInAt, candidate.plannedCheckOutAt),
+      sortTimestamp: checkInMs ?? Date.parse(`${candidate.checkInYmd}T14:00:00+07:00`),
+      reservationId: candidate.reservationId,
+      stayId: null,
+      room: assignedRoom,
+      arrival: candidate.arrival,
+      otaBooking: candidate.otaBooking,
+      fallbackReservation: candidate.fallbackReservation,
+    });
+  }
+
+  return items.sort((a, b) => {
+    if (a.sortTimestamp !== b.sortTimestamp) return a.sortTimestamp - b.sortTimestamp;
+    return (a.roomNumber ?? "ZZZ").localeCompare(b.roomNumber ?? "ZZZ", "vi", { numeric: true });
   });
 }
 

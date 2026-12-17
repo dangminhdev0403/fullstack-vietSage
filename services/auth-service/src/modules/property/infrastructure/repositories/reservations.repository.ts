@@ -1178,6 +1178,17 @@ export class ReservationsRepository {
         FROM "Reservation" r
         WHERE r."hotelId" = ${input.hotelId} AND r."groupCode" IS NOT NULL
           AND r."groupCode" <> '' ${scopedRoom} ${scopedRooms}
+          AND (
+            r."groupCode" NOT LIKE 'CHANNEX:%'
+            OR EXISTS (
+              SELECT 1 FROM "ReservationGroup" rg
+              WHERE rg."hotelId" = r."hotelId" AND rg."groupCode" = r."groupCode"
+            )
+            OR EXISTS (
+              SELECT 1 FROM "Reservation" r2
+              WHERE r2."hotelId" = r."hotelId" AND r2."groupCode" = r."groupCode" AND r2.id <> r.id
+            )
+          )
       ),
       matching_groups AS (
         SELECT r."groupCode", min(r."plannedCheckInAt") AS "matchDate"
@@ -1237,16 +1248,49 @@ export class ReservationsRepository {
           : input.view
             ? {}
             : { status: { in: ACTIVE_RESERVATION_STATUSES } };
+    const multiRoomChannexCodes =
+      input.view === "individual-bookings" && typeof this.prisma.$queryRaw === "function"
+        ? (
+            await this.prisma.$queryRaw<Array<{ groupCode: string }>>`
+              SELECT r."groupCode"
+              FROM "Reservation" r
+              WHERE r."hotelId" = ${input.hotelId}
+                AND r."groupCode" LIKE 'CHANNEX:%'
+              GROUP BY r."groupCode"
+              HAVING count(*) > 1
+                 OR EXISTS (
+                   SELECT 1 FROM "ReservationGroup" rg
+                   WHERE rg."hotelId" = ${input.hotelId} AND rg."groupCode" = r."groupCode"
+                 )
+            `
+          )
+            .map((row) => row.groupCode)
+            .filter(Boolean)
+        : [];
+    const andClauses: Prisma.ReservationWhereInput[] = [];
+    if (input.arrivalStatus === "assigned") {
+      andClauses.push({ roomId: { not: null } });
+    } else if (input.arrivalStatus === "unassigned") {
+      andClauses.push({ roomId: null });
+    }
+    if (input.view === "individual-bookings") {
+      andClauses.push({
+        OR: [
+          { groupCode: null },
+          {
+            groupCode: {
+              startsWith: "CHANNEX:",
+              ...(multiRoomChannexCodes.length ? { notIn: multiRoomChannexCodes } : {}),
+            },
+          },
+        ],
+      });
+    }
     const where: Prisma.ReservationWhereInput = {
       hotelId: input.hotelId,
       ...reservationStatusFilter,
-      ...(input.arrivalStatus === "assigned" ? { AND: [{ roomId: { not: null } }] } : {}),
-      ...(input.arrivalStatus === "unassigned" ? { AND: [{ roomId: null }] } : {}),
-      ...(input.view === "group-bookings"
-        ? { groupCode: { not: null } }
-        : input.view === "individual-bookings"
-          ? { groupCode: null }
-          : {}),
+      ...(input.view === "group-bookings" ? { groupCode: { not: null } } : {}),
+      ...(andClauses.length ? { AND: andClauses } : {}),
       ...(input.from && input.to
         ? { plannedCheckInAt: { gte: input.from, lt: input.to } }
         : input.from

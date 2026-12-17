@@ -23,7 +23,10 @@ async function forward(request: Request, context: Context) {
           id === "template")
       : request.method === "PATCH"
         ? (segments.length === 2 && entries === "entries" && Boolean(id)) ||
-          (segments.length === 1 && entries === "notes")
+          (segments.length === 1 &&
+            (entries === "notes" ||
+              entries === "inline-cell" ||
+              entries === "frontdesk-edit-permission"))
         : request.method === "DELETE"
           ? segments.length === 1 && entries === "debt-carryover"
           : request.method === "POST" &&
