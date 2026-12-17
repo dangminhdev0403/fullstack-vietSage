@@ -765,22 +765,30 @@ export class HotelRevenueBookService {
         serviceCategories: data.serviceCategories,
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
         canManage: this.canManageBook(actor),
-        canImportExcel: this.canManageBook(actor),
+        canImportExcel: actor.isSuperAdmin === true || actor.isTenantOwner === true,
       };
     } catch (error) {
       return this.storageError(error);
     }
   }
 
-  private canManageBook(actor: { isSuperAdmin?: boolean; isTenantOwner?: boolean }): boolean {
-    return actor.isSuperAdmin === true || actor.isTenantOwner === true;
+  private canManageBook(actor: {
+    isSuperAdmin?: boolean;
+    isTenantOwner?: boolean;
+    permissions?: Set<string>;
+  }): boolean {
+    return (
+      actor.isSuperAdmin === true ||
+      actor.isTenantOwner === true ||
+      actor.permissions?.has("hotel.billing.manage") === true
+    );
   }
 
   private async assertCanManageBook(userId: string, roleId: string, hotelId: string) {
     const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
     const actor = await this.access.loadActorContext(userId, roleId);
     if (!this.canManageBook(actor)) {
-      throw new ForbiddenException("Không có quyền chỉnh sửa sổ doanh thu (chỉ dành cho Tenant).");
+      throw new ForbiddenException("Không có quyền quản lý sổ doanh thu.");
     }
     return { scope, actor };
   }
