@@ -379,25 +379,7 @@ export class OpsTelemetryService {
     const impact = ctx?.impact ?? deriveImpactLevel(flowKey, input.method ?? ctx?.method);
 
     const isSuccess = input.statusCode >= 200 && input.statusCode < 400;
-    const isExpected4xx = input.statusCode >= 400 && input.statusCode < 500;
     const isServer5xx = input.statusCode >= 500;
-
-    await this.incrementRollup({
-      now,
-      releaseSha,
-      flowKey,
-      roleCode,
-      hotelId,
-      successDelta: isSuccess ? 1 : 0,
-      failureDelta: isSuccess ? 0 : 1,
-      expected4xxDelta: isExpected4xx ? 1 : 0,
-      server5xxDelta: isServer5xx ? 1 : 0,
-    });
-
-    if (isSuccess) {
-      return null;
-    }
-
     const errorCode = (input.errorCode ?? `HTTP_${input.statusCode}`).slice(0, 80);
     const authzDecisionReason = input.authzDecisionReason ?? ctx?.authzDecisionReason ?? null;
 
@@ -412,7 +394,21 @@ export class OpsTelemetryService {
       affectedHotelCount: 1,
     });
 
-    if (!initialClass.alertable) {
+    const isExpected4xx =
+      input.statusCode >= 400 && input.statusCode < 500 && initialClass.statsOnly;
+    await this.incrementRollup({
+      now,
+      releaseSha,
+      flowKey,
+      roleCode,
+      hotelId,
+      successDelta: isSuccess ? 1 : 0,
+      failureDelta: isSuccess ? 0 : 1,
+      expected4xxDelta: isExpected4xx ? 1 : 0,
+      server5xxDelta: isServer5xx ? 1 : 0,
+    });
+
+    if (isSuccess || !initialClass.alertable) {
       return null;
     }
 
@@ -556,6 +552,7 @@ export class OpsTelemetryService {
         hotelId: true,
         successCount: true,
         failureCount: true,
+        expected4xxCount: true,
       },
       take: 200,
     });
@@ -564,7 +561,7 @@ export class OpsTelemetryService {
     for (const row of rows) {
       const prev = totals.get(row.hotelId) ?? { successCount: 0, failureCount: 0 };
       prev.successCount += row.successCount;
-      prev.failureCount += row.failureCount;
+      prev.failureCount += Math.max(0, row.failureCount - row.expected4xxCount);
       totals.set(row.hotelId, prev);
     }
 

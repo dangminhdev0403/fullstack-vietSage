@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { handleCreateAndCheckInStay } from "@/app/api/hotel-ops/hotels/[hotelId]/stays/_check-in-handler";
 import { createBffTrace, traceBffResponse } from "./bff-error-telemetry.server";
 
 test("shares the request ID with the BFF response and sends only sanitized app failures to intake", async (t) => {
@@ -44,4 +45,34 @@ test("shares the request ID with the BFF response and sends only sanitized app f
   delete process.env.OPS_TELEMETRY_INGEST_TOKEN;
   traceBffResponse(new Response(null, { status: 500 }), trace, "bff_unhandled");
   assert.equal(reports.length, 1);
+});
+
+test("does not forward unknown check-in input fields as an incident", async (t) => {
+  const previousToken = process.env.OPS_TELEMETRY_INGEST_TOKEN;
+  process.env.OPS_TELEMETRY_INGEST_TOKEN = "unit-test-token";
+  t.after(() => {
+    if (previousToken === undefined) delete process.env.OPS_TELEMETRY_INGEST_TOKEN;
+    else process.env.OPS_TELEMETRY_INGEST_TOKEN = previousToken;
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 204 }));
+  const requestId = "check-in-validation-0001";
+  const response = await handleCreateAndCheckInStay(
+    new Request("https://example.test/api/hotel-ops/hotels/qa-hotel/stays", {
+      method: "POST",
+      headers: { "x-request-id": requestId },
+      body: JSON.stringify({
+        roomId: "qa-room",
+        guestDisplayName: "Synthetic Guest",
+        plannedCheckInAt: "2026-01-01T10:00:00Z",
+        plannedCheckOutAt: "2026-01-02T10:00:00Z",
+        extraField: true,
+      }),
+    }),
+    { params: Promise.resolve({ hotelId: "qa-hotel" }) },
+  );
+
+  assert.equal(response.status, 400);
+  assert.equal(response.headers.get("x-request-id"), requestId);
+  assert.equal((await response.json()).message, "VALIDATION_ERROR");
+  assert.equal(fetch.mock.callCount(), 0);
 });

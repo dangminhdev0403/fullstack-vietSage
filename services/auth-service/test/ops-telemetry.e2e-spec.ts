@@ -99,6 +99,42 @@ describe("Ops alerts on PostgreSQL", () => {
     expect(await database.opsTelemetryRollup.count({ where: { releaseSha } })).toBe(0);
   }, 15_000);
 
+  it("ignores expected input and access failures in the hotel comparison while retaining real 4xx defects", async () => {
+    const recorder = new OpsTelemetryService(database, undefined, logger, { enabled: true, releaseSha });
+    const roomRequest = {
+      method: "POST",
+      url: "/hotels/qa-hotel/rooms",
+      action: "qa_room_request_validation",
+      roleCode: "HOTEL_FRONTDESK",
+      hotelId: "qa-hotel-peer",
+    };
+    const defectsBefore = await database.opsIncidentCluster.count({ where: { releaseSha } });
+    for (const statusCode of [200, 400, 401, 403, 404, 409, 422, 429]) {
+      await expect(recorder.recordHttpOutcome({ ...roomRequest, statusCode })).resolves.toBeNull();
+    }
+    expect(await database.opsIncidentCluster.count({ where: { releaseSha } })).toBe(defectsBefore);
+
+    const affectedHotel = "qa-hotel-affected";
+    await recorder.recordHttpOutcome({
+      ...roomRequest,
+      hotelId: affectedHotel,
+      statusCode: 400,
+      errorCode: "PRISMA_NULL_CONSTRAINT_VIOLATION",
+    });
+    await expect(recorder.compareHotelsOnSameSlice({
+      releaseSha,
+      flowKey: "property.rooms",
+      roleCode: roomRequest.roleCode,
+      failedHotelId: affectedHotel,
+    })).resolves.toMatchObject({
+      affectedHotel: { hotelId: affectedHotel, successCount: 0, failureCount: 1 },
+      comparisonHotel: { hotelId: roomRequest.hotelId, successCount: 1, failureCount: 0 },
+    });
+    await expect(database.opsIncidentCluster.count({
+      where: { releaseSha, classification: "APP_CONFIG_DEFECT", errorCode: "PRISMA_NULL_CONSTRAINT_VIOLATION" },
+    })).resolves.toBe(1);
+  });
+
   it("counts each restricted ingress event once across parallel retries", async () => {
     const recorder = new OpsTelemetryService(database, undefined, logger, {
       enabled: true,
