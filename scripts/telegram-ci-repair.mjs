@@ -189,16 +189,19 @@ export function repairPrompt(repair, repo) {
 export async function runCodexRepair(workspace, prompt, executable, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "vietsage-codex-fix-"));
   const reportFile = path.join(directory, "report.txt");
-  const cmd = resolveCodexExe(executable, { env: options.env ?? process.env });
+  const runnerEnv = options.env ?? process.env;
+  const cmd = resolveCodexExe(executable, { env: runnerEnv });
+  const model = runnerEnv.CODEX_MODEL?.trim();
   const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(cmd);
   try {
-    const env = Object.fromEntries(Object.entries(options.env ?? process.env).filter(
+    const env = Object.fromEntries(Object.entries(runnerEnv).filter(
       ([name]) => !/^(TELEGRAM_|ANTIGRAVITY_|VPS_)/i.test(name),
     ));
     await new Promise((resolve, reject) => {
       const child = execFile(cmd, [
         "-a", "never", "-c", `sandbox_workspace_write.network_access=${options.networkAccess ?? true}`,
-        "exec", "--sandbox", "workspace-write", "--ephemeral", "--color", "never",
+        "exec", ...(model ? ["--model", model] : []),
+        "--sandbox", "workspace-write", "--ephemeral", "--color", "never",
         "--output-last-message", reportFile, "-",
       ], { cwd: workspace, env, timeout: 30 * 60_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true, shell: useShell },
       (error, _stdout, stderr) => {

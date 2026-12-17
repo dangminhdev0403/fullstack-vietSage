@@ -1819,7 +1819,7 @@ async function handleProdIncidentCallback(cq) {
       alertSummaryText: summaryText,
     });
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-      /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR|LANG|LC_.+|SHELL|TERM|CODEX_HOME|CODEX_EXE)$/i.test(key),
+      /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR|LANG|LC_.+|SHELL|TERM|CODEX_HOME|CODEX_EXE|CODEX_MODEL)$/i.test(key),
     ));
     const runnerName = runner === "codex" ? "Codex" : "Antigravity";
     let report;
