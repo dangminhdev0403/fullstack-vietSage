@@ -96,7 +96,8 @@ test('normalizes searches and combines market, availability, room bounds and pag
 test('detail contains all requested data, preserves zeros and leaves missing fields blank', () => {
   const reply = renderReply(parseCommand('VR001'), { release, rows: [{ ...row, owner: 'PRIVATE' }] });
   for (const [key, value] of Object.entries(row)) {
-    if (key !== 'status') assert.ok(reply.includes(String(value)), key);
+    if (key === 'first_seen') assert.ok(reply.includes('03/11/2026'));
+    else if (key !== 'status') assert.ok(reply.includes(String(value)), key);
   }
   assert.doesNotMatch(reply, /PRIVATE/);
   const empty = renderReply(parseCommand('VR001'), {
@@ -118,7 +119,7 @@ test('only confirms a successful claim or call', () => {
   );
   assert.equal(
     renderReply(parseCommand('nhận VR001'), { error: 'Đã có người nhận.' }),
-    'Đã có người nhận.',
+    'Đã có người nhận.\nHướng dẫn · /menu',
   );
   assert.match(renderReply(parseCommand('đã gọi VR001'), { release, rows: [] }), /Không tìm thấy/);
 });
@@ -142,6 +143,7 @@ test('digest distinguishes unverified first_seen from a verified zero and dates 
           websites: 0,
           rooms: 3,
           fresh: 2,
+          qualified: 1,
           verified: 3,
         },
       ],
@@ -150,6 +152,8 @@ test('digest distinguishes unverified first_seen from a verified zero and dates 
   assert.match(verified, /13 cơ sở · 2 thị trường/);
   assert.match(verified, /5 có SĐT · 3 có website · 5 có số phòng/);
   assert.match(verified, /2 trong 3 hồ sơ/);
+  assert.match(verified, /2 mới · 1 đạt/);
+  assert.match(verified, /Qua sàng lọc cho Sales · 1/);
   assert.match(verified, /GERS.*khai trương/);
   assert.match(renderDigest({ release: null }), /chưa có dữ liệu/);
 });
@@ -168,4 +172,25 @@ test('paginates five at a time and keeps replies bounded', () => {
   for (const message of [reply, renderReply(parseCommand('VR001'), result)]) {
     assert.ok(message.length <= 1900 && message.isWellFormed());
   }
+});
+
+test('channel hints can be sent verbatim without changing search filters', () => {
+  const data = { release:'2026-12-16.0', total:20, rows:[{...row,radar_id:'VR4164'}] };
+  for (const input of ['/hoian','/hanoi','/moi','/phong 20-50','/phong 100','/tim Hilton','/cuatoi','/dienthoai Hà Nội','TP.HCM trên 100 phòng có SĐT']) {
+    const cmd = parseCommand(input);
+    const reply = renderReply(cmd,data,{provider:'zalo',input});
+    assert.ok(reply.startsWith('VietRadar · 16/12/2026\n'));
+    assert.ok(reply.includes('@Bot Vietsage /xem VR4164'));
+    const next = reply.split('Sang trang 2 · ')[1];
+    if (input === '/hoian') assert.equal(next,'@Bot Vietsage /hoian 2');
+    assert.deepEqual(parseCommand(next),{...cmd,page:2},next);
+    const middle = renderReply(parseCommand(next),data,{provider:'telegram',input:next});
+    assert.ok(!middle.includes('@Bot Vietsage'));
+    assert.deepEqual(parseCommand(middle.split('Về trang 1 · ')[1]),cmd);
+  }
+  const last = renderReply(parseCommand('/hoian 4'),data,{provider:'zalo',input:'/hoian 4'});
+  assert.doesNotMatch(last,/Sang trang/);
+  assert.ok(last.endsWith('@Bot Vietsage /hoian 3'));
+  assert.ok(renderDigest(data,'zalo').includes('16/12/2026'));
+  assert.ok(renderReply({type:'help'}, {}, {provider:'zalo'}).includes('@Bot Vietsage /hoian 2'));
 });

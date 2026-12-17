@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { database, migrate, verifyDatabase, publish } from './store.mjs';
 import { parsePilot } from './columns.mjs';
 import { createChannels } from './channels.mjs';
-import { startWorkers, synchronize } from './worker.mjs';
+import { startWorkers, synchronize, handleEvent } from './worker.mjs';
 import { api } from './http.mjs';
 
 async function main(env, mode = 'serve') {
@@ -50,7 +50,14 @@ async function main(env, mode = 'serve') {
         !(await lease.query("SELECT pg_try_advisory_lock(hashtext('radar:runtime')) AS ok")).rows[0].ok
       )
         throw new Error('Duplicate instance');
-      server = api(pool, env.RADAR_API_TOKEN);
+      const telegram = channels.find((ch) => ch.receive);
+      server = api(pool, env.RADAR_API_TOKEN, telegram && {
+        secret: env.RADAR_BRIDGE_SECRET,
+        async receive(update) {
+          const event = await telegram.receive(update);
+          return event ? handleEvent(pool, telegram, env.RADAR_ACTOR_SECRET, event) : false;
+        },
+      });
       server.listen(Number(env.RADAR_PORT || 8097), env.RADAR_BIND || '127.0.0.1');
       await once(server, 'listening');
       console.log(

@@ -22,18 +22,18 @@ function accepts(message, group, startedAt, zalo) {
   );
 }
 
-function channel(name, env, fetchImpl) {
+function channel(name, env, fetchImpl, bridge = false) {
   const zalo = name === 'zalo';
   const prefix = 'VIETRADAR_' + name.toUpperCase();
   const token = env[prefix + '_TOKEN']?.trim();
-  const group = env[prefix + '_GROUP_ID']?.trim();
+  const group = (bridge ? env.RADAR_TELEGRAM_GROUP_ID : env[prefix + '_GROUP_ID'])?.trim();
   const validGroup = zalo ? /^[\w.-]{3,128}$/ : /^-[1-9]\d{0,15}$/;
   if (
     !token ||
     !/^\d+:[\w-]+$/.test(token) ||
     !group ||
     !validGroup.test(group) ||
-    (!zalo && token === env.TELEGRAM_BOT_TOKEN?.trim())
+    (!zalo && !bridge && token === env.TELEGRAM_BOT_TOKEN?.trim())
   ) {
     throw new Error('Invalid ' + prefix + ' configuration');
   }
@@ -71,11 +71,23 @@ function channel(name, env, fetchImpl) {
       username ??= (await call('getMe', {})).username;
       if (typeof username !== 'string' || target.toLowerCase() !== username.toLowerCase()) return '';
     }
-    return ((match[1] ?? '') + text.slice(match[0].length)).trim();
+    return ((bridge && match[1] ? '/' : '') + (match[1] ?? '') + text.slice(match[0].length)).trim();
+  }
+
+  async function decode(m, startedAt) {
+    if (!accepts(m, group, startedAt, zalo)) return null;
+    const text = await command(m.text);
+    return text ? { id: String(m.message_id), sender: String(m.from.id), text } : null;
   }
 
   return {
     name,
+    ...(bridge && {
+      async receive(update) {
+        if (!Number.isSafeInteger(update?.update_id) || update.update_id < 0) return null;
+        return decode(update.message, Date.now() - 5 * 60_000);
+      },
+    }),
     // Never deliver another group's backlog when a token or target is changed.
     destination:
       name +
@@ -84,6 +96,7 @@ function channel(name, env, fetchImpl) {
         .update(token.split(':')[0] + ':' + group)
         .digest('hex'),
     async poll({ offset = null, startedAt }) {
+      if (bridge) throw new Error('Telegram is managed by the bridge');
       if (!Number.isSafeInteger(startedAt) || startedAt <= 0) throw new Error('Invalid start time');
       if (!zalo && offset !== null && (!/^\d+$/.test(offset) || !Number.isSafeInteger(Number(offset)))) {
         throw new Error('Invalid telegram offset');
@@ -112,10 +125,8 @@ function channel(name, env, fetchImpl) {
           if (id < Number(offset)) continue;
           offset = String(id + 1);
         }
-        const m = update.message;
-        if (!accepts(m, group, startedAt, zalo)) continue;
-        const text = await command(m.text);
-        if (text) events.push({ id: String(m.message_id), sender: String(m.from.id), text });
+        const event = await decode(update.message, startedAt);
+        if (event) events.push(event);
       }
       return { events, offset: zalo ? null : offset };
     },
@@ -131,7 +142,16 @@ function channel(name, env, fetchImpl) {
 }
 
 export function createChannels(env = process.env, fetchImpl = fetch) {
-  return ['zalo', 'telegram']
+  const channels = ['zalo', 'telegram']
     .filter((name) => env[`VIETRADAR_${name.toUpperCase()}_ENABLED`] === 'true')
     .map((name) => channel(name, env, fetchImpl));
+  if (env.RADAR_BRIDGE_SECRET || env.RADAR_TELEGRAM_GROUP_ID) {
+    if (env.VIETRADAR_TELEGRAM_ENABLED === 'true' ||
+        !(env.RADAR_BRIDGE_SECRET?.trim().length >= 32) ||
+        env.RADAR_BRIDGE_SECRET === env.RADAR_API_TOKEN ||
+        env.RADAR_BRIDGE_SECRET === env.RADAR_ACTOR_SECRET)
+      throw new Error('Invalid Telegram bridge configuration');
+    channels.push(channel('telegram', env, fetchImpl, true));
+  }
+  return channels;
 }

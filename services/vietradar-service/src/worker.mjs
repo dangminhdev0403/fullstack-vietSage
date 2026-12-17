@@ -94,19 +94,21 @@ export async function pollOnce(pool, channel, secret) {
     startedAt: Number(cursor.start_ms),
     offset: cursor.next_offset,
   });
-  for (const event of events) {
-    const actor =
-      channel.name +
-      '-' +
-      createHmac('sha256', secret)
-        .update(channel.name + ':' + event.sender)
-        .digest('hex')
-        .slice(0, 20);
-    await accept(pool, destination, event, actor);
-  }
+  for (const event of events) await handleEvent(pool, channel, secret, event);
   if (offset !== cursor.next_offset)
     await pool.query('UPDATE cursors SET next_offset=$2 WHERE channel=$1', [destination, offset]);
 }
+export function handleEvent(pool, channel, secret, event) {
+  const actor =
+    channel.name +
+    '-' +
+    createHmac('sha256', secret)
+      .update(channel.name + ':' + event.sender)
+      .digest('hex')
+      .slice(0, 20);
+  return accept(pool, channel.destination ?? channel.name, event, actor);
+}
+
 export async function runLoop(signal, label, task, interval) {
   while (!signal.aborted) {
     let wait = interval;
@@ -128,9 +130,10 @@ export function startWorkers(pool, channels, env, signal) {
   if (env.VIETRADAR_SYNC_ENABLED === 'true')
     tasks.push(runLoop(signal, 'sync', () => daily(pool, channels, env), 60000));
   for (const ch of channels) {
-    tasks.push(
-      runLoop(signal, 'poll:' + ch.name, () => pollOnce(pool, ch, env.RADAR_ACTOR_SECRET), 500),
-    );
+    if (!ch.receive)
+      tasks.push(
+        runLoop(signal, 'poll:' + ch.name, () => pollOnce(pool, ch, env.RADAR_ACTOR_SECRET), 500),
+      );
     tasks.push(
       runLoop(
         signal,
