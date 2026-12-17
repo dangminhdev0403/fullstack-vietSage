@@ -36,6 +36,9 @@ function book(entries: RevenueBookEntry[] = [account()]): RevenueBook {
     serviceCategories: [{ id: "cat-laundry", name: "Giặt ủi", sortOrder: 40 }],
     rooms: [{ id: "room-1", number: "101" }],
     canManage: true,
+    canOwnerEdit: false,
+    canToggleFrontdeskEdit: false,
+    allowFrontdeskEdit: false,
     summary: {
       roomRevenue: 1000, channelRevenue: 0, minibarRevenue: 0, laundryRevenue: 0, otherRevenue: 0, serviceCategoryRevenues: {}, otherServiceRevenue: 0, revenueTotal: 1000,
       collectedTotal: 500, cashTotal: 200, bankTransferTotal: 300, otherCollectedTotal: 0, closingBalance: 500, balanceAdjustment: 0,
