@@ -1,3 +1,8 @@
+## 2026-12-18 — Đặt phòng khi khởi tạo khách sạn
+
+- Mẫu Excel khởi tạo có thêm trang tùy chọn `4_DatPhong`. Mỗi dòng là một đặt phòng đã gán số phòng trong `3_SoDoPhong`, tối đa 500 dòng. Giờ nhận và trả theo giờ Việt Nam, định dạng `dd/MM/yyyy HH:mm`.
+- `POST /hotels/onboarding-excel/preview` và `commit` nhận thêm `payload.bookingRows`. Máy chủ kiểm tra lại lịch và sức chứa khi lưu. Lỗi đặt phòng chặn toàn bộ giao dịch kể cả khi chọn bỏ qua dòng phòng lỗi. Kết quả khởi tạo có thêm `createdBookingCount`. File cũ không có trang này vẫn hợp lệ.
+
 ## 2026-12-17 — Sổ doanh thu
 
 - `PATCH /hotels/{hotelId}/reports/revenue-book/frontdesk-edit-permission` cho phép chủ tài khoản bật hoặc tắt quyền sửa ô của lễ tân.

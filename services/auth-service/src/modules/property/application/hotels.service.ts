@@ -233,19 +233,24 @@ export class HotelsService {
     return this.toHotelData(hotel);
   }
 
-  async resetOperationalData(actorUserId: string, activeRoleId: string, hotelId: string) {
-    const actor = await this.hotelAccessService.loadActorContext(actorUserId, activeRoleId);
-    await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
-
-    if (!actor.isTenantOwner && !actor.isSuperAdmin) {
+  private async assertResetAccess(actorUserId: string, activeRoleId: string, hotelId: string) {
+    const { actor } = await this.hotelAccessService.assertHotelAccessWithActor(
+      actorUserId,
+      activeRoleId,
+      hotelId,
+    );
+    if (!actor.roleCodes.has("SUPER_ADMIN")) {
       throw new ForbiddenException(
-        "Chỉ chủ khách sạn hoặc quản trị viên cấp cao mới có quyền thiết lập lại dữ liệu vận hành",
+        "Chỉ quản trị viên cấp cao mới có quyền thiết lập lại dữ liệu vận hành",
       );
     }
+  }
 
+  async resetOperationalData(actorUserId: string, activeRoleId: string, hotelId: string) {
+    await this.assertResetAccess(actorUserId, activeRoleId, hotelId);
     const result = await this.hotelCoreRepository.resetHotelOperationalData(hotelId, {
       unlimited: true,
-      tenantIds: actor.isSuperAdmin ? undefined : Array.from(actor.tenantIds),
+      actorUserId,
     });
 
     this.logBusinessEvent(
@@ -267,6 +272,56 @@ export class HotelsService {
       remainingResets: 999,
       message: "Thiết lập lại dữ liệu vận hành thành công.",
     };
+  }
+
+  async listResetBackups(actorUserId: string, activeRoleId: string, hotelId: string) {
+    await this.assertResetAccess(actorUserId, activeRoleId, hotelId);
+    const backups = await this.hotelCoreRepository.listResetBackups(hotelId);
+    this.logBusinessEvent(
+      "Đã xem danh sách bản sao dữ liệu vận hành",
+      "HOTEL_RESET_BACKUPS_LISTED",
+      "listResetBackups",
+      { actorUserId, activeRoleId, hotelId },
+    );
+    return backups;
+  }
+
+  async restoreResetBackup(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    backupId: string,
+  ) {
+    await this.assertResetAccess(actorUserId, activeRoleId, hotelId);
+    const result = await this.hotelCoreRepository.restoreResetBackup(
+      hotelId,
+      backupId,
+      actorUserId,
+    );
+    this.logBusinessEvent(
+      "Đã khôi phục dữ liệu vận hành",
+      "HOTEL_RESET_BACKUP_RESTORED",
+      "restoreResetBackup",
+      { actorUserId, activeRoleId, hotelId, backupId },
+    );
+    return result;
+  }
+
+  async deleteResetBackup(
+    actorUserId: string,
+    activeRoleId: string,
+    hotelId: string,
+    backupId: string,
+  ) {
+    await this.assertResetAccess(actorUserId, activeRoleId, hotelId);
+    const result = await this.hotelCoreRepository.deleteResetBackup(hotelId, backupId, actorUserId);
+    this.logBusinessEvent(
+      "Đã xóa vĩnh viễn bản sao dữ liệu vận hành",
+      "HOTEL_RESET_BACKUP_DELETED",
+      "deleteResetBackup",
+      { actorUserId, activeRoleId, hotelId, backupId },
+    );
+    return result;
   }
 
   private logBusinessEvent(

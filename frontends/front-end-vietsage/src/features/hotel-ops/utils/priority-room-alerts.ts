@@ -763,8 +763,8 @@ export function buildUpcomingReservationItems(
       readinessLabel: hasRoom
         ? `Phòng gán ${assignedRoom?.roomNumber ?? candidate.roomNumber ?? "--"}`
         : "Chưa gán số phòng",
-      actionKind: hasRoom ? "resolve-room" : "assign-room",
-      actionLabel: hasRoom ? "Chi tiết đơn" : "Gán phòng",
+      actionKind: "assign-room",
+      actionLabel: hasRoom ? "Đổi phòng" : "Gán phòng",
       roomId: assignedRoom?.id ?? candidate.roomId,
       roomNumber: assignedRoom?.roomNumber ?? candidate.roomNumber,
       floorLabel: formatFloorLabel(assignedRoom?.floor),
@@ -1127,8 +1127,8 @@ export function buildPriorityRoomAlerts(
       readinessLabel: isFutureDate
         ? `Phòng gán ${assignedRoom.roomNumber ?? "--"}`
         : "Phòng sạch, sẵn sàng nhận",
-      actionKind: isFutureDate ? "resolve-room" : "check-in",
-      actionLabel: isFutureDate ? "Chi tiết đơn" : "Nhận phòng",
+      actionKind: isFutureDate ? "assign-room" : "check-in",
+      actionLabel: isFutureDate ? "Đổi phòng" : "Nhận phòng",
       roomId: assignedRoom.id,
       roomNumber: assignedRoom.roomNumber ?? null,
       floorLabel: formatFloorLabel(assignedRoom.floor),

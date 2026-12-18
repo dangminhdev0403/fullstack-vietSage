@@ -46,10 +46,23 @@ export interface OnboardingRoomRow {
   maxOccupancy: number | null;
 }
 
+export interface OnboardingBookingRow {
+  rowNumber: number;
+  roomNumber: string;
+  guestDisplayName: string;
+  guestPhone: string;
+  checkIn: string;
+  checkOut: string;
+  guestCount: number | null;
+  nightlyRate: number | null;
+  notes: string;
+}
+
 export interface OnboardingEditablePayload {
   hotel: OnboardingHotelInfo;
   accounts: OnboardingAccountRow[];
   roomRows: OnboardingRoomRow[];
+  bookingRows?: OnboardingBookingRow[];
 }
 
 export type OnboardingExcelPreviewInput =
@@ -123,6 +136,7 @@ export interface OnboardingSkippedRoomRow {
 }
 
 export interface OnboardingExcelCommitResponse {
+  createdBookingCount: number;
   tenant: {
     id: string;
     code: string;

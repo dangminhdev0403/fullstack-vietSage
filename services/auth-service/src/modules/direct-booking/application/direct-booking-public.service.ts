@@ -1022,6 +1022,11 @@ export class DirectBookingPublicService {
       throw new ConflictException("ROOM_NOT_AVAILABLE");
     }
 
+    const now = new Date();
+    const checkInYmd = toYmd(input.checkInAt, VIETNAM_TIME_ZONE);
+    const currentYmd = todayYmd(VIETNAM_TIME_ZONE);
+    const includesCurrentDay = checkInYmd <= currentYmd;
+
     const [assignedReservations, unassignedCount, stays, blocks] = await Promise.all([
       typeof (tx as any).reservation?.findMany === "function"
         ? (tx as any).reservation.findMany({
@@ -1069,8 +1074,26 @@ export class DirectBookingPublicService {
                   GuestStayStatus.CHECKOUT_PENDING,
                 ],
               },
-              plannedCheckInAt: { lt: input.checkOutAt },
-              plannedCheckOutAt: { gt: input.checkInAt },
+              OR: [
+                {
+                  plannedCheckInAt: { lt: input.checkOutAt },
+                  plannedCheckOutAt: { gt: input.checkInAt },
+                },
+                ...(includesCurrentDay
+                  ? [
+                      {
+                        status: {
+                          in: [
+                            GuestStayStatus.CHECKED_IN,
+                            GuestStayStatus.ACTIVE,
+                            GuestStayStatus.CHECKOUT_PENDING,
+                          ],
+                        },
+                        plannedCheckOutAt: { lt: now },
+                      },
+                    ]
+                  : []),
+              ],
             },
             select: { roomId: true },
           })

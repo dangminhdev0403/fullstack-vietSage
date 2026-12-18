@@ -785,6 +785,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hotels/{hotelId}/operational-reset/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelsController_listResetBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/operational-reset/backups/{backupId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelsController_restoreResetBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/operational-reset/backups/{backupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["HotelsController_deleteResetBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hotels/{hotelId}/features": {
         parameters: {
             query?: never;
@@ -9078,13 +9126,154 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    fileName: string;
+                    fileBase64: string;
+                } | {
+                    payload: {
+                        hotel: {
+                            /** @default  */
+                            name?: string;
+                            /** @default  */
+                            propertyType?: string;
+                            /** @default  */
+                            province?: string;
+                            /** @default  */
+                            area?: string;
+                            /** @default  */
+                            address?: string;
+                            /** @default  */
+                            hotlinePhone?: string;
+                            /** @default null */
+                            expectedRoomCount?: number | null;
+                            /** @default null */
+                            expectedFloorCount?: number | null;
+                            /** @default  */
+                            salesRep?: string;
+                        };
+                        accounts: {
+                            rowNumber: number;
+                            /** @enum {string} */
+                            role: "TENANT_OWNER" | "HOTEL_FRONTDESK";
+                            /** @default  */
+                            fullName?: string;
+                            /** @default  */
+                            phone?: string;
+                            /** @default  */
+                            email?: string;
+                        }[];
+                        roomRows: {
+                            rowNumber: number;
+                            /** @default  */
+                            roomTypeName?: string;
+                            /** @default  */
+                            floor?: string;
+                            /** @default  */
+                            roomNumbersRaw?: string;
+                            /** @default null */
+                            statedQuantity?: number | null;
+                            /** @default null */
+                            pricePerNight?: number | null;
+                            /** @default null */
+                            maxOccupancy?: number | null;
+                        }[];
+                        bookingRows?: {
+                            rowNumber: number;
+                            roomNumber: string;
+                            guestDisplayName: string;
+                            guestPhone: string;
+                            checkIn: string;
+                            checkOut: string;
+                            guestCount: number | null;
+                            nightlyRate: number | null;
+                            notes: string;
+                        }[];
+                    };
+                };
+            };
+        };
         responses: {
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** @example 201 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã phân tích file Excel onboarding khách sạn */
+                        message: string;
+                        data: {
+                            payload?: {
+                                hotel: {
+                                    /** @default  */
+                                    name: string;
+                                    /** @default  */
+                                    propertyType: string;
+                                    /** @default  */
+                                    province: string;
+                                    /** @default  */
+                                    area: string;
+                                    /** @default  */
+                                    address: string;
+                                    /** @default  */
+                                    hotlinePhone: string;
+                                    /** @default null */
+                                    expectedRoomCount: number | null;
+                                    /** @default null */
+                                    expectedFloorCount: number | null;
+                                    /** @default  */
+                                    salesRep: string;
+                                };
+                                accounts: {
+                                    rowNumber: number;
+                                    /** @enum {string} */
+                                    role: "TENANT_OWNER" | "HOTEL_FRONTDESK";
+                                    /** @default  */
+                                    fullName: string;
+                                    /** @default  */
+                                    phone: string;
+                                    /** @default  */
+                                    email: string;
+                                }[];
+                                roomRows: {
+                                    rowNumber: number;
+                                    /** @default  */
+                                    roomTypeName: string;
+                                    /** @default  */
+                                    floor: string;
+                                    /** @default  */
+                                    roomNumbersRaw: string;
+                                    /** @default null */
+                                    statedQuantity: number | null;
+                                    /** @default null */
+                                    pricePerNight: number | null;
+                                    /** @default null */
+                                    maxOccupancy: number | null;
+                                }[];
+                                bookingRows?: {
+                                    rowNumber: number;
+                                    roomNumber: string;
+                                    guestDisplayName: string;
+                                    guestPhone: string;
+                                    checkIn: string;
+                                    checkOut: string;
+                                    guestCount: number | null;
+                                    nightlyRate: number | null;
+                                    notes: string;
+                                }[];
+                            };
+                        } & {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
             };
         };
     };
@@ -9095,13 +9284,97 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    fileName?: string;
+                    fileBase64?: string;
+                    payload?: {
+                        hotel: {
+                            /** @default  */
+                            name?: string;
+                            /** @default  */
+                            propertyType?: string;
+                            /** @default  */
+                            province?: string;
+                            /** @default  */
+                            area?: string;
+                            /** @default  */
+                            address?: string;
+                            /** @default  */
+                            hotlinePhone?: string;
+                            /** @default null */
+                            expectedRoomCount?: number | null;
+                            /** @default null */
+                            expectedFloorCount?: number | null;
+                            /** @default  */
+                            salesRep?: string;
+                        };
+                        accounts: {
+                            rowNumber: number;
+                            /** @enum {string} */
+                            role: "TENANT_OWNER" | "HOTEL_FRONTDESK";
+                            /** @default  */
+                            fullName?: string;
+                            /** @default  */
+                            phone?: string;
+                            /** @default  */
+                            email?: string;
+                        }[];
+                        roomRows: {
+                            rowNumber: number;
+                            /** @default  */
+                            roomTypeName?: string;
+                            /** @default  */
+                            floor?: string;
+                            /** @default  */
+                            roomNumbersRaw?: string;
+                            /** @default null */
+                            statedQuantity?: number | null;
+                            /** @default null */
+                            pricePerNight?: number | null;
+                            /** @default null */
+                            maxOccupancy?: number | null;
+                        }[];
+                        bookingRows?: {
+                            rowNumber: number;
+                            roomNumber: string;
+                            guestDisplayName: string;
+                            guestPhone: string;
+                            checkIn: string;
+                            checkOut: string;
+                            guestCount: number | null;
+                            nightlyRate: number | null;
+                            notes: string;
+                        }[];
+                    };
+                    /** @default false */
+                    skipInvalidRoomRows?: boolean;
+                };
+            };
+        };
         responses: {
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        /** @example 201 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã khởi tạo khách sạn từ file Excel onboarding */
+                        message: string;
+                        data: {
+                            createdBookingCount: number;
+                        } & {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
             };
         };
     };
@@ -9382,6 +9655,118 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    HotelsController_listResetBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã lấy danh sách bản sao dữ liệu vận hành */
+                        message: string;
+                        data: {
+                            /** Format: uuid */
+                            id: string;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            expiresAt: string;
+                            /** Format: date-time */
+                            restoredAt: string | null;
+                            canRestore: boolean;
+                            rowCount: number;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    HotelsController_restoreResetBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 201 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã khôi phục dữ liệu vận hành */
+                        message: string;
+                        data: {
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    HotelsController_deleteResetBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Đã xóa vĩnh viễn bản sao dữ liệu vận hành */
+                        message: string;
+                        data: {
+                            /** Format: uuid */
+                            id: string;
+                        };
+                    };
+                };
             };
         };
     };

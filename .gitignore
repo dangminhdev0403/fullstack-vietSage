@@ -87,6 +87,7 @@ services/auth-service/uploads/
 
 # Local DB backups / dumps / deploy release state
 backups/
+!/frontends/front-end-vietsage/src/app/api/admin/hotels/\[hotelId\]/operational-reset/backups/
 *.dump
 *.sql
 !services/auth-service/prisma/**/*.sql

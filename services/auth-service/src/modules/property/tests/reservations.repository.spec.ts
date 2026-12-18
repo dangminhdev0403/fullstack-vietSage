@@ -4156,5 +4156,166 @@ describe("ReservationsRepository transactional lifecycle", () => {
         }),
       );
     });
+
+    it("rejects updateReservationDates when extending an assigned reservation starves future unassigned bookings", async () => {
+      const updatedAt = new Date("2099-11-01T00:00:00.000Z");
+      const res = {
+        id: "res-1",
+        hotelId: "hotel-1",
+        roomId: "room-101",
+        roomTypeId: "rt-deluxe",
+        status: ReservationStatus.ARRIVAL_READY,
+        plannedCheckInAt: new Date("2099-11-05T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2099-11-06T05:00:00.000Z"),
+        updatedAt,
+        room: { id: "room-101", roomTypeId: "rt-deluxe", status: RoomStatus.AVAILABLE },
+        roomType: { id: "rt-deluxe" },
+        hotel: { timezone: "Asia/Ho_Chi_Minh" },
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([{ id: "res-1" }]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValueOnce(res).mockResolvedValueOnce(null),
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([]),
+          update: jest.fn(),
+        },
+        room: {
+          findFirst: jest.fn().mockResolvedValue({ id: "room-101", status: RoomStatus.AVAILABLE }),
+          findMany: jest.fn().mockResolvedValue([
+            { id: "room-101", status: RoomStatus.AVAILABLE },
+            { id: "room-102", status: RoomStatus.AVAILABLE },
+          ]),
+        },
+        guestStay: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        roomBlock: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findMany: jest.fn().mockResolvedValue([{ roomId: "room-102" }]),
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationDates({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-1",
+          actorUserId: "actor-1",
+          expectedUpdatedAt: updatedAt.toISOString(),
+          plannedCheckOutAt: new Date("2099-11-08T05:00:00.000Z"),
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects updateReservationDates when moving an unassigned reservation into a sold-out future date", async () => {
+      const updatedAt = new Date("2099-11-01T00:00:00.000Z");
+      const res = {
+        id: "res-unassigned",
+        hotelId: "hotel-1",
+        roomId: null,
+        roomTypeId: "rt-deluxe",
+        status: ReservationStatus.CONFIRMED,
+        plannedCheckInAt: new Date("2099-11-05T07:00:00.000Z"),
+        plannedCheckOutAt: new Date("2099-11-06T05:00:00.000Z"),
+        updatedAt,
+        room: null,
+        roomType: { id: "rt-deluxe" },
+        hotel: { timezone: "Asia/Ho_Chi_Minh" },
+      };
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([{ id: "res-unassigned" }]),
+        reservation: {
+          findFirst: jest.fn().mockResolvedValue(res),
+          count: jest.fn().mockResolvedValue(0),
+          findMany: jest.fn().mockResolvedValue([{ roomId: "room-101" }]),
+          update: jest.fn(),
+        },
+        room: {
+          findMany: jest.fn().mockResolvedValue([{ id: "room-101", status: RoomStatus.AVAILABLE }]),
+        },
+        guestStay: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+        roomBlock: {
+          findMany: jest.fn().mockResolvedValue([]),
+        },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.updateReservationDates({
+          hotelId: "hotel-1",
+          tenantId: "tenant-1",
+          reservationId: "res-unassigned",
+          actorUserId: "actor-1",
+          expectedUpdatedAt: updatedAt.toISOString(),
+          plannedCheckInAt: new Date("2099-11-10T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2099-11-12T05:00:00.000Z"),
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.reservation.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects createBulkReservations when selected rooms would starve future unassigned bookings", async () => {
+      const tx = {
+        $queryRawUnsafe: jest.fn().mockResolvedValue([{ id: "room-101" }]),
+        room: {
+          findMany: jest.fn().mockImplementation(async (args: any) => {
+            if (args?.where?.id) {
+              return [
+                {
+                  id: "room-101",
+                  status: RoomStatus.AVAILABLE,
+                  price: new Prisma.Decimal(1000000),
+                  roomNumber: "101",
+                  roomTypeId: "rt-deluxe",
+                  type: "Deluxe",
+                  roomType: { id: "rt-deluxe", name: "Deluxe", basePrice: new Prisma.Decimal(1000000) },
+                },
+                {
+                  id: "room-102",
+                  status: RoomStatus.AVAILABLE,
+                  price: new Prisma.Decimal(1000000),
+                  roomNumber: "102",
+                  roomTypeId: "rt-deluxe",
+                  type: "Deluxe",
+                  roomType: { id: "rt-deluxe", name: "Deluxe", basePrice: new Prisma.Decimal(1000000) },
+                },
+              ];
+            }
+            return [
+              { id: "room-101", status: RoomStatus.AVAILABLE },
+              { id: "room-102", status: RoomStatus.AVAILABLE },
+            ];
+          }),
+        },
+        roomBlock: { findMany: jest.fn().mockResolvedValue([]) },
+        reservation: {
+          findMany: jest.fn().mockResolvedValue([]),
+          count: jest.fn().mockResolvedValue(1),
+          create: jest.fn(),
+        },
+        guestStay: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      const { repository } = createRepository(tx);
+
+      await expect(
+        repository.createBulkReservations({
+          hotelId: "hotel-1",
+          groupCode: "GRP-1",
+          leadGuestName: "Đoàn Test",
+          checkInDate: new Date("2099-12-10T07:00:00.000Z"),
+          checkOutDate: new Date("2099-12-12T05:00:00.000Z"),
+          roomIds: ["room-101", "room-102"],
+          createdByUserId: "actor-1",
+          generateReservationCode: jest.fn(),
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.reservation.create).not.toHaveBeenCalled();
+    });
   });
 });

@@ -761,6 +761,7 @@ model AuditLog {
 }
 
 model Hotel {
+  resetBackups                  HotelResetBackup[]
   id                            String                        @id @default(cuid())
   tenantId                      String                        @unique
   name                          String                        @db.VarChar(160)
@@ -3971,4 +3972,31 @@ model VietRadarActivity {
   createdAt      DateTime      @default(now())
 
   @@index([leadId, createdAt])
+}
+
+model HotelResetBackup {
+  id           String                @id
+  hotelId      String
+  tenantId     String
+  createdBy    String
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime              @db.Timestamptz(3)
+  restoredAt   DateTime?             @db.Timestamptz(3)
+  restoredBy   String?
+  rowCount     Int                   @default(0)
+  hotel        Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  rows         HotelResetBackupRow[]
+
+  @@index([hotelId, createdAt])
+  @@index([expiresAt])
+}
+
+model HotelResetBackupRow {
+  backupId  String
+  tableName String
+  rowId     String
+  data      Json
+  backup    HotelResetBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
+
+  @@id([backupId, tableName, rowId])
 }

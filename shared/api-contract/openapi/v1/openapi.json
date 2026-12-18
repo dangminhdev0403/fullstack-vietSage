@@ -5121,9 +5121,522 @@
       "post": {
         "operationId": "HotelsController_previewOnboardingExcel",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "fileName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "fileBase64": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 8000000
+                      }
+                    },
+                    "required": [
+                      "fileName",
+                      "fileBase64"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "payload": {
+                        "type": "object",
+                        "properties": {
+                          "hotel": {
+                            "type": "object",
+                            "properties": {
+                              "name": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 160
+                              },
+                              "propertyType": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "province": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 80
+                              },
+                              "area": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 120
+                              },
+                              "address": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              "hotlinePhone": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 40
+                              },
+                              "expectedRoomCount": {
+                                "default": null,
+                                "nullable": true,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 5000
+                              },
+                              "expectedFloorCount": {
+                                "default": null,
+                                "nullable": true,
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 200
+                              },
+                              "salesRep": {
+                                "default": "",
+                                "type": "string",
+                                "maxLength": 120
+                              }
+                            }
+                          },
+                          "accounts": {
+                            "maxItems": 50,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rowNumber": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "enum": [
+                                    "TENANT_OWNER",
+                                    "HOTEL_FRONTDESK"
+                                  ]
+                                },
+                                "fullName": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 120
+                                },
+                                "phone": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "email": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              },
+                              "required": [
+                                "rowNumber",
+                                "role"
+                              ]
+                            }
+                          },
+                          "roomRows": {
+                            "maxItems": 500,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rowNumber": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 9007199254740991
+                                },
+                                "roomTypeName": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 80
+                                },
+                                "floor": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "roomNumbersRaw": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                "statedQuantity": {
+                                  "default": null,
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 5000
+                                },
+                                "pricePerNight": {
+                                  "default": null,
+                                  "nullable": true,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1000000000
+                                },
+                                "maxOccupancy": {
+                                  "default": null,
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 50
+                                }
+                              },
+                              "required": [
+                                "rowNumber"
+                              ]
+                            }
+                          },
+                          "bookingRows": {
+                            "maxItems": 500,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rowNumber": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "exclusiveMinimum": true,
+                                  "maximum": 9007199254740991
+                                },
+                                "roomNumber": {
+                                  "type": "string",
+                                  "maxLength": 80
+                                },
+                                "guestDisplayName": {
+                                  "type": "string",
+                                  "maxLength": 120
+                                },
+                                "guestPhone": {
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "checkIn": {
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "checkOut": {
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "guestCount": {
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 50
+                                },
+                                "nightlyRate": {
+                                  "nullable": true,
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 1000000000
+                                },
+                                "notes": {
+                                  "type": "string",
+                                  "maxLength": 500
+                                }
+                              },
+                              "required": [
+                                "rowNumber",
+                                "roomNumber",
+                                "guestDisplayName",
+                                "guestPhone",
+                                "checkIn",
+                                "checkOut",
+                                "guestCount",
+                                "nightlyRate",
+                                "notes"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "hotel",
+                          "accounts",
+                          "roomRows"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "payload"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 201
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã phân tích file Excel onboarding khách sạn"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "payload": {
+                          "type": "object",
+                          "properties": {
+                            "hotel": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 160
+                                },
+                                "propertyType": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 80
+                                },
+                                "province": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 80
+                                },
+                                "area": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 120
+                                },
+                                "address": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 300
+                                },
+                                "hotlinePhone": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 40
+                                },
+                                "expectedRoomCount": {
+                                  "default": null,
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 5000
+                                },
+                                "expectedFloorCount": {
+                                  "default": null,
+                                  "nullable": true,
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 200
+                                },
+                                "salesRep": {
+                                  "default": "",
+                                  "type": "string",
+                                  "maxLength": 120
+                                }
+                              }
+                            },
+                            "accounts": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "rowNumber": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "role": {
+                                    "type": "string",
+                                    "enum": [
+                                      "TENANT_OWNER",
+                                      "HOTEL_FRONTDESK"
+                                    ]
+                                  },
+                                  "fullName": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 120
+                                  },
+                                  "phone": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 40
+                                  },
+                                  "email": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 320
+                                  }
+                                },
+                                "required": [
+                                  "rowNumber",
+                                  "role"
+                                ]
+                              }
+                            },
+                            "roomRows": {
+                              "maxItems": 500,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "rowNumber": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "roomTypeName": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 80
+                                  },
+                                  "floor": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 40
+                                  },
+                                  "roomNumbersRaw": {
+                                    "default": "",
+                                    "type": "string",
+                                    "maxLength": 2000
+                                  },
+                                  "statedQuantity": {
+                                    "default": null,
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 5000
+                                  },
+                                  "pricePerNight": {
+                                    "default": null,
+                                    "nullable": true,
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1000000000
+                                  },
+                                  "maxOccupancy": {
+                                    "default": null,
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 50
+                                  }
+                                },
+                                "required": [
+                                  "rowNumber"
+                                ]
+                              }
+                            },
+                            "bookingRows": {
+                              "maxItems": 500,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "rowNumber": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "exclusiveMinimum": true,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "roomNumber": {
+                                    "type": "string",
+                                    "maxLength": 80
+                                  },
+                                  "guestDisplayName": {
+                                    "type": "string",
+                                    "maxLength": 120
+                                  },
+                                  "guestPhone": {
+                                    "type": "string",
+                                    "maxLength": 40
+                                  },
+                                  "checkIn": {
+                                    "type": "string",
+                                    "maxLength": 40
+                                  },
+                                  "checkOut": {
+                                    "type": "string",
+                                    "maxLength": 40
+                                  },
+                                  "guestCount": {
+                                    "nullable": true,
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 50
+                                  },
+                                  "nightlyRate": {
+                                    "nullable": true,
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 1000000000
+                                  },
+                                  "notes": {
+                                    "type": "string",
+                                    "maxLength": 500
+                                  }
+                                },
+                                "required": [
+                                  "rowNumber",
+                                  "roomNumber",
+                                  "guestDisplayName",
+                                  "guestPhone",
+                                  "checkIn",
+                                  "checkOut",
+                                  "guestCount",
+                                  "nightlyRate",
+                                  "notes"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "hotel",
+                            "accounts",
+                            "roomRows"
+                          ]
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5135,9 +5648,297 @@
       "post": {
         "operationId": "HotelsController_commitOnboardingExcel",
         "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fileName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "fileBase64": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8000000
+                  },
+                  "payload": {
+                    "type": "object",
+                    "properties": {
+                      "hotel": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 160
+                          },
+                          "propertyType": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          "province": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 80
+                          },
+                          "area": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 120
+                          },
+                          "address": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "hotlinePhone": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          "expectedRoomCount": {
+                            "default": null,
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 5000
+                          },
+                          "expectedFloorCount": {
+                            "default": null,
+                            "nullable": true,
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 200
+                          },
+                          "salesRep": {
+                            "default": "",
+                            "type": "string",
+                            "maxLength": 120
+                          }
+                        }
+                      },
+                      "accounts": {
+                        "maxItems": 50,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "rowNumber": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "role": {
+                              "type": "string",
+                              "enum": [
+                                "TENANT_OWNER",
+                                "HOTEL_FRONTDESK"
+                              ]
+                            },
+                            "fullName": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 120
+                            },
+                            "phone": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "email": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 320
+                            }
+                          },
+                          "required": [
+                            "rowNumber",
+                            "role"
+                          ]
+                        }
+                      },
+                      "roomRows": {
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "rowNumber": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            },
+                            "roomTypeName": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 80
+                            },
+                            "floor": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "roomNumbersRaw": {
+                              "default": "",
+                              "type": "string",
+                              "maxLength": 2000
+                            },
+                            "statedQuantity": {
+                              "default": null,
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 5000
+                            },
+                            "pricePerNight": {
+                              "default": null,
+                              "nullable": true,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "maxOccupancy": {
+                              "default": null,
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            }
+                          },
+                          "required": [
+                            "rowNumber"
+                          ]
+                        }
+                      },
+                      "bookingRows": {
+                        "maxItems": 500,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "rowNumber": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "exclusiveMinimum": true,
+                              "maximum": 9007199254740991
+                            },
+                            "roomNumber": {
+                              "type": "string",
+                              "maxLength": 80
+                            },
+                            "guestDisplayName": {
+                              "type": "string",
+                              "maxLength": 120
+                            },
+                            "guestPhone": {
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "checkIn": {
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "checkOut": {
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "guestCount": {
+                              "nullable": true,
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            "nightlyRate": {
+                              "nullable": true,
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            "notes": {
+                              "type": "string",
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "rowNumber",
+                            "roomNumber",
+                            "guestDisplayName",
+                            "guestPhone",
+                            "checkIn",
+                            "checkOut",
+                            "guestCount",
+                            "nightlyRate",
+                            "notes"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "hotel",
+                      "accounts",
+                      "roomRows"
+                    ]
+                  },
+                  "skipInvalidRoomRows": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 201
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã khởi tạo khách sạn từ file Excel onboarding"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "createdBookingCount": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "createdBookingCount"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -5822,6 +6623,244 @@
         "responses": {
           "201": {
             "description": ""
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/operational-reset/backups": {
+      "get": {
+        "operationId": "HotelsController_listResetBackups",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã lấy danh sách bản sao dữ liệu vận hành"
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "expiresAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "restoredAt": {
+                            "type": "string",
+                            "format": "date-time",
+                            "nullable": true
+                          },
+                          "canRestore": {
+                            "type": "boolean"
+                          },
+                          "rowCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "createdAt",
+                          "expiresAt",
+                          "restoredAt",
+                          "canRestore",
+                          "rowCount"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/operational-reset/backups/{backupId}/restore": {
+      "post": {
+        "operationId": "HotelsController_restoreResetBackup",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 201
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã khôi phục dữ liệu vận hành"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "hotels"
+        ]
+      }
+    },
+    "/hotels/{hotelId}/operational-reset/backups/{backupId}": {
+      "delete": {
+        "operationId": "HotelsController_deleteResetBackup",
+        "parameters": [
+          {
+            "name": "hotelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "backupId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "number",
+                      "example": 200
+                    },
+                    "error": {
+                      "type": "object",
+                      "nullable": true,
+                      "additionalProperties": true,
+                      "example": null
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "Đã xóa vĩnh viễn bản sao dữ liệu vận hành"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "error",
+                    "message",
+                    "data"
+                  ]
+                }
+              }
+            }
           }
         },
         "tags": [

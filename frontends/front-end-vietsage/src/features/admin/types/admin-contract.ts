@@ -92,3 +92,16 @@ export function canManageHotelFeatures(
   if (!Array.isArray(permissions)) return false;
   return permissions.includes(MANAGE_HOTEL_FEATURES_PERMISSION);
 }
+
+export type HotelResetBackup = {
+  canRestore: boolean;
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  restoredAt: string | null;
+  rowCount: number;
+};
+
+export type HotelResetAction =
+  | { action: "reset" }
+  | { action: "restore" | "delete"; backupId: string };

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Param,
@@ -20,12 +21,15 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import type { Request } from "express";
+import { z } from "zod";
 import {
   createHotelBodySchema as createHotelBodyOpenApiSchema,
   hotelDataSchema,
   hotelFeatureItemSchema,
   hotelFeaturesDataSchema,
   listHotelsDataSchema,
+  resetBackupListSchema,
+  resetBackupResultSchema,
   successEnvelopeSchema,
   updateHotelBodySchema as updateHotelBodyOpenApiSchema,
   updateHotelFeatureBodySchema as updateHotelFeatureBodyOpenApiSchema,
@@ -44,6 +48,7 @@ import { HotelOnboardingExcelService } from "../application/hotel-onboarding-exc
 import { HotelsService } from "../application/hotels.service";
 import {
   onboardingExcelCommitBodySchema,
+  onboardingEditablePayloadSchema,
   onboardingExcelPreviewBodySchema,
 } from "../domain/schemas/hotel-onboarding-excel.schema";
 import {
@@ -51,10 +56,15 @@ import {
   hotelFeatureParamsSchema,
   listHotelsQuerySchema,
   operationalResetBodySchema,
+  resetBackupIdSchema,
   updateHotelBodySchema,
   updateHotelFeatureStatusBodySchema,
 } from "../domain/schemas/hotel.schema";
 import { hotelIdParamSchema } from "../domain/schemas/shared.schema";
+
+function onboardingSchema(schema: z.ZodType): Record<string, unknown> {
+  return z.toJSONSchema(schema, { target: "openapi-3.0", io: "input" });
+}
 
 interface RequestWithUser extends Request {
   user: AuthenticatedUser;
@@ -83,6 +93,14 @@ export class HotelsController {
   @RequirePermission("platform.hotels.manage")
   @SuccessMessage("Đã phân tích file Excel onboarding khách sạn")
   @ApiDescript("Xem trước và kiểm tra dữ liệu file Excel onboarding khách sạn")
+  @ApiBody({ schema: onboardingSchema(onboardingExcelPreviewBodySchema) })
+  @ApiCreatedResponse({
+    schema: successEnvelopeSchema({
+      type: "object",
+      properties: { payload: onboardingSchema(onboardingEditablePayloadSchema) },
+      additionalProperties: true,
+    }, 201, "Đã phân tích file Excel onboarding khách sạn"),
+  })
   @Post("onboarding-excel/preview")
   async previewOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {
     const dto = parseWithZod(onboardingExcelPreviewBodySchema, body);
@@ -96,6 +114,15 @@ export class HotelsController {
   @RequirePermission("platform.hotels.manage")
   @SuccessMessage("Đã khởi tạo khách sạn từ file Excel onboarding")
   @ApiDescript("Khởi tạo khách sạn, tài khoản và sơ đồ phòng từ file Excel onboarding")
+  @ApiBody({ schema: onboardingSchema(onboardingExcelCommitBodySchema) })
+  @ApiCreatedResponse({
+    schema: successEnvelopeSchema({
+      type: "object",
+      properties: { createdBookingCount: { type: "integer", minimum: 0 } },
+      required: ["createdBookingCount"],
+      additionalProperties: true,
+    }, 201, "Đã khởi tạo khách sạn từ file Excel onboarding"),
+  })
   @Post("onboarding-excel/commit")
   async commitOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {
     const dto = parseWithZod(onboardingExcelCommitBodySchema, body);
@@ -184,8 +211,8 @@ export class HotelsController {
     return this.hotelsService.updateHotel(request.user.userId, request.user.roleId, hotelId, dto);
   }
 
-  @RequireActiveRole([CANONICAL_OWNER_ROLE, "SUPER_ADMIN"])
-  @RequirePermission(["hotel.profile.manage", "platform.hotels.manage"])
+  @RequireActiveRole(["SUPER_ADMIN"])
+  @RequirePermission("platform.hotels.manage")
   @SuccessMessage("Thiết lập lại dữ liệu vận hành thành công")
   @ApiDescript(
     "Thiết lập lại dữ liệu vận hành khách sạn (xóa hóa đơn, lượt truy cập, doanh thu về 0, phòng về trống; không giới hạn số lần)",
@@ -203,6 +230,77 @@ export class HotelsController {
       request.user.userId,
       request.user.roleId,
       hotelId,
+    );
+  }
+
+  @RequireActiveRole(["SUPER_ADMIN"])
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã lấy danh sách bản sao dữ liệu vận hành")
+  @ApiDescript("Xem các bản sao trước khi thiết lập lại dữ liệu vận hành")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(
+      resetBackupListSchema,
+      200,
+      "Đã lấy danh sách bản sao dữ liệu vận hành",
+    ),
+  })
+  @Get(":hotelId/operational-reset/backups")
+  async listResetBackups(@Req() request: RequestWithUser, @Param("hotelId") hotelId: string) {
+    return this.hotelsService.listResetBackups(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+    );
+  }
+
+  @RequireActiveRole(["SUPER_ADMIN"])
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã khôi phục dữ liệu vận hành")
+  @ApiDescript("Khôi phục dữ liệu vận hành từ bản sao của khách sạn")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "backupId", type: String, format: "uuid" })
+  @ApiCreatedResponse({
+    schema: successEnvelopeSchema(resetBackupResultSchema, 201, "Đã khôi phục dữ liệu vận hành"),
+  })
+  @Post(":hotelId/operational-reset/backups/:backupId/restore")
+  async restoreResetBackup(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelId: string,
+    @Param("backupId") backupId: string,
+  ) {
+    return this.hotelsService.restoreResetBackup(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(resetBackupIdSchema, backupId),
+    );
+  }
+
+  @RequireActiveRole(["SUPER_ADMIN"])
+  @RequirePermission("platform.hotels.manage")
+  @SuccessMessage("Đã xóa vĩnh viễn bản sao dữ liệu vận hành")
+  @ApiDescript("Xóa vĩnh viễn bản sao dữ liệu vận hành của khách sạn")
+  @ApiParam({ name: "hotelId", type: String })
+  @ApiParam({ name: "backupId", type: String, format: "uuid" })
+  @ApiOkResponse({
+    schema: successEnvelopeSchema(
+      resetBackupResultSchema,
+      200,
+      "Đã xóa vĩnh viễn bản sao dữ liệu vận hành",
+    ),
+  })
+  @Delete(":hotelId/operational-reset/backups/:backupId")
+  async deleteResetBackup(
+    @Req() request: RequestWithUser,
+    @Param("hotelId") hotelId: string,
+    @Param("backupId") backupId: string,
+  ) {
+    return this.hotelsService.deleteResetBackup(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(resetBackupIdSchema, backupId),
     );
   }
 

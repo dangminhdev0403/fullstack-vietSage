@@ -572,7 +572,7 @@ export function FrontDeskRoomDetailPanel({
     return Array.from(byId.values()).sort(
       (a, b) => Date.parse(a.startAt) - Date.parse(b.startAt),
     );
-  }, [room?.projectedBlock, roomBlocksData?.items]);
+  }, [room, roomBlocksData?.items]);
 
   const movableRooms = useMemo(() => {
     const items = roomsPage?.items || [];

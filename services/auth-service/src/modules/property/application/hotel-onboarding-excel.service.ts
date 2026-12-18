@@ -10,6 +10,7 @@ import {
   HotelStaffAssignmentStatus,
   HotelStatus,
   Prisma,
+  ReservationStatus,
   RoleStatus,
   RoomQRCodeStatus,
   RoomStatus,
@@ -26,6 +27,7 @@ import { generateOpaqueToken } from "../../../common/security/token-hash.util";
 import { VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { CodesService } from "../../codes/codes-public";
+import { buildBookingSheet, evaluateBookings, parseBookingSheet } from "../domain/onboarding-bookings";
 import {
   decodeExcelBase64,
   loadExcelWorkbook,
@@ -315,6 +317,7 @@ export class HotelOnboardingExcelService {
     this.buildHotelInfoSheet(workbook);
     this.buildAccountsSheet(workbook);
     this.buildRoomsSheet(workbook);
+    buildBookingSheet(workbook);
 
     const arrayBuffer = await workbook.xlsx.writeBuffer();
     const buffer = Buffer.from(arrayBuffer);
@@ -687,8 +690,40 @@ export class HotelOnboardingExcelService {
 
             const createdRooms = await tx.room.createManyAndReturn({
               data: roomsToInsert,
-              select: { id: true },
+              select: { id: true, roomNumber: true, roomTypeId: true, price: true },
             });
+
+            if (evaluated.bookings.length) {
+              const byNumber = new Map(createdRooms.map((room) => [room.roomNumber, room]));
+              const codes = await this.codesService.generateEntityCodes(
+                "RESERVATION", evaluated.bookings.length, tx,
+              );
+              const assignedAt = new Date();
+              await tx.reservation.createMany({
+                data: evaluated.bookings.map((booking, index) => {
+                  const room = byNumber.get(booking.roomNumber);
+                  if (!room) throw new BadRequestException(`Không tìm thấy phòng ở dòng đặt phòng ${booking.rowNumber}.`);
+                  return {
+                    hotelId: hotel.id,
+                    roomId: room.id,
+                    roomTypeId: room.roomTypeId,
+                    reservationCode: codes[index],
+                    status: ReservationStatus.ARRIVAL_READY,
+                    guestDisplayName: booking.guestDisplayName,
+                    guestPhone: booking.guestPhone || null,
+                    guestCount: booking.guestCount,
+                    plannedCheckInAt: booking.plannedCheckInAt,
+                    plannedCheckOutAt: booking.plannedCheckOutAt,
+                    baseNightlyRateSnapshot: room.price,
+                    nightlyRateSnapshot: booking.nightlyRate ?? room.price,
+                    notes: booking.notes || null,
+                    assignedAt,
+                    assignedByUserId: actorUserId,
+                    createdByUserId: actorUserId,
+                  };
+                }),
+              });
+            }
 
             await tx.roomQRCode.createMany({
               data: createdRooms.map((createdRoom) => ({
@@ -729,6 +764,7 @@ export class HotelOnboardingExcelService {
 
       return {
         tenant: txResult.tenant,
+        createdBookingCount: evaluated.bookings.length,
         hotel: txResult.hotel,
         createdAccounts: txResult.createdAccounts,
         summary: {
@@ -843,7 +879,12 @@ export class HotelOnboardingExcelService {
     }
 
     return {
-      payload: { hotel, accounts, roomRows },
+      payload: {
+        hotel, accounts, roomRows,
+        bookingRows: workbook.worksheets
+          .filter((sheet) => normalizeHeaderKey(sheet.name) === normalizeHeaderKey("4_DatPhong"))
+          .flatMap((sheet) => parseBookingSheet(sheet)),
+      },
       issues,
     };
   }
@@ -1064,6 +1105,7 @@ export class HotelOnboardingExcelService {
     payload: OnboardingEditablePayload,
     initialIssues: OnboardingValidationIssue[],
   ): Promise<{
+    bookings: ReturnType<typeof evaluateBookings>;
     expandedRooms: OnboardingExpandedRoomPreview[];
     issues: OnboardingValidationIssue[];
     summary: OnboardingPreviewSummary;
@@ -1373,6 +1415,7 @@ export class HotelOnboardingExcelService {
       });
     }
 
+    const bookings = evaluateBookings(payload.bookingRows ?? [], expandedRooms, issues);
     const errorCount = issues.filter((i) => i.severity === "error").length;
     const warningCount = issues.filter((i) => i.severity === "warning").length;
     const nonRoomErrorCount = issues.filter(
@@ -1393,7 +1436,7 @@ export class HotelOnboardingExcelService {
       canCommitPartial: nonRoomErrorCount === 0 && invalidRoomRowSet.size > 0 && errorCount > 0,
     };
 
-    return { expandedRooms, issues, summary };
+    return { expandedRooms, bookings, issues, summary };
   }
 
   private buildHotelInfoSheet(workbook: ExcelJS.Workbook): void {

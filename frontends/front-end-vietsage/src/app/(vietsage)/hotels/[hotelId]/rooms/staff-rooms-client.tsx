@@ -5928,6 +5928,25 @@ export function StaffRoomsClient({
         return;
       }
     }
+    if (item.actionKind === "assign-room") {
+      const resolvedArrival = await resolvePriorityArrival(item);
+      if (resolvedArrival) {
+        await handleAssignRoom(resolvedArrival);
+        return;
+      }
+      if (item.otaBooking?.reservationId) {
+        try {
+          const otaArrival = await staffRoomsRepository.getReservation(
+            hotelId,
+            item.otaBooking.reservationId,
+          );
+          await handleAssignRoom(otaArrival);
+          return;
+        } catch {
+          // Fallback to detail inspection below
+        }
+      }
+    }
     if (item.actionKind === "check-in" || item.bucket === "due") {
       const resolvedArrival = await resolvePriorityArrival(item);
       const resolvedRoom =

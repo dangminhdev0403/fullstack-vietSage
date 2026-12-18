@@ -115,10 +115,7 @@ function PriorityRowActions({
   onPrimaryAction: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
   onCancelReservation?: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
 }) {
-  // Assigned future bookings open their detail from the guest name; avoid a duplicate button.
-  const canPrimary =
-    !(item.bucket === "upcoming" && item.actionKind === "resolve-room") &&
-    canExecutePrimaryAction(item, permissions);
+  const canPrimary = canExecutePrimaryAction(item, permissions);
   const buttonHeight = fullWidthOnMobile ? "min-h-[42px] flex-1" : "min-h-[34px]";
   const isCancellable = Boolean(
     permissions.canManageReservations &&

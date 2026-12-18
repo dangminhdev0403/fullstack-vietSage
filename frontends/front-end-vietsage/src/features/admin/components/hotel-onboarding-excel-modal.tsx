@@ -49,7 +49,18 @@ function readFileAsBase64(file: File): Promise<string> {
   });
 }
 
-type PreviewTab = "hotel" | "accounts" | "rooms" | "issues";
+type PreviewTab = "hotel" | "accounts" | "rooms" | "bookings" | "issues";
+
+const bookingColumns = [
+  ["roomNumber", "Phòng"],
+  ["guestDisplayName", "Tên khách"],
+  ["guestPhone", "Điện thoại"],
+  ["checkIn", "Nhận phòng"],
+  ["checkOut", "Trả phòng"],
+  ["guestCount", "Số khách"],
+  ["nightlyRate", "Giá mỗi đêm (đ)"],
+  ["notes", "Ghi chú"],
+] as const;
 
 interface HotelOnboardingExcelModalProps {
   open: boolean;
@@ -153,6 +164,8 @@ export function HotelOnboardingExcelModal({
       setPreview(result);
       setDraft(result.payload);
       setIsDirty(false);
+      if (!result.summary.canCommitPartial) setSkipInvalidRoomRows(false);
+      if (result.summary.errorCount > 0) setActiveTab("issues");
     } catch (error) {
       await showErrorAlert(
         error instanceof Error ? error.message : "Không thể kiểm tra lại dữ liệu.",
@@ -171,7 +184,7 @@ export function HotelOnboardingExcelModal({
       onCompleted();
       await showSuccessAlert(
         "Khởi tạo khách sạn thành công",
-        `Đã tạo cơ sở ${result.hotel.name} cùng ${result.summary.accountsCreated} tài khoản và ${result.summary.roomsCreated} phòng.`,
+        `Đã tạo cơ sở ${result.hotel.name} cùng ${result.summary.accountsCreated} tài khoản, ${result.summary.roomsCreated} phòng và ${result.createdBookingCount ?? 0} lượt đặt phòng.`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -186,6 +199,7 @@ export function HotelOnboardingExcelModal({
       `THÔNG TIN BÀN GIAO VIETSAGE SMART PMS`,
       `Cơ sở lưu trú: ${commitResult.hotel.name}`,
       `Số phòng đã khởi tạo: ${commitResult.summary.roomsCreated} (${commitResult.summary.roomTypesCreated} loại phòng)`,
+      `Số lượt đặt phòng đã nhập: ${commitResult.createdBookingCount ?? 0}`,
       ``,
       `TÀI KHOẢN ĐĂNG NHẬP:`,
       ...commitResult.createdAccounts.map(
@@ -213,9 +227,17 @@ export function HotelOnboardingExcelModal({
       .map((i) => i.field as string),
   );
 
+  const bookings = draft?.bookingRows ?? [];
+  const bookingErrors = (preview?.issues ?? []).filter(
+    (issue) => issue.sheet === "4_DatPhong" && issue.severity === "error",
+  );
+  const invalidBookings = new Set(bookingErrors.map((issue) => issue.row));
+  const mustRevalidate = isDirty && (bookings.length > 0 || bookingErrors.length > 0);
   const canSubmit =
     Boolean(draft) &&
     !isBusy &&
+    !mustRevalidate &&
+    bookingErrors.length === 0 &&
     (isDirty ||
       Boolean(preview?.summary.canCommitAll) ||
       (skipInvalidRoomRows && Boolean(preview?.summary.canCommitPartial)));
@@ -241,7 +263,7 @@ export function HotelOnboardingExcelModal({
               Xuất phiếu mẫu &amp; Khởi tạo khách sạn trọn gói
             </h2>
             <p className="mt-0.5 text-xs text-pretty text-emerald-100/90">
-              Khởi tạo đồng thời Tổ chức, Cơ sở lưu trú, Tài khoản Chủ sở hữu/Lễ tân và Sơ đồ phòng từ 1 file Excel (.xlsx).
+              Khởi tạo cơ sở, tài khoản, sơ đồ phòng và nhập các đặt phòng sắp tới từ một file Excel (.xlsx).
             </p>
           </div>
           <button
@@ -285,7 +307,13 @@ export function HotelOnboardingExcelModal({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                  <p className="text-sm font-medium text-slate-600">Đặt phòng đã nhập</p>
+                  <p className="mt-1 text-2xl font-bold text-emerald-800">
+                    {commitResult.createdBookingCount ?? 0}
+                  </p>
+                </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                   <p className="text-xs font-medium text-slate-600">Tài khoản đã tạo</p>
                   <p className="mt-1 text-2xl font-bold text-slate-900">
@@ -380,7 +408,7 @@ export function HotelOnboardingExcelModal({
                     Tải Phiếu Onboarding Excel chuẩn VietSage
                   </h3>
                   <p className="text-sm text-pretty text-slate-600">
-                    File gồm 3 trang tính sẵn định dạng, danh sách chọn (dropdown) và dòng ví dụ:
+                    File mẫu có 4 trang tính. Có thể để trống trang cuối nếu chưa có đặt phòng.
                   </p>
                   <ul className="space-y-1.5 text-xs text-slate-700">
                     <li className="flex items-center gap-2">
@@ -394,6 +422,10 @@ export function HotelOnboardingExcelModal({
                     <li className="flex items-center gap-2">
                       <VsIcon name="check" className="text-sm text-emerald-700" />
                       <span><strong>3_SoDoPhong:</strong> Loại phòng, tầng, số phòng (hỗ trợ 201-205), giá/đêm.</span>
+                    </li>
+                    <li className="flex items-center gap-2 text-base">
+                      <VsIcon name="check" className="text-sm text-emerald-700" />
+                      <span><strong>4_DatPhong</strong> — Mỗi dòng ghi một lượt đặt phòng sắp tới. Dùng số phòng ở trang 3 và nhập giờ nhận, trả theo giờ Việt Nam (dd/MM/yyyy HH:mm).</span>
                     </li>
                   </ul>
                 </div>
@@ -491,6 +523,7 @@ export function HotelOnboardingExcelModal({
                       { id: "hotel", label: "1. Cơ sở lưu trú" },
                       { id: "accounts", label: `2. Tài khoản (${draft.accounts.length})` },
                       { id: "rooms", label: `3. Sơ đồ phòng (${draft.roomRows.length} dòng)` },
+                      { id: "bookings", label: `4. Đặt phòng (${bookings.length})` },
                       {
                         id: "issues",
                         label: `Lỗi & Cảnh báo (${preview.issues.length})`,
@@ -501,7 +534,7 @@ export function HotelOnboardingExcelModal({
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveTab(tab.id)}
-                      className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      className={`min-h-11 rounded-lg px-3 py-1.5 text-base font-semibold whitespace-nowrap transition-colors ${
                         activeTab === tab.id
                           ? "bg-[#24473d] text-white"
                           : "bg-slate-100 text-slate-700 hover:bg-slate-200"
@@ -518,7 +551,7 @@ export function HotelOnboardingExcelModal({
                       type="button"
                       onClick={handleRevalidateDraft}
                       disabled={isBusy}
-                      className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-1.5 text-base font-semibold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                     >
                       <VsIcon name="refresh" className="text-sm" />
                       Kiểm tra lại dữ liệu
@@ -969,6 +1002,64 @@ export function HotelOnboardingExcelModal({
               ) : null}
 
               {/* Tab 4: Issues & Warnings */}
+              {activeTab === "bookings" ? (
+                <section className="space-y-3 text-base text-slate-800">
+                  {!bookings.length ? (
+                    <p>Chưa có đặt phòng. Để nhập hàng loạt, điền trang 4_DatPhong rồi chọn lại file.</p>
+                  ) : (
+                    <>
+                      <p>Đối chiếu số phòng với sơ đồ phòng. Giờ nhận và trả phòng theo giờ Việt Nam (dd/MM/yyyy HH:mm).</p>
+                      <div className="overflow-x-auto rounded-xl border border-slate-200">
+                        <table className="w-full text-left" aria-label="Đặt phòng sắp tới">
+                          <thead className="bg-slate-50">
+                            <tr>
+                              <th scope="col" className="px-3 py-2">Dòng</th>
+                              {bookingColumns.map(([key, label]) => (
+                                <th scope="col" className="px-3 py-2" key={key}>{label}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {bookings.map((row, index) => (
+                              <tr key={row.rowNumber} className={invalidBookings.has(row.rowNumber) ? "bg-rose-50" : ""}>
+                                <th scope="row" className="px-3 py-2">
+                                  {row.rowNumber}
+                                  {invalidBookings.has(row.rowNumber) && <span className="block text-rose-800">Lỗi</span>}
+                                </th>
+                                {bookingColumns.map(([key, label]) => {
+                                  const numeric = key === "guestCount" || key === "nightlyRate";
+                                  return (
+                                    <td key={key} className="p-1.5">
+                                      <input
+                                        aria-label={`${label} dòng ${row.rowNumber}`}
+                                        className={`min-h-11 rounded-lg border border-slate-300 bg-white px-2 text-base focus-visible:ring-2 focus-visible:ring-emerald-700 ${key === "roomNumber" || key === "guestCount" ? "w-24" : "w-48"}`}
+                                        disabled={isBusy}
+                                        type={numeric ? "number" : "text"}
+                                        value={row[key] ?? ""}
+                                        onChange={(event) => {
+                                          const raw = event.currentTarget.value;
+                                          const value = numeric ? (raw ? Number(raw) : null) : raw;
+                                          updateDraft((prev) => ({
+                                            ...prev,
+                                            bookingRows: prev.bookingRows?.map((item, i) =>
+                                              index === i ? { ...item, [key]: value } : item,
+                                            ),
+                                          }));
+                                        }}
+                                      />
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </section>
+              ) : null}
+
               {activeTab === "issues" ? (
                 <div className="space-y-2.5">
                   {preview.issues.length === 0 ? (
@@ -1029,7 +1120,11 @@ export function HotelOnboardingExcelModal({
           ) : preview && draft ? (
             <>
               <div className="flex flex-col gap-1">
-                {preview.summary.canCommitPartial ? (
+                {mustRevalidate ? (
+                  <p className="text-base text-slate-700">Bấm “Kiểm tra lại dữ liệu” trước khi khởi tạo.</p>
+                ) : bookingErrors.length > 0 ? (
+                  <p className="text-base text-rose-800">Xem “Lỗi &amp; Cảnh báo” rồi sửa các dòng lỗi ở mục “Đặt phòng”.</p>
+                ) : preview.summary.canCommitPartial ? (
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-amber-900">
                     <input
                       type="checkbox"

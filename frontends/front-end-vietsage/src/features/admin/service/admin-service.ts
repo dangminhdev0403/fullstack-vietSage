@@ -2,6 +2,7 @@ import { unwrapApiEnvelope } from "@/core/http/api-envelope";
 import { HttpClient, type HttpQuery, type HttpMethod } from "@/core/http/http-client";
 import { httpServer } from "@/core/http/http-server";
 import type {
+  HotelResetBackup,
   CreateHotelInput,
   Hotel,
   HotelListQuery,
@@ -59,6 +60,7 @@ export class AdminService {
     path: string;
     body?: TBody;
     query?: HttpQuery;
+    timeoutMs?: number;
     accessToken?: string;
   }): Promise<TResponse> {
     if (options.accessToken) {
@@ -66,6 +68,7 @@ export class AdminService {
         method: options.method,
         path: options.path,
         body: options.body,
+        timeoutMs: options.timeoutMs,
         query: options.query,
         accessToken: options.accessToken,
       });
@@ -77,6 +80,7 @@ export class AdminService {
       baseUrl: this.baseUrl,
       query: options.query,
       accessToken: tokens.accessToken,
+      timeoutMs: options.timeoutMs,
     });
   }
 
@@ -190,6 +194,24 @@ export class AdminService {
     return unwrapApiEnvelope<Hotel>(payload).data;
   }
 
+  async listHotelResetBackups(hotelId: string): Promise<HotelResetBackup[]> {
+    const payload = await this.authenticatedRequest<unknown>({
+      method: "GET",
+      path: `/hotels/${encodeURIComponent(hotelId)}/operational-reset/backups`,
+    });
+    return unwrapApiEnvelope<HotelResetBackup[]>(payload).data;
+  }
+
+  async changeHotelResetBackup(hotelId: string, backupId: string, action: "restore" | "delete") {
+    const path = `/hotels/${encodeURIComponent(hotelId)}/operational-reset/backups/${encodeURIComponent(backupId)}`;
+    const payload = await this.authenticatedRequest<unknown>({
+      method: action === "restore" ? "POST" : "DELETE",
+      path: action === "restore" ? `${path}/restore` : path,
+      timeoutMs: 180_000,
+    });
+    return unwrapApiEnvelope<{ id: string }>(payload).data;
+  }
+
   async resetHotelOperationalData(
     hotelId: string,
     accessToken?: string,
@@ -197,6 +219,7 @@ export class AdminService {
     const payload = await this.authenticatedRequest<unknown>({
       method: "POST",
       path: `/hotels/${encodeURIComponent(hotelId)}/operational-reset`,
+      timeoutMs: 180_000,
       accessToken,
     });
 

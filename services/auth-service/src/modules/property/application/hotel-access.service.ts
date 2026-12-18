@@ -192,7 +192,7 @@ export class HotelAccessService {
     return hotel;
   }
 
-  private async assertHotelAccessWithActor(
+  async assertHotelAccessWithActor(
     actorUserId: string,
     activeRoleId: string,
     hotelId: string,

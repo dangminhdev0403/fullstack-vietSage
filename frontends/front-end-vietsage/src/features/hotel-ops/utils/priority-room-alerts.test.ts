@@ -312,9 +312,11 @@ test("upcoming list shows future pre-bookings within the window, excluding today
   assert.deepEqual([...items.map((i) => i.reservationId)], ["d1", "d3"]);
   assert.equal(items[0].bucket, "upcoming");
   assert.equal(items[0].badgeLabel, "Đến ngày mai");
-  assert.equal(items[0].actionKind, "resolve-room");
+  assert.equal(items[0].actionKind, "assign-room");
+  assert.equal(items[0].actionLabel, "Đổi phòng");
   assert.equal(items[1].badgeLabel, "Đến sau 3 ngày");
   assert.equal(items[1].actionKind, "assign-room");
+  assert.equal(items[1].actionLabel, "Gán phòng");
 });
 
 test("resolution dispatches only with reservation-management or check-in permission", () => {

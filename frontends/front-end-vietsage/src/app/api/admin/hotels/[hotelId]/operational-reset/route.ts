@@ -2,8 +2,7 @@ import { HttpError } from "@/core/http/http-error";
 import { adminService } from "@/features/admin/service/admin-service-instance";
 
 import {
-  executeOwnerBackendRequest,
-  ownerHttpErrorResponse,
+  httpErrorResponse,
   successResponse,
   unknownServerErrorResponse,
   validationErrorResponse,
@@ -20,15 +19,11 @@ export async function POST(_request: Request, context: HotelParams) {
   }
 
   try {
-    const data = await executeOwnerBackendRequest(
-      "reset owner hotel operational data",
-      (accessToken?: string) => adminService.resetHotelOperationalData(hotelId, accessToken),
-    );
-    if (data instanceof Response) return data;
+    const data = await adminService.resetHotelOperationalData(hotelId);
     return successResponse(data, 200, "Thiết lập lại dữ liệu vận hành thành công");
   } catch (error) {
     if (error instanceof HttpError) {
-      return ownerHttpErrorResponse(error);
+      return httpErrorResponse(error);
     }
 
     return unknownServerErrorResponse();

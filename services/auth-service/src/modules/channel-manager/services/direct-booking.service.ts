@@ -19,7 +19,11 @@ import { PrismaService } from "../../../prisma/prisma.service";
 import { CodesService } from "../../codes/codes-public";
 import { ReservationRoomAllocationService } from "../../property/property-public";
 import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
-import { plainDateAtTime, VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
+import {
+  plainDateAtTime,
+  todayYmd,
+  VIETNAM_TIME_ZONE,
+} from "../../../common/time/vietnam-temporal";
 import {
   CatalogExportDto,
   CreateHoldDto,
@@ -260,12 +264,16 @@ export class DirectBookingService {
       select: { roomId: true },
     });
 
+    const nowDate = new Date();
+    const includesCurrentDay = checkInDate <= todayYmd(VIETNAM_TIME_ZONE);
+
     const [activeStays, activeRoomBlocks, unassignedReservations] = await Promise.all([
       this.prisma.guestStay?.findMany
         ? this.prisma.guestStay.findMany({
             where: {
               hotelId,
               roomId: { in: candidateRoomIds },
+              checkedOutAt: null,
               status: {
                 in: [
                   GuestStayStatus.CHECKED_IN,
@@ -274,8 +282,26 @@ export class DirectBookingService {
                   GuestStayStatus.RESERVED,
                 ],
               },
-              plannedCheckInAt: { lt: checkOutAt },
-              plannedCheckOutAt: { gt: checkInAt },
+              OR: [
+                {
+                  plannedCheckInAt: { lt: checkOutAt },
+                  plannedCheckOutAt: { gt: checkInAt },
+                },
+                ...(includesCurrentDay
+                  ? [
+                      {
+                        status: {
+                          in: [
+                            GuestStayStatus.CHECKED_IN,
+                            GuestStayStatus.ACTIVE,
+                            GuestStayStatus.CHECKOUT_PENDING,
+                          ],
+                        },
+                        plannedCheckOutAt: { lt: nowDate },
+                      },
+                    ]
+                  : []),
+              ],
             },
             select: { roomId: true },
           })
