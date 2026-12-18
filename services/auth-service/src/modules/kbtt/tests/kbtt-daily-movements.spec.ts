@@ -48,7 +48,7 @@ jest.mock("@prisma/client", () => {
       VIETNAMESE: "VIETNAMESE",
       FOREIGNER: "FOREIGNER",
     },
-    Prisma: {},
+    Prisma: jest.requireActual<typeof import("@prisma/client")>("@prisma/client").Prisma,
   };
 
   return new Proxy(enums, {
