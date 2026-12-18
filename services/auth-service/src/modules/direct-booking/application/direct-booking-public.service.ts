@@ -1123,7 +1123,8 @@ export class DirectBookingPublicService {
       if (row.roomId) busyRoomIds.add(row.roomId);
     }
 
-    const continuousFreeRooms = candidateRoomIds.length - busyRoomIds.size - Number(unassignedCount);
+    const continuousFreeRooms =
+      candidateRoomIds.length - busyRoomIds.size - Number(unassignedCount);
     if (continuousFreeRooms < input.requestedRoomsCount) {
       throw new ConflictException("ROOM_NOT_AVAILABLE");
     }

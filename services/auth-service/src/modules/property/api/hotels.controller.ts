@@ -95,11 +95,15 @@ export class HotelsController {
   @ApiDescript("Xem trước và kiểm tra dữ liệu file Excel onboarding khách sạn")
   @ApiBody({ schema: onboardingSchema(onboardingExcelPreviewBodySchema) })
   @ApiCreatedResponse({
-    schema: successEnvelopeSchema({
-      type: "object",
-      properties: { payload: onboardingSchema(onboardingEditablePayloadSchema) },
-      additionalProperties: true,
-    }, 201, "Đã phân tích file Excel onboarding khách sạn"),
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        properties: { payload: onboardingSchema(onboardingEditablePayloadSchema) },
+        additionalProperties: true,
+      },
+      201,
+      "Đã phân tích file Excel onboarding khách sạn",
+    ),
   })
   @Post("onboarding-excel/preview")
   async previewOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {
@@ -116,12 +120,16 @@ export class HotelsController {
   @ApiDescript("Khởi tạo khách sạn, tài khoản và sơ đồ phòng từ file Excel onboarding")
   @ApiBody({ schema: onboardingSchema(onboardingExcelCommitBodySchema) })
   @ApiCreatedResponse({
-    schema: successEnvelopeSchema({
-      type: "object",
-      properties: { createdBookingCount: { type: "integer", minimum: 0 } },
-      required: ["createdBookingCount"],
-      additionalProperties: true,
-    }, 201, "Đã khởi tạo khách sạn từ file Excel onboarding"),
+    schema: successEnvelopeSchema(
+      {
+        type: "object",
+        properties: { createdBookingCount: { type: "integer", minimum: 0 } },
+        required: ["createdBookingCount"],
+        additionalProperties: true,
+      },
+      201,
+      "Đã khởi tạo khách sạn từ file Excel onboarding",
+    ),
   })
   @Post("onboarding-excel/commit")
   async commitOnboardingExcel(@Req() request: RequestWithUser, @Body() body: unknown) {

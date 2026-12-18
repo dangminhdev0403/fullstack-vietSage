@@ -1017,11 +1017,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       }),
     };
 
-    const service = new DirectBookingPublicService(
-      prisma,
-      ariCoreService,
-      { allocateRoom: jest.fn() } as any,
-    );
+    const service = new DirectBookingPublicService(prisma, ariCoreService, {
+      allocateRoom: jest.fn(),
+    } as any);
 
     const hotelDetail = await service.getHotelBySlug("grand-saigon", {});
     expect(hotelDetail.roomTypes).toHaveLength(0);
