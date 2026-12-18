@@ -1762,9 +1762,9 @@ describe("hotel revenue book workflows", () => {
     const guestStayUpdate = jest.fn().mockResolvedValue({});
     const invoiceUpdate = jest.fn().mockResolvedValue({});
     const paymentUpdate = jest.fn().mockResolvedValue({});
-    const paymentFindMany = jest.fn().mockResolvedValue([
-      { paidAmount: D(470000), refundedAmount: D(0) },
-    ]);
+    const paymentFindMany = jest
+      .fn()
+      .mockResolvedValue([{ paidAmount: D(470000), refundedAmount: D(0) }]);
     const paymentTxUpdate = jest.fn().mockResolvedValue({});
 
     Object.assign(tx, {
@@ -1898,10 +1898,14 @@ describe("hotel revenue book workflows", () => {
         tenantId: "tenant-a",
         brandSettings,
       })),
-      update: jest.fn().mockImplementation(async ({ data }: { data: { brandSettings: Record<string, unknown> } }) => {
-        brandSettings = data.brandSettings;
-        return { id: "hotel-a", brandSettings };
-      }),
+      update: jest
+        .fn()
+        .mockImplementation(
+          async ({ data }: { data: { brandSettings: Record<string, unknown> } }) => {
+            brandSettings = data.brandSettings;
+            return { id: "hotel-a", brandSettings };
+          },
+        ),
     };
     Object.assign(tx, { hotel: hotelMock });
     Object.assign(prisma, { hotel: hotelMock });

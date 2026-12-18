@@ -4274,7 +4274,11 @@ describe("ReservationsRepository transactional lifecycle", () => {
                   roomNumber: "101",
                   roomTypeId: "rt-deluxe",
                   type: "Deluxe",
-                  roomType: { id: "rt-deluxe", name: "Deluxe", basePrice: new Prisma.Decimal(1000000) },
+                  roomType: {
+                    id: "rt-deluxe",
+                    name: "Deluxe",
+                    basePrice: new Prisma.Decimal(1000000),
+                  },
                 },
                 {
                   id: "room-102",
@@ -4283,7 +4287,11 @@ describe("ReservationsRepository transactional lifecycle", () => {
                   roomNumber: "102",
                   roomTypeId: "rt-deluxe",
                   type: "Deluxe",
-                  roomType: { id: "rt-deluxe", name: "Deluxe", basePrice: new Prisma.Decimal(1000000) },
+                  roomType: {
+                    id: "rt-deluxe",
+                    name: "Deluxe",
+                    basePrice: new Prisma.Decimal(1000000),
+                  },
                 },
               ];
             }

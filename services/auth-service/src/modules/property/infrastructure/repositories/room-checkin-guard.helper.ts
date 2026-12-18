@@ -653,7 +653,10 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
     select: { id: true, status: true },
   });
 
-  const excludedRoomSet = new Set<string>([input.roomId, ...(input.additionalOccupiedRoomIds ?? [])]);
+  const excludedRoomSet = new Set<string>([
+    input.roomId,
+    ...(input.additionalOccupiedRoomIds ?? []),
+  ]);
   const otherSellableRooms = sellableRooms.filter((r) => !excludedRoomSet.has(r.id));
   const otherRoomIds = otherSellableRooms.map((r) => r.id);
 
@@ -793,7 +796,8 @@ export async function assertRoomTypeCapacityForUnassignedSlot(
   const roomIds = sellableRooms.map((r) => r.id);
   if (roomIds.length < requiredUnassigned) {
     throw new ConflictException(
-      input.errorMessage ?? "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
+      input.errorMessage ??
+        "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
     );
   }
 
@@ -813,9 +817,7 @@ export async function assertRoomTypeCapacityForUnassignedSlot(
                 plannedCheckInAt: { lt: input.checkOutAt },
                 plannedCheckOutAt: { gt: input.checkInAt },
               },
-              ...(overlapsTodayOrNow
-                ? [{ status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES } }]
-                : []),
+              ...(overlapsTodayOrNow ? [{ status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES } }] : []),
             ],
           },
           select: { roomId: true },
@@ -869,7 +871,8 @@ export async function assertRoomTypeCapacityForUnassignedSlot(
   const freeRooms = roomIds.length - busyRoomIds.size;
   if (freeRooms < requiredUnassigned) {
     throw new ConflictException(
-      input.errorMessage ?? "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
+      input.errorMessage ??
+        "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
     );
   }
 }

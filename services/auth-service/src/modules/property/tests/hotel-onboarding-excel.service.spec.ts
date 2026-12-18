@@ -230,29 +230,61 @@ describe("HotelOnboardingExcelService", () => {
     const workbook = buildSampleWorkbook();
     buildBookingSheet(workbook);
     const sheet = workbook.getWorksheet("4_DatPhong")!;
-    sheet.getRow(4).values = ["301", "Mai Anh", "0901234567", "21/02/2099 14:00", "22/02/2099 12:00", 3];
-    sheet.getRow(5).values = ["201", "Thanh An", "", "21/02/2099 14:00", "22/02/2099 12:00", 2, 420000];
+    sheet.getRow(4).values = [
+      "301",
+      "Mai Anh",
+      "0901234567",
+      "21/02/2099 14:00",
+      "22/02/2099 12:00",
+      3,
+    ];
+    sheet.getRow(5).values = [
+      "201",
+      "Thanh An",
+      "",
+      "21/02/2099 14:00",
+      "22/02/2099 12:00",
+      2,
+      420000,
+    ];
     const preview = await service.previewImport("admin-1", "role-admin", {
-      fileName: "bookings.xlsx", fileBase64: await workbookToBase64(workbook),
+      fileName: "bookings.xlsx",
+      fileBase64: await workbookToBase64(workbook),
     });
     expect(preview.summary.canCommitAll).toBe(true);
-    const input = onboardingExcelCommitBodySchema.parse({ payload: preview.payload, skipInvalidRoomRows: true });
+    const input = onboardingExcelCommitBodySchema.parse({
+      payload: preview.payload,
+      skipInvalidRoomRows: true,
+    });
     const rows = input.payload!.bookingRows!;
     rows[1].roomNumber = "301";
-    await expect(service.commitImport("admin-1", "role-admin", input)).rejects.toThrow(BadRequestException);
+    await expect(service.commitImport("admin-1", "role-admin", input)).rejects.toThrow(
+      BadRequestException,
+    );
     rows[1].roomNumber = "404";
-    await expect(service.commitImport("admin-1", "role-admin", input)).rejects.toThrow(BadRequestException);
+    await expect(service.commitImport("admin-1", "role-admin", input)).rejects.toThrow(
+      BadRequestException,
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
     rows[1].roomNumber = "201";
     const result = await service.commitImport("admin-1", "role-admin", input);
     expect(result.createdBookingCount).toBe(2);
-    expect(tx.reservation.createMany).toHaveBeenCalledWith({ data: [
-      expect.objectContaining({
-        hotelId: result.hotel.id, status: "ARRIVAL_READY", guestPhone: "0901234567",
-        nightlyRateSnapshot: 650000, plannedCheckInAt: new Date("2099-02-21T07:00:00Z"),
-      }),
-      expect.objectContaining({ guestDisplayName: "Thanh An", nightlyRateSnapshot: 420000, baseNightlyRateSnapshot: 450000 }),
-    ] });
+    expect(tx.reservation.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          hotelId: result.hotel.id,
+          status: "ARRIVAL_READY",
+          guestPhone: "0901234567",
+          nightlyRateSnapshot: 650000,
+          plannedCheckInAt: new Date("2099-02-21T07:00:00Z"),
+        }),
+        expect.objectContaining({
+          guestDisplayName: "Thanh An",
+          nightlyRateSnapshot: 420000,
+          baseNightlyRateSnapshot: 450000,
+        }),
+      ],
+    });
   });
 
   it("previews and commits a complete valid workbook atomically", async () => {

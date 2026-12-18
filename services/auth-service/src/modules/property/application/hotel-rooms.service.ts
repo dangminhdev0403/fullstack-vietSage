@@ -1083,7 +1083,9 @@ export class HotelRoomsService {
       NON_SELLABLE_ROOM_STATUSES.includes(currentRoom.status) !==
       NON_SELLABLE_ROOM_STATUSES.includes(room.status)
     ) {
-      const timezone = resolveTimeZone((hotel as { timezone?: string | null } | undefined)?.timezone);
+      const timezone = resolveTimeZone(
+        (hotel as { timezone?: string | null } | undefined)?.timezone,
+      );
       const today = todayYmd(timezone);
       this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, today, addDaysYmd(today, 30));
     }

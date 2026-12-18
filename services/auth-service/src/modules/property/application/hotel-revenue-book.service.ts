@@ -806,10 +806,7 @@ export class HotelRevenueBookService {
     return this.extractAllowFrontdeskEdit(record?.brandSettings);
   }
 
-  private isOwnerActor(actor: {
-    isSuperAdmin?: boolean;
-    isTenantOwner?: boolean;
-  }): boolean {
+  private isOwnerActor(actor: { isSuperAdmin?: boolean; isTenantOwner?: boolean }): boolean {
     return actor.isSuperAdmin === true || actor.isTenantOwner === true;
   }
 
@@ -1799,7 +1796,7 @@ export class HotelRevenueBookService {
                     taxAmountSnapshot: new Prisma.Decimal(0),
                     discountAmountSnapshot: new Prisma.Decimal(0),
                     ...(billingSnapshot !== undefined
-                      ? { billingSourceSnapshot: billingSnapshot as Prisma.InputJsonObject }
+                      ? { billingSourceSnapshot: billingSnapshot }
                       : {}),
                   },
                 });
@@ -1900,9 +1897,7 @@ export class HotelRevenueBookService {
                     totalAmount,
                     balanceAmount,
                     status: nextStatus,
-                    ...(snap !== undefined
-                      ? { invoiceSnapshotJson: snap as Prisma.InputJsonObject }
-                      : {}),
+                    ...(snap !== undefined ? { invoiceSnapshotJson: snap } : {}),
                   },
                 });
               }
@@ -1986,7 +1981,7 @@ export class HotelRevenueBookService {
                   where: { id: latestTx.id },
                   data: {
                     amount: targetAmount,
-                    rawPayloadJson: rawPayload as Prisma.InputJsonObject,
+                    rawPayloadJson: rawPayload,
                   },
                 });
               }

@@ -27,7 +27,11 @@ import { generateOpaqueToken } from "../../../common/security/token-hash.util";
 import { VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { CodesService } from "../../codes/codes-public";
-import { buildBookingSheet, evaluateBookings, parseBookingSheet } from "../domain/onboarding-bookings";
+import {
+  buildBookingSheet,
+  evaluateBookings,
+  parseBookingSheet,
+} from "../domain/onboarding-bookings";
 import {
   decodeExcelBase64,
   loadExcelWorkbook,
@@ -696,13 +700,18 @@ export class HotelOnboardingExcelService {
             if (evaluated.bookings.length) {
               const byNumber = new Map(createdRooms.map((room) => [room.roomNumber, room]));
               const codes = await this.codesService.generateEntityCodes(
-                "RESERVATION", evaluated.bookings.length, tx,
+                "RESERVATION",
+                evaluated.bookings.length,
+                tx,
               );
               const assignedAt = new Date();
               await tx.reservation.createMany({
                 data: evaluated.bookings.map((booking, index) => {
                   const room = byNumber.get(booking.roomNumber);
-                  if (!room) throw new BadRequestException(`Không tìm thấy phòng ở dòng đặt phòng ${booking.rowNumber}.`);
+                  if (!room)
+                    throw new BadRequestException(
+                      `Không tìm thấy phòng ở dòng đặt phòng ${booking.rowNumber}.`,
+                    );
                   return {
                     hotelId: hotel.id,
                     roomId: room.id,
@@ -880,7 +889,9 @@ export class HotelOnboardingExcelService {
 
     return {
       payload: {
-        hotel, accounts, roomRows,
+        hotel,
+        accounts,
+        roomRows,
         bookingRows: workbook.worksheets
           .filter((sheet) => normalizeHeaderKey(sheet.name) === normalizeHeaderKey("4_DatPhong"))
           .flatMap((sheet) => parseBookingSheet(sheet)),
