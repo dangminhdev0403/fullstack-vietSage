@@ -2010,7 +2010,7 @@ export class HotelRoomsRepository {
 
         const room = await tx.room.findFirst({
           where: { id: input.roomId, hotelId: input.hotelId },
-          select: { id: true, hotelId: true },
+          select: { id: true, hotelId: true, roomTypeId: true },
         });
         if (!room) {
           throw new NotFoundException("Không tìm thấy phòng");
@@ -2074,6 +2074,16 @@ export class HotelRoomsRepository {
             "Phòng đã có lịch khóa hoặc bảo trì trùng khoảng thời gian này",
           );
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          roomTypeId: room.roomTypeId,
+          checkInAt: input.startAt,
+          checkOutAt: input.endAt,
+          errorMessage:
+            "Không thể khóa/bảo trì phòng vì hạng phòng này đang có đơn đặt trước chưa gán số phòng cần giữ chỗ trong khoảng thời gian đã chọn",
+        });
 
         return tx.roomBlock.create({
           data: {
@@ -2973,7 +2983,7 @@ export class HotelRoomsRepository {
 
         const targetRoom = await tx.room.findFirst({
           where: { id: input.roomId, hotelId },
-          select: { id: true, roomNumber: true, status: true },
+          select: { id: true, roomNumber: true, status: true, roomTypeId: true },
         });
         if (!targetRoom) {
           throw new NotFoundException("Không tìm thấy phòng đích trong khách sạn");
@@ -3061,6 +3071,16 @@ export class HotelRoomsRepository {
             `Không thể đổi sang phòng ${targetRoom.roomNumber}: Phòng có lịch khóa/bảo trì từ ngày ${blockFromDate} đến ngày ${blockToDate}`,
           );
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId,
+          roomId: input.roomId,
+          roomTypeId: targetRoom.roomTypeId,
+          checkInAt: stayStartBound,
+          checkOutAt: effectiveCheckOutAt,
+          excludeReservationId: existingStay.reservationId ?? undefined,
+          errorMessage: `Không thể đổi sang phòng ${targetRoom.roomNumber}: Hạng phòng này đã có khách đặt trước trong khoảng thời gian lưu trú`,
+        });
       }
 
       if (
@@ -3144,6 +3164,25 @@ export class HotelRoomsRepository {
           throw new ConflictException(
             `Không thể gia hạn: Phòng có lịch khóa/bảo trì từ ngày ${blockFromDate} đến ngày ${blockToDate}`,
           );
+        }
+
+        if (typeof tx.room?.findFirst === "function") {
+          const currentRoom = await tx.room.findFirst({
+            where: { id: existingStay.roomId, hotelId },
+            select: { roomTypeId: true },
+          });
+          if (currentRoom?.roomTypeId) {
+            await assertRoomTypeCapacityForUnassignedReservations(tx, {
+              hotelId,
+              roomId: existingStay.roomId,
+              roomTypeId: currentRoom.roomTypeId,
+              checkInAt: existingStay.plannedCheckOutAt,
+              checkOutAt: input.plannedCheckOutAt,
+              excludeReservationId: existingStay.reservationId ?? undefined,
+              errorMessage:
+                "Không thể gia hạn: Hạng phòng này đã có đơn đặt trước khác cần giữ chỗ trong khoảng thời gian gia hạn",
+            });
+          }
         }
       }
 

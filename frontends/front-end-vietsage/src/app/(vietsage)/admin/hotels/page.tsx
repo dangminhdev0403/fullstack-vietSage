@@ -87,6 +87,7 @@ export default async function AdminHotelsPage({ searchParams }: {
             initialTenantOwners={tenantOwners}
             total={hotelsPage.total}
             canManageFeatures={canManageFeatures}
+            canResetHotel={context.activeRole.code === "SUPER_ADMIN"}
           />
         </div>
     </>

@@ -61,6 +61,7 @@ interface SimulatedRollup {
   roleCode: string;
   successCount: number;
   failureCount: number;
+  expected4xxCount: number;
 }
 
 /**
@@ -433,6 +434,7 @@ describe("Observability telemetry, concurrency, durable delivery & mocked Telegr
         roleCode: "HOTEL_FRONTDESK",
         successCount: 18,
         failureCount: 0,
+        expected4xxCount: 0,
       },
     ]);
 

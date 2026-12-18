@@ -1,10 +1,7 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { SwalVietSage } from "@/libs/swal";
-import { setOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
@@ -53,7 +50,6 @@ const inputClass =
 const labelClass = "block text-xs sm:text-sm font-semibold text-[#3d4942] mb-1.5";
 
 export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
-  const router = useRouter();
   const [form, setForm] = useState<FormState>({
     name: hotel.name,
     hotlinePhone: hotel.hotlinePhone ?? "",
@@ -72,15 +68,6 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
     bookingConfigData?.config.galleryImages?.find((u) => typeof u === "string" && u.trim())?.trim() ||
     null;
 
-  const [operationalResetCount, setOperationalResetCount] = useState<number>(() => {
-    const bs =
-      hotel.brandSettings && typeof hotel.brandSettings === "object"
-        ? (hotel.brandSettings as Record<string, unknown>)
-        : null;
-    return typeof bs?.operationalResetCount === "number" ? bs.operationalResetCount : 0;
-  });
-  const [isResetting, setIsResetting] = useState(false);
-
   function handleReset() {
     setForm({
       name: hotel.name,
@@ -89,92 +76,6 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       area: hotel.area ?? "",
     });
     setLocation(locationFromHotel(hotel));
-  }
-
-  async function handleOperationalReset() {
-    const confirmed = await SwalVietSage.fire({
-      icon: "warning",
-      title: "Khởi động lại dữ liệu vận hành?",
-      html: `
-        <div class="text-left text-sm space-y-2">
-          <p>Hệ thống sẽ thực hiện các thao tác sau:</p>
-          <ul class="list-disc pl-5 space-y-1 text-slate-700">
-            <li><strong>Đưa toàn bộ tính toán về 0</strong>: xoá hoá đơn, folio, thanh toán, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</li>
-            <li><strong>Xoá dữ liệu lưu trú & đặt phòng</strong>: đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, tin nhắn, yêu cầu và công việc buồng phòng.</li>
-            <li><strong>Xoá đơn hàng marketplace</strong>, giỏ hàng, voucher dịch vụ và đối soát liên kết.</li>
-            <li><strong>Xoá lượt khai báo BCA/KBTT</strong>, nhật ký đồng bộ, sự kiện camera và sự cố khẩn cấp.</li>
-            <li><strong>Đưa toàn bộ trạng thái phòng về Trống</strong> và gỡ khoá phòng tạm thời.</li>
-            <li class="text-emerald-800 font-semibold"><strong>Bảo toàn toàn bộ cấu hình</strong>: kết nối BCA, kho phòng & mã QR, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc & camera đã ghép nối, nhân sự.</li>
-          </ul>
-          <p class="mt-3 font-semibold text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200">
-            ⚠️ Lưu ý: Thao tác này sẽ làm mới toàn bộ dữ liệu kiểm thử về trạng thái sạch ban đầu và không thể hoàn tác!
-          </p>
-        </div>
-      `,
-      showCancelButton: true,
-      confirmButtonText: "Đồng ý khởi động lại",
-      cancelButtonText: "Hủy bỏ",
-      reverseButtons: false,
-    });
-
-    if (!confirmed.isConfirmed) return;
-
-    try {
-      setIsResetting(true);
-      setOperationalResetActive(hotel.id, true);
-      toast.dismiss();
-
-      void SwalVietSage.fire({
-        title: "Đang khởi động lại dữ liệu...",
-        text: "Hệ thống đang xóa dữ liệu vận hành và đưa trạng thái phòng về TRỐNG.",
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        showConfirmButton: false,
-        didOpen: () => SwalVietSage.showLoading(),
-      });
-
-      const res = await requestInternalApiEnvelope<{
-        hotelId: string;
-        operationalResetCount: number;
-        remainingResets: number;
-        message: string;
-      }>(`/api/owner/hotels/${encodeURIComponent(hotel.id)}/operational-reset`, {
-        method: "POST",
-      });
-
-      const nextCount = res.data.operationalResetCount;
-      setOperationalResetCount(nextCount);
-
-      toast.dismiss();
-
-      await SwalVietSage.fire({
-        icon: "success",
-        title: "Khởi động lại thành công",
-        text: res.data.message || "Dữ liệu vận hành đã được làm mới về trạng thái ban đầu.",
-        showConfirmButton: true,
-        confirmButtonText: "OK",
-      });
-
-      router.refresh();
-    } catch (error) {
-      toast.dismiss();
-      await SwalVietSage.fire({
-        icon: "error",
-        title: "Không thể khởi động lại",
-        text:
-          error instanceof HttpError
-            ? toApiErrorMessage(error.data)
-            : error instanceof Error
-            ? error.message
-            : "Vui lòng thử lại.",
-        showConfirmButton: true,
-        confirmButtonText: "OK",
-      });
-    } finally {
-      setIsResetting(false);
-      setOperationalResetActive(hotel.id, false);
-      toast.dismiss();
-    }
   }
 
   async function submitHotel(event: FormEvent<HTMLFormElement>) {
@@ -385,86 +286,6 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
 
       {/* Hotel Hero Images (3 Representative Photos) */}
       <HotelHeroMediaCard hotelId={hotel.id} roleScope="owner" />
-
-      {/* Operational Reset Card (Khởi động lại dữ liệu vận hành) */}
-      <div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 to-orange-50/60 p-5 sm:p-7 shadow-sm space-y-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-amber-200/80 pb-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-bold text-amber-950 flex items-center gap-2">
-                <span>⚡</span> Khởi động lại dữ liệu vận hành
-              </h2>
-            </div>
-            <p className="mt-1 text-sm text-amber-900/80 text-pretty">
-              Làm mới toàn bộ dữ liệu kiểm thử về trạng thái sạch ban đầu để chuẩn bị đón khách hoặc nghiệm thu hệ thống.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={isResetting || isSaving}
-            onClick={handleOperationalReset}
-            className="shrink-0 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 text-sm font-bold text-white shadow-sm transition-all hover:bg-amber-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
-          >
-            {isResetting ? (
-              <>
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                <span>Đang xử lý...</span>
-              </>
-            ) : (
-              <>
-                <span>🔄</span>
-                <span>Khởi động lại</span>
-              </>
-            )}
-          </button>
-        </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 text-xs sm:text-sm text-amber-950/80">
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🗑️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Đưa hoá đơn, Folio & Sổ sách về 0</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá toàn bộ hoá đơn, folio, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">👥</span>
-              <div>
-                <p className="font-semibold text-slate-800">Xoá đặt phòng, lưu trú & yêu cầu</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá sạch đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, buồng phòng và tin nhắn/yêu cầu phục vụ.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🚪</span>
-              <div>
-                <p className="font-semibold text-slate-800">Đưa toàn bộ phòng về TRỐNG</p>
-                <p className="text-xs text-slate-600 text-pretty">Chuyển toàn bộ phòng về sẵn sàng đón khách và gỡ các khoá phòng tạm thời.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🛍️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Xoá đơn Marketplace & Khai báo phát sinh</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá đơn dịch vụ, giỏ hàng, voucher, lượt khai báo BCA/KBTT, sự kiện camera và sự cố khẩn cấp thử nghiệm.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">⚙️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Bảo toàn kết nối, Mapping & Thiết bị</p>
-                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên cấu hình BCA, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc học và camera đã ghép nối.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🛡️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Bảo toàn kho phòng, QR & Nhân sự</p>
-                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên danh mục hạng phòng, phòng, mã QR Code, tài khoản và phân công nhân viên.</p>
-              </div>
-            </div>
-          </div>
-        </div>
 
       {/* Submit Action Bar */}
       <div className="flex justify-end pt-2">

@@ -550,6 +550,30 @@ export function FrontDeskRoomDetailPanel({
     staleTime: 30_000,
   });
 
+  const { data: roomBlocksData } = useQuery({
+    ...staffRoomsResource.bind({ hotelId }).queries.roomBlocks.options({
+      roomId: room?.id ?? "",
+      from: todayYmd,
+    }),
+    enabled: Boolean(isOpen && hotelId && room?.id && !isHousekeeping),
+    staleTime: 15_000,
+  });
+
+  const scheduledRoomBlocks = useMemo(() => {
+    const byId = new Map<string, HotelRoomBlock>();
+    if (room?.projectedBlock?.id) {
+      byId.set(room.projectedBlock.id, room.projectedBlock);
+    }
+    for (const block of roomBlocksData?.items ?? []) {
+      if (block?.id) {
+        byId.set(block.id, block);
+      }
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => Date.parse(a.startAt) - Date.parse(b.startAt),
+    );
+  }, [room, roomBlocksData?.items]);
+
   const movableRooms = useMemo(() => {
     const items = roomsPage?.items || [];
     const planBlocks = moveRoomPlanData?.blocks;
@@ -1178,41 +1202,91 @@ export function FrontDeskRoomDetailPanel({
             </div>
           )}
 
-          {/* Scheduled RoomBlock Status Banner */}
-          {room.projectedBlock && (
-            <div className="rounded-xl border border-slate-300 bg-slate-100/90 p-4 shadow-2xs">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700 border border-slate-300">
-                    <VsIcon name="lock" className="text-xl" />
+          {/* Scheduled RoomBlock Status & Future Lock Windows */}
+          {scheduledRoomBlocks.length > 0 && (
+            <div className="rounded-xl border border-slate-300 bg-slate-100/90 p-4 space-y-3 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-700 border border-slate-300">
+                    <VsIcon name="lock" className="text-lg" />
                   </div>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="text-sm font-black text-slate-900 text-balance">
-                        Khóa theo lịch
-                      </h3>
-                      <span className="inline-flex items-center rounded-md bg-white border border-slate-300 px-2 py-0.5 text-xs font-bold text-slate-800 whitespace-nowrap tabular-nums">
-                        {formatDateTime(room.projectedBlock.startAt)} →{" "}
-                        {formatDateTime(room.projectedBlock.endAt)}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-700 text-pretty">
-                      {room.projectedBlock.reason?.trim()
-                        ? `Lý do: ${room.projectedBlock.reason.trim()}`
-                        : "Phòng đang được giữ khóa theo khoảng ngày và tạm ngừng đón khách trong thời gian này."}
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 text-balance">
+                      Lịch khóa phòng theo ngày ({scheduledRoomBlocks.length})
+                    </h3>
+                    <p className="text-xs text-slate-600 text-pretty">
+                      Tự động chặn đặt phòng từ lễ tân và kênh Booking trực tuyến trong các khoảng ngày dưới đây.
                     </p>
                   </div>
                 </div>
-                {onReleaseRoomBlock && (
+                {onCreateRoomBlock && (
                   <button
                     type="button"
-                    onClick={() => onReleaseRoomBlock(room, room.projectedBlock!)}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                    onClick={() => onCreateRoomBlock(room)}
+                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer whitespace-nowrap"
                   >
-                    <VsIcon name="lock_open" className="text-base shrink-0" />
-                    <span>Mở khóa lịch này</span>
+                    <VsIcon name="add" className="text-sm shrink-0" />
+                    <span>Thêm lịch khóa</span>
                   </button>
                 )}
+              </div>
+
+              <div className="divide-y divide-slate-200/80 rounded-xl border border-slate-200 bg-white">
+                {scheduledRoomBlocks.map((block) => {
+                  const startMs = Date.parse(block.startAt);
+                  const endMs = Date.parse(block.endAt);
+                  const isActiveNow =
+                    !Number.isNaN(startMs) &&
+                    !Number.isNaN(endMs) &&
+                    startMs <= nowTimestamp &&
+                    endMs > nowTimestamp;
+                  const isMaintenanceKind = block.kind === "MAINTENANCE";
+
+                  return (
+                    <div
+                      key={block.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-bold text-slate-900 whitespace-nowrap tabular-nums">
+                            {formatDateTime(block.startAt)} → {formatDateTime(block.endAt)}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-bold whitespace-nowrap ${
+                              isActiveNow
+                                ? "border-rose-200 bg-rose-50 text-rose-800"
+                                : "border-sky-200 bg-sky-50 text-sky-800"
+                            }`}
+                          >
+                            {isActiveNow ? "Đang hiệu lực" : "Sắp tới"}
+                          </span>
+                          {isMaintenanceKind && (
+                            <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-900 whitespace-nowrap">
+                              Bảo trì
+                            </span>
+                          )}
+                        </div>
+                        {block.reason?.trim() ? (
+                          <p className="text-xs text-slate-600 text-pretty">
+                            Lý do: {block.reason.trim()}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {onReleaseRoomBlock && (
+                        <button
+                          type="button"
+                          onClick={() => onReleaseRoomBlock(room, block)}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          <VsIcon name="lock_open" className="text-sm shrink-0" />
+                          <span>Mở khóa</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1986,7 +2060,7 @@ export function FrontDeskRoomDetailPanel({
         {(isOccupiedMode ||
           (isReservedMode && reservation) ||
           Boolean(onOpenFutureReservation && room) ||
-          Boolean(onCreateRoomBlock && room && !room.projectedBlock)) && (
+          Boolean(onCreateRoomBlock && room)) && (
           <footer className="border-t border-slate-200 px-6 py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] sm:pb-3.5 bg-slate-50 shrink-0">
             {isOccupiedMode && (
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
@@ -2052,6 +2126,17 @@ export function FrontDeskRoomDetailPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center sm:justify-end gap-2.5">
+                  {onCreateRoomBlock && room && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateRoomBlock(room)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                      title="Khóa phòng theo khoảng ngày tương lai"
+                    >
+                      <VsIcon name="lock" className="text-base text-slate-600 shrink-0" />
+                      <span>Khóa theo ngày</span>
+                    </button>
+                  )}
                   {onOpenFutureReservation && room && (
                     <button
                       type="button"
@@ -2093,6 +2178,17 @@ export function FrontDeskRoomDetailPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+                  {onCreateRoomBlock && room && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateRoomBlock(room)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3.5 py-2 text-slate-800 font-bold text-sm transition cursor-pointer whitespace-nowrap shrink-0 shadow-2xs"
+                      title="Khóa phòng cho khoảng ngày khác"
+                    >
+                      <VsIcon name="lock" className="text-base text-slate-600 shrink-0" />
+                      <span>Khóa theo ngày</span>
+                    </button>
+                  )}
                   {isReservationCancellable ? (
                     <button
                       type="button"
@@ -2210,7 +2306,7 @@ export function FrontDeskRoomDetailPanel({
                       </span>
                     </button>
                   )}
-                {onCreateRoomBlock && !room.projectedBlock && (
+                {onCreateRoomBlock && (
                   <button
                     type="button"
                     onClick={() => onCreateRoomBlock(room)}

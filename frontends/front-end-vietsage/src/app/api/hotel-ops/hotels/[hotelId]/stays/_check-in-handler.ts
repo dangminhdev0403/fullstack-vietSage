@@ -103,13 +103,7 @@ export async function handleCreateAndCheckInStay(
     const firstIssue = parsed.error.issues[0];
     return validationErrorResponse(
       firstIssue?.message || "Thông tin check-in không hợp lệ",
-      {
-        ...errContext,
-        errorCode:
-          firstIssue?.code === "unrecognized_keys"
-            ? "BFF_SCHEMA_UNRECOGNIZED_KEYS"
-            : "VALIDATION_ERROR",
-      },
+      errContext,
     );
   }
   try {

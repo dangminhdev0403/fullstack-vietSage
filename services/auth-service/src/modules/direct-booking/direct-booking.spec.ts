@@ -910,4 +910,134 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it("excludes RoomStatus.BLOCKED rooms from sellable storefront inventory and rejects staggered future RoomBlocks on multi-night bookings", async () => {
+    const checkIn = tomorrow;
+    const twoNightOut = addDaysYmd(tomorrow, 2);
+    const tx = {
+      $executeRawUnsafe: jest.fn().mockResolvedValue(1),
+      room: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "room-101", roomTypeId: "rt-1", type: "Deluxe" },
+          { id: "room-102", roomTypeId: "rt-1", type: "Deluxe" },
+        ]),
+      },
+      reservation: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn(),
+      },
+      guestStay: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      roomBlock: {
+        // room-101 blocked on night 1, room-102 blocked on night 2 -> 0 rooms continuously free for 2 nights
+        findMany: jest.fn().mockResolvedValue([{ roomId: "room-101" }, { roomId: "room-102" }]),
+      },
+    };
+
+    const roomWhereArgs: any[] = [];
+    const prisma: any = {
+      reservation: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue(buildConfig({ autoAssignRoom: false })),
+      },
+      roomType: {
+        findMany: jest.fn().mockImplementation(async (args: any) => {
+          if (args?.include?.rooms?.where) {
+            roomWhereArgs.push(args.include.rooms.where);
+          }
+          return [
+            {
+              id: "rt-1",
+              name: "Deluxe",
+              normalizedKey: "deluxe",
+              basePrice: 1_200_000,
+              maxOccupancy: 2,
+              rooms: [],
+            },
+          ];
+        }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: "rt-1",
+          name: "Deluxe",
+          normalizedKey: "deluxe",
+          basePrice: 1_200_000,
+          maxOccupancy: 2,
+        }),
+      },
+      room: {
+        findMany: jest.fn().mockImplementation(async (args: any) => {
+          roomWhereArgs.push(args.where);
+          return [];
+        }),
+      },
+      hotelConfirmationTemplate: {
+        findUnique: jest.fn().mockResolvedValue(buildTemplate()),
+      },
+      $transaction: jest.fn(async (cb: any) => cb(tx)),
+    };
+
+    const ariCoreService: any = {
+      getInventoryGrid: jest.fn().mockResolvedValue({
+        roomTypes: [
+          {
+            roomType: "Deluxe",
+            days: [
+              {
+                date: checkIn,
+                availableRooms: 1,
+                rate: 1_200_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+              {
+                date: addDaysYmd(checkIn, 1),
+                availableRooms: 1,
+                rate: 1_200_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+            ],
+          },
+        ],
+      }),
+    };
+
+    const service = new DirectBookingPublicService(prisma, ariCoreService, {
+      allocateRoom: jest.fn(),
+    } as any);
+
+    const hotelDetail = await service.getHotelBySlug("grand-saigon", {});
+    expect(hotelDetail.roomTypes).toHaveLength(0);
+    for (const where of roomWhereArgs) {
+      expect(where.status.notIn).toContain(RoomStatus.BLOCKED);
+    }
+
+    await expect(
+      service.createReservation({
+        slug: "grand-saigon",
+        roomTypeId: "rt-1",
+        checkInDate: checkIn,
+        checkOutDate: twoNightOut,
+        roomsCount: 1,
+        guestName: "Lê Thị B",
+        guestPhone: "0909888777",
+        guestCount: 2,
+      }),
+    ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
+  });
 });

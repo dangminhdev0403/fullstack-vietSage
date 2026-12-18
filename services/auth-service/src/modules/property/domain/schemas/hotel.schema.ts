@@ -122,6 +122,8 @@ export type CreateHotelBodyInput = z.infer<typeof createHotelBodySchema>;
 export type ListHotelsQueryInput = z.infer<typeof listHotelsQuerySchema>;
 export type UpdateHotelBodyInput = z.infer<typeof updateHotelBodySchema>;
 
+export const resetBackupIdSchema = z.string().uuid();
+
 export const operationalResetBodySchema = z
   .object({
     confirm: z.boolean().optional(),

@@ -24,7 +24,7 @@ export function getReconciliationRowStatusBadge(row: KbttReconciliationRow): {
 } | null {
   if (row.source === "BCA_ONLY") {
     return {
-      label: "Chưa trên VietSage",
+      label: "Đã có",
       dotColor: "bg-sky-600",
       badgeClass: "border-sky-200 bg-sky-50 text-sky-800",
     };

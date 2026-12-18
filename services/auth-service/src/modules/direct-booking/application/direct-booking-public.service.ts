@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import {
   BookingSourceCategory,
+  GuestStayStatus,
   HotelStatus,
   Prisma,
   ReservationChargeLineType,
@@ -53,6 +54,7 @@ import {
 } from "../infrastructure/storage/media-storage.port";
 
 const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
+  RoomStatus.BLOCKED,
   RoomStatus.MAINTENANCE,
   RoomStatus.OUT_OF_SERVICE,
 ];
@@ -979,6 +981,155 @@ export class DirectBookingPublicService {
     };
   }
 
+  private async assertContinuousPhysicalRoomCapacity(
+    tx: Prisma.TransactionClient,
+    input: {
+      hotelId: string;
+      roomType: { id: string; normalizedKey: string };
+      checkInAt: Date;
+      checkOutAt: Date;
+      requestedRoomsCount: number;
+    },
+  ): Promise<void> {
+    if (typeof (tx as any).room?.findMany !== "function") {
+      return;
+    }
+
+    const rooms = await (tx as any).room.findMany({
+      where: {
+        hotelId: input.hotelId,
+        status: { notIn: NON_SELLABLE_ROOM_STATUSES },
+        OR: [{ roomTypeId: input.roomType.id }, { roomTypeId: null, type: { not: null } }],
+      },
+      select: { id: true, roomTypeId: true, type: true },
+    });
+
+    const candidateRoomIds: string[] = [];
+    for (const room of rooms as Array<{
+      id: string;
+      roomTypeId: string | null;
+      type: string | null;
+    }>) {
+      if (
+        room.roomTypeId === input.roomType.id ||
+        (!room.roomTypeId && normalizeRoomTypeKey(room.type) === input.roomType.normalizedKey)
+      ) {
+        candidateRoomIds.push(room.id);
+      }
+    }
+
+    if (candidateRoomIds.length < input.requestedRoomsCount) {
+      throw new ConflictException("ROOM_NOT_AVAILABLE");
+    }
+
+    const now = new Date();
+    const checkInYmd = toYmd(input.checkInAt, VIETNAM_TIME_ZONE);
+    const currentYmd = todayYmd(VIETNAM_TIME_ZONE);
+    const includesCurrentDay = checkInYmd <= currentYmd;
+
+    const [assignedReservations, unassignedCount, stays, blocks] = await Promise.all([
+      typeof (tx as any).reservation?.findMany === "function"
+        ? (tx as any).reservation.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              status: {
+                in: [
+                  ReservationStatus.CONFIRMED,
+                  ReservationStatus.ARRIVAL_READY,
+                  ReservationStatus.CHECKED_IN,
+                ],
+              },
+              plannedCheckInAt: { lt: input.checkOutAt },
+              plannedCheckOutAt: { gt: input.checkInAt },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (tx as any).reservation?.count === "function"
+        ? (tx as any).reservation.count({
+            where: {
+              hotelId: input.hotelId,
+              roomTypeId: input.roomType.id,
+              roomId: null,
+              status: {
+                in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY],
+              },
+              plannedCheckInAt: { lt: input.checkOutAt },
+              plannedCheckOutAt: { gt: input.checkInAt },
+            },
+          })
+        : Promise.resolve(0),
+      typeof (tx as any).guestStay?.findMany === "function"
+        ? (tx as any).guestStay.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              checkedOutAt: null,
+              status: {
+                in: [
+                  GuestStayStatus.RESERVED,
+                  GuestStayStatus.CHECKED_IN,
+                  GuestStayStatus.ACTIVE,
+                  GuestStayStatus.CHECKOUT_PENDING,
+                ],
+              },
+              OR: [
+                {
+                  plannedCheckInAt: { lt: input.checkOutAt },
+                  plannedCheckOutAt: { gt: input.checkInAt },
+                },
+                ...(includesCurrentDay
+                  ? [
+                      {
+                        status: {
+                          in: [
+                            GuestStayStatus.CHECKED_IN,
+                            GuestStayStatus.ACTIVE,
+                            GuestStayStatus.CHECKOUT_PENDING,
+                          ],
+                        },
+                        plannedCheckOutAt: { lt: now },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (tx as any).roomBlock?.findMany === "function"
+        ? (tx as any).roomBlock.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              releasedAt: null,
+              startAt: { lt: input.checkOutAt },
+              endAt: { gt: input.checkInAt },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const busyRoomIds = new Set<string>();
+    for (const row of assignedReservations as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+    for (const row of stays as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+    for (const row of blocks as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+
+    const continuousFreeRooms =
+      candidateRoomIds.length - busyRoomIds.size - Number(unassignedCount);
+    if (continuousFreeRooms < input.requestedRoomsCount) {
+      throw new ConflictException("ROOM_NOT_AVAILABLE");
+    }
+  }
+
   async createReservation(dto: PublicCreateReservationBodyDto, headerIdempotencyKey?: string) {
     if (dto.website && dto.website.length > 0) {
       throw new BadRequestException("BAD_REQUEST");
@@ -1135,6 +1286,16 @@ export class DirectBookingPublicService {
       let roomSeq = 0;
 
       for (const itemQuote of reEvaluated.itemQuotes) {
+        if (!reEvaluated.config.autoAssignRoom) {
+          await this.assertContinuousPhysicalRoomCapacity(tx, {
+            hotelId: reEvaluated.config.hotelId,
+            roomType: itemQuote.roomType,
+            checkInAt,
+            checkOutAt,
+            requestedRoomsCount: itemQuote.roomsCount,
+          });
+        }
+
         const avgNightlyRate = new Prisma.Decimal(itemQuote.perRoomTotal)
           .div(reEvaluated.nightsCount)
           .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
@@ -1153,14 +1314,25 @@ export class DirectBookingPublicService {
           let status: ReservationStatus = ReservationStatus.CONFIRMED;
 
           if (reEvaluated.config.autoAssignRoom) {
-            const allocated = await this.roomAllocationService.allocateRoom(tx, {
-              hotelId: reEvaluated.config.hotelId,
-              roomTypeId: itemQuote.roomType.id,
-              interval: { checkInAt, checkOutAt },
-              mode: "auto",
-              excludedRoomIds: allocatedRoomIds,
-              guestCount: roomGuestCount,
-            });
+            let allocated: Awaited<ReturnType<ReservationRoomAllocationService["allocateRoom"]>>;
+            try {
+              allocated = await this.roomAllocationService.allocateRoom(tx, {
+                hotelId: reEvaluated.config.hotelId,
+                roomTypeId: itemQuote.roomType.id,
+                interval: { checkInAt, checkOutAt },
+                mode: "auto",
+                excludedRoomIds: allocatedRoomIds,
+                guestCount: roomGuestCount,
+              });
+            } catch (allocError) {
+              if (
+                allocError instanceof ConflictException &&
+                allocError.message === "NO_AVAILABLE_ROOM"
+              ) {
+                throw new ConflictException("ROOM_NOT_AVAILABLE");
+              }
+              throw allocError;
+            }
             assignedRoomId = allocated.roomId;
             assignedAt = new Date();
             status = ReservationStatus.ARRIVAL_READY;

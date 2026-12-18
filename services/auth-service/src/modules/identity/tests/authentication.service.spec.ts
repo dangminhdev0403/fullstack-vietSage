@@ -1,5 +1,5 @@
 import { UnauthorizedException } from "@nestjs/common";
-import { AuthSessionStatus, UserStatus } from "@prisma/client";
+import { AuthSessionStatus, UserStatus, UserType } from "@prisma/client";
 import { JwtService } from "@nestjs/jwt";
 import { createHash } from "node:crypto";
 import * as argon2 from "argon2";
@@ -425,6 +425,20 @@ describe("AuthService", () => {
     expect(repository.migrateLegacyRefreshToken).toHaveBeenCalledWith(
       expect.objectContaining({ legacyTokenId: "legacy-1", legacyTokenHash: expect.any(String) }),
     );
+  });
+
+  it("uses the session account for the authenticated actor's name and account type", async () => {
+    const session = activeSession();
+    repository.findAuthSessionById.mockResolvedValue({
+      ...session,
+      user: { ...session.user, fullName: "Minh Anh", userType: UserType.VIETSAGE_ADMIN },
+    });
+
+    await expect(service.validateJwtPayload(accessPayload())).resolves.toMatchObject({
+      userId: session.user.id,
+      fullName: "Minh Anh",
+      userType: UserType.VIETSAGE_ADMIN,
+    });
   });
 
   it("rejects an access JWT after its session is revoked", async () => {

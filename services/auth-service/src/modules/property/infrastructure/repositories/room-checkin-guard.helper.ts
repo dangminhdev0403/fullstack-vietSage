@@ -615,6 +615,7 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
   input: {
     hotelId: string;
     roomId: string;
+    additionalOccupiedRoomIds?: string[];
     roomTypeId: string | null | undefined;
     checkInAt: Date;
     checkOutAt: Date;
@@ -652,7 +653,11 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
     select: { id: true, status: true },
   });
 
-  const otherSellableRooms = sellableRooms.filter((r) => r.id !== input.roomId);
+  const excludedRoomSet = new Set<string>([
+    input.roomId,
+    ...(input.additionalOccupiedRoomIds ?? []),
+  ]);
+  const otherSellableRooms = sellableRooms.filter((r) => !excludedRoomSet.has(r.id));
   const otherRoomIds = otherSellableRooms.map((r) => r.id);
 
   if (otherRoomIds.length < unassignedCount) {
@@ -740,6 +745,134 @@ export async function assertRoomTypeCapacityForUnassignedReservations(
     throw new ConflictException(
       input.errorMessage ??
         "Loại phòng này đã có khách đặt trước trong khoảng thời gian này. Không thể nhận thêm khách lẻ vì sẽ thiếu phòng cho khách đặt trước.",
+    );
+  }
+}
+
+/**
+ * Ensures at least `requiredCount` physical rooms of `roomTypeId` remain available
+ * in `[checkInAt, checkOutAt)` for unassigned reservations.
+ */
+export async function assertRoomTypeCapacityForUnassignedSlot(
+  tx: Prisma.TransactionClient,
+  input: {
+    hotelId: string;
+    roomTypeId: string | null | undefined;
+    checkInAt: Date;
+    checkOutAt: Date;
+    excludeReservationId?: string;
+    additionalRequiredCount?: number;
+    errorMessage?: string;
+  },
+): Promise<void> {
+  if (!input.roomTypeId) return;
+  if (typeof tx.reservation?.count !== "function" || typeof tx.room?.findMany !== "function") {
+    return;
+  }
+
+  const existingUnassigned = await tx.reservation.count({
+    where: {
+      hotelId: input.hotelId,
+      roomTypeId: input.roomTypeId,
+      roomId: null,
+      status: { in: ACTIVE_RESERVATION_STATUSES },
+      ...(input.excludeReservationId ? { id: { not: input.excludeReservationId } } : {}),
+      plannedCheckInAt: { lt: input.checkOutAt },
+      plannedCheckOutAt: { gt: input.checkInAt },
+    },
+  });
+
+  const requiredUnassigned = existingUnassigned + (input.additionalRequiredCount ?? 1);
+  if (requiredUnassigned <= 0) return;
+
+  const sellableRooms = await tx.room.findMany({
+    where: {
+      hotelId: input.hotelId,
+      roomTypeId: input.roomTypeId,
+      status: { notIn: NON_SELLABLE_ROOM_STATUSES },
+    },
+    select: { id: true, status: true },
+  });
+  const roomIds = sellableRooms.map((r) => r.id);
+  if (roomIds.length < requiredUnassigned) {
+    throw new ConflictException(
+      input.errorMessage ??
+        "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
+    );
+  }
+
+  const now = new Date();
+  const overlapsTodayOrNow = input.checkInAt <= now && input.checkOutAt > now;
+
+  const [stayRooms, reservedRooms, blockedRooms] = await Promise.all([
+    typeof tx.guestStay?.findMany === "function"
+      ? tx.guestStay.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: roomIds },
+            status: { in: ACTIVE_STAY_STATUSES },
+            checkedOutAt: null,
+            OR: [
+              {
+                plannedCheckInAt: { lt: input.checkOutAt },
+                plannedCheckOutAt: { gt: input.checkInAt },
+              },
+              ...(overlapsTodayOrNow ? [{ status: { in: ACTIVE_IN_HOUSE_STAY_STATUSES } }] : []),
+            ],
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+    typeof tx.reservation?.findMany === "function"
+      ? tx.reservation.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: roomIds },
+            status: { in: [...ACTIVE_RESERVATION_STATUSES, ReservationStatus.CHECKED_IN] },
+            ...(input.excludeReservationId ? { id: { not: input.excludeReservationId } } : {}),
+            plannedCheckInAt: { lt: input.checkOutAt },
+            plannedCheckOutAt: { gt: input.checkInAt },
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+    typeof (tx as any).roomBlock?.findMany === "function"
+      ? (tx as any).roomBlock.findMany({
+          where: {
+            hotelId: input.hotelId,
+            roomId: { in: roomIds },
+            releasedAt: null,
+            startAt: { lt: input.checkOutAt },
+            endAt: { gt: input.checkInAt },
+          },
+          select: { roomId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const busyRoomIds = new Set<string>();
+  if (overlapsTodayOrNow) {
+    for (const r of sellableRooms) {
+      if (r.status === RoomStatus.OCCUPIED || r.status === RoomStatus.RESERVED) {
+        busyRoomIds.add(r.id);
+      }
+    }
+  }
+  for (const row of stayRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) busyRoomIds.add(row.roomId);
+  }
+  for (const row of reservedRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) busyRoomIds.add(row.roomId);
+  }
+  for (const row of blockedRooms as Array<{ roomId: string | null }>) {
+    if (row.roomId) busyRoomIds.add(row.roomId);
+  }
+
+  const freeRooms = roomIds.length - busyRoomIds.size;
+  if (freeRooms < requiredUnassigned) {
+    throw new ConflictException(
+      input.errorMessage ??
+        "Loại phòng này không còn đủ phòng trống trong khoảng thời gian đã chọn.",
     );
   }
 }

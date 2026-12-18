@@ -761,6 +761,7 @@ model AuditLog {
 }
 
 model Hotel {
+  resetBackups                  HotelResetBackup[]
   id                            String                        @id @default(cuid())
   tenantId                      String                        @unique
   name                          String                        @db.VarChar(160)
@@ -3910,4 +3911,92 @@ model OpsNginxIngressReceipt {
   expiresAt DateTime
 
   @@index([expiresAt])
+}
+
+model VietRadarBatch {
+  id              String          @id @default(cuid())
+  release         String          @unique
+  jobId           String          @unique
+  sourceCount     Int
+  newCount        Int             @default(0)
+  deliveryState   String          @default("PREVIEW")
+  destinationHash String?
+  messageId       String?
+  lastError       String?
+  attempts        Int             @default(0)
+  dueAt           DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  leads           VietRadarLead[]
+
+  @@index([deliveryState, dueAt])
+}
+
+model VietRadarLead {
+  id                 String              @id @default(cuid())
+  batchId            String
+  batch              VietRadarBatch      @relation(fields: [batchId], references: [id])
+  overtureId         String              @unique
+  market             String
+  hotelName          String
+  address            String?
+  phone              String?
+  website            String?
+  firstSeen          DateTime            @db.Date
+  roomCount          Int?
+  roomCountSourceUrl String?
+  status             String              @default("NEW")
+  assigneeId         String?
+  assigneeName       String?
+  notes              String?
+  nextFollowUpAt     DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  activities         VietRadarActivity[]
+
+  @@index([firstSeen, id])
+  @@index([batchId, firstSeen, id])
+  @@index([status, firstSeen, id])
+  @@index([market, firstSeen, id])
+}
+
+model VietRadarActivity {
+  id             String        @id @default(cuid())
+  leadId         String
+  lead           VietRadarLead @relation(fields: [leadId], references: [id])
+  actorId        String
+  action         String
+  status         String
+  notes          String?
+  nextFollowUpAt DateTime?
+  createdAt      DateTime      @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+model HotelResetBackup {
+  id           String                @id
+  hotelId      String
+  tenantId     String
+  createdBy    String
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime              @db.Timestamptz(3)
+  restoredAt   DateTime?             @db.Timestamptz(3)
+  restoredBy   String?
+  rowCount     Int                   @default(0)
+  hotel        Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  rows         HotelResetBackupRow[]
+
+  @@index([hotelId, createdAt])
+  @@index([expiresAt])
+}
+
+model HotelResetBackupRow {
+  backupId  String
+  tableName String
+  rowId     String
+  data      Json
+  backup    HotelResetBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
+
+  @@id([backupId, tableName, rowId])
 }

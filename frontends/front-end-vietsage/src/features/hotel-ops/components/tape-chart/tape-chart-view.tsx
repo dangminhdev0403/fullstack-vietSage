@@ -139,6 +139,11 @@ export interface TapeChartViewProps {
     initialDate: string,
     initialEndDate: string,
   ) => void;
+  onBlockDraft?: (
+    selectedRooms: RoomPlanRoom[],
+    initialDate: string,
+    initialEndDate: string,
+  ) => void | Promise<void>;
   onCheckOutStay?: (stayId: string, roomNumber: string) => Promise<void>;
   onSelectRoom?: (room: HotelRoomSummary | RoomPlanRoom) => void;
   onToggleRoomBlocked?: (room: HotelRoomSummary | RoomPlanRoom) => Promise<void> | void;
@@ -340,6 +345,7 @@ interface DraggableRoomRowProps {
   onHoverDragDay: (room: RoomPlanRoom, ymd: string, clientY?: number) => void;
   onAdjustDraftDays: (delta: number) => void;
   onConfirmDraft: (draft: DraftBookingSelection) => void;
+  onBlockDraft?: (draft: DraftBookingSelection) => void;
   onCancelDraft: () => void;
   activeBlockResize?: ActiveBlockResize | null;
   onStartBlockResize?: (block: RoomPlanBlock, direction: "start" | "end", e: React.MouseEvent) => void;
@@ -383,6 +389,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
   onHoverDragDay,
   onAdjustDraftDays,
   onConfirmDraft,
+  onBlockDraft,
   onCancelDraft,
   activeBlockResize,
   onStartBlockResize,
@@ -1017,6 +1024,21 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                     <VsIcon name={isProcessing ? "cleaning_services" : "check"} className="text-xs" />
                     <span>{isProcessing ? "Dọn phòng & Đặt" : isGroup ? `Đặt ${draftSelection.rooms.length} phòng` : "Đặt ngay"}</span>
                   </button>
+
+                  {onBlockDraft && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onBlockDraft(draftSelection);
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-950 text-white text-xs font-bold shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap transition"
+                      title="Khóa phòng trong khoảng ngày đã chọn và chặn đặt trực tuyến"
+                    >
+                      <VsIcon name="lock" className="text-xs" />
+                      <span>{isGroup ? `Khóa ${draftSelection.rooms.length} phòng` : "Khóa lịch"}</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1495,6 +1517,7 @@ interface CategoryRoomTableProps {
   onHoverDragDay: (room: RoomPlanRoom, ymd: string, clientY?: number) => void;
   onAdjustDraftDays: (delta: number) => void;
   onConfirmDraft: (draft: DraftBookingSelection) => void;
+  onBlockDraft?: (draft: DraftBookingSelection) => void;
   onCancelDraft: () => void;
   activeBlockResize?: ActiveBlockResize | null;
   onStartBlockResize?: (block: RoomPlanBlock, direction: "start" | "end", e: React.MouseEvent) => void;
@@ -1539,6 +1562,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   onHoverDragDay,
   onAdjustDraftDays,
   onConfirmDraft,
+  onBlockDraft,
   onCancelDraft,
   activeBlockResize,
   onStartBlockResize,
@@ -1687,6 +1711,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
               onHoverDragDay={onHoverDragDay}
               onAdjustDraftDays={onAdjustDraftDays}
               onConfirmDraft={onConfirmDraft}
+              onBlockDraft={onBlockDraft}
               onCancelDraft={onCancelDraft}
               activeBlockResize={activeBlockResize}
               onStartBlockResize={onStartBlockResize}
@@ -1963,6 +1988,7 @@ export function TapeChartView({
   onCheckInReservation,
   onOpenQuickReservation,
   onOpenBulkReservation,
+  onBlockDraft: propOnBlockDraft,
   onCheckOutStay,
   onSelectRoom,
   onToggleRoomBlocked,
@@ -4277,6 +4303,20 @@ export function TapeChartView({
     hasDraggedRef.current = false;
   }, []);
 
+  const handleBlockDraft = useCallback(
+    async (draft: DraftBookingSelection) => {
+      if (isReadOnly || !canManageRooms || !propOnBlockDraft) return;
+      setDraftSelection(null);
+      setActiveDragRange(null);
+      setActiveDraftAdjust(null);
+      clickAnchorRef.current = null;
+      dragStartPosRef.current = null;
+      hasDraggedRef.current = false;
+      await propOnBlockDraft(draft.rooms, draft.startDay, draft.endDay);
+    },
+    [isReadOnly, canManageRooms, propOnBlockDraft],
+  );
+
   // ── Active Draft Booking Adjust Engine (Kéo dài/thu ngắn ngày, thêm/bớt phòng, hoặc di chuyển sau khi thả) ──
   const activeDraftAdjustRef = useRef<ActiveDraftAdjust | null>(null);
   useEffect(() => {
@@ -5646,6 +5686,7 @@ export function TapeChartView({
                   onHoverDragDay={handleHoverDragDay}
                   onAdjustDraftDays={handleAdjustDraftDays}
                   onConfirmDraft={handleConfirmDraft}
+                  onBlockDraft={!isReadOnly && canManageRooms && propOnBlockDraft ? handleBlockDraft : undefined}
                   onCancelDraft={handleCancelDraft}
                   activeBlockResize={activeBlockResize}
                   onStartBlockResize={isReadOnly ? undefined : handleStartBlockResize}

@@ -18,6 +18,7 @@ import { BillingModule } from "./modules/billing/billing.module";
 import { LoggingModule } from "./common/logging/logging.module";
 import { ObservabilityModule } from "./modules/observability/observability.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { VietRadarModule } from "./modules/vietradar/vietradar.module";
 import { AuthRateLimitGuard } from "./common/security/auth-rate-limit.guard";
 import { BiometricWorkstationsModule } from "./modules/biometric-workstations/biometric-workstations.module";
 import { MobileIntakeModule } from "./modules/mobile-intake/mobile-intake.module";
@@ -56,6 +57,7 @@ import { TelegramMarketplaceBridgeService } from "./modules/marketplace/marketpl
     GuestOperationsModule,
     EmergencyModule,
     NotificationsModule,
+    VietRadarModule,
     RequestRealtimeModule,
     BiometricWorkstationsModule,
     MobileIntakeModule,

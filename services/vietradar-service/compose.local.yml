@@ -1,0 +1,20 @@
+name: vietradar-local
+services:
+  radar:
+    build: .
+    image: vietsage/vietradar:local
+    env_file: ../../secrets/docker/vietradar-server.env
+    environment:
+      RADAR_LOCAL_DOCKER: "true"
+    ports:
+      - "127.0.0.1:8097:8097"
+    networks: [vietsage]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 50s
+networks:
+  vietsage:
+    external: true
+    name: fullstack-vietsage_default

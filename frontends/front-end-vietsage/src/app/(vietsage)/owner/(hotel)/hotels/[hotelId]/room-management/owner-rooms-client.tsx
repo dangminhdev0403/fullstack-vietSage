@@ -7,11 +7,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 
 const OWNER_ROOM_LAYOUTS = ["grid", "table"] as const;
-import { toast } from "sonner";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   SwalVietSage,
@@ -20,7 +19,6 @@ import {
   showSuccessAlert,
   showWarningAlert,
 } from "@/libs/swal";
-import { setOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 import { z } from "zod";
 
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
@@ -320,7 +318,6 @@ export function OwnerRoomsClient({
   surfaceMode = "operations",
   qrExportPath,
 }: Props) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const qrCodeRef = useRef<SVGSVGElement | null>(null);
@@ -1050,63 +1047,6 @@ export function OwnerRoomsClient({
       );
     } finally {
       setIsBulkQrBusy(false);
-    }
-  }
-
-  const [isResetting, setIsResetting] = useState(false);
-
-  async function handleOperationalReset() {
-    const confirmed = await showConfirmDialog({
-      title: "Khởi động lại dữ liệu vận hành?",
-      text: "Hệ thống sẽ đưa toàn bộ tính toán, hoá đơn, folio, sổ doanh thu và sổ xuất nhập kho về 0; xoá đặt phòng, lượt lưu trú và đưa phòng về TRỐNG; đồng thời bảo toàn toàn bộ cấu hình (BCA, kho phòng, QR, mapping BookingVietSage, danh mục hàng kho, thiết bị và nhân sự).",
-      confirmText: "Đồng ý khởi động lại",
-      cancelText: "Hủy bỏ",
-    });
-
-    if (!confirmed.isConfirmed) return;
-
-    try {
-      setIsResetting(true);
-      setOperationalResetActive(hotelId, true);
-      toast.dismiss();
-
-      void SwalVietSage.fire({
-        title: "Đang khởi động lại dữ liệu...",
-        text: "Hệ thống đang xóa dữ liệu vận hành và đưa trạng thái phòng về TRỐNG.",
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        showConfirmButton: false,
-        didOpen: () => SwalVietSage.showLoading(),
-      });
-
-      const res = await requestInternalApiEnvelope<{
-        hotelId: string;
-        operationalResetCount: number;
-        remainingResets: number;
-        message: string;
-      }>(`/api/owner/hotels/${encodeURIComponent(hotelId)}/operational-reset`, {
-        method: "POST",
-      });
-
-      await refreshRooms();
-      toast.dismiss();
-
-      await showSuccessAlert(
-        "Khởi động lại thành công",
-        res.data.message || "Dữ liệu vận hành đã được làm mới về trạng thái ban đầu.",
-      );
-
-      await refreshRooms();
-    } catch (error) {
-      toast.dismiss();
-      await showErrorAlert(
-        "Không thể khởi động lại",
-        getBusinessErrorMessage(error, "Vui lòng thử lại."),
-      );
-    } finally {
-      setIsResetting(false);
-      setOperationalResetActive(hotelId, false);
-      toast.dismiss();
     }
   }
 

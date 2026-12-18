@@ -37,6 +37,11 @@ const BUCKET_STYLES: Record<PriorityRoomBucket, BucketStyle> = {
     dotClass: "bg-purple-600",
     iconName: "calendar_today",
   },
+  upcoming: {
+    pillClass: "border-sky-200 bg-sky-50 text-sky-800",
+    dotClass: "bg-sky-600",
+    iconName: "flight_land",
+  },
 };
 
 const DEFAULT_VISIBLE_LIMIT = 6;
@@ -61,6 +66,8 @@ function getPrimaryActionButtonClass(item: PriorityRoomAlertItem): string {
       return "border-amber-300 bg-amber-600 text-white hover:bg-amber-700";
     case "due":
       return "border-purple-300 bg-purple-700 text-white hover:bg-purple-800";
+    case "upcoming":
+      return "border-sky-300 bg-sky-700 text-white hover:bg-sky-800";
     default:
       return "border-slate-300 bg-slate-600 text-white hover:bg-slate-700";
   }
@@ -197,12 +204,14 @@ export function PriorityRoomsControlSection({
     let overdue = 0;
     let urgent = 0;
     let due = 0;
+    let upcoming = 0;
     for (const item of items) {
       if (item.bucket === "overdue") overdue += 1;
       else if (item.bucket === "urgent") urgent += 1;
+      else if (item.bucket === "upcoming") upcoming += 1;
       else due += 1;
     }
-    return { overdue, urgent, due };
+    return { overdue, urgent, due, upcoming };
   }, [items]);
 
   const effectiveBucket: FilterBucket = selectedBucket;
@@ -235,7 +244,7 @@ export function PriorityRoomsControlSection({
   const hasOverdue = counts.overdue > 0;
   const sectionTitle = isFutureDate
     ? `Kế hoạch đặt trước & Cần xử lý (${targetDateLabel})`
-    : "Cần xử lý trước & Đặt trước đến ngày";
+    : "Cần xử lý trước & Khách đặt trước";
 
   const summaryBuckets: Array<{
     id: PriorityRoomBucket;
@@ -270,6 +279,16 @@ export function PriorityRoomsControlSection({
             label: "Đặt trước đến ngày",
             count: counts.due,
             badgeClass: "bg-purple-700 text-white",
+          },
+        ]
+      : []),
+    ...(counts.upcoming > 0
+      ? [
+          {
+            id: "upcoming" as const,
+            label: "Sắp đến 7 ngày",
+            count: counts.upcoming,
+            badgeClass: "bg-sky-700 text-white",
           },
         ]
       : []),
@@ -317,6 +336,13 @@ export function PriorityRoomsControlSection({
       count: counts.due,
       badgeClass: counts.due > 0 ? "bg-purple-700 text-white" : "bg-slate-200 text-slate-600",
       activeClass: "border-purple-600 bg-purple-50 text-purple-800 ring-2 ring-purple-500/15 shadow-2xs",
+    },
+    {
+      id: "upcoming" as const,
+      label: "Sắp đến 7 ngày",
+      count: counts.upcoming,
+      badgeClass: counts.upcoming > 0 ? "bg-sky-700 text-white" : "bg-slate-200 text-slate-600",
+      activeClass: "border-sky-600 bg-sky-50 text-sky-800 ring-2 ring-sky-500/15 shadow-2xs",
     },
   ];
 

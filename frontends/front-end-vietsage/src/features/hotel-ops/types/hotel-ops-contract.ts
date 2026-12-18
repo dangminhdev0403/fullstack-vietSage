@@ -476,6 +476,7 @@ export type HotelArrival = {
   room?: (Pick<HotelRoomSummary, "id" | "roomNumber" | "type" | "maxOccupancy" | "status" | "physicalStatus" | "qr" | "qrStatus"> & { price?: number | string | null; basePrice?: number | string | null }) | null;
   reservationCode: string;
   groupCode?: string | null;
+  sourceCategory?: string | null;
   bookingChannel?: string | null;
   guestCount?: number | null;
   notes?: string | null;

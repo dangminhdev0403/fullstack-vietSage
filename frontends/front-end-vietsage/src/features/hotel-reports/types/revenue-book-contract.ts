@@ -38,6 +38,9 @@ export type RevenueBook = Omit<
 > & {
   entries: RevenueBookEntry[];
   summary: RevenueBookTotals;
+  canOwnerEdit?: boolean;
+  canToggleFrontdeskEdit?: boolean;
+  allowFrontdeskEdit?: boolean;
   canImportExcel?: boolean;
 };
 export type RevenueBookRevenueLine = RevenueBookEntry["revenueLines"][number];
@@ -85,6 +88,23 @@ export type UpdateRevenueNoteInput = {
   notes?: string | null;
   roomId?: string | null;
   expectedPriorNote?: string | null;
+};
+export type EditRevenueBookCellField =
+  | "ROOM_REVENUE"
+  | "OTHER_REVENUE"
+  | "PAYMENT_CASH"
+  | "PAYMENT_BANK_TRANSFER"
+  | "PAYMENT_OTHER";
+export type EditRevenueBookCellInput = {
+  accountKey: string;
+  field: EditRevenueBookCellField;
+  amount: number;
+  date?: string;
+  paymentId?: string | null;
+  collectionId?: string | null;
+};
+export type ToggleFrontdeskRevenueEditInput = {
+  allowFrontdeskEdit: boolean;
 };
 export type UpsertRevenueTargetResponse = {
   hotelId: string;

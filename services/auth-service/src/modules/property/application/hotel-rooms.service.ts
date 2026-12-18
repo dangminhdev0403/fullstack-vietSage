@@ -15,6 +15,7 @@ import {
   RoomStatus,
 } from "@prisma/client";
 import {
+  addDaysYmd,
   getDayBounds,
   plainDateAtTime,
   resolveTimeZone,
@@ -28,6 +29,7 @@ import {
 } from "../../../common/security/token-hash.util";
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import {
+  ChannexAriSyncTrigger,
   GUEST_REQUEST_EVENT_PUBLISHER,
   NOOP_GUEST_REQUEST_EVENT_PUBLISHER,
   STAY_CHECK_IN_EVENT_PUBLISHER,
@@ -112,8 +114,22 @@ export class HotelRoomsService {
     @Optional()
     @Inject(STAY_CHECK_IN_EVENT_PUBLISHER)
     private readonly stayCheckInPublisher?: StayCheckInEventPublisher,
+    @Optional()
+    private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {
     this.eventPublisher = eventPublisher ?? NOOP_GUEST_REQUEST_EVENT_PUBLISHER;
+  }
+
+  private triggerBlockAvailabilitySync(
+    hotelId: string,
+    startAt: Date,
+    endAt: Date,
+    timezone: string,
+  ): void {
+    const startDate = toYmd(startAt, timezone);
+    const rawEndDate = toYmd(endAt, timezone);
+    const endDate = rawEndDate > startDate ? addDaysYmd(rawEndDate, -1) : startDate;
+    this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, startDate, endDate);
   }
 
   private async emitRoomStatusUpdated(input: {
@@ -1063,6 +1079,17 @@ export class HotelRoomsService {
       room,
     });
 
+    if (
+      NON_SELLABLE_ROOM_STATUSES.includes(currentRoom.status) !==
+      NON_SELLABLE_ROOM_STATUSES.includes(room.status)
+    ) {
+      const timezone = resolveTimeZone(
+        (hotel as { timezone?: string | null } | undefined)?.timezone,
+      );
+      const today = todayYmd(timezone);
+      this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, today, addDaysYmd(today, 30));
+    }
+
     return this.toRoomData(room);
   }
 
@@ -1178,6 +1205,8 @@ export class HotelRoomsService {
       roomId,
     });
 
+    this.triggerBlockAvailabilitySync(hotelId, created.startAt, created.endAt, timezone);
+
     return this.toRoomBlockData(created, timezone);
   }
 
@@ -1188,11 +1217,9 @@ export class HotelRoomsService {
     roomId: string,
     blockId: string,
   ) {
-    if (this.hotelAccessService.assertRoomAccess) {
-      await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
-    } else {
-      await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
-    }
+    const hotel = this.hotelAccessService.assertRoomAccess
+      ? await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId)
+      : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
     await this.assertRoomInHotel(hotelId, roomId);
 
     const released = await this.hotelRoomsRepository.releaseRoomBlock(
@@ -1216,6 +1243,9 @@ export class HotelRoomsService {
       hotelId,
       roomId,
     });
+
+    const timezone = resolveTimeZone((hotel as { timezone?: string | null } | undefined)?.timezone);
+    this.triggerBlockAvailabilitySync(hotelId, released.startAt, released.endAt, timezone);
 
     return {
       id: released.id,

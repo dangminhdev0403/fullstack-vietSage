@@ -12,6 +12,7 @@ function harness(count = 1) {
     lastOperationalResetAt: "original",
   };
   let tail = Promise.resolve();
+  const backupWrite = jest.fn().mockResolvedValue(1);
   const deletes = jest.fn().mockResolvedValue({ count: 1 });
   const deletedModels: Array<{ model: string; args: unknown }> = [];
   const update = jest.fn();
@@ -27,6 +28,7 @@ function harness(count = 1) {
       let staged = settings;
       const tx: any = new Proxy(
         {
+          $executeRaw: backupWrite,
           $queryRaw: async (sql: TemplateStringsArray, id: string) => {
             if (sql.join("?").includes('FROM "Room"')) {
               expect(locked).toBe(true);
@@ -91,6 +93,7 @@ function harness(count = 1) {
   return {
     repository: new HotelCoreRepository(prisma as never),
     deletes,
+    backupWrite,
     deletedModels,
     update,
     lock,
@@ -181,6 +184,44 @@ describe("hotel operational reset safety", () => {
       previousStatus: undefined,
       updatedAt,
     });
+  });
+
+  it("captures and verifies the snapshot before the first delete", async () => {
+    const h = harness();
+    await h.repository.resetHotelOperationalData("hotel-1", { actorUserId: "admin" });
+    expect(h.backupWrite.mock.calls[0].slice(1)).toContain("admin");
+    expect(h.backupWrite.mock.calls[0][0].join("")).toContain("720 hours");
+    expect(h.backupWrite.mock.invocationCallOrder[2]).toBeLessThan(
+      h.deletes.mock.invocationCallOrder[0],
+    );
+    const snapshot = h.backupWrite.mock.calls[1][2].sql;
+    for (const { model } of h.deletedModels) {
+      const table =
+        {
+          bcaSubmissionQueue: "bca_submission_queues",
+          bcaSubmissionAuditLog: "bca_submission_audit_logs",
+        }[model] ?? model[0].toUpperCase() + model.slice(1);
+      expect(snapshot).toContain('FROM "' + table + '"');
+    }
+    for (const child of [
+      "MarketplaceOrderItem",
+      "MarketplaceOrderEvent",
+      "GuestCartItem",
+      "MarketplaceConversationMessage",
+      "Room",
+    ]) {
+      expect(snapshot).toContain('FROM "' + child + '"');
+    }
+  });
+
+  it("stops before deletion when the backup cannot be verified", async () => {
+    const h = harness();
+    h.backupWrite.mockResolvedValueOnce(1).mockResolvedValueOnce(20).mockResolvedValueOnce(0);
+    await expect(h.repository.resetHotelOperationalData("hotel-1")).rejects.toThrow(
+      "Không xác minh",
+    );
+    expect(h.deletes).not.toHaveBeenCalled();
+    expect(h.committed).not.toHaveBeenCalled();
   });
 
   it("allows operational reset without quota limit", async () => {
@@ -295,18 +336,27 @@ describe("hotel operational reset safety", () => {
 
   function serviceHarness(superAdmin = false) {
     const repository = {
+      listResetBackups: jest.fn().mockResolvedValue([{ id: "backup" }]),
+      restoreResetBackup: jest.fn().mockResolvedValue({ id: "backup" }),
+      deleteResetBackup: jest.fn().mockResolvedValue({ id: "backup" }),
       resetHotelOperationalData: jest
         .fn()
         .mockResolvedValue({ operationalResetCount: 3, remainingResets: 999 }),
     };
     const access = {
       loadActorContext: jest.fn().mockResolvedValue({
+        roleCodes: new Set([superAdmin ? "SUPER_ADMIN" : "TENANT_OWNER"]),
         isSuperAdmin: superAdmin,
         isTenantOwner: !superAdmin,
         tenantIds: new Set(["tenant-1"]),
       }),
       assertHotelAccess: jest.fn().mockResolvedValue({ id: "hotel-1" }),
+      assertHotelAccessWithActor: jest.fn(),
     };
+    access.assertHotelAccessWithActor.mockImplementation(async () => ({
+      actor: await access.loadActorContext(),
+      hotel: await access.assertHotelAccess(),
+    }));
     const service = new HotelsService(
       repository as never,
       {} as never,
@@ -317,13 +367,52 @@ describe("hotel operational reset safety", () => {
     return { service, repository, access };
   }
 
-  it("passes tenant scope to the transaction", async () => {
+  it("blocks all backup actions for a tenant owner", async () => {
+    const { service, repository } = serviceHarness();
+    const args = ["actor", "role", "hotel-1"] as const;
+    await expect(service.listResetBackups(...args)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.restoreResetBackup(...args, "backup")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(service.deleteResetBackup(...args, "backup")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(repository.listResetBackups).not.toHaveBeenCalled();
+    expect(repository.restoreResetBackup).not.toHaveBeenCalled();
+    expect(repository.deleteResetBackup).not.toHaveBeenCalled();
+  });
+
+  it("scopes super-admin backups to the selected hotel and attributes mutations", async () => {
+    const { service, repository, access } = serviceHarness(true);
+    const args = ["actor", "role", "hotel-1"] as const;
+    expect(await service.listResetBackups(...args)).toEqual([{ id: "backup" }]);
+    expect(repository.listResetBackups).toHaveBeenCalledWith("hotel-1");
+    for (const action of ["restoreResetBackup", "deleteResetBackup"] as const) {
+      expect(await service[action](...args, "backup")).toEqual({ id: "backup" });
+      expect(repository[action]).toHaveBeenCalledWith("hotel-1", "backup", "actor");
+    }
+    expect(access.assertHotelAccessWithActor).toHaveBeenCalledWith(...args);
+    expect(access.assertHotelAccessWithActor).toHaveBeenCalledTimes(3);
+  });
+
+  it("denies tenant owners even for their own hotel", async () => {
     const h = serviceHarness();
-    await h.service.resetOperationalData("actor", "role", "hotel-1");
-    expect(h.repository.resetHotelOperationalData).toHaveBeenCalledWith("hotel-1", {
-      unlimited: true,
-      tenantIds: ["tenant-1"],
+    await expect(h.service.resetOperationalData("actor", "role", "hotel-1")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(h.repository.resetHotelOperationalData).not.toHaveBeenCalled();
+  });
+
+  it("denies roles derived from SUPER_ADMIN", async () => {
+    const h = serviceHarness(true);
+    h.access.loadActorContext.mockResolvedValue({
+      roleCodes: new Set(["CUSTOM_ADMIN"]),
+      isSuperAdmin: true,
     });
+    await expect(h.service.resetOperationalData("actor", "role", "hotel-1")).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(h.repository.resetHotelOperationalData).not.toHaveBeenCalled();
   });
 
   it("retains the super-admin HTTP result shape and unlimited policy", async () => {
@@ -336,7 +425,7 @@ describe("hotel operational reset safety", () => {
     });
     expect(h.repository.resetHotelOperationalData).toHaveBeenCalledWith("hotel-1", {
       unlimited: true,
-      tenantIds: undefined,
+      actorUserId: "actor",
     });
   });
 
@@ -444,5 +533,50 @@ describe("hotel operational reset safety", () => {
 
     // Brand settings preserved (only operationalResetCount & lastOperationalResetAt updated)
     expect(h.settings().color).toBe("blue");
+  });
+});
+
+describe("hotel reset backup restoration", () => {
+  function restoreHarness() {
+    const query = jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const write = jest.fn().mockResolvedValue(1);
+    const transaction = jest.fn(async (run) => run({ $queryRaw: query, $executeRaw: write }));
+    const repo = new HotelCoreRepository({ $transaction: transaction } as never);
+    return { query, write, restore: () => repo.restoreResetBackup("hotel-1", "backup", "actor") };
+  }
+
+  it.each([
+    ["missing, expired or foreign", [], 404],
+    ["already restored", [{ rowCount: 1, restoredAt: new Date() }], 409],
+  ] as const)("rejects a %s backup before writing", async (_, rows, status) => {
+    const h = restoreHarness();
+    h.query.mockResolvedValueOnce(rows);
+    await expect(h.restore()).rejects.toMatchObject({ status });
+    expect(h.write).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "refuses conflicting or incomplete snapshots (conflict=%s)",
+    async (conflict) => {
+      const h = restoreHarness();
+      h.query
+        .mockResolvedValueOnce([{ rowCount: 2, restoredAt: null }])
+        .mockResolvedValueOnce([{ conflict }])
+        .mockResolvedValueOnce([{ source: "GuestStay", count: 1 }]);
+      await expect(h.restore()).rejects.toMatchObject({ status: 409 });
+      expect(h.write).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rolls back when the restored records differ from the snapshot", async () => {
+    const h = restoreHarness();
+    h.query
+      .mockResolvedValueOnce([{ rowCount: 1, restoredAt: null }])
+      .mockResolvedValueOnce([{ conflict: false }])
+      .mockResolvedValueOnce([{ source: "HotelRevenueEntry", count: 1 }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ matched: 0 }]);
+    await expect(h.restore()).rejects.toThrow("không khớp");
   });
 });

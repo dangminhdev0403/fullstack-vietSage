@@ -73,6 +73,7 @@ import { getArrivalDateRange, type ArrivalRange } from "@/features/hotel-ops/uti
 import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
 import {
   buildPriorityRoomAlerts,
+  buildUpcomingReservationItems,
   mapBackendPriorityAlerts,
   type PriorityRoomAlertItem,
 } from "@/features/hotel-ops/utils/priority-room-alerts";
@@ -2529,7 +2530,7 @@ export function StaffRoomsClient({
     return () => window.clearInterval(timer);
   }, [isHousekeeping]);
 
-  const priorityControlItems = useMemo(() => {
+  const basePriorityControlItems = useMemo(() => {
     if (isHousekeeping || priorityClockMs === null) return [];
     if (isFutureDate || isPriorityAlertsError) {
       return buildPriorityRoomAlerts({
@@ -2560,6 +2561,38 @@ export function StaffRoomsClient({
     operationalArrivalsList,
     otaBookings,
     todayYmd,
+    activeMovementsTargetYmd,
+  ]);
+
+  // Future pre-bookings (after today, within the loaded 7-day arrivals window) so the
+  // front desk can prepare before the arrival day instead of seeing them only on that day.
+  const priorityControlItems = useMemo(() => {
+    if (isHousekeeping || priorityClockMs === null) return basePriorityControlItems;
+    const coveredReservationIds = new Set<string>();
+    for (const item of basePriorityControlItems) {
+      if (item.reservationId) coveredReservationIds.add(item.reservationId);
+    }
+    const upcomingItems = buildUpcomingReservationItems({
+      rooms,
+      arrivalsList: operationalArrivalsList,
+      otaBookings,
+      todayYmd,
+      untilYmd: addDaysYmd(todayYmd, 7),
+      excludeYmd: isFutureDate ? activeMovementsTargetYmd : null,
+      excludeReservationIds: coveredReservationIds,
+    });
+    return upcomingItems.length > 0
+      ? [...basePriorityControlItems, ...upcomingItems]
+      : basePriorityControlItems;
+  }, [
+    basePriorityControlItems,
+    isHousekeeping,
+    priorityClockMs,
+    rooms,
+    operationalArrivalsList,
+    otaBookings,
+    todayYmd,
+    isFutureDate,
     activeMovementsTargetYmd,
   ]);
 
@@ -5128,11 +5161,28 @@ export function StaffRoomsClient({
     }
   }
 
-  async function handleCreateScheduledRoomBlock(room: HotelRoomSummary) {
+  async function handleCreateScheduledRoomBlock(
+    targetRoomOrRooms: HotelRoomSummary | HotelRoomSummary[],
+    presetRange?: { startDate: string; endDate: string },
+  ) {
     if (!canManageRooms) return;
-    const roomNum = getRoomNumber(room);
-    const defaultStartDate = businessDate > todayYmd ? businessDate : todayYmd;
-    const defaultEndDate = addDaysYmd(defaultStartDate, 1);
+    const targetRooms = (
+      Array.isArray(targetRoomOrRooms) ? targetRoomOrRooms : [targetRoomOrRooms]
+    ).filter((r): r is HotelRoomSummary => Boolean(r?.id));
+    if (targetRooms.length === 0) return;
+
+    const isMulti = targetRooms.length > 1;
+    const roomLabel = isMulti
+      ? `${targetRooms.length} phòng (${targetRooms.map((r) => `P.${getRoomNumber(r)}`).join(", ")})`
+      : `P.${getRoomNumber(targetRooms[0])}`;
+    const rawDefaultStart =
+      presetRange?.startDate ||
+      (businessDate > todayYmd ? businessDate : todayYmd);
+    const defaultStartDate = rawDefaultStart >= todayYmd ? rawDefaultStart : todayYmd;
+    const defaultEndDate =
+      presetRange?.endDate && presetRange.endDate > defaultStartDate
+        ? presetRange.endDate
+        : addDaysYmd(defaultStartDate, 1);
 
     const result = await SwalVietSage.fire<{
       kind: RoomBlockKind;
@@ -5140,12 +5190,25 @@ export function StaffRoomsClient({
       endDate: string;
       reason: string;
     }>({
-      title: `Khóa phòng theo ngày · P.${roomNum}`,
+      title: `Khóa phòng theo ngày · ${isMulti ? `${targetRooms.length} phòng` : roomLabel}`,
       html: `
         <div class="space-y-3 text-left text-sm text-slate-700">
-          <p class="text-xs text-slate-500 text-pretty">
-            Phòng sẽ tạm ngừng bán trong khoảng ngày đã chọn mà không ảnh hưởng đến trạng thái các ngày khác.
+          <p class="text-xs text-slate-600 text-pretty">
+            ${isMulti ? `Áp dụng cho <strong>${roomLabel}</strong>. ` : ""}Phòng sẽ tạm ngừng bán tại quầy lễ tân và chặn đặt phòng trên kênh Booking trong khoảng ngày đã chọn.
           </p>
+          <div>
+            <span class="block text-xs font-bold text-slate-700 mb-1">Hình thức khóa</span>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 cursor-pointer">
+                <input type="radio" name="swal-block-kind" value="BLOCKED" checked class="accent-slate-900" />
+                <span>Khóa phòng / Giữ chỗ</span>
+              </label>
+              <label class="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 cursor-pointer">
+                <input type="radio" name="swal-block-kind" value="MAINTENANCE" class="accent-amber-700" />
+                <span>Bảo trì theo lịch</span>
+              </label>
+            </div>
+          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label for="swal-block-start-display" class="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
@@ -5161,7 +5224,7 @@ export function StaffRoomsClient({
               <label for="swal-block-end-display" class="block text-xs font-bold text-slate-700 mb-1">Đến ngày</label>
               <div class="relative flex items-center min-h-[42px] rounded-xl border border-slate-300 bg-white pr-1.5">
                 <input id="swal-block-end-display" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatYmdToDmy(defaultEndDate)}" class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 focus:outline-none" />
-                <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(todayYmd, 1)}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
+                <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(defaultStartDate, 1)}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
                 <button id="swal-block-end-btn" type="button" aria-label="Chọn đến ngày trên lịch" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
                   <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
                 </button>
@@ -5241,8 +5304,12 @@ export function StaffRoomsClient({
         const startEl = document.getElementById("swal-block-start") as HTMLInputElement | null;
         const endEl = document.getElementById("swal-block-end") as HTMLInputElement | null;
         const reasonEl = document.getElementById("swal-block-reason") as HTMLInputElement | null;
+        const kindEl = document.querySelector(
+          'input[name="swal-block-kind"]:checked',
+        ) as HTMLInputElement | null;
 
-        const kind: RoomBlockKind = "BLOCKED";
+        const kind: RoomBlockKind =
+          kindEl?.value === "MAINTENANCE" ? "MAINTENANCE" : "BLOCKED";
         const startDate = startEl?.value?.trim() || "";
         const endDate = endEl?.value?.trim() || "";
         const reason = reasonEl?.value?.trim() || "";
@@ -5266,24 +5333,45 @@ export function StaffRoomsClient({
 
     if (!result.isConfirmed || !result.value) return;
 
-    try {
-      const { kind, startDate, endDate, reason } = result.value;
-      await staffRoomsRepository.createRoomBlock(hotelId, room.id, {
-        kind,
-        startDate,
-        endDate,
-        ...(reason ? { reason } : {}),
-      });
-      await showSuccessAlert(
-        "Đã tạo lịch khóa phòng",
-        `Phòng ${roomNum} đã được khóa từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
-      );
+    const { kind, startDate, endDate, reason } = result.value;
+    const succeededRooms: string[] = [];
+    const failedMessages: string[] = [];
+
+    for (const targetRoom of targetRooms) {
+      try {
+        await staffRoomsRepository.createRoomBlock(hotelId, targetRoom.id, {
+          kind,
+          startDate,
+          endDate,
+          ...(reason ? { reason } : {}),
+        });
+        succeededRooms.push(`P.${getRoomNumber(targetRoom)}`);
+      } catch (error) {
+        failedMessages.push(
+          `P.${getRoomNumber(targetRoom)}: ${formatFriendlyHotelOpsError(error)}`,
+        );
+      }
+    }
+
+    if (succeededRooms.length > 0) {
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
-    } catch (error) {
+    }
+
+    if (failedMessages.length === 0) {
+      await showSuccessAlert(
+        "Đã tạo lịch khóa phòng",
+        `${succeededRooms.join(", ")} đã được khóa từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
+      );
+    } else if (succeededRooms.length > 0) {
+      await showErrorAlert(
+        `Đã khóa ${succeededRooms.length}/${targetRooms.length} phòng`,
+        failedMessages.join("\n"),
+      );
+    } else {
       await showErrorAlert(
         "Không thể tạo lịch khóa phòng",
-        formatFriendlyHotelOpsError(error),
+        failedMessages[0] ?? "Vui lòng kiểm tra lại lịch phòng.",
       );
     }
   }
@@ -5796,6 +5884,7 @@ export function StaffRoomsClient({
         item.actionKind === "assign-room" ||
         item.actionKind === "resolve-overdue" ||
         item.bucket === "overdue" ||
+        item.bucket === "upcoming" ||
         item.id.startsWith("res-overdue-"))
     ) {
       const resolvedArrival = await resolvePriorityArrival(item);
@@ -5837,6 +5926,25 @@ export function StaffRoomsClient({
       if (targetRoom) {
         await confirmRoomReady(targetRoom);
         return;
+      }
+    }
+    if (item.actionKind === "assign-room") {
+      const resolvedArrival = await resolvePriorityArrival(item);
+      if (resolvedArrival) {
+        await handleAssignRoom(resolvedArrival);
+        return;
+      }
+      if (item.otaBooking?.reservationId) {
+        try {
+          const otaArrival = await staffRoomsRepository.getReservation(
+            hotelId,
+            item.otaBooking.reservationId,
+          );
+          await handleAssignRoom(otaArrival);
+          return;
+        } catch {
+          // Fallback to detail inspection below
+        }
       }
     }
     if (item.actionKind === "check-in" || item.bucket === "due") {
@@ -6102,32 +6210,45 @@ export function StaffRoomsClient({
 
             {/* Lock / Unlock Action */}
             {canManageRooms ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void toggleRoomBlocked(room);
-                }}
-                className={`flex w-full items-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold shadow-xs transition active:scale-[0.98] cursor-pointer text-left ${
-                  status === "blocked" || status === "maintenance"
-                    ? "bg-emerald-700 hover:bg-emerald-800 text-white"
-                    : "bg-rose-700 hover:bg-rose-800 text-white"
-                }`}
-              >
-                <VsIcon
-                  name={
+              <>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void handleCreateScheduledRoomBlock(room);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-900 py-2.5 px-3 text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98] cursor-pointer text-left"
+                >
+                  <VsIcon name="lock" className="text-base shrink-0" />
+                  <span>Khóa phòng theo ngày</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void toggleRoomBlocked(room);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold shadow-xs transition active:scale-[0.98] cursor-pointer text-left ${
                     status === "blocked" || status === "maintenance"
-                      ? "lock_open"
-                      : "block"
-                  }
-                  className="text-base shrink-0"
-                />
-                <span>
-                  {status === "blocked" || status === "maintenance"
-                    ? "Mở khóa → Chuyển TRỐNG"
-                    : "Khóa phòng"}
-                </span>
-              </button>
+                      ? "bg-emerald-700 hover:bg-emerald-800 text-white"
+                      : "bg-rose-700 hover:bg-rose-800 text-white"
+                  }`}
+                >
+                  <VsIcon
+                    name={
+                      status === "blocked" || status === "maintenance"
+                        ? "lock_open"
+                        : "block"
+                    }
+                    className="text-base shrink-0"
+                  />
+                  <span>
+                    {status === "blocked" || status === "maintenance"
+                      ? "Mở khóa → Chuyển TRỐNG"
+                      : "Khóa phòng ngay"}
+                  </span>
+                </button>
+              </>
             ) : null}
           </div>
         </div>
@@ -7953,6 +8074,21 @@ export function StaffRoomsClient({
               (room as unknown as HotelRoomSummary);
             await toggleRoomBlocked(fullRoom);
           }}
+          onBlockDraft={
+            canManageRooms
+              ? async (selectedRooms, startDay, endDay) => {
+                  const resolvedRooms = selectedRooms.map(
+                    (item) =>
+                      rooms.find((r) => r.id === item.id) ??
+                      (item as unknown as HotelRoomSummary),
+                  );
+                  await handleCreateScheduledRoomBlock(resolvedRooms, {
+                    startDate: startDay,
+                    endDate: endDay,
+                  });
+                }
+              : undefined
+          }
           onProcessingRoomClick={async (room) => {
             const fullRoom =
               rooms.find((r) => r.id === room.id) ??
@@ -11162,7 +11298,7 @@ export function StaffRoomsClient({
                       <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
                         Điều chỉnh trạng thái phòng
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -11180,12 +11316,24 @@ export function StaffRoomsClient({
                           onClick={() => {
                             const target = availableRoomChoice;
                             setAvailableRoomChoice(null);
+                            void handleCreateScheduledRoomBlock(target);
+                          }}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-900 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <VsIcon name="lock" className="text-base text-slate-700 shrink-0" />
+                          <span>Khóa theo ngày</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = availableRoomChoice;
+                            setAvailableRoomChoice(null);
                             void toggleRoomBlocked(target);
                           }}
                           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50/80 hover:bg-rose-100 px-4 py-2.5 text-sm font-bold text-rose-800 transition cursor-pointer whitespace-nowrap"
                         >
                           <VsIcon name="lock" className="text-base text-rose-700 shrink-0" />
-                          <span>Khóa phòng</span>
+                          <span>Khóa phòng ngay</span>
                         </button>
                       </div>
                     </div>

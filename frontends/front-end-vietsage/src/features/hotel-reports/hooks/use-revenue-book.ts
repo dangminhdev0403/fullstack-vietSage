@@ -11,6 +11,7 @@ import type {
   CollectRevenueInput,
   CreateRevenueEntryInput,
   DeferRevenueDebtInput,
+  EditRevenueBookCellInput,
   RevenueBookQuery,
   UpdateRevenueEntryInput,
   UpsertRevenueTargetInput,
@@ -35,6 +36,12 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
   const settleFolio = useMutation(resource.mutations.settleFolio.options());
   const cancel = useMutation(resource.mutations.void.options());
   const note = useMutation(resource.mutations.updateNote.options());
+  const editInlineCellMutation = useMutation(
+    resource.mutations.editInlineCell.options(),
+  );
+  const toggleFrontdeskEditMutation = useMutation(
+    resource.mutations.toggleFrontdeskEdit.options(),
+  );
   const defer = useMutation(resource.mutations.deferDebt.options());
   const cancelDefer = useMutation(resource.mutations.cancelDeferDebt.options());
   const bulkDefer = useMutation(resource.mutations.bulkDeferDebt.options());
@@ -58,6 +65,8 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       settleFolio.isPending ||
       cancel.isPending ||
       note.isPending ||
+      editInlineCellMutation.isPending ||
+      toggleFrontdeskEditMutation.isPending ||
       defer.isPending ||
       cancelDefer.isPending ||
       bulkDefer.isPending ||
@@ -102,6 +111,12 @@ export function useRevenueBook(hotelId: string, input: RevenueBookQuery) {
       expectedPriorNote?: string | null,
     ) {
       await note.mutateAsync({ accountKey, notes, roomId, expectedPriorNote });
+    },
+    async editInlineCell(body: EditRevenueBookCellInput) {
+      await editInlineCellMutation.mutateAsync(body);
+    },
+    async toggleFrontdeskEdit(allowFrontdeskEdit: boolean) {
+      await toggleFrontdeskEditMutation.mutateAsync({ allowFrontdeskEdit });
     },
     async deferDebt(body: DeferRevenueDebtInput) {
       await defer.mutateAsync(body);

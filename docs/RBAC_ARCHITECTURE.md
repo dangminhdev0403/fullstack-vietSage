@@ -67,6 +67,7 @@ never edited in place.
 | Workspace role | Default responsibility |
 | --- | --- |
 | `SUPER_ADMIN` | Complete platform and business capability surface |
+| `PLATFORM_SALES` | VietRadar list and claim workflow at `/sales/radar` with `platform.radar.view` and `platform.radar.manage`. Only the assignee edits a lead. |
 | `PLATFORM_FINANCE` | Platform SaaS billing contracts, periods, debt statements, and hotel enumeration |
 | `LOCALMATE_MANAGER` | LocalMate network management, qualified guide profiles, and AI tour knowledge base |
 | `TENANT_OWNER` | Hotel ownership plus room, stay, reservation, request, and billing operations; BCA/KBTT and staff-account boundaries remain separate |

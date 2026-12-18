@@ -1,3 +1,31 @@
+## 2026-12-18 — Đặt phòng khi khởi tạo khách sạn
+
+- Mẫu Excel khởi tạo có thêm trang tùy chọn `4_DatPhong`. Mỗi dòng là một đặt phòng đã gán số phòng trong `3_SoDoPhong`, tối đa 500 dòng. Giờ nhận và trả theo giờ Việt Nam, định dạng `dd/MM/yyyy HH:mm`.
+- `POST /hotels/onboarding-excel/preview` và `commit` nhận thêm `payload.bookingRows`. Máy chủ kiểm tra lại lịch và sức chứa khi lưu. Lỗi đặt phòng chặn toàn bộ giao dịch kể cả khi chọn bỏ qua dòng phòng lỗi. Kết quả khởi tạo có thêm `createdBookingCount`. File cũ không có trang này vẫn hợp lệ.
+
+## 2026-12-17 — Sổ doanh thu
+
+- `PATCH /hotels/{hotelId}/reports/revenue-book/frontdesk-edit-permission` cho phép chủ tài khoản bật hoặc tắt quyền sửa ô của lễ tân.
+- `PATCH /hotels/{hotelId}/reports/revenue-book/inline-cell` cập nhật một ô sổ doanh thu. Máy chủ kiểm tra quyền sửa và phạm vi khách sạn.
+
+## 2026-12-17 — VietRadar
+
+- `GET /vietradar/leads` trả danh sách theo `batchId`, thị trường, trạng thái và từ khóa. Mặc định 25 dòng, tối đa 100 dòng mỗi trang. Cần quyền `platform.radar.view`.
+- `PATCH /vietradar/leads/{id}` nhận phụ trách hoặc cập nhật trạng thái, ghi chú và ngày hẹn. Cần `platform.radar.manage`. Máy chủ lấy người thao tác từ phiên. Trả 409 nếu đã có người nhận và 403 khi người khác muốn cập nhật.
+- Hai tuyến dành cho tài khoản nền tảng với vai trò hiện hành `PLATFORM_SALES` hoặc `SUPER_ADMIN`. Thông tin xác thực BigQuery và Zalo chỉ nằm ở máy chủ.
+
+## 2026-12-14 — Ghi nhận người đi qua vùng phòng
+
+- Mỗi lần một người được theo dõi xuất hiện trong vùng phòng được coi là một lượt vào phòng, theo quy tắc vận hành. Sự kiện mới dùng `direction: IN`. Người còn trong cùng vùng chỉ tạo một lượt. Một lượt mới cần người đó đã được quan sát ngoài vùng ít nhất một giây.
+- Cảnh báo chỉ áp dụng khi phòng được xác nhận Trống. Phòng đang dọn hoặc đang khóa tiếp tục được loại khỏi cảnh báo.
+- `stats.roomEstimates` trả mảng rỗng để duy trì tương thích. Giao diện hiển thị nhật ký lượt qua vùng và giữ nguyên hướng của các sự kiện lịch sử.
+
+## 2026-12-14 — Giám sát cửa phòng từ hành lang
+
+- Mỗi vùng cửa đồng bộ một mã `door_<32 ký tự hex thường>` cố định để gán phòng độc lập. Mỗi lượt qua cửa có một `eventId`. Gửi lại cùng mã trong khách sạn chỉ ghi một lần.
+- `GET /hotels/{hotelId}/camera/events` hỗ trợ `vacantEntryOnly=true`, trả thêm `events[].vacantEntry`, `stats.vacantEntryCount` và `stats.roomEstimates[]` gồm `roomNumber`, `estimatedPeople` trong kỳ.
+- Cảnh báo chỉ áp dụng với lượt vào khi phòng vẫn Trống từ lúc xảy ra sự kiện. Máy chủ kiểm tra lại trước khi chuyển ảnh tới Telegram qua `POST /camera-events/photo`. Các lượt khác vẫn có trong nhật ký.
+
 ## 2026-12-09 — Bộ lọc phòng đặt trước
 
 - `GET /hotels/{hotelId}/rooms?status=RESERVED` lọc phòng đặt trước. Khi bỏ qua `businessDate`, `byStatus.reserved` đếm phòng đặt trước và phòng trống có đặt trước hiệu lực trong toàn bộ phạm vi phòng được phép xem, kể cả phòng nằm ngoài trang kết quả hiện tại.

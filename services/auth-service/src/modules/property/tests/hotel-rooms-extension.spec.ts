@@ -539,4 +539,50 @@ describe("stay extension transaction", () => {
     expect(tx.folioItem.update).not.toHaveBeenCalled();
     expect(tx.invoice.update).not.toHaveBeenCalled();
   });
+
+  it("rejects stay extension when extending into future dates starves unassigned reservations", async () => {
+    const checkIn = new Date("2099-11-05T07:00:00Z");
+    const departure = new Date("2099-11-07T05:00:00Z");
+    const desired = new Date("2099-11-09T05:00:00Z");
+    const stay = {
+      id: "stay-ext-unassigned",
+      hotelId: "hotel",
+      roomId: "room-101",
+      reservationId: null,
+      status: GuestStayStatus.ACTIVE,
+      plannedCheckInAt: checkIn,
+      plannedCheckOutAt: departure,
+      hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "stay-ext-unassigned" }]),
+      guestStay: {
+        findFirst: jest.fn().mockResolvedValueOnce(stay).mockResolvedValueOnce(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      room: {
+        findFirst: jest.fn().mockResolvedValue({ roomTypeId: "rt-deluxe" }),
+        findMany: jest.fn().mockResolvedValue([{ id: "room-101", status: "AVAILABLE" }]),
+      },
+      roomBlock: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      guestStayOccupant: { updateMany: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await expect(
+      repository.updateStay("hotel", "stay-ext-unassigned", { plannedCheckOutAt: desired }),
+    ).rejects.toThrow("Không thể gia hạn");
+    expect(tx.guestStay.update).not.toHaveBeenCalled();
+  });
 });
