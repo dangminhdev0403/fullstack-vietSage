@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node strip-types requires explicit extensions.
-import { buildRevenueBookWorkbook, otherServiceAmount } from "./revenue-book-export.ts";
+import { buildActivities, buildRevenueBookWorkbook, compactA21ImportedActivities, otherServiceAmount } from "./revenue-book-export.ts";
 import type { RevenueBook, RevenueBookEntry } from "../types/revenue-book-contract";
 
 test("retains legacy service money while respecting an explicit modern zero", () => {
@@ -45,6 +45,34 @@ function book(entries: RevenueBookEntry[] = [account()]): RevenueBook {
     },
   };
 }
+
+test("shows A21's imported checkout date alongside room revenue without moving payments", () => {
+  const imported = account({
+    id: "rev_a21_dec_240_room",
+    source: "MANUAL",
+    date: "2026-12-17",
+    revenueLines: [{ ...account().revenueLines[0], date: "2026-12-17", roomRevenue: 400000, revenueTotal: 400000 }],
+    collections: [{ id: "bank-1", receivedAt: "2026-12-17T20:28:00Z", amount: 400000, method: "BANK_TRANSFER", reference: null }],
+  });
+  const report = { ...book([imported]), hotelId: "cms2nmcot1tcy01qm8237ogd1" };
+  const [revenue, payment] = buildActivities(report);
+  assert.equal(revenue.date, "2026-12-17");
+  assert.equal(revenue.revenue?.roomRevenue, 400000);
+  assert.equal(revenue.payment, undefined);
+  assert.equal(payment.date, "2026-12-18");
+  assert.equal(payment.payment?.totalAmount, 400000);
+  const display = compactA21ImportedActivities(report.hotelId, [revenue, payment]);
+  assert.equal(display.get(revenue)?.date, "2026-12-17");
+  assert.equal(display.get(revenue)?.revenue?.roomRevenue, 400000);
+  assert.equal(display.get(revenue)?.payment?.receivedAt, "2026-12-17T20:28:00Z");
+  assert.equal(display.get(payment), null);
+  assert.equal(compactA21ImportedActivities("hotel-1", [revenue, payment]).size, 0);
+
+  const split = { ...imported, id: "rev_a21_dec_225_room", notes: "M:815.000" };
+  const splitRows = buildActivities({ ...report, entries: [split] });
+  assert.equal(compactA21ImportedActivities(report.hotelId, splitRows).get(splitRows[1]), null);
+  assert.equal(compactA21ImportedActivities(report.hotelId, [splitRows[1]]).size, 0);
+});
 
 function unzip(bytes: Uint8Array): Map<string, string> {
   const archive = Buffer.from(bytes);

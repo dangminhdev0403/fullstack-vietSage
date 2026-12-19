@@ -12,6 +12,7 @@ import type {
 import {
   activityRefundAmount,
   addMoney,
+  a21ImportedCheckoutDate,
   buildActivities,
   localParts,
   otherServiceAmount,
@@ -247,6 +248,11 @@ export function RevenueBookSpreadsheet({
       return text.includes(lower);
     });
   }, [allActivities, filter]);
+
+  const displayRows = useMemo(
+    () => compactA21ImportedActivities(book.hotelId, filteredActivities),
+    [book.hotelId, filteredActivities],
+  );
 
   const dayGroups = useMemo<DayGroup[]>(() => {
     const groups: DayGroup[] = [];
@@ -1141,7 +1147,10 @@ export function RevenueBookSpreadsheet({
 
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
-                    {group.activities.map((act, activityIndex) => {
+                    {group.activities
+                      .map((activity) => displayRows.has(activity) ? displayRows.get(activity) : activity)
+                      .filter((activity): activity is Activity => Boolean(activity))
+                      .map((act, activityIndex) => {
                       const seq = activityIndex + 1;
                       const { entry, collection, payment } = act;
                       const local = payment
@@ -1161,7 +1170,8 @@ export function RevenueBookSpreadsheet({
                         : amounts.bank !== 0 && local
                           ? local
                           : null;
-                      const paymentDateText = local ? dateLabel(local.date) : "";
+                      const paymentDate = local?.date ?? a21ImportedCheckoutDate(book, act);
+                      const paymentDateText = paymentDate ? dateLabel(paymentDate) : "";
                       const bankTimeText =
                         amounts.bank !== 0 && bankLocal ? bankLocal.time : "";
 
@@ -1188,7 +1198,7 @@ export function RevenueBookSpreadsheet({
                       ): Omit<EditRevenueBookCellInput, "amount"> => ({
                         accountKey: entry.id,
                         field,
-                        date: act.date || entry.date,
+                        date: (field.startsWith("PAYMENT_") ? local?.date : act.date) || entry.date,
                         paymentId: paymentIdForEdit,
                         collectionId: collectionIdForEdit,
                       });

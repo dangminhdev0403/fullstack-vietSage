@@ -255,6 +255,38 @@ export function buildActivities(book: RevenueBook): Activity[] {
   return activities.sort((left, right) => left.date.localeCompare(right.date) || (left.entry.roomNumber ?? "").localeCompare(right.entry.roomNumber ?? "", "vi", { numeric: true }) || left.entry.id.localeCompare(right.entry.id));
 }
 
+export function compactA21ImportedActivities(
+  hotelId: string,
+  activities: Activity[],
+): Map<Activity, Activity | null> {
+  const displayRows = new Map<Activity, Activity | null>();
+  if (hotelId !== "cms2nmcot1tcy01qm8237ogd1") return displayRows;
+
+  const byEntry = new Map<string, Activity[]>();
+  for (const activity of activities) {
+    const { entry } = activity;
+    if (entry.source !== "MANUAL" || entry.voidedAt || !entry.id.startsWith("rev_a21_dec_")) continue;
+    const checkoutOnDec18 = /^rev_a21_dec_(235|240|241|242|243|244)_(room|minibar)$/.test(entry.id);
+    const splitInExcel = /^\s*M\s*:\s*[\d.]+/i.test(entry.notes ?? "");
+    if (!checkoutOnDec18 && !splitInExcel) continue;
+    const rows = byEntry.get(entry.id) ?? [];
+    rows.push(activity);
+    byEntry.set(entry.id, rows);
+  }
+
+  for (const rows of byEntry.values()) {
+    if (rows.length !== 2) continue;
+    const revenueRow = rows.find((row) => row.revenue && !row.payment);
+    const paymentRow = rows.find((row) => row.payment && !row.revenue);
+    if (!revenueRow || !paymentRow || paymentRow.payment!.totalAmount <= 0) continue;
+
+    // Preserve the original activities for daily totals and payment dates.
+    displayRows.set(revenueRow, { ...paymentRow, date: revenueRow.date, revenue: revenueRow.revenue });
+    displayRows.set(paymentRow, null);
+  }
+  return displayRows;
+}
+
 export type RevenueBookExportOverrides = {
   descriptionsByRow?: Record<string, string>;
   notesByRow?: Record<string, string>;
