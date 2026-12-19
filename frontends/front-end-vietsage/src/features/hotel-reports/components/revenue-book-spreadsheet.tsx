@@ -1229,11 +1229,6 @@ export function RevenueBookSpreadsheet({
                           </td>
                           <td className="px-2 py-2 whitespace-nowrap text-slate-700 font-mono text-center">
                             {act.date ? dateLabel(act.date) : "—"}
-                            {act.revenuePostingDate && (
-                              <div className="text-sm text-slate-600">
-                                Doanh thu {dateLabel(act.revenuePostingDate)}
-                              </div>
-                            )}
                           </td>
                           <td className="px-2 py-2 whitespace-nowrap text-center font-medium text-slate-800">
                             {entry.roomNumber ? (
