@@ -10,6 +10,7 @@ import type {
   RevenueBookEntry,
 } from "../types/revenue-book-contract";
 import {
+  a21HotelId,
   activityRefundAmount,
   addMoney,
   compactA21ImportedActivities,
@@ -217,7 +218,7 @@ export function RevenueBookSpreadsheet({
     [visibleServiceCategories],
   );
   const [visibleColumns, setVisibleColumns] = useState({
-    docNumber: true,
+    docNumber: book.hotelId !== a21HotelId,
     otherRevenue: true,
     otherPayment: true,
     declaration: false,
