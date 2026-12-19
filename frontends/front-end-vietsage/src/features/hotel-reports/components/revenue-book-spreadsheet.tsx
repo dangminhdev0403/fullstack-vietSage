@@ -12,7 +12,7 @@ import type {
 import {
   activityRefundAmount,
   addMoney,
-  a21ImportedCheckoutDate,
+  compactA21ImportedActivities,
   buildActivities,
   localParts,
   otherServiceAmount,
