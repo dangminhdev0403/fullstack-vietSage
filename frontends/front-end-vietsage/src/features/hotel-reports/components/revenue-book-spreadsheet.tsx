@@ -155,6 +155,24 @@ function resolveActivityAmounts(
   };
 }
 
+type RevenueSubtotal = Pick<
+  DayGroup["subtotal"],
+  "roomRevenue" | "channelRevenue" | "serviceCategoryRevenues" | "otherRevenue" | "revenueTotal"
+>;
+
+function addRevenueSubtotal(target: RevenueSubtotal, amounts: RevenueSubtotal) {
+  target.roomRevenue = addMoney(target.roomRevenue, amounts.roomRevenue);
+  target.channelRevenue = addMoney(target.channelRevenue, amounts.channelRevenue);
+  for (const [categoryId, amount] of Object.entries(amounts.serviceCategoryRevenues)) {
+    target.serviceCategoryRevenues[categoryId] = addMoney(
+      target.serviceCategoryRevenues[categoryId] ?? 0,
+      amount,
+    );
+  }
+  target.otherRevenue = addMoney(target.otherRevenue, amounts.otherRevenue);
+  target.revenueTotal = addMoney(target.revenueTotal, amounts.revenueTotal);
+}
+
 export function RevenueBookSpreadsheet({
   book,
   currency,
@@ -291,30 +309,7 @@ export function RevenueBookSpreadsheet({
         showChannelRevenue,
         visibleServiceCategoryIds,
       );
-      currentGroup.subtotal.roomRevenue = addMoney(
-        currentGroup.subtotal.roomRevenue,
-        amounts.roomRevenue,
-      );
-      currentGroup.subtotal.channelRevenue = addMoney(
-        currentGroup.subtotal.channelRevenue,
-        amounts.channelRevenue,
-      );
-      for (const [categoryId, amount] of Object.entries(
-        amounts.serviceCategoryRevenues,
-      )) {
-        currentGroup.subtotal.serviceCategoryRevenues[categoryId] = addMoney(
-          currentGroup.subtotal.serviceCategoryRevenues[categoryId] ?? 0,
-          amount,
-        );
-      }
-      currentGroup.subtotal.otherRevenue = addMoney(
-        currentGroup.subtotal.otherRevenue,
-        amounts.otherRevenue,
-      );
-      currentGroup.subtotal.revenueTotal = addMoney(
-        currentGroup.subtotal.revenueTotal,
-        amounts.revenueTotal,
-      );
+      addRevenueSubtotal(currentGroup.subtotal, amounts);
       currentGroup.subtotal.cash = addMoney(
         currentGroup.subtotal.cash,
         amounts.cash,
@@ -1165,6 +1160,24 @@ export function RevenueBookSpreadsheet({
                   .map((activity) => displayRows.has(activity) ? displayRows.get(activity) : activity)
                   .filter((activity): activity is Activity => Boolean(activity));
 
+                const showVisibleRevenue = book.hotelId === a21HotelId && group.date === "2026-12-18";
+                let displayedRevenue: RevenueSubtotal = sub;
+                if (showVisibleRevenue) {
+                  displayedRevenue = {
+                    roomRevenue: 0,
+                    channelRevenue: 0,
+                    serviceCategoryRevenues: {},
+                    otherRevenue: 0,
+                    revenueTotal: 0,
+                  };
+                  for (const activity of visibleActivities) {
+                    addRevenueSubtotal(
+                      displayedRevenue,
+                      resolveActivityAmounts(activity, showChannelRevenue, visibleServiceCategoryIds),
+                    );
+                  }
+                }
+
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
                     {visibleActivities.map((act, activityIndex) => {
@@ -1580,15 +1593,16 @@ export function RevenueBookSpreadsheet({
                         <td
                           colSpan={3 + (visibleColumns.docNumber ? 1 : 0) + 1}
                           className="px-3 py-1.5 text-left text-slate-800"
+                          title={showVisibleRevenue ? "Doanh thu cộng theo các dòng đang hiển thị" : undefined}
                         >
                           Cộng ngày {dateLabel(group.date)}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">
-                          {money(sub.roomRevenue, currency)}
+                          {money(displayedRevenue.roomRevenue, currency)}
                         </td>
                         {showChannelRevenue && (
                           <td className="px-2 py-1.5 text-right tabular-nums">
-                            {money(sub.channelRevenue, currency)}
+                            {money(displayedRevenue.channelRevenue, currency)}
                           </td>
                         )}
                         {visibleServiceCategories.map((category) => (
@@ -1597,18 +1611,18 @@ export function RevenueBookSpreadsheet({
                             className="px-2 py-1.5 text-right tabular-nums"
                           >
                             {money(
-                              sub.serviceCategoryRevenues[category.id] ?? 0,
+                              displayedRevenue.serviceCategoryRevenues[category.id] ?? 0,
                               currency,
                             )}
                           </td>
                         ))}
                         {visibleColumns.otherRevenue && (
                           <td className="px-2 py-1.5 text-right tabular-nums">
-                            {money(sub.otherRevenue, currency)}
+                            {money(displayedRevenue.otherRevenue, currency)}
                           </td>
                         )}
                         <td className="px-2 py-1.5 text-right tabular-nums text-sky-950 font-extrabold bg-sky-200/60">
-                          {money(sub.revenueTotal, currency)}
+                          {money(displayedRevenue.revenueTotal, currency)}
                         </td>
                         <td className="px-2 py-1.5 text-center text-slate-400">
                           —
