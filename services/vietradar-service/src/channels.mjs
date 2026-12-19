@@ -71,7 +71,7 @@ function channel(name, env, fetchImpl, bridge = false) {
       username ??= (await call('getMe', {})).username;
       if (typeof username !== 'string' || target.toLowerCase() !== username.toLowerCase()) return '';
     }
-    return ((bridge && match[1] ? '/' : '') + (match[1] ?? '') + text.slice(match[0].length)).trim();
+    return ((match[1] ? '/' : '') + (match[1] ?? '') + text.slice(match[0].length)).trim();
   }
 
   async function decode(m, startedAt) {
@@ -129,6 +129,25 @@ function channel(name, env, fetchImpl, bridge = false) {
         if (event) events.push(event);
       }
       return { events, offset: zalo ? null : offset };
+    },
+    async sendFile(data, filename, caption) {
+      const method = zalo ? 'sendFile' : 'sendDocument';
+      const body = new FormData();
+      body.set('chat_id', group);
+      body.set('caption', caption);
+      body.set(zalo ? 'file' : 'document', new Blob([data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }), filename);
+      try {
+        const res = await fetchImpl('https://' + host + '/bot' + token + '/' + method, {
+          method:'POST', body, redirect:'error', signal:AbortSignal.timeout(60000),
+        });
+        const json = await res.json();
+        if (res.ok && json.ok === true && identifier(json.result?.message_id))
+          return String(json.result.message_id);
+        console.error('RADAR_FILE_REJECTED',name,res.status,Number(json.error_code));
+      } catch { throw Error(name + ' upload unavailable'); }
+      throw Error(name + ' file delivery unconfirmed');
     },
     async send(text) {
       if (typeof text !== 'string' || !text.trim() || text.length > (zalo ? 2000 : 4096)) {
