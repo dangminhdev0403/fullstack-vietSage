@@ -249,7 +249,7 @@ export function RevenueBookSpreadsheet({
     });
   }, [allActivities, filter]);
 
-  const displayRows = useMemo(
+  const { displayRows, subtotalRows } = useMemo(
     () => compactA21ImportedActivities(book.hotelId, filteredActivities),
     [book.hotelId, filteredActivities],
   );
@@ -286,7 +286,7 @@ export function RevenueBookSpreadsheet({
       currentGroup.activities.push(act);
 
       const amounts = resolveActivityAmounts(
-        act,
+        subtotalRows.get(act) ?? act,
         showChannelRevenue,
         visibleServiceCategoryIds,
       );
@@ -355,7 +355,7 @@ export function RevenueBookSpreadsheet({
       }
     }
     return groups;
-  }, [filteredActivities, showChannelRevenue, visibleServiceCategoryIds]);
+  }, [filteredActivities, showChannelRevenue, subtotalRows, visibleServiceCategoryIds]);
 
   const openDebtEntries = useMemo(() => {
     const seen = new Set<string>();
@@ -401,11 +401,26 @@ export function RevenueBookSpreadsheet({
           otherRevenue = addMoney(otherRevenue, amount);
         }
       }
+      let roomRevenue = showChannelRevenue
+        ? s.roomRevenue
+        : addMoney(s.roomRevenue, s.channelRevenue);
+      let channelRevenue = showChannelRevenue ? s.channelRevenue : 0;
+      for (const [source, projected] of subtotalRows) {
+        const previous = resolveActivityAmounts(source, showChannelRevenue, visibleServiceCategoryIds);
+        const current = resolveActivityAmounts(projected, showChannelRevenue, visibleServiceCategoryIds);
+        roomRevenue = addMoney(roomRevenue, current.roomRevenue - previous.roomRevenue);
+        channelRevenue = addMoney(channelRevenue, current.channelRevenue - previous.channelRevenue);
+        otherRevenue = addMoney(otherRevenue, current.otherRevenue - previous.otherRevenue);
+        for (const [categoryId, amount] of Object.entries(previous.serviceCategoryRevenues)) {
+          serviceCategoryRevenues[categoryId] = addMoney(serviceCategoryRevenues[categoryId] ?? 0, -amount);
+        }
+        for (const [categoryId, amount] of Object.entries(current.serviceCategoryRevenues)) {
+          serviceCategoryRevenues[categoryId] = addMoney(serviceCategoryRevenues[categoryId] ?? 0, amount);
+        }
+      }
       return {
-        roomRevenue: showChannelRevenue
-          ? s.roomRevenue
-          : addMoney(s.roomRevenue, s.channelRevenue),
-        channelRevenue: showChannelRevenue ? s.channelRevenue : 0,
+        roomRevenue,
+        channelRevenue,
         serviceCategoryRevenues,
         otherRevenue,
         revenueTotal: s.revenueTotal,
@@ -495,6 +510,7 @@ export function RevenueBookSpreadsheet({
     book.summary,
     dayGroups,
     showChannelRevenue,
+    subtotalRows,
     visibleServiceCategoryIds,
   ]);
 
@@ -1144,13 +1160,13 @@ export function RevenueBookSpreadsheet({
             ) : (
               dayGroups.map((group) => {
                 const sub = group.subtotal;
+                const visibleActivities = group.activities
+                  .map((activity) => displayRows.has(activity) ? displayRows.get(activity) : activity)
+                  .filter((activity): activity is Activity => Boolean(activity));
 
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
-                    {group.activities
-                      .map((activity) => displayRows.has(activity) ? displayRows.get(activity) : activity)
-                      .filter((activity): activity is Activity => Boolean(activity))
-                      .map((act, activityIndex) => {
+                    {visibleActivities.map((act, activityIndex) => {
                       const seq = activityIndex + 1;
                       const { entry, collection, payment } = act;
                       const local = payment
@@ -1170,13 +1186,13 @@ export function RevenueBookSpreadsheet({
                         : amounts.bank !== 0 && local
                           ? local
                           : null;
-                      const paymentDate = local?.date ?? a21ImportedCheckoutDate(book, act);
-                      const paymentDateText = paymentDate ? dateLabel(paymentDate) : "";
+                      const paymentDateText = local ? dateLabel(local.date) : "";
                       const bankTimeText =
                         amounts.bank !== 0 && bankLocal ? bankLocal.time : "";
 
                       const rowKey = `${entry.id}-${act.date}-${payment?.id ?? collection?.id ?? "rev"}-${seq}`;
                       const isRowOwnerEditable =
+                        !act.presentationOnly &&
                         (entry.source === "FOLIO" || entry.source === "MANUAL") &&
                         !entry.voidedAt;
                       const canEditRoomRevenue =
@@ -1235,7 +1251,11 @@ export function RevenueBookSpreadsheet({
                           <td className="px-2 py-2 font-medium">
                             <div className="group/desc flex items-center justify-between gap-1 w-full">
                               <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                {activeDescKey === entry.id ? (
+                                {act.presentationOnly ? (
+                                  <span className="text-slate-800 truncate" title={entry.description}>
+                                    {entry.description}
+                                  </span>
+                                ) : activeDescKey === entry.id ? (
                                   <input
                                     type="text"
                                     autoFocus
@@ -1279,6 +1299,7 @@ export function RevenueBookSpreadsheet({
                                   </span>
                                 )}
                               </div>
+                              {!act.presentationOnly && (
                               <div className="flex items-center gap-0.5 opacity-0 group-hover/desc:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                                 <button
                                   type="button"
@@ -1292,6 +1313,7 @@ export function RevenueBookSpreadsheet({
                                   <VsIcon name="visibility" className="text-sm" />
                                 </button>
                               </div>
+                              )}
                             </div>
                           </td>
 
@@ -1420,11 +1442,13 @@ export function RevenueBookSpreadsheet({
                           {/* Còn nợ (Click dòng nợ để tất toán hoặc chuyển sang tháng sau) */}
                           <td
                             title={
-                              (act.closing ?? 0) < 0
-                                ? "Khách trả trước hoặc dư đặt cọc (click để xem & hoàn trả tại Thu ngân)"
-                                : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
-                                  ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
-                                  : undefined
+                              act.presentationOnly
+                                ? undefined
+                                : (act.closing ?? 0) < 0
+                                  ? "Khách trả trước hoặc dư đặt cọc (click để xem & hoàn trả tại Thu ngân)"
+                                  : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
+                                    ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
+                                    : undefined
                             }
                             className={`px-2 py-2 text-right tabular-nums font-semibold ${
                               (act.closing ?? 0) < 0
@@ -1434,7 +1458,9 @@ export function RevenueBookSpreadsheet({
                                   : "text-slate-900"
                             }`}
                           >
-                            {act.closing !== undefined ? (
+                            {act.presentationOnly && act.closing !== undefined ? (
+                              money(act.closing, currency)
+                            ) : act.closing !== undefined ? (
                               (entry.carryForwardBalance ?? act.closing) > 0 ? (
                                 <button
                                   type="button"
@@ -1490,7 +1516,8 @@ export function RevenueBookSpreadsheet({
                           {/* Chuyển nợ tháng sau (tự hiện khi có khoản đã chuyển sang tháng sau) */}
                           {showDeferredOut && (
                             <td className="px-2 py-2 text-right tabular-nums">
-                              {act.closing !== undefined &&
+                              {!act.presentationOnly &&
+                              act.closing !== undefined &&
                               entry.deferredToMonth &&
                               (entry.deferredOutAmount ?? 0) > 0 ? (
                                 <button
@@ -1536,7 +1563,7 @@ export function RevenueBookSpreadsheet({
 
                           {/* Ghi chú (Durable inline editable note) */}
                           <td className="px-2 py-1 text-slate-700 text-xs max-w-xs">
-                            {renderEditableNoteCell(
+                            {act.presentationOnly ? entry.notes : renderEditableNoteCell(
                               entry.id,
                               entry.notes ?? "",
                               entry.roomId,

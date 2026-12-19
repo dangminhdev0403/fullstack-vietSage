@@ -61,17 +61,56 @@ test("shows A21's imported checkout date alongside room revenue without moving p
   assert.equal(revenue.payment, undefined);
   assert.equal(payment.date, "2026-12-18");
   assert.equal(payment.payment?.totalAmount, 400000);
-  const display = compactA21ImportedActivities(report.hotelId, [revenue, payment]);
+  const { displayRows: display } = compactA21ImportedActivities(report.hotelId, [revenue, payment]);
   assert.equal(display.get(revenue)?.date, "2026-12-17");
   assert.equal(display.get(revenue)?.revenue?.roomRevenue, 400000);
   assert.equal(display.get(revenue)?.payment?.receivedAt, "2026-12-17T20:28:00Z");
   assert.equal(display.get(payment), null);
-  assert.equal(compactA21ImportedActivities("hotel-1", [revenue, payment]).size, 0);
+  assert.equal(compactA21ImportedActivities("hotel-1", [revenue, payment]).displayRows.size, 0);
 
   const split = { ...imported, id: "rev_a21_dec_225_room", notes: "M:815.000" };
   const splitRows = buildActivities({ ...report, entries: [split] });
-  assert.equal(compactA21ImportedActivities(report.hotelId, splitRows).get(splitRows[1]), null);
-  assert.equal(compactA21ImportedActivities(report.hotelId, [splitRows[1]]).size, 0);
+  assert.equal(compactA21ImportedActivities(report.hotelId, splitRows).displayRows.get(splitRows[1]), null);
+  assert.equal(compactA21ImportedActivities(report.hotelId, [splitRows[1]]).displayRows.size, 0);
+});
+
+
+test("combines same-source A21 room and service rows without changing the underlying dates or amounts", () => {
+  const date = "2026-12-17";
+  const receivedAt = "2026-12-18T01:30:00Z";
+  const room = account({
+    id: "rev_a21_dec_235_room", source: "MANUAL", date,
+    description: "Khách A (Tiền phòng)",
+    revenueLines: [{ ...account().revenueLines[0], date, roomRevenue: 400000, revenueTotal: 400000 }],
+    collections: [{ id: "room-cash", receivedAt, amount: 400000, method: "CASH", reference: null }],
+  });
+  const minibar = account({
+    ...room, id: "rev_a21_dec_235_minibar",
+    description: "Khách A (Minibar / Nước uống)",
+    revenueLines: [{ ...room.revenueLines[0], roomRevenue: 40000, revenueTotal: 40000 }],
+    collections: [{ ...room.collections[0], id: "minibar-cash", amount: 40000 }],
+  });
+  const otherGuest = { ...room, id: "rev_a21_dec_999_room" };
+  const hotelId = "cms2nmcot1tcy01qm8237ogd1";
+  const report = { ...book([room, minibar, otherGuest]), hotelId };
+  const activities = buildActivities(report);
+  const { displayRows: display, subtotalRows } = compactA21ImportedActivities(hotelId, activities);
+  const original = activities.find((row) => row.entry === room && row.revenue)!;
+  const combined = display.get(original);
+  assert.equal(combined?.entry.description, "Khách A");
+  assert.match(combined?.entry.notes ?? "", /Minibar.*40\.000 đ/);
+  assert.equal(combined?.date, date);
+  assert.equal(combined?.revenue?.roomRevenue, 440000);
+  assert.equal(combined?.payment?.cashAmount, 440000);
+  assert.equal(combined?.payment?.receivedAt, receivedAt);
+  assert.equal(combined?.presentationOnly, true);
+  assert.equal(activities.filter((row) => display.get(row) === null).length, 3);
+  assert.equal(display.has(activities.find((row) => row.entry === otherGuest)!), false);
+  assert.equal(original.revenue?.roomRevenue, 400000);
+  const originalService = activities.find((row) => row.entry === minibar && row.revenue)!;
+  assert.equal(subtotalRows.get(originalService)?.revenue?.roomRevenue, 40000);
+  assert.equal(subtotalRows.get(originalService)?.date, date);
+  assert.equal(activities.find((row) => row.entry === room && row.payment)?.date, "2026-12-18");
 });
 
 function unzip(bytes: Uint8Array): Map<string, string> {
