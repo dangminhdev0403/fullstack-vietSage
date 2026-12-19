@@ -62,10 +62,11 @@ test("shows A21's imported checkout date alongside room revenue without moving p
   assert.equal(payment.date, "2026-12-18");
   assert.equal(payment.payment?.totalAmount, 400000);
   const { displayRows: display } = compactA21ImportedActivities(report.hotelId, [revenue, payment]);
-  assert.equal(display.get(revenue)?.date, "2026-12-17");
-  assert.equal(display.get(revenue)?.revenue?.roomRevenue, 400000);
-  assert.equal(display.get(revenue)?.payment?.receivedAt, "2026-12-17T20:28:00Z");
-  assert.equal(display.get(payment), null);
+  assert.equal(display.get(revenue), null);
+  assert.equal(display.get(payment)?.date, "2026-12-18");
+  assert.equal(display.get(payment)?.revenuePostingDate, "2026-12-17");
+  assert.equal(display.get(payment)?.revenue?.roomRevenue, 400000);
+  assert.equal(display.get(payment)?.payment?.receivedAt, "2026-12-17T20:28:00Z");
   assert.equal(compactA21ImportedActivities("hotel-1", [revenue, payment]).displayRows.size, 0);
 
   const split = { ...imported, id: "rev_a21_dec_225_room", notes: "M:815.000" };
@@ -96,10 +97,13 @@ test("combines same-source A21 room and service rows without changing the underl
   const activities = buildActivities(report);
   const { displayRows: display, subtotalRows } = compactA21ImportedActivities(hotelId, activities);
   const original = activities.find((row) => row.entry === room && row.revenue)!;
-  const combined = display.get(original);
+  const checkout = activities.find((row) => row.entry === room && row.payment)!;
+  const combined = display.get(checkout);
+  assert.equal(display.get(original), null);
   assert.equal(combined?.entry.description, "Khách A");
   assert.match(combined?.entry.notes ?? "", /Minibar.*40\.000 đ/);
-  assert.equal(combined?.date, date);
+  assert.equal(combined?.date, "2026-12-18");
+  assert.equal(combined?.revenuePostingDate, date);
   assert.equal(combined?.revenue?.roomRevenue, 440000);
   assert.equal(combined?.payment?.cashAmount, 440000);
   assert.equal(combined?.payment?.receivedAt, receivedAt);

@@ -35,6 +35,7 @@ export type Activity = {
   carryForwardBalance?: number;
   hasInPeriodActivity?: boolean;
   presentationOnly?: boolean;
+  revenuePostingDate?: string;
 };
 type Cell = string | number | null | undefined;
 const encoder = new TextEncoder();
@@ -256,6 +257,8 @@ export function buildActivities(book: RevenueBook): Activity[] {
   return activities.sort((left, right) => left.date.localeCompare(right.date) || (left.entry.roomNumber ?? "").localeCompare(right.entry.roomNumber ?? "", "vi", { numeric: true }) || left.entry.id.localeCompare(right.entry.id));
 }
 
+const a21Dec18CheckoutEntry = /^rev_a21_dec_(235|240|241|242|243|244)_(room|minibar)$/;
+
 export function compactA21ImportedActivities(
   hotelId: string,
   activities: Activity[],
@@ -268,7 +271,7 @@ export function compactA21ImportedActivities(
   for (const activity of activities) {
     const { entry } = activity;
     if (entry.source !== "MANUAL" || entry.voidedAt || !/^rev_a21_dec_\d+_(room|minibar|laundry)$/.test(entry.id)) continue;
-    const checkoutOnDec18 = /^rev_a21_dec_(235|240|241|242|243|244)_(room|minibar)$/.test(entry.id);
+    const checkoutOnDec18 = a21Dec18CheckoutEntry.test(entry.id);
     const splitInExcel = /^\s*M\s*:\s*[\d.]+/i.test(entry.notes ?? "");
     if (!checkoutOnDec18 && !splitInExcel) continue;
     const rows = byEntry.get(entry.id) ?? [];
@@ -283,8 +286,17 @@ export function compactA21ImportedActivities(
     if (!revenueRow || !paymentRow || paymentRow.payment!.totalAmount <= 0) continue;
 
     // Preserve the original activities for daily totals and payment dates.
-    displayRows.set(revenueRow, { ...paymentRow, date: revenueRow.date, revenue: revenueRow.revenue });
-    displayRows.set(paymentRow, null);
+    if (a21Dec18CheckoutEntry.test(revenueRow.entry.id) && revenueRow.date !== paymentRow.date) {
+      displayRows.set(revenueRow, null);
+      displayRows.set(paymentRow, {
+        ...paymentRow,
+        revenue: revenueRow.revenue,
+        revenuePostingDate: revenueRow.date,
+      });
+    } else {
+      displayRows.set(revenueRow, { ...paymentRow, date: revenueRow.date, revenue: revenueRow.revenue });
+      displayRows.set(paymentRow, null);
+    }
   }
   const bySourceRow = new Map<string, Activity[]>();
   for (const activity of activities) {
@@ -342,8 +354,13 @@ export function compactA21ImportedActivities(
       });
     }
     for (const row of rows) displayRows.set(row, null);
-    displayRows.set(room, {
+    const checkoutRow = a21Dec18CheckoutEntry.test(room.entry.id) && paymentRows[0].date !== room.date
+      ? (paymentRows.find((row) => row.entry === room.entry) ?? paymentRows[0])
+      : room;
+    displayRows.set(checkoutRow, {
       ...room,
+      date: checkoutRow.date,
+      revenuePostingDate: checkoutRow === room ? undefined : room.date,
       entry: {
         ...room.entry,
         description: room.entry.description.replace(/\s*\(Tiền phòng\)\s*$/i, ""),
