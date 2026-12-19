@@ -257,6 +257,8 @@ export function buildActivities(book: RevenueBook): Activity[] {
   return activities.sort((left, right) => left.date.localeCompare(right.date) || (left.entry.roomNumber ?? "").localeCompare(right.entry.roomNumber ?? "", "vi", { numeric: true }) || left.entry.id.localeCompare(right.entry.id));
 }
 
+export const a21HotelId = "cms2nmcot1tcy01qm8237ogd1";
+
 const a21Dec18CheckoutEntry = /^rev_a21_dec_(235|240|241|242|243|244)_(room|minibar)$/;
 
 export function compactA21ImportedActivities(
@@ -265,15 +267,12 @@ export function compactA21ImportedActivities(
 ) {
   const displayRows = new Map<Activity, Activity | null>();
   const subtotalRows = new Map<Activity, Activity>();
-  if (hotelId !== "cms2nmcot1tcy01qm8237ogd1") return { displayRows, subtotalRows };
+  if (hotelId !== a21HotelId) return { displayRows, subtotalRows };
 
   const byEntry = new Map<string, Activity[]>();
   for (const activity of activities) {
     const { entry } = activity;
     if (entry.source !== "MANUAL" || entry.voidedAt || !/^rev_a21_dec_\d+_(room|minibar|laundry)$/.test(entry.id)) continue;
-    const checkoutOnDec18 = a21Dec18CheckoutEntry.test(entry.id);
-    const splitInExcel = /^\s*M\s*:\s*[\d.]+/i.test(entry.notes ?? "");
-    if (!checkoutOnDec18 && !splitInExcel) continue;
     const rows = byEntry.get(entry.id) ?? [];
     rows.push(activity);
     byEntry.set(entry.id, rows);

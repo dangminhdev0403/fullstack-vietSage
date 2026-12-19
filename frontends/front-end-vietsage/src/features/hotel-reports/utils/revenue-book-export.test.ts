@@ -69,6 +69,14 @@ test("shows A21's imported checkout date alongside room revenue without moving p
   assert.equal(display.get(payment)?.payment?.receivedAt, "2026-12-17T20:28:00Z");
   assert.equal(compactA21ImportedActivities("hotel-1", [revenue, payment]).displayRows.size, 0);
 
+  const ordinary = { ...imported, id: "rev_a21_dec_215_room", notes: "Bao gồm phụ thu/tách cột: 50.000 đ" };
+  const [ordinaryRevenue, ordinaryPayment] = buildActivities({ ...report, entries: [ordinary] });
+  const ordinaryDisplay = compactA21ImportedActivities(report.hotelId, [ordinaryRevenue, ordinaryPayment]).displayRows;
+  assert.equal(ordinaryDisplay.get(ordinaryRevenue)?.payment?.totalAmount, 400000);
+  assert.equal(ordinaryDisplay.get(ordinaryRevenue)?.date, "2026-12-17");
+  assert.equal(ordinaryDisplay.get(ordinaryPayment), null);
+  assert.equal(ordinaryPayment.date, "2026-12-18");
+
   const split = { ...imported, id: "rev_a21_dec_225_room", notes: "M:815.000" };
   const splitRows = buildActivities({ ...report, entries: [split] });
   assert.equal(compactA21ImportedActivities(report.hotelId, splitRows).displayRows.get(splitRows[1]), null);
@@ -108,8 +116,8 @@ test("combines same-source A21 room and service rows without changing the underl
   assert.equal(combined?.payment?.cashAmount, 440000);
   assert.equal(combined?.payment?.receivedAt, receivedAt);
   assert.equal(combined?.presentationOnly, true);
-  assert.equal(activities.filter((row) => display.get(row) === null).length, 3);
-  assert.equal(display.has(activities.find((row) => row.entry === otherGuest)!), false);
+  assert.equal(activities.filter((row) => row.entry !== otherGuest && display.get(row) === null).length, 3);
+  assert.equal(display.get(activities.find((row) => row.entry === otherGuest && row.revenue)!)?.payment?.totalAmount, 400000);
   assert.equal(original.revenue?.roomRevenue, 400000);
   const originalService = activities.find((row) => row.entry === minibar && row.revenue)!;
   assert.equal(subtotalRows.get(originalService)?.revenue?.roomRevenue, 40000);
