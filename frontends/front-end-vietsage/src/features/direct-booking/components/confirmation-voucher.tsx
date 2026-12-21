@@ -109,7 +109,7 @@ export function ConfirmationVoucher({
             {getBookingStatusLabel(booking.status)}
           </span>
           <span className="inline-flex items-center rounded-full bg-primary-container px-2.5 py-1 text-xs font-semibold text-on-primary-container whitespace-nowrap">
-            {booking.paymentStatusLabel || "Thanh toán tại quầy"}
+            {tpl.paymentTerms ? "Theo hướng dẫn thanh toán" : booking.paymentStatusLabel || "Thanh toán tại quầy"}
           </span>
         </div>
       </div>
@@ -313,10 +313,7 @@ export function ConfirmationVoucher({
 
           <div className="flex flex-wrap items-center justify-between gap-3 bg-primary-container/60 px-5 py-3.5 border-t border-outline-variant">
             <div>
-              <p className="text-sm font-bold text-on-surface">Tổng tiền thanh toán tại quầy</p>
-              <p className="text-xs text-on-surface-variant">
-                Không thu tiền trước trực tuyến
-              </p>
+              <p className="text-base font-bold text-on-surface">Tổng tiền đặt phòng</p>
             </div>
             <span className="text-xl sm:text-2xl font-extrabold text-primary whitespace-nowrap">
               {formatVnd(booking.totalAmount)}
@@ -358,7 +355,7 @@ export function ConfirmationVoucher({
           ) : null}
         </div>
         {tpl.paymentTerms ? (
-          <p className="text-xs sm:text-sm text-on-surface-variant text-pretty pt-2 border-t border-outline-variant/60">
+          <p className="whitespace-pre-line break-words border-t border-outline-variant/60 pt-2 text-base text-on-surface">
             <strong className="text-on-surface">Điều khoản thanh toán: </strong>
             {tpl.paymentTerms}
           </p>

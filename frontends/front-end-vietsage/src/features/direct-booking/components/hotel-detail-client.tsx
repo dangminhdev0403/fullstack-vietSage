@@ -305,7 +305,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
             <p><strong>Khách nhận phòng:</strong> ${escapeHtml(booking.guestName)} — ${escapeHtml(booking.guestPhone)}</p>
             <p><strong>Phòng đã đặt:</strong> ${roomSummaryHtml}</p>
             <p><strong>Lưu trú:</strong> ${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))} (${booking.nights} đêm)</p>
-            <p><strong>Tổng thanh toán tại quầy:</strong> <span style="color:#1e4d3a;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+            <p><strong>Tổng tiền đặt phòng:</strong> <span style="color:#1e4d3a;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+            ${booking.confirmationTemplate.paymentTerms ? `<p style="white-space:pre-line">${escapeHtml(booking.confirmationTemplate.paymentTerms)}</p>` : ""}
             <p class="pt-1 text-xs text-[#524d45]">${
               invoiceDownloaded
                 ? "Hóa đơn xác nhận đặt phòng đã được tự động tải về máy của bạn."
@@ -402,7 +403,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container whitespace-nowrap">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Thanh toán tại quầy khi nhận phòng</span>
+                  <span>{confirmationTemplate.paymentTerms ? "Xem hướng dẫn thanh toán khi đặt phòng" : "Thanh toán tại quầy khi nhận phòng"}</span>
                 </span>
               </div>
               <h1 className="text-2xl sm:text-4xl font-extrabold text-on-surface text-balance">
@@ -906,9 +907,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                   <div className="rounded-xl bg-primary-container/70 p-4 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-semibold text-on-primary-container">
-                        Tổng thanh toán tại quầy
+                        Tổng tiền đặt phòng
                       </p>
-                      <p className="text-xs text-on-surface-variant">Không thu tiền trước</p>
                     </div>
                     <span className="text-xl font-extrabold text-primary whitespace-nowrap">
                       {formatVnd(quoteQuery.data?.totalAmount ?? fallbackTotalAmount)}
@@ -1190,7 +1190,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                   <p className="text-xs text-on-surface-variant">
                     {nights} đêm • {totalSelectedRooms} phòng
                   </p>
-                  <p className="font-semibold text-tertiary">Thanh toán tại quầy khi nhận phòng</p>
+                  {!confirmationTemplate.paymentTerms ? (
+                    <p className="font-semibold text-tertiary">Thanh toán tại quầy khi nhận phòng</p>
+                  ) : null}
                 </div>
                 <div className="text-right">
                   <p className="text-xs text-on-surface-variant">Tổng cộng dự kiến</p>
@@ -1202,6 +1204,18 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </div>
               </div>
             </div>
+
+            {confirmationTemplate.paymentTerms ? (
+              <section className="space-y-2 rounded-xl border border-outline-variant bg-surface p-4">
+                <h3 className="text-base font-semibold text-on-surface">Hướng dẫn thanh toán</h3>
+                <p className="whitespace-pre-line break-words text-base text-on-surface">
+                  {confirmationTemplate.paymentTerms}
+                </p>
+                <p className="text-sm text-on-surface-variant">
+                  Nếu chuyển khoản đặt cọc, hãy dùng mã đặt phòng nhận được sau khi đặt.
+                </p>
+              </section>
+            ) : null}
 
             <form onSubmit={handleConfirmBooking} className="space-y-4">
               {/* Honeypot field */}

@@ -349,7 +349,7 @@ export function VietSageBookingTab({
                   {isPublished ? "Đang mở bán công khai" : "Chưa mở bán"}
                 </span>
                 <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                  Thanh toán tại quầy (0% cọc)
+                  {configData?.confirmationTemplate.paymentTerms ? "Có hướng dẫn thanh toán" : "Thanh toán tại quầy"}
                 </span>
               </div>
               <p className="text-sm text-[#69726b] text-pretty">
