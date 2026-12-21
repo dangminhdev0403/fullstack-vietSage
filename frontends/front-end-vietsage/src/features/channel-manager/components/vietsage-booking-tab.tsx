@@ -26,7 +26,6 @@ import type {
   DirectBookingRoomTypeItem,
 } from "../types/channel-manager.types";
 import { RoomTypeShowcaseModal } from "./room-type-showcase-modal";
-import { SafeMediaImage } from "./safe-media-image";
 
 interface VietSageBookingTabProps {
   hotelId: string;
@@ -70,7 +69,6 @@ const roomTypeColumnHelper = createColumnHelper<DirectBookingRoomTypeItem>();
 
 export function VietSageBookingTab({
   hotelId,
-  hotelName,
   roleScope = "owner",
   canManage = true,
   baseRoutePrefix = "/owner/hotels",
@@ -288,6 +286,8 @@ export function VietSageBookingTab({
     [canManage, isSavingRoomType],
   );
 
+  // TanStack Table manages its own memoization.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const roomTypeTable = useReactTable({
     data: roomTypes,
     columns: roomTypeColumns,

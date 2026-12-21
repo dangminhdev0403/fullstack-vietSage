@@ -68,23 +68,6 @@ function formatDateVi(value?: string | Date | null): string {
   }).format(date);
 }
 
-function mapReservationStatus(status?: string): { label: string; className: string } {
-  switch (status) {
-    case "CONFIRMED":
-      return { label: "Đã xác nhận", className: "bg-blue-50 text-blue-800 border-blue-200" };
-    case "ARRIVAL_READY":
-      return { label: "Sẵn sàng đón", className: "bg-indigo-50 text-indigo-800 border-indigo-200" };
-    case "CHECKED_IN":
-      return { label: "Đã nhận phòng", className: "bg-emerald-50 text-emerald-800 border-emerald-200" };
-    case "CANCELLED":
-      return { label: "Đã hủy", className: "bg-rose-50 text-rose-800 border-rose-200" };
-    case "NO_SHOW":
-      return { label: "Vắng mặt", className: "bg-slate-100 text-slate-800 border-slate-300" };
-    default:
-      return { label: "Đặt trước", className: "bg-slate-100 text-slate-700 border-slate-200" };
-  }
-}
-
 function cleanPolicyTime(val?: string | null): string {
   if (!val) return "";
   return val.replace(/\s*\(.*?\)/g, "").trim();
