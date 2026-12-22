@@ -102,6 +102,9 @@ export const publicCreateReservationBodySchema = z
     guestCount: z.coerce.number().int().min(1).max(60).default(2),
     notes: z.string().trim().max(500).optional(),
     idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    expectedPaymentMode: z.enum(["BANK_DEPOSIT","PAY_AT_HOTEL","ONLINE_FULL"]).optional(),
+    expectedTotalAmount: z.number().int().positive().optional(),
+    expectedDepositAmount: z.number().int().nonnegative().optional(),
     website: z.string().max(0).optional(),
   })
   .superRefine((data, ctx) => {
@@ -173,12 +176,13 @@ export const updateDirectBookingConfigSchema = z.object({
   thumbnailUrl: safeMediaUrlSchema.nullable().optional(),
   galleryImages: z.array(safeMediaUrlSchema).max(20).optional(),
   autoAssignRoom: z.boolean().optional(),
-  paymentMode: z.enum(["PAY_AT_HOTEL", "ONLINE_FULL"]).optional(),
+  paymentMode: z.enum(["PAY_AT_HOTEL", "BANK_DEPOSIT", "ONLINE_FULL"]).optional(),
 });
 
 export type UpdateDirectBookingConfigDto = z.infer<typeof updateDirectBookingConfigSchema>;
 
 export const updateDirectBookingRoomTypeSchema = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
   isListedOnline: z.boolean().optional(),
   description: z.string().trim().max(3000).nullable().optional(),
   areaSqm: z.coerce.number().min(1).max(1000).nullable().optional(),

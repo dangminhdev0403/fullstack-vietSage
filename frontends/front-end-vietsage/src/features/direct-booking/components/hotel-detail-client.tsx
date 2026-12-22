@@ -20,6 +20,7 @@ import {
   Waves,
   X,
 } from "lucide-react";
+import { paymentCopy as copy } from "../i18n/payment";
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { SafeMediaImage } from "./safe-media-image";
@@ -33,6 +34,7 @@ import { useBookingStore } from "../store/booking-store";
 import { guestBookingFormSchema } from "../schemas/direct-booking.schema";
 import {
   calculateNights,
+  canIssueVoucher,
   formatDateVi,
   formatHotelLocation,
   formatVnd,
@@ -252,7 +254,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedItems.length === 0) return;
+    const quote = quoteQuery.data;
+    if (selectedItems.length === 0 || !quote || cannotSubmit) return;
 
     const parsed = guestBookingFormSchema.safeParse({
       guestName,
@@ -284,6 +287,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         guestCount: guests,
         idempotencyKey: idempotencyKey || createIdempotencyKey(),
         website: websiteHoneypot,
+        expectedPaymentMode: quote.paymentMode,
+        expectedDepositAmount: quote.depositAmount,
+        expectedTotalAmount: quote.totalAmount,
       });
 
       setLastConfirmation(booking);
@@ -291,7 +297,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       setRoomQuantities({});
       setIdempotencyKey("");
 
-      const invoiceDownloaded = await downloadBookingInvoice(booking);
+      const code = encodeURIComponent(booking.bookingCode);
+      if (!canIssueVoucher(booking)) {
+        router.push(`/booking/payment?code=${code}`);
+        return;
+      }
+
+      const invoiceDownloaded = booking.paymentMode === "PAY_AT_HOTEL" && await downloadBookingInvoice(booking);
       const roomSummaryHtml = resolveBookingRoomItems(booking)
         .map((item) => `${item.roomsCount} × ${escapeHtml(item.roomTypeName)}`)
         .join(", ");
@@ -300,12 +312,14 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         icon: "success",
         title: "Đặt phòng thành công!",
         html: `
-          <div class="text-left space-y-2 text-sm">
-            <p><strong>Mã đặt phòng:</strong> <span style="color:#7d603a;font-weight:700">${escapeHtml(booking.bookingCode)}</span></p>
-            <p><strong>Khách nhận phòng:</strong> ${escapeHtml(booking.guestName)} — ${escapeHtml(booking.guestPhone)}</p>
-            <p><strong>Phòng đã đặt:</strong> ${roomSummaryHtml}</p>
-            <p><strong>Lưu trú:</strong> ${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))} (${booking.nights} đêm)</p>
-            <p><strong>Tổng tiền đặt phòng:</strong> <span style="color:#1e4d3a;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+          <div style="text-align:left;font-size:14px;color:#343b36">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;padding:12px 0;border-bottom:1px solid #e8e0d5">
+              <p style="margin:0"><strong>Mã đặt phòng</strong><br><span style="color:#7d603a;font-weight:700">${escapeHtml(booking.bookingCode)}</span></p>
+              <p style="margin:0"><strong>Tổng tiền</strong><br><span style="color:#1e603f;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+              <p style="margin:0"><strong>Khách nhận phòng</strong><br>${escapeHtml(booking.guestName)}</p>
+              <p style="margin:0"><strong>Lưu trú</strong><br>${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))}</p>
+            </div>
+            <p style="margin:12px 0 6px"><strong>Phòng</strong> · ${roomSummaryHtml}</p>
             ${booking.confirmationTemplate.paymentTerms ? `<p style="white-space:pre-line">${escapeHtml(booking.confirmationTemplate.paymentTerms)}</p>` : ""}
             <p class="pt-1 text-xs text-[#524d45]">${
               invoiceDownloaded
@@ -318,12 +332,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         confirmButtonText: "Xem phiếu xác nhận",
       });
 
-      const tokenParam = booking.lookupToken
-        ? `&token=${encodeURIComponent(booking.lookupToken)}`
-        : "";
-      router.push(
-        `/booking/confirmation?code=${encodeURIComponent(booking.bookingCode)}${tokenParam}`,
-      );
+      router.push(`/booking/confirmation?code=${code}`);
     } catch (err) {
       await showErrorAlert(err, "Đặt phòng chưa thành công");
     }
@@ -367,6 +376,10 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
   }
 
   const { hotel, confirmationTemplate } = data;
+  const terms = quoteQuery.data ?? data;
+  const isBankDeposit = terms.paymentMode === "BANK_DEPOSIT";
+  const cannotSubmit = createBookingMutation.isPending || !quoteQuery.data || quoteQuery.isFetching ||
+    Boolean(quoteQuery.error) || (isBankDeposit && !terms.paymentReady);
   const hotelGallery = Array.from(
     new Set(
       [hotel.thumbnailUrl, ...(hotel.galleryImages ?? [])]
@@ -403,7 +416,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container whitespace-nowrap">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{confirmationTemplate.paymentTerms ? "Xem hướng dẫn thanh toán khi đặt phòng" : "Thanh toán tại quầy khi nhận phòng"}</span>
+                  <span>{isBankDeposit ? `${copy.amount} ${terms.depositPercent}%` : "Thanh toán tại quầy khi nhận phòng"}</span>
                 </span>
               </div>
               <h1 className="text-2xl sm:text-4xl font-extrabold text-on-surface text-balance">
@@ -1055,6 +1068,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               </div>
               <button
                 type="button"
+                disabled={createBookingMutation.isPending}
                 onClick={() => setIsBookingModalOpen(false)}
                 aria-label="Đóng hộp thoại"
                 className="rounded-xl p-2 text-on-surface-variant hover:bg-surface-container cursor-pointer"
@@ -1190,7 +1204,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                   <p className="text-xs text-on-surface-variant">
                     {nights} đêm • {totalSelectedRooms} phòng
                   </p>
-                  {!confirmationTemplate.paymentTerms ? (
+                  {!isBankDeposit ? (
                     <p className="font-semibold text-tertiary">Thanh toán tại quầy khi nhận phòng</p>
                   ) : null}
                 </div>
@@ -1205,17 +1219,25 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               </div>
             </div>
 
-            {confirmationTemplate.paymentTerms ? (
-              <section className="space-y-2 rounded-xl border border-outline-variant bg-surface p-4">
-                <h3 className="text-base font-semibold text-on-surface">Hướng dẫn thanh toán</h3>
-                <p className="whitespace-pre-line break-words text-base text-on-surface">
-                  {confirmationTemplate.paymentTerms}
-                </p>
-                <p className="text-sm text-on-surface-variant">
-                  Nếu chuyển khoản đặt cọc, hãy dùng mã đặt phòng nhận được sau khi đặt.
-                </p>
+            {isBankDeposit && (
+              <section className="space-y-2 border-b border-outline-variant pb-4 text-base">
+                {!terms.paymentReady ? (
+                  <p role="alert" className="text-error text-pretty">{copy.unavailable}</p>
+                ) : quoteQuery.data && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-primary">
+                      <span>{copy.amount} ({terms.depositPercent}%)</span>
+                      <span>{formatVnd(quoteQuery.data.depositAmount)}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{copy.due}</span>
+                      <span>{formatVnd(quoteQuery.data.totalAmount - quoteQuery.data.depositAmount)}</span>
+                    </div>
+                  </>
+                )}
               </section>
-            ) : null}
+            )}
+            {quoteQuery.error && <p role="alert" className="text-base text-error">{extractErrorMessage(quoteQuery.error)}</p>}
 
             <form onSubmit={handleConfirmBooking} className="space-y-4">
               {/* Honeypot field */}
@@ -1279,20 +1301,25 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsBookingModalOpen(false)}
+                  disabled={createBookingMutation.isPending}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsBookingModalOpen(false);
+                  }}
                   className="min-h-11 rounded-xl border border-outline-variant bg-surface px-5 py-2.5 text-base font-semibold text-on-surface hover:bg-surface-container cursor-pointer whitespace-nowrap"
                 >
                   Quay lại
                 </button>
                 <button
                   type="submit"
-                  disabled={createBookingMutation.isPending}
+                  disabled={cannotSubmit}
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-base font-bold text-on-primary hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <span>
                     {createBookingMutation.isPending
                       ? "Đang giữ phòng..."
-                      : "Hoàn tất đặt phòng"}
+                      : isBankDeposit ? copy.continue : "Hoàn tất đặt phòng"}
                   </span>
                 </button>
               </div>

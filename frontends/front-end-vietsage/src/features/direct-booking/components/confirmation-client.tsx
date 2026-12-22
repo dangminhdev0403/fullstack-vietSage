@@ -2,110 +2,153 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Search } from "lucide-react";
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { ConfirmationVoucher } from "./confirmation-voucher";
-import { useLookupDirectBooking } from "../resources/direct-booking-resource";
+import { useCancelDirectBooking, useLookupDirectBooking } from "../resources/direct-booking-resource";
 import { useBookingStore } from "../store/booking-store";
 import type { PublicBookingView } from "../types/direct-booking-contract";
-import { extractErrorMessage } from "../utils/booking-swal";
+import { extractErrorMessage, SwalVietSage, showErrorAlert } from "../utils/booking-swal";
 
-export function ConfirmationClient() {
-  const searchParams = useSearchParams();
-  const codeParam = searchParams.get("code")?.trim() || "";
-  const tokenParam = searchParams.get("token")?.trim() || "";
+import { canIssueVoucher } from "../utils/formatters";
+import { paymentCopy as copy } from "../i18n/payment";
+import { PaymentPanel } from "./payment-panel";
 
-  const lastConfirmation = useBookingStore((state) => state.lastConfirmation);
-  const lastLookupToken = useBookingStore((state) => state.lastLookupToken);
-  const lookupMutation = useLookupDirectBooking();
-
-  const [fetchedBooking, setFetchedBooking] = useState<PublicBookingView | null>(null);
-  const [lookupError, setLookupError] = useState<string | null>(null);
-
-  const cachedMatch =
-    lastConfirmation && (!codeParam || lastConfirmation.bookingCode === codeParam)
-      ? lastConfirmation
-      : null;
-
-  const activeBooking = fetchedBooking ?? cachedMatch;
-
-  useEffect(() => {
-    if (cachedMatch || !codeParam) return;
-    const tokenToUse = tokenParam || lastLookupToken || "";
-    if (!tokenToUse) return;
-
-    let cancelled = false;
-    lookupMutation
-      .mutateAsync({ bookingCode: codeParam, lookupToken: tokenToUse })
-      .then((res) => {
-        if (!cancelled && res.items.length > 0) {
-          setFetchedBooking(res.items[0]);
-          setLookupError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setLookupError(extractErrorMessage(err));
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeParam, tokenParam, cachedMatch]);
+export function ConfirmationClient({ paymentPage = false }: { paymentPage?: boolean }) {
+  const params = useSearchParams();
+  const lastCode = useBookingStore((state) => state.lastBookingCode);
+  const code = params.get("code")?.trim().toUpperCase() || lastCode || "";
+  const token = params.get("token")?.trim() || "";
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <StorefrontHeader />
-
-      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6 lg:px-8 space-y-6">
-        {activeBooking ? (
-          <>
-            <div className="no-print flex items-center gap-3 rounded-2xl border border-tertiary/25 bg-tertiary-container/70 p-4 text-on-tertiary-container">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-tertiary" />
-              <div className="text-sm">
-                <p className="font-bold">Đặt phòng đã được ghi nhận trên hệ thống khách sạn</p>
-                <p className="text-xs sm:text-sm opacity-90 text-pretty">
-                  Quý khách vui lòng lưu lại mã đặt phòng{" "}
-                  <strong>{activeBooking.bookingCode}</strong> để xuất trình tại quầy lễ tân khi nhận phòng.
-                </p>
-              </div>
-            </div>
-
-            <ConfirmationVoucher booking={activeBooking} />
-          </>
-        ) : lookupMutation.isPending ? (
-          <div className="rounded-2xl border border-outline-variant bg-surface p-10 text-center text-sm text-on-surface-variant">
-            Đang tải phiếu xác nhận đặt phòng...
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-outline-variant bg-surface p-8 text-center space-y-4">
-            <h1 className="text-xl font-bold text-on-surface text-balance">
-              Chưa tìm thấy thông tin phiếu xác nhận
-            </h1>
-            <p className="text-sm text-on-surface-variant text-pretty max-w-md mx-auto">
-              {lookupError ||
-                "Vui lòng nhập số điện thoại đã dùng khi đặt phòng tại trang tra cứu để xem lại phiếu xác nhận."}
-            </p>
-            <Link
-              href={
-                codeParam
-                  ? `/booking/lookup?code=${encodeURIComponent(codeParam)}`
-                  : "/booking/lookup"
-              }
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary whitespace-nowrap"
-            >
-              <Search className="h-4 w-4" />
-              <span>Tra cứu đặt phòng</span>
-            </Link>
-          </div>
-        )}
+      <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <BookingStatus key={code} code={code} token={token} paymentPage={paymentPage} />
       </main>
-
       <StorefrontFooter />
+    </div>
+  );
+}
+
+function BookingStatus({ code, token, paymentPage }: { code: string; token: string; paymentPage: boolean }) {
+  const router = useRouter();
+  const lastToken = useBookingStore((state) => state.lastBookingCode === code ? state.lastLookupToken : null);
+  const lastPhone = useBookingStore((state) => state.lastBookingCode === code ? state.lastLookupPhone : null);
+  const save = useBookingStore((state) => state.setLastConfirmation);
+  const lookupToken = token || lastToken || undefined;
+  const contact = lookupToken ? undefined : lastPhone || undefined;
+  const { mutateAsync: lookup, isPending } = useLookupDirectBooking();
+  const cancel = useCancelDirectBooking();
+  const [booking, setBooking] = useState<PublicBookingView | null>(null);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const canLookup = Boolean(code && (lookupToken || contact));
+
+  useEffect(() => {
+    if (!canLookup || cancel.isPending) return;
+    let disposed = false;
+    let fetching = false;
+    let timer: number | undefined;
+    let finished = false;
+
+    async function check() {
+      window.clearTimeout(timer);
+      if (disposed || fetching || finished || document.hidden) return;
+      fetching = true;
+      try {
+        const response = await lookup({ bookingCode: code, lookupToken, contact });
+        if (disposed) return;
+        const current = response.items.find((item) => item.bookingCode === code);
+        setError("");
+        setBooking(current ?? null);
+        finished = current?.status !== "PAYMENT_PENDING";
+        if (!current) return;
+        const confirmed = canIssueVoucher(current);
+        if ((confirmed && paymentPage) || (!finished && !paymentPage)) {
+          finished = true;
+          save({ ...current, lookupToken: lookupToken ?? current.lookupToken });
+          const page = confirmed ? "confirmation" : "payment";
+          router.replace(`/booking/${page}?code=${encodeURIComponent(code)}`);
+        }
+      } catch (err) {
+        if (!disposed) setError(extractErrorMessage(err, copy.failed));
+      } finally {
+        fetching = false;
+        if (!disposed && !finished && !document.hidden && paymentPage) {
+          timer = window.setTimeout(check, 3000);
+        }
+      }
+    }
+
+    void check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [canLookup, code, lookupToken, contact, lookup, refresh, cancel.isPending, paymentPage, router, save]);
+
+  async function cancelHold() {
+    const answer = await SwalVietSage.fire({
+      title: copy.cancel,
+      text: copy.cancelWarning,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: copy.cancel,
+      cancelButtonText: copy.keep,
+      reverseButtons: false,
+    });
+    if (!answer.isConfirmed) return;
+    try {
+      await cancel.mutateAsync({ bookingCode: code, lookupToken, contact });
+      setBooking((current) => current ? { ...current, status: "CANCELLED", canSelfCancel: false } : null);
+    } catch (err) {
+      await showErrorAlert(err, copy.failed);
+    }
+  }
+
+  if (booking && canIssueVoucher(booking)) {
+    return (
+      <>
+        <div className="no-print flex items-center gap-3 rounded-2xl border border-tertiary/25 bg-tertiary-container/70 p-4 text-on-tertiary-container">
+          <CheckCircle2 className="h-5 w-5 shrink-0 text-tertiary" />
+          <h1 className="text-balance text-base font-bold">{copy.confirmed} · {booking.bookingCode}</h1>
+        </div>
+        <ConfirmationVoucher booking={booking} />
+      </>
+    );
+  }
+  if (booking) {
+    return (
+      <PaymentPanel
+        booking={booking}
+        busy={cancel.isPending || isPending}
+        error={Boolean(error)}
+        onCheck={() => setRefresh((count) => count + 1)}
+        onCancel={cancelHold}
+      />
+    );
+  }
+  if (canLookup && isPending && !error) {
+    return <p role="status" className="p-8 text-center text-base text-on-surface-variant">{copy.check}…</p>;
+  }
+  return (
+    <div className="space-y-4 rounded-2xl border border-outline-variant bg-surface p-8 text-center">
+      <h1 className="text-balance text-xl font-bold text-on-surface">Tra cứu đặt phòng</h1>
+      <p className="mx-auto max-w-md text-pretty text-base text-on-surface-variant">
+        {error || "Vui lòng nhập số điện thoại đã dùng khi đặt phòng tại trang tra cứu."}
+      </p>
+      <Link
+        href={code ? `/booking/lookup?code=${encodeURIComponent(code)}` : "/booking/lookup"}
+        className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-5 py-2.5 text-base font-semibold text-on-primary"
+      >
+        <Search className="h-4 w-4" />
+        <span>Tra cứu đặt phòng</span>
+      </Link>
     </div>
   );
 }

@@ -18,11 +18,13 @@ import {
 } from "lucide-react";
 import type { PublicBookingView } from "../types/direct-booking-contract";
 import {
+  canIssueVoucher,
   formatDateVi,
   formatHotelLocation,
   formatVnd,
   getBookingStatusLabel,
 } from "../utils/formatters";
+import { paymentCopy as copy } from "../i18n/payment";
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
 
 interface ConfirmationVoucherProps {
@@ -38,6 +40,8 @@ export function ConfirmationVoucher({
 }: ConfirmationVoucherProps) {
   const [copied, setCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+
+  if (!canIssueVoucher(booking)) return null;
 
   const handleCopyCode = async () => {
     try {
@@ -109,7 +113,7 @@ export function ConfirmationVoucher({
             {getBookingStatusLabel(booking.status)}
           </span>
           <span className="inline-flex items-center rounded-full bg-primary-container px-2.5 py-1 text-xs font-semibold text-on-primary-container whitespace-nowrap">
-            {tpl.paymentTerms ? "Theo hướng dẫn thanh toán" : booking.paymentStatusLabel || "Thanh toán tại quầy"}
+            {booking.paymentStatusLabel || "Thanh toán tại quầy"}
           </span>
         </div>
       </div>
@@ -151,7 +155,7 @@ export function ConfirmationVoucher({
             <Printer className="h-4 w-4 text-primary shrink-0" />
             <span>In phiếu</span>
           </button>
-          {onCancelBooking && booking.canSelfCancel && !isCancelled ? (
+          {onCancelBooking && booking.paymentMode === "PAY_AT_HOTEL" && booking.canSelfCancel && !isCancelled ? (
             <button
               type="button"
               disabled={isCancelling}
@@ -354,6 +358,13 @@ export function ConfirmationVoucher({
             </div>
           ) : null}
         </div>
+        {booking.paymentMode === "BANK_DEPOSIT" && (
+          <div className="space-y-2 text-base">
+            <p className="flex flex-wrap justify-between gap-2"><span>{copy.paid}</span><strong>{formatVnd(booking.paidAmount)}</strong></p>
+            <p className="flex flex-wrap justify-between gap-2"><span>{copy.due}</span><strong>{formatVnd(booking.totalAmount - booking.paidAmount)}</strong></p>
+            <p className="text-pretty text-on-surface-variant">{copy.refund}</p>
+          </div>
+        )}
         {tpl.paymentTerms ? (
           <p className="whitespace-pre-line break-words border-t border-outline-variant/60 pt-2 text-base text-on-surface">
             <strong className="text-on-surface">Điều khoản thanh toán: </strong>

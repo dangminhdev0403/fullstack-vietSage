@@ -1,5 +1,6 @@
 import type { PublicBookingRoomItem, PublicBookingView } from "../types/direct-booking-contract";
-import { formatDateVi, formatVnd, getBookingStatusLabel } from "./formatters";
+import { paymentCopy as copy } from "../i18n/payment";
+import { canIssueVoucher, formatDateVi, formatVnd, getBookingStatusLabel } from "./formatters";
 
 export function resolveBookingRoomItems(booking: PublicBookingView): PublicBookingRoomItem[] {
   if (booking.roomItems && booking.roomItems.length > 0) {
@@ -195,6 +196,7 @@ function buildFallbackHtmlInvoice(booking: PublicBookingView): Blob {
       <strong>Tổng tiền đặt phòng</strong>
       <strong style="font-size:20px;color:#1e4d3a;">${escapeHtml(formatVnd(booking.totalAmount))}</strong>
     </div>
+    ${booking.paymentMode === "BANK_DEPOSIT" ? `<p>${copy.paid} ${formatVnd(booking.paidAmount)} · ${copy.due} ${formatVnd(booking.totalAmount - booking.paidAmount)}</p>` : ""}
     ${tpl.paymentTerms ? `<p style="white-space:pre-line">${escapeHtml(tpl.paymentTerms)}</p>` : ""}
   </div>
 </body>
@@ -216,7 +218,7 @@ function triggerFileDownload(blob: Blob, filename: string) {
 }
 
 export async function downloadBookingInvoice(booking: PublicBookingView): Promise<boolean> {
-  if (typeof window === "undefined" || typeof document === "undefined") {
+  if (!canIssueVoucher(booking) || typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
 
@@ -240,6 +242,9 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     const paymentLines = paymentTerms
       ? `• Thanh toán: ${paymentTerms}`.split(/\r?\n/).flatMap((line) => wrapCanvasLines(ctx, line, innerWidth))
       : [];
+    if (booking.paymentMode === "BANK_DEPOSIT") {
+      paymentLines.unshift(`${copy.paid} ${formatVnd(booking.paidAmount)} · ${copy.due} ${formatVnd(booking.totalAmount - booking.paidAmount)}`);
+    }
     const baseHeight = Math.max(1520, 1180 + roomItems.length * 115 + booking.nightlyBreakdown.length * 36);
     const estimatedHeight = baseHeight + paymentLines.length * 36;
     canvas.width = width;

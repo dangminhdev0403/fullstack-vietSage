@@ -15,6 +15,7 @@ import {
   todayYmd,
 } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
+import { sepayEnvironment, sepayReady } from "./sepay-config";
 import {
   AdminDirectBookingOverviewQueryDto,
   DeleteDirectBookingMediaDto,
@@ -90,8 +91,19 @@ export class DirectBookingManagementService {
     return `${base.replace(/\/+$/, "")}/hotels/${slug}`;
   }
 
-  private mapConfig(config: any) {
+  private async paymentPolicy() {
+    const id = sepayEnvironment();
+    const policy = id ? await this.prisma.directBookingPolicy.findUnique({ where: { id } }) : null;
     return {
+      depositPercent: policy?.depositPercent ?? 30,
+      holdMinutes: policy?.holdMinutes ?? 15,
+      paymentReady: Boolean(id && sepayReady(policy)),
+    };
+  }
+
+  private async mapConfig(config: any) {
+    return {
+      ...(await this.paymentPolicy()),
       hotelId: config.hotelId,
       isPublished: Boolean(config.isPublished),
       slug: config.slug,
@@ -126,7 +138,7 @@ export class DirectBookingManagementService {
     const confirmationTemplate = await ensureHotelConfirmationTemplate(this.prisma, hotelId);
 
     return {
-      config: this.mapConfig(config),
+      config: await this.mapConfig(config),
       confirmationTemplate: this.mapTemplate(confirmationTemplate),
       publicBookingUrl: this.buildPublicBookingUrl(config.slug),
       stripeEnabled: this.appConfig.directBooking.stripeEnabled,
@@ -134,6 +146,9 @@ export class DirectBookingManagementService {
   }
 
   async updateHotelConfig(hotelId: string, dto: UpdateDirectBookingConfigDto) {
+    if (dto.paymentMode === "BANK_DEPOSIT" && !(await this.paymentPolicy()).paymentReady) {
+      throw new BadRequestException("VietSage chưa cấu hình xong tài khoản thu hộ.");
+    }
     if (!this.appConfig.directBooking.stripeEnabled && dto.paymentMode === "ONLINE_FULL") {
       throw new BadRequestException("STRIPE_DISABLED_FOR_DIRECT_BOOKING");
     }
@@ -163,7 +178,7 @@ export class DirectBookingManagementService {
     }
 
     return {
-      config: this.mapConfig(updatedConfig),
+      config: await this.mapConfig(updatedConfig),
       confirmationTemplate: this.mapTemplate(confirmationTemplate),
       publicBookingUrl: this.buildPublicBookingUrl(updatedConfig.slug),
       stripeEnabled: this.appConfig.directBooking.stripeEnabled,
@@ -299,6 +314,7 @@ export class DirectBookingManagementService {
     const updated = await this.prisma.roomType.update({
       where: { id: roomTypeId },
       data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.isListedOnline !== undefined ? { isListedOnline: dto.isListedOnline } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.areaSqm !== undefined ? { areaSqm: dto.areaSqm } : {}),
@@ -370,6 +386,7 @@ export class DirectBookingManagementService {
     const baseWhere: Prisma.ReservationWhereInput = {
       hotelId,
       bookingChannel: "VIETSAGE_BOOKING",
+      AND: [{ status: { notIn: [ReservationStatus.PAYMENT_PENDING, ReservationStatus.PAYMENT_EXPIRED] } }],
     };
 
     const normalizedQ = q ? normalizePhoneDigits(q) : "";
@@ -559,7 +576,7 @@ export class DirectBookingManagementService {
         where: {
           bookingChannel: "VIETSAGE_BOOKING",
           createdAt: { gte: thirtyDaysAgo },
-          status: { notIn: [ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW] },
+          status: { notIn: [ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW, ReservationStatus.PAYMENT_PENDING, ReservationStatus.PAYMENT_EXPIRED] },
         },
         select: {
           hotelId: true,
@@ -625,7 +642,7 @@ export class DirectBookingManagementService {
       data: { isPublished },
     });
     return {
-      config: this.mapConfig(updated),
+      config: await this.mapConfig(updated),
       publicBookingUrl: this.buildPublicBookingUrl(updated.slug),
     };
   }

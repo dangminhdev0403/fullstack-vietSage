@@ -345,6 +345,8 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
           roomType?: string | null;
           guestName?: string;
           amount?: number | string | null;
+          depositAmount?: number | null;
+          paidAmount?: number | null;
           currency?: string | null;
           reservationCode?: string;
         } | null;
@@ -363,23 +365,34 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const guest = raw?.guestName || "Khách hàng";
         const otaLower = ota.toLowerCase();
         const isVietSageBooking = ota === "VietSage Booking";
+        const paidDeposit = Number(raw?.paidAmount ?? raw?.depositAmount ?? 0);
+        const hasDeposit = Number.isFinite(paidDeposit) && paidDeposit > 0;
         const isDirect =
           !isVietSageBooking &&
           (otaLower.includes("direct") ||
             otaLower.includes("vietsage") ||
             otaLower.includes("booking engine"));
 
+        const currency = raw?.currency || "VND";
         let amountText = "";
-        if (raw?.amount) {
+        if (hasDeposit) {
+          const totalNum = Number(raw?.amount ?? 0);
+          amountText =
+            Number.isFinite(totalNum) && totalNum > 0
+              ? ` • Đã cọc ${paidDeposit.toLocaleString("vi-VN")} / ${totalNum.toLocaleString("vi-VN")} ${currency}`
+              : ` • Đã cọc ${paidDeposit.toLocaleString("vi-VN")} ${currency}`;
+        } else if (raw?.amount) {
           const num = Number(raw.amount);
           if (!Number.isNaN(num) && num > 0) {
-            amountText = ` • ${num.toLocaleString("vi-VN")} ${raw.currency || "VND"}`;
+            amountText = ` • ${num.toLocaleString("vi-VN")} ${currency}`;
           }
         }
 
         const title = isDirect
           ? "Khách thanh toán thành công!"
-          : `Đơn đặt phòng mới từ ${ota}!`;
+          : hasDeposit
+            ? `Đơn đã cọc mới từ ${ota}!`
+            : `Đơn đặt phòng mới từ ${ota}!`;
 
         toast.success(title, {
           id: `hotel-ops-channel-booking-${bookingKey}`,

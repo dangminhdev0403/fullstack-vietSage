@@ -160,6 +160,8 @@ enum KbttCatalogKind {
 }
 
 enum ReservationStatus {
+  PAYMENT_PENDING
+  PAYMENT_EXPIRED
   CONFIRMED
   ARRIVAL_READY
   CHECKED_IN
@@ -761,6 +763,7 @@ model AuditLog {
 }
 
 model Hotel {
+  directBookingHolds DirectBookingHold[]
   resetBackups                  HotelResetBackup[]
   id                            String                        @id @default(cuid())
   tenantId                      String                        @unique
@@ -1335,6 +1338,8 @@ model Reservation {
   lookupTokenHash     String?           @db.VarChar(128)
   idempotencyKey      String?           @unique @db.VarChar(120)
   status              ReservationStatus @default(CONFIRMED)
+  paymentExpiresAt    DateTime?
+  @@index([hotelId, status, paymentExpiresAt])
   plannedCheckInAt    DateTime
   plannedCheckOutAt   DateTime
   baseNightlyRateSnapshot Decimal?          @db.Decimal(12, 2)
@@ -3824,6 +3829,7 @@ model HotelInventoryTransaction {
 
 enum DirectBookingPaymentMode {
   PAY_AT_HOTEL
+  BANK_DEPOSIT
   ONLINE_FULL
 }
 
@@ -3999,4 +4005,73 @@ model HotelResetBackupRow {
   backup    HotelResetBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
 
   @@id([backupId, tableName, rowId])
+}
+
+model DirectBookingPolicy {
+  id String @id
+  depositPercent Int @default(30)
+  holdMinutes Int @default(15)
+  bankCode String
+  accountNumber String
+  accountName String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model DirectBookingHold {
+  code String @id
+  hotelId String
+  hotel Hotel @relation(fields:[hotelId], references:[id], onDelete: Restrict)
+  environment String
+  status String @default("PENDING")
+  idempotencyKey String @unique
+  lookupTokenHash String
+  guestPhone String
+  guestEmail String?
+  checkInAt DateTime
+  checkOutAt DateTime
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  totalAmount Int
+  depositAmount Int
+  depositPercent Int
+  bankCode String
+  accountNumber String
+  accountName String
+  snapshot Json
+  rooms DirectBookingHoldRoom[]
+  paidAt DateTime?
+  eventId String? @unique
+  reference String?
+  settledAt DateTime?
+  settledBy String?
+  settlementRef String?
+  @@unique([environment, settlementRef])
+  @@index([hotelId,status,expiresAt])
+  @@index([environment,status,settledAt,hotelId])
+  @@index([status,expiresAt])
+  @@index([guestPhone,status])
+  @@index([guestEmail,status])
+}
+
+model DirectBookingHoldRoom {
+  id String @id @default(cuid())
+  holdCode String
+  hold DirectBookingHold @relation(fields:[holdCode],references:[code],onDelete:Cascade)
+  roomTypeId String
+  roomId String?
+  @@index([holdCode])
+  @@index([roomTypeId])
+  @@index([roomId])
+}
+
+model SePayEvent {
+  id String @id
+  environment String
+  code String?
+  amount Decimal @db.Decimal(16,0)
+  reference String?
+  success Boolean
+  createdAt DateTime @default(now())
+  @@index([environment,success,createdAt])
 }

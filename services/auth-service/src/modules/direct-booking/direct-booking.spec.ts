@@ -1040,4 +1040,337 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       }),
     ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
   });
+
+  it("confirmSePay uses PK code lookup, atomically claims hold, re-allocates on conflict, creates ReservationGroup for multi-room, and emits roomNumber + paidAmount", async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.NODE_ENV = "test";
+    process.env.SEPAY_ENV = "sandbox";
+
+    const emitSpy = jest
+      .spyOn(
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        require("../../request-realtime.emitter").RequestRealtimeEmitter,
+        "emitChannelBookingCreated",
+      )
+      .mockImplementation(() => {});
+
+    try {
+      const createdAt = new Date(Date.now() - 30_000);
+      const expiresAt = new Date(Date.now() + 10 * 60_000);
+      const hold = {
+        code: "VSB-261223-AB12",
+        hotelId: "hotel-1",
+        environment: "sandbox",
+        status: "PENDING",
+        idempotencyKey: "idem-hold-1",
+        lookupTokenHash: "hash-1",
+        guestPhone: "0901234567",
+        guestEmail: null,
+        checkInAt: new Date("2026-12-23T07:00:00.000Z"),
+        checkOutAt: new Date("2026-12-24T05:00:00.000Z"),
+        createdAt,
+        expiresAt,
+        totalAmount: 2_000_000,
+        depositAmount: 600_000,
+        depositPercent: 30,
+        bankCode: "ACB",
+        accountNumber: "8747311",
+        accountName: "VIETSAGE",
+        reference: null,
+        rooms: [
+          { roomTypeId: "rt-1", roomId: "room-101" },
+          { roomTypeId: "rt-1", roomId: "room-102" },
+        ],
+        snapshot: {
+          autoAssignRoom: true,
+          guestName: "Nguyễn Văn C",
+          guestCount: 3,
+          nightsCount: 1,
+          totalRoomsCount: 2,
+          notes: "Tầng cao",
+          itemQuotes: [
+            {
+              roomType: { id: "rt-1", name: "Deluxe", normalizedKey: "deluxe" },
+              roomsCount: 2,
+              perRoomTotal: 1_000_000,
+              subtotalAmount: 2_000_000,
+              nightlyBreakdown: [{ date: "2026-12-23", unitRate: 1_000_000 }],
+            },
+          ],
+        },
+      };
+
+      const createdReservations: any[] = [];
+      const createdPayments: any[] = [];
+      let reservationSeq = 0;
+
+      const tx: any = {
+        $executeRawUnsafe: jest.fn().mockResolvedValue(1),
+        sePayEvent: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({}),
+        },
+        directBookingHold: {
+          findFirst: jest.fn().mockResolvedValue(hold),
+          findMany: jest.fn(() => {
+            throw new Error("Should not full-scan DirectBookingHold");
+          }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        reservationGroup: {
+          upsert: jest.fn().mockResolvedValue({ id: "grp-1" }),
+        },
+        reservation: {
+          findMany: jest.fn().mockResolvedValue([]),
+          create: jest.fn(async ({ data }: any) => {
+            reservationSeq += 1;
+            const row = {
+              id: `res-${reservationSeq}`,
+              ...data,
+              room:
+                data.roomId === "room-103"
+                  ? { roomNumber: "103", floor: "1" }
+                  : data.roomId === "room-102"
+                    ? { roomNumber: "102", floor: "1" }
+                    : null,
+              roomType: { id: "rt-1", name: "Deluxe" },
+              chargeLines: [],
+            };
+            createdReservations.push(row);
+            return row;
+          }),
+        },
+        bookingPayment: {
+          create: jest.fn(async ({ data }: any) => {
+            createdPayments.push(data);
+            return data;
+          }),
+        },
+      };
+
+      const prisma: any = {
+        $transaction: jest.fn(async (cb: any) => cb(tx)),
+      };
+
+      // Simulate room-101 taken by walk-in -> manual fails with ConflictException -> auto fallback returns room-103
+      const allocateRoom = jest.fn(async (_tx: any, input: any) => {
+        if (input.mode === "manual" && input.requestedRoomId === "room-101") {
+          throw new ConflictException("ROOM_RESERVATION_OVERLAP");
+        }
+        if (input.mode === "auto") {
+          return { roomId: "room-103", roomNumber: "103", floor: "1" };
+        }
+        return { roomId: input.requestedRoomId, roomNumber: "102", floor: "1" };
+      });
+
+      const service = new DirectBookingPublicService(prisma, {} as any, { allocateRoom } as any);
+
+      const ok = await service.confirmSePay({
+        code: "VSB261223AB12",
+        amount: 600_000,
+        receivedAt: new Date(),
+        bank: "ACB",
+        account: "8747311",
+        eventId: "sandbox:webhook:999",
+        reference: "FT123456",
+      });
+
+      expect(ok).toBe(true);
+      expect(tx.directBookingHold.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            environment: "sandbox",
+            code: { in: expect.arrayContaining(["VSB261223AB12", "VSB-261223-AB12"]) },
+          },
+        }),
+      );
+      expect(tx.directBookingHold.updateMany).toHaveBeenCalledTimes(1);
+      expect(tx.reservationGroup.upsert).toHaveBeenCalledTimes(1);
+      expect(createdReservations).toHaveLength(2);
+      expect(createdReservations[0].roomId).toBe("room-103");
+      expect(createdReservations[1].roomId).toBe("room-102");
+      expect(createdReservations[0].groupId).toBe("grp-1");
+      expect(createdReservations[0].guestCount).toBe(2);
+      expect(createdReservations[1].guestCount).toBe(1);
+      expect(createdPayments.reduce((s, p) => s + Number(p.receivedAmount), 0)).toBe(600_000);
+
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(emitSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hotelId: "hotel-1",
+          reservationCode: "VSB-261223-AB12",
+          roomNumber: "103, 102",
+          depositAmount: 600_000,
+          paidAmount: 600_000,
+        }),
+      );
+    } finally {
+      emitSpy.mockRestore();
+      process.env.NODE_ENV = prevNodeEnv;
+      process.env.SEPAY_ENV = prevSepayEnv;
+    }
+  });
+
+  it("createReservation idempotent replay on PAID hold returns materialized reservation instead of CANCELLED", async () => {
+    const prisma: any = {
+      directBookingHold: {
+        findUnique: jest.fn().mockResolvedValue({
+          code: "VSB-261223-CD34",
+          hotelId: "hotel-1",
+          status: "PAID",
+          depositPercent: 30,
+          depositAmount: 300_000,
+          environment: "sandbox",
+          hotel: {
+            id: "hotel-1",
+            name: "Grand Saigon",
+            province: "TP.HCM",
+            area: "Quận 1",
+            hotlinePhone: "0281234567",
+            directBookingConfig: { hotelId: "hotel-1", slug: "grand-saigon", paymentMode: "BANK_DEPOSIT" },
+            confirmationTemplate: { title: "PHIẾU XÁC NHẬN ĐẶT PHÒNG" },
+          },
+        }),
+      },
+      hotelConfirmationTemplate: {
+        findUnique: jest.fn().mockResolvedValue({ title: "PHIẾU XÁC NHẬN ĐẶT PHÒNG" }),
+      },
+      reservation: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "res-paid-1",
+            hotelId: "hotel-1",
+            reservationCode: "VSB-261223-CD34",
+            groupCode: null,
+            status: ReservationStatus.ARRIVAL_READY,
+            guestDisplayName: "Trần Văn D",
+            guestPhone: "0901112223",
+            guestEmail: null,
+            guestCount: 2,
+            plannedCheckInAt: new Date("2026-12-23T07:00:00.000Z"),
+            plannedCheckOutAt: new Date("2026-12-24T05:00:00.000Z"),
+            createdAt: new Date(),
+            room: { roomNumber: "201", floor: "2" },
+            roomType: { id: "rt-1", name: "Deluxe" },
+            chargeLines: [
+              {
+                lineType: "ROOM_NIGHT",
+                serviceDate: new Date("2026-12-23T00:00:00.000Z"),
+                unitPriceSnapshot: 1_000_000,
+                totalSnapshot: 1_000_000,
+              },
+            ],
+          },
+        ]),
+      },
+    };
+
+    const service = new DirectBookingPublicService(prisma, {} as any, {} as any);
+    const res = await service.createReservation(
+      {
+        slug: "grand-saigon",
+        roomTypeId: "rt-1",
+        checkInDate: "2026-12-23",
+        checkOutDate: "2026-12-24",
+        roomsCount: 1,
+        guestName: "Trần Văn D",
+        guestPhone: "0901112223",
+        guestCount: 2,
+      },
+      "idem-paid-replay",
+    );
+
+    expect(res.isIdempotentReplay).toBe(true);
+    expect(res.data.status).toBe(ReservationStatus.ARRIVAL_READY);
+    expect(res.data.paidAmount).toBe(300_000);
+    expect(res.data.assignedRooms[0]?.roomNumber).toBe("201");
+  });
+
+  it("blocks ONLINE_FULL from falling through into immediate reservation creation/hotel notification", async () => {
+    const checkIn = addDaysYmd(todayYmd(VIETNAM_TIME_ZONE), 2);
+    const checkOut = addDaysYmd(checkIn, 1);
+
+    const prisma: any = {
+      directBookingHold: { findUnique: jest.fn().mockResolvedValue(null) },
+      reservation: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue({
+          hotelId: "hotel-1",
+          slug: "grand-saigon",
+          isPublished: true,
+          autoAssignRoom: true,
+          paymentMode: "ONLINE_FULL",
+          hotel: { id: "hotel-1", name: "Grand Saigon", province: "TP.HCM", area: "Q1", hotlinePhone: null },
+        }),
+      },
+      roomType: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: "rt-1", name: "Deluxe", basePrice: 1_000_000, maxOccupancy: 2 },
+        ]),
+      },
+    };
+    const ariCoreService: any = {
+      getInventoryGrid: jest.fn().mockResolvedValue({
+        roomTypes: [
+          {
+            roomType: "Deluxe",
+            days: [
+              {
+                date: checkIn,
+                availableRooms: 2,
+                rate: 1_000_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+            ],
+          },
+        ],
+      }),
+    };
+
+    const service = new DirectBookingPublicService(prisma, ariCoreService, {} as any);
+    await expect(
+      service.createReservation({
+        slug: "grand-saigon",
+        roomTypeId: "rt-1",
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        roomsCount: 1,
+        guestName: "Khách Test",
+        guestPhone: "0901234567",
+        guestCount: 2,
+      }),
+    ).rejects.toThrow(new ConflictException("ONLINE_FULL_PAYMENT_NOT_SUPPORTED"));
+    expect(prisma.reservation.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks self-cancellation of a PAID bank-deposit booking via cancelByCode", async () => {
+    const prisma: any = {
+      directBookingHold: {
+        findFirst: jest.fn().mockResolvedValue({
+          code: "VSB-261223-EF56",
+          hotelId: "hotel-1",
+          status: "PAID",
+          guestPhone: "0901234567",
+          guestEmail: null,
+          lookupTokenHash: "hash-x",
+          rooms: [],
+          hotel: { directBookingConfig: {}, confirmationTemplate: {} },
+        }),
+      },
+      reservation: { updateMany: jest.fn() },
+    };
+
+    const service = new DirectBookingPublicService(prisma, {} as any, {} as any);
+    await expect(
+      service.cancelByCode("VSB-261223-EF56", { contact: "0901234567" }),
+    ).rejects.toThrow(new ConflictException("PAID_BOOKING_CANNOT_SELF_CANCEL"));
+    expect(prisma.reservation.updateMany).not.toHaveBeenCalled();
+  });
 });

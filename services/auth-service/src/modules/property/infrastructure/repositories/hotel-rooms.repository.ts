@@ -2063,6 +2063,27 @@ export class HotelRoomsRepository {
           }
         }
 
+        if (typeof (tx as any).directBookingHoldRoom?.findFirst === "function") {
+          const overlappingHold = await (tx as any).directBookingHoldRoom.findFirst({
+            where: {
+              roomId: input.roomId,
+              hold: {
+                hotelId: input.hotelId,
+                status: "PENDING",
+                expiresAt: { gt: new Date() },
+                checkInAt: { lt: input.endAt },
+                checkOutAt: { gt: input.startAt },
+              },
+            },
+            select: { holdCode: true },
+          });
+          if (overlappingHold) {
+            throw new ConflictException(
+              `Không thể khóa/bảo trì phòng vì đang có giữ chỗ chờ thanh toán cọc (${overlappingHold.holdCode}) trong khoảng thời gian này`,
+            );
+          }
+        }
+
         const overlappingBlock = await findOverlappingRoomBlock(tx, {
           hotelId: input.hotelId,
           roomId: input.roomId,
@@ -2230,6 +2251,27 @@ export class HotelRoomsRepository {
           });
           if (overlappingReservation) {
             throw new ConflictException("Phòng đã có đặt trước trùng trong khoảng thời gian này");
+          }
+        }
+
+        if (typeof (tx as any).directBookingHoldRoom?.findFirst === "function") {
+          const overlappingHold = await (tx as any).directBookingHoldRoom.findFirst({
+            where: {
+              roomId: input.roomId,
+              hold: {
+                hotelId: input.hotelId,
+                status: "PENDING",
+                expiresAt: { gt: new Date() },
+                checkInAt: { lt: input.plannedCheckOutAt },
+                checkOutAt: { gt: input.plannedCheckInAt },
+              },
+            },
+            select: { holdCode: true },
+          });
+          if (overlappingHold) {
+            throw new ConflictException(
+              "Phòng đang được giữ chỗ chờ thanh toán cọc trực tuyến trong khoảng thời gian này",
+            );
           }
         }
 
@@ -2682,6 +2724,27 @@ export class HotelRoomsRepository {
           conflictErrorMessage: "Phòng đang có lượt lưu trú hoặc công nợ chưa đóng",
           overlapErrorMessage: "Phòng đã có đặt trước trong khoảng thời gian này",
         });
+
+        if (typeof (tx as any).directBookingHoldRoom?.findFirst === "function") {
+          const overlappingHold = await (tx as any).directBookingHoldRoom.findFirst({
+            where: {
+              roomId: input.roomId,
+              hold: {
+                hotelId: input.hotelId,
+                status: "PENDING",
+                expiresAt: { gt: now },
+                checkInAt: { lt: input.plannedCheckOutAt },
+                checkOutAt: { gt: input.plannedCheckInAt },
+              },
+            },
+            select: { holdCode: true },
+          });
+          if (overlappingHold) {
+            throw new ConflictException(
+              "Phòng đang được giữ chỗ chờ thanh toán cọc trực tuyến trong khoảng thời gian này",
+            );
+          }
+        }
 
         await assertRoomTypeCapacityForUnassignedReservations(tx, {
           hotelId: input.hotelId,

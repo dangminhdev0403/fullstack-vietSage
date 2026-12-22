@@ -419,6 +419,8 @@ export class RequestRealtimeEmitter {
     checkInDate?: string | null;
     checkOutDate?: string | null;
     amount?: number | string | null;
+    depositAmount?: number | null;
+    paidAmount?: number | null;
     currency?: string | null;
   }) {
     const eventId = randomUUID();

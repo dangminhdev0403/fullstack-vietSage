@@ -112,6 +112,9 @@ export function VietSageBookingTab({
 
   const isPublished = Boolean(configData?.config.isPublished);
   const autoAssignRoom = Boolean(configData?.config.autoAssignRoom);
+  const paymentMode = configData?.config.paymentMode ?? "PAY_AT_HOTEL";
+  const isDepositMode = paymentMode === "BANK_DEPOSIT";
+  const depositPercent = configData?.config.depositPercent ?? 30;
 
   const handleCopyLink = async () => {
     try {
@@ -134,7 +137,7 @@ export function VietSageBookingTab({
         confirmText: "Tạm ngưng mở bán",
         cancelText: "Giữ nguyên",
       });
-      if (!confirmed) return;
+      if (!confirmed.isConfirmed) return;
     }
 
     try {
@@ -166,7 +169,7 @@ export function VietSageBookingTab({
       confirmText: "Xác nhận",
       cancelText: "Hủy",
     });
-    if (!confirmed) return;
+    if (!confirmed.isConfirmed) return;
 
     try {
       await updateConfig({ autoAssignRoom: nextAutoAssign });
@@ -180,6 +183,36 @@ export function VietSageBookingTab({
       await showErrorAlert(
         extractErrorMessage(err, "Không thể cập nhật chế độ gán phòng."),
       );
+    }
+  };
+
+  const handleTogglePaymentMode = async () => {
+    if (!canManage || !configData) return;
+    const nextMode = isDepositMode ? "PAY_AT_HOTEL" : "BANK_DEPOSIT";
+    if (!isDepositMode && !configData.config.paymentReady) {
+      await showErrorAlert("VietSage chưa cấu hình xong tài khoản thu hộ.");
+      return;
+    }
+    const confirmed = await showConfirmDialog({
+      title: nextMode === "BANK_DEPOSIT" ? "Bật nhận cọc chuyển khoản?" : "Chuyển sang trả tại quầy?",
+      text:
+        nextMode === "BANK_DEPOSIT"
+          ? `VietSage thu hộ ${depositPercent}% tiền phòng. Khách có ${configData.config.holdMinutes} phút để thanh toán trước khi hết hạn giữ phòng.`
+          : "Khách sẽ đặt phòng trước và thanh toán tại quầy khi nhận phòng.",
+      confirmText: "Xác nhận",
+      cancelText: "Hủy",
+    });
+    if (!confirmed.isConfirmed) return;
+    try {
+      await updateConfig({ paymentMode: nextMode });
+      await showSuccessAlert(
+        "Cập nhật thành công",
+        nextMode === "BANK_DEPOSIT"
+          ? "Đã bật hình thức cọc chuyển khoản."
+          : "Đã chuyển sang thanh toán tại quầy.",
+      );
+    } catch (err) {
+      await showErrorAlert(extractErrorMessage(err, "Không thể cập nhật hình thức thanh toán."));
     }
   };
 
@@ -349,7 +382,7 @@ export function VietSageBookingTab({
                   {isPublished ? "Đang mở bán công khai" : "Chưa mở bán"}
                 </span>
                 <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                  {configData?.confirmationTemplate.paymentTerms ? "Có hướng dẫn thanh toán" : "Thanh toán tại quầy"}
+                  {isDepositMode ? configData?.config.paymentReady ? `VietSage thu hộ ${depositPercent}%` : "Chưa sẵn sàng thu cọc" : "Thanh toán tại quầy"}
                 </span>
               </div>
               <p className="text-sm text-[#69726b] text-pretty">
@@ -414,6 +447,20 @@ export function VietSageBookingTab({
                     name={isPublished ? "toggle_on" : "toggle_off"}
                     className="text-xl"
                   />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSavingConfig}
+                  onClick={handleTogglePaymentMode}
+                  className={`inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                    isDepositMode
+                      ? "border-[#24473d] bg-[#24473d]/10 text-[#24473d] hover:bg-[#24473d]/15"
+                      : "border-[#d8cbb6] bg-white text-[#4a554e] hover:bg-[#fbf8f2]"
+                  }`}
+                >
+                  <span>{isDepositMode ? `Cọc trước ${depositPercent}%` : "Thanh toán tại quầy"}</span>
+                  <VsIcon name={isDepositMode ? "account_balance" : "payments"} className="text-base" />
                 </button>
 
                 <button

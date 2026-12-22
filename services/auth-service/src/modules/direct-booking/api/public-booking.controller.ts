@@ -108,7 +108,7 @@ export class PublicBookingController {
 
   @Post("reservations")
   @DirectBookingRateLimit({ key: "public-create-reservation", limit: 10, ttlSeconds: 900 })
-  @SuccessMessage("Đặt phòng trực tiếp thành công")
+  @SuccessMessage("Đã tiếp nhận yêu cầu đặt phòng")
   async createReservation(
     @Body() body: unknown,
     @Headers("idempotency-key") idempotencyKeyHeader: string | undefined,
@@ -126,7 +126,7 @@ export class PublicBookingController {
 
   @Post("lookup")
   @HttpCode(HttpStatus.OK)
-  @DirectBookingRateLimit({ key: "public-lookup", limit: 30, ttlSeconds: 60 })
+  @DirectBookingRateLimit({ key: "public-lookup", limit: 90, ttlSeconds: 60 })
   @SuccessMessage("Tra cứu đặt phòng thành công")
   async lookup(
     @Body() body: unknown,

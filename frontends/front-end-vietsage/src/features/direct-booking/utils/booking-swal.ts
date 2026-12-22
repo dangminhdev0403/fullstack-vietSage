@@ -21,6 +21,20 @@ const CODE_MESSAGES: Record<string, string> = {
   RESERVATION_ALREADY_CHECKED_IN:
     "Đơn đặt phòng đã làm thủ tục nhận phòng nên không thể tự hủy trực tuyến.",
   RESERVATION_ALREADY_CANCELLED: "Đơn đặt phòng này đã được hủy trước đó.",
+  ACTIVE_PAYMENT_HOLD_EXISTS:
+    "Số điện thoại này đang có yêu cầu giữ phòng chờ thanh toán cọc. Vui lòng hoàn tất thanh toán hoặc hủy giữ phòng cũ trong mục Tra cứu trước khi đặt mới.",
+  DEPOSIT_PAYMENT_NOT_READY:
+    "Hệ thống thanh toán cọc trực tuyến hiện tạm ngưng. Vui lòng liên hệ khách sạn hoặc thử lại sau.",
+  PAYMENT_MODE_CHANGED:
+    "Hình thức thanh toán của khách sạn vừa được cập nhật. Vui lòng tải lại trang để xem thông tin mới nhất.",
+  QUOTE_CHANGED:
+    "Giá phòng vừa thay đổi theo tình trạng phòng thực tế. Vui lòng kiểm tra lại báo giá trước khi đặt.",
+  DEPOSIT_AMOUNT_CHANGED:
+    "Số tiền cọc yêu cầu vừa được cập nhật. Vui lòng kiểm tra lại báo giá trước khi tiếp tục.",
+  ONLINE_FULL_PAYMENT_NOT_SUPPORTED:
+    "Hình thức thanh toán toàn bộ trực tuyến hiện chưa mở trên kênh này. Vui lòng liên hệ khách sạn.",
+  PAID_BOOKING_CANNOT_SELF_CANCEL:
+    "Đơn đặt phòng đã thanh toán cọc không thể tự hủy trực tuyến. Vui lòng liên hệ trực tiếp khách sạn để được hỗ trợ hủy hoặc hoàn tiền.",
   RATE_LIMIT_EXCEEDED: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
   BAD_REQUEST: "Thông tin đặt phòng chưa hợp lệ. Vui lòng kiểm tra lại.",
 };

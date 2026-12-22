@@ -421,7 +421,7 @@ export interface ChannexChannelUpdateInput {
   }>;
 }
 
-export type DirectBookingPaymentMode = "PAY_AT_HOTEL" | "ONLINE_FULL";
+export type DirectBookingPaymentMode = "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
 
 export interface HotelConfirmationTemplate {
   id?: string;
@@ -446,6 +446,9 @@ export interface DirectBookingConfig {
   galleryImages: string[];
   autoAssignRoom: boolean;
   paymentMode: DirectBookingPaymentMode;
+  depositPercent: number;
+  holdMinutes: number;
+  paymentReady: boolean;
 }
 
 export interface DirectBookingConfigResponse {
@@ -483,6 +486,7 @@ export interface DirectBookingRoomTypeItem {
 }
 
 export interface UpdateDirectBookingRoomTypeInput {
+  name?: string;
   isListedOnline?: boolean;
   description?: string | null;
   areaSqm?: number | null;
@@ -491,6 +495,8 @@ export interface UpdateDirectBookingRoomTypeInput {
   hasSeaView?: boolean;
   amenities?: string[];
   images?: string[];
+  basePrice?: number | null;
+  maxOccupancy?: number | null;
 }
 
 export interface DirectBookingOrderItem {

@@ -264,6 +264,8 @@ export class HotelRevenueBookService {
             tx.bookingPayment.findMany({
               where: {
                 hotelId,
+                // Admin-held funds reduce the guest balance but are not hotel cash receipts.
+                NOT: { destinationAccount: { equals: "VIETSAGE_COLLECT", not: null } },
                 receivedAt: { lt: end },
                 status: { in: ["COMPLETED", "ALLOCATED", "REFUNDED"] },
                 ...(roomIds === null ? {} : { reservation: { roomId: { in: roomIds } } }),

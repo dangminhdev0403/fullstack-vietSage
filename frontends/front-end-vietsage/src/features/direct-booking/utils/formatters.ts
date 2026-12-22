@@ -1,3 +1,12 @@
+import type { PublicBookingView } from "../types/direct-booking-contract";
+import { paymentCopy } from "../i18n/payment";
+
+export function canIssueVoucher(booking: PublicBookingView): boolean {
+  if (!["CONFIRMED", "ARRIVAL_READY", "CHECKED_IN", "CHECKED_OUT"].includes(booking.status)) return false;
+  if (booking.paymentMode === "PAY_AT_HOTEL") return true;
+  return booking.depositAmount > 0 && booking.paidAmount >= booking.depositAmount;
+}
+
 export function formatHotelLocation(
   address?: string | null,
   city?: string | null,
@@ -50,6 +59,10 @@ export function getTodayYmd(): string {
 
 export function getBookingStatusLabel(status: string): string {
   switch (status) {
+    case "PAYMENT_PENDING":
+      return paymentCopy.pending;
+    case "PAYMENT_EXPIRED":
+      return paymentCopy.expired;
     case "CONFIRMED":
       return "Đã xác nhận";
     case "ARRIVAL_READY":
@@ -63,6 +76,6 @@ export function getBookingStatusLabel(status: string): string {
     case "NO_SHOW":
       return "Không đến";
     default:
-      return "Đã xác nhận";
+      return paymentCopy.unknown;
   }
 }

@@ -72,6 +72,7 @@ function isBookingStorefrontPublicPath(pathname: string): boolean {
     matchesPrefix(pathname, "/hotels") ||
     matchesPrefix(pathname, "/properties") ||
     pathname === "/booking/lookup" ||
+    pathname === "/booking/payment" ||
     pathname === "/booking/confirmation"
   );
 }

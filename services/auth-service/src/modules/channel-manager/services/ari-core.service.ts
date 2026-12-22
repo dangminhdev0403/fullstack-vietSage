@@ -174,7 +174,12 @@ export class AriCoreService {
     const todayStr = toYmd(new Date(), VIETNAM_TIME_ZONE);
     const tomorrowStr = addDaysYmd(todayStr, 1);
 
-    const [reservations, guestStays, roomBlocks] = await Promise.all([
+    const [holds, reservations, guestStays, roomBlocks] = await Promise.all([
+      this.prisma.directBookingHold?.findMany({
+        where: { hotelId, status: "PENDING", expiresAt: { gt: new Date() },
+          checkInAt: { lt: windowEnd }, checkOutAt: { gt: windowStart } },
+        select: { checkInAt: true, checkOutAt: true, rooms: {select:{ roomId:true,roomTypeId:true }} }
+      }) ?? [],
       this.prisma.reservation.findMany({
         where: {
           hotelId,
@@ -265,6 +270,20 @@ export class AriCoreService {
       { arrivalDate: string; departureDate: string; roomType: string }
     >();
     const vietnamDate = (value: Date): string => toYmd(value, VIETNAM_TIME_ZONE);
+    // Temporary inventory only. No guest details are exposed to the hotel.
+    for (const hold of holds) {
+      const from = vietnamDate(hold.checkInAt), until = vietnamDate(hold.checkOutAt);
+      for (const room of hold.rooms) {
+        const type = roomTypeNameById.get(room.roomTypeId);
+        if (!type) continue;
+        for (const date of dates) {
+          if (date < from || date >= until) continue;
+          const key = `${type}__${date}`;
+          bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          markAssignedRoomBooked(key, room.roomId);
+        }
+      }
+    }
     for (const reservation of reservations) {
       const roomType =
         (reservation.roomId ? roomTypeByRoomId.get(reservation.roomId) : undefined) ??

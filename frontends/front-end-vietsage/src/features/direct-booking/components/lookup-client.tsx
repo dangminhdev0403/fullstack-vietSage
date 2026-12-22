@@ -1,11 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Phone, Search } from "lucide-react";
+import { ArrowRight, Clock3, Phone, Search } from "lucide-react";
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { ConfirmationVoucher } from "./confirmation-voucher";
+import { paymentCopy } from "../i18n/payment";
+import {
+  canIssueVoucher,
+  formatDateVi,
+  formatVnd,
+  getBookingStatusLabel,
+} from "../utils/formatters";
 import {
   useCancelDirectBooking,
   useLookupDirectBooking,
@@ -207,14 +215,86 @@ export function LookupClient() {
                 ? " — sắp xếp ưu tiên theo số điện thoại và ngày nhận phòng gần ngày hiện tại nhất."
                 : "."}
             </div>
-            {foundBookings.map((booking) => (
-              <ConfirmationVoucher
-                key={booking.bookingCode}
-                booking={booking}
-                onCancelBooking={() => handleCancelBooking(booking)}
-                isCancelling={cancelMutation.isPending}
-              />
-            ))}
+            {foundBookings.map((booking) =>
+              canIssueVoucher(booking) ? (
+                <ConfirmationVoucher
+                  key={booking.bookingCode}
+                  booking={booking}
+                  onCancelBooking={() => handleCancelBooking(booking)}
+                  isCancelling={cancelMutation.isPending}
+                />
+              ) : (
+                <section
+                  key={booking.bookingCode}
+                  className="space-y-4 rounded-2xl border border-outline-variant bg-surface p-5 shadow-sm sm:p-6"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-outline-variant pb-4">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">
+                        {booking.hotel.name}
+                      </p>
+                      <h2 className="mt-1 text-balance text-lg font-bold text-on-surface">
+                        {paymentCopy.code}: {booking.bookingCode}
+                      </h2>
+                      <p className="mt-1 text-sm text-on-surface-variant">
+                        {formatDateVi(booking.checkInDate)} → {formatDateVi(booking.checkOutDate)} •{" "}
+                        {booking.roomType.name}
+                      </p>
+                    </div>
+                    <span
+                      className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-bold ${
+                        booking.status === "PAYMENT_PENDING"
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-rose-50 text-rose-700"
+                      }`}
+                    >
+                      {getBookingStatusLabel(booking.status)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-4 text-sm">
+                    <div className="space-y-1">
+                      <p className="text-on-surface-variant">
+                        {paymentCopy.amount} ({booking.depositPercent}%):{" "}
+                        <strong className="text-primary">{formatVnd(booking.depositAmount)}</strong>
+                      </p>
+                      <p className="text-on-surface-variant">
+                        {paymentCopy.total}:{" "}
+                        <strong className="text-on-surface">{formatVnd(booking.totalAmount)}</strong>
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      {booking.status === "PAYMENT_PENDING" && booking.canSelfCancel ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCancelBooking(booking)}
+                          disabled={cancelMutation.isPending}
+                          className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {paymentCopy.cancel}
+                        </button>
+                      ) : null}
+                      {booking.status === "PAYMENT_PENDING" ? (
+                        <Link
+                          href={`/booking/payment?code=${encodeURIComponent(booking.bookingCode)}`}
+                          onClick={() => {
+                            useBookingStore.getState().setLastConfirmation(booking);
+                          }}
+                          className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-on-primary hover:bg-primary/90"
+                        >
+                          <span>{paymentCopy.continue}</span>
+                          <ArrowRight className="h-4 w-4" />
+                        </Link>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 text-sm text-on-surface-variant text-pretty">
+                          <Clock3 className="h-4 w-4 shrink-0" />
+                          <span>{paymentCopy.late}</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              ),
+            )}
           </div>
         ) : null}
       </main>
