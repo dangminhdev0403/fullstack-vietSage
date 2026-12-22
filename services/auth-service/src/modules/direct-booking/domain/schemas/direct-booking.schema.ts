@@ -216,6 +216,7 @@ export type ListDirectBookingOrdersQueryDto = z.infer<typeof listDirectBookingOr
 
 export const listDirectBookingDepositsQuerySchema = z.object({
   status: z.enum(["ALL", "PENDING_PAYOUT", "SETTLED"]).default("ALL"),
+  q: z.string().trim().max(120).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

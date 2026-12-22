@@ -23,11 +23,15 @@ export function PermissionsWarningsAlert({ warnings }: PermissionsWarningsAlertP
 
     lastWarningsKeyRef.current = currentWarningsKey;
 
-    warnings.forEach((warning) => {
-      toast.error("Canh bao API RBAC", {
-        description: warning,
-        duration: 7000,
-      });
+    const description =
+      warnings.length === 1
+        ? warnings[0]
+        : `${warnings[0]} (+${warnings.length - 1} cảnh báo khác)`;
+
+    toast.error("Cảnh báo phân quyền", {
+      id: "rbac-permissions-warning",
+      description,
+      duration: 5000,
     });
   }, [warnings]);
 

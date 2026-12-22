@@ -174,26 +174,39 @@ export class DirectBookingAdminService {
 
   async settle(user: Actor, input: DepositSettlement) {
     const { hotelId, reference } = input;
-    const items =
+    let items: Array<{ code: string; amount: number; hotelId?: string }> =
       input.items && input.items.length > 0
         ? input.items
         : input.code && input.amount !== undefined
           ? [{ code: input.code, amount: input.amount }]
           : [];
-    if (items.length === 0) {
+    if (items.length === 0 && !input.all) {
       throw new ConflictException("Chưa chọn đơn thu hộ để chốt chi trả.");
     }
     const environment = await this.environment(user, input.environment);
     const settledAt = new Date();
-    const isBatch = items.length > 1;
     try {
       return await this.prisma.$transaction(async tx => {
+        if (input.all) {
+          const pending = await tx.directBookingHold.findMany({
+            where: { environment, status: "PAID", settledAt: null },
+            select: { hotelId: true, code: true, depositAmount: true },
+            orderBy: [{ paidAt: "asc" }, { code: "asc" }],
+          });
+          items = pending.map((hold) => ({
+            code: hold.code,
+            amount: Number(hold.depositAmount),
+            hotelId: hold.hotelId,
+          }));
+          if (items.length === 0) throw new ConflictException("Không còn khoản thu hộ nào đang chờ chi trả.");
+        }
+        const isBatch = items.length > 1;
         for (const item of items) {
           const uniqueRef = isBatch ? `${reference}/${item.code}` : reference;
           const result = await tx.directBookingHold.updateMany({
             where: {
               environment,
-              hotelId,
+              hotelId: item.hotelId ?? hotelId,
               code: item.code,
               status: "PAID",
               depositAmount: item.amount,

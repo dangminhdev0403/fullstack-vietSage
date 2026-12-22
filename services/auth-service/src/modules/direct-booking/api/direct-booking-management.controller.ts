@@ -134,7 +134,7 @@ export class DirectBookingManagementController {
   }
 
   @Get("hotels/:hotelId/direct-booking/deposits")
-  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "platform.hotels.view"])
+  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "hotel.billing.view", "platform.hotels.view"])
   @SuccessMessage("Lấy sổ theo dõi thu hộ VietSage thành công")
   async listHotelDirectBookingDeposits(
     @Req() req: RequestWithRequiredUser,

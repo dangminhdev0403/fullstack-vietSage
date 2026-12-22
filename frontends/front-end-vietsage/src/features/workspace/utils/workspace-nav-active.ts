@@ -148,18 +148,18 @@ function getSubNavCandidatesForItem(
   ) {
     return [
       {
-        key: "folios",
-        label: "Hóa đơn & Công nợ",
-        tabValue: "folios",
-        matchTabValues: ["folios", "receivables"],
-        icon: "receipt_long",
+        key: "vietsage",
+        label: "Đối soát VietSage",
+        tabValue: "deposits",
+        matchTabValues: ["deposits", "saas"],
+        icon: "account_balance",
       },
       {
-        key: "expenses",
-        label: "Chi phí & Phí SaaS",
-        tabValue: "expenses",
-        matchTabValues: ["expenses", "saas"],
-        icon: "payments",
+        key: "internal",
+        label: "Công nợ & Chi phí",
+        tabValue: "receivables",
+        matchTabValues: ["receivables", "folios", "expenses"],
+        icon: "account_balance_wallet",
       },
     ];
   }
@@ -370,11 +370,20 @@ function getSubNavCandidatesForItem(
 
   if (item.key === "admin.billing" || basePath === "/admin/billing") {
     return [
-      { key: "invoices", label: "Hóa đơn & Công nợ", tabValue: "invoices", icon: "receipt_long" },
-      { key: "finalize", label: "Chốt kỳ theo tháng", tabValue: "finalize", icon: "bolt" },
-      { key: "contracts", label: "Hợp đồng & Biểu phí", tabValue: "contracts", icon: "apartment" },
-      { key: "localmate", label: "Biểu phí LocalMate", tabValue: "localmate", icon: "handshake" },
-      { key: "deposits", label: "Thu hộ Booking", tabValue: "deposits", icon: "account_balance" },
+      {
+        key: "deposits",
+        label: "Thu hộ Booking",
+        tabValue: "deposits",
+        matchTabValues: ["deposits"],
+        icon: "account_balance",
+      },
+      {
+        key: "invoices",
+        label: "Phí SaaS & Công nợ",
+        tabValue: "invoices",
+        matchTabValues: ["invoices", "finalize", "contracts", "localmate", "saas"],
+        icon: "receipt_long",
+      },
     ];
   }
 

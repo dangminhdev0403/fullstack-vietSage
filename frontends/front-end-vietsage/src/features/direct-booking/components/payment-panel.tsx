@@ -53,8 +53,8 @@ export function PaymentPanel({
   const serverExpired = booking.status === "PAYMENT_EXPIRED";
   const expired = serverExpired || (Boolean(expiresAt) && remaining <= 0);
   const cancelled = booking.status === "CANCELLED";
-
   const active = !expired && !cancelled;
+  const urgent = active && remaining <= 2 * 60 * 1000;
 
   async function copyCode() {
     if (!booking.paymentCode) return;
@@ -88,9 +88,22 @@ export function PaymentPanel({
           </p>
         </div>
         {active && (
-          <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-sm font-bold tabular-nums text-amber-800">
-            <Clock3 className="h-4 w-4" />{copy.release} {remainingLabel}
-          </span>
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label={`${copy.release} ${remainingLabel}`}
+            className={`flex w-full items-center gap-3 rounded-xl border-2 px-4 py-2.5 sm:w-auto sm:min-w-[210px] ${
+              urgent
+                ? "border-rose-300 bg-rose-50 text-rose-800"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
+            <Clock3 className="h-5 w-5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide">Thời hạn thanh toán</p>
+              <p className="text-2xl font-extrabold leading-none tabular-nums sm:text-3xl">{remainingLabel}</p>
+            </div>
+          </div>
         )}
       </header>
 

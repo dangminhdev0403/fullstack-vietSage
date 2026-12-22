@@ -125,7 +125,6 @@ interface RawPublicHotelDetailResponse extends Omit<PublicHotelDetailResponse, "
     hotlinePhone?: string | null;
     cancellationPolicy?: string | null;
     autoAssignRoom?: boolean;
-    maxRoomsPerBooking?: number;
   };
 }
 
@@ -190,7 +189,6 @@ export const directBookingRepository = {
         autoAssignRoom: Boolean(rawHotel.autoAssignRoom),
       },
       roomTypes: Array.isArray(raw?.roomTypes) ? raw.roomTypes : [],
-      maxRoomsPerBooking: raw?.maxRoomsPerBooking ?? rawHotel?.maxRoomsPerBooking ?? 3,
     };
   },
 

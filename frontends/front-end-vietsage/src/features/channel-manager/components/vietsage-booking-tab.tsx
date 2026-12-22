@@ -66,6 +66,25 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function formatOrderStatus(status: string): string {
+  switch (status) {
+    case "CONFIRMED":
+      return "Đã xác nhận";
+    case "ARRIVAL_READY":
+      return "Sẵn sàng nhận phòng";
+    case "CHECKED_IN":
+      return "Đang lưu trú";
+    case "CHECKED_OUT":
+      return "Đã trả phòng";
+    case "CANCELLED":
+      return "Đã hủy";
+    case "NO_SHOW":
+      return "Không đến";
+    default:
+      return status;
+  }
+}
+
 const roomTypeColumnHelper = createColumnHelper<DirectBookingRoomTypeItem>();
 
 export function VietSageBookingTab({
@@ -648,24 +667,24 @@ export function VietSageBookingTab({
                     className="hover:bg-[#fcfaf7] transition-colors"
                   >
                     <td className="px-4 py-3 font-mono text-xs font-bold text-[#24473d] whitespace-nowrap">
-                      {order.bookingCode}
+                      {order.reservationCode ?? order.bookingCode ?? "—"}
                     </td>
                     <td className="px-4 py-3 font-semibold text-[#17201b]">
-                      {order.guestName}
+                      {order.guestDisplayName ?? order.guestName ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-[#4a554e]">
-                      {order.roomType || "—"}
+                      {order.roomTypeName ?? order.roomType ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
-                      {formatDate(order.checkInDate)} →{" "}
-                      {formatDate(order.checkOutDate)}
+                      {formatDate(order.plannedCheckInAt ?? order.checkInDate)} →{" "}
+                      {formatDate(order.plannedCheckOutAt ?? order.checkOutDate)}
                     </td>
                     <td className="px-4 py-3 font-bold text-[#7d603a] whitespace-nowrap">
                       {formatVnd(order.totalAmount)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                        {order.status}
+                        {formatOrderStatus(order.status)}
                       </span>
                     </td>
                   </tr>
@@ -687,27 +706,38 @@ export function VietSageBookingTab({
               Mọi khoản khách thanh toán trước (30% / 100%) đều về tài khoản SePay của VietSage và được VietSage chuyển trả sau cho khách sạn.
             </p>
           </div>
-          <div className="inline-flex rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-1 shrink-0">
-            {(
-              [
-                { value: "ALL", label: "Tất cả" },
-                { value: "PENDING_PAYOUT", label: "Chờ VietSage chi trả" },
-                { value: "SETTLED", label: "Đã chi trả" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                onClick={() => setDepositFilter(opt.value)}
-                className={`min-h-9 rounded-lg px-3 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                  depositFilter === opt.value
-                    ? "bg-white text-[#24473d] shadow-xs"
-                    : "text-[#69726b] hover:text-[#17201b]"
-                }`}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-1">
+              {(
+                [
+                  { value: "ALL", label: "Tất cả" },
+                  { value: "PENDING_PAYOUT", label: "Chờ VietSage chi trả" },
+                  { value: "SETTLED", label: "Đã chi trả" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setDepositFilter(opt.value)}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    depositFilter === opt.value
+                      ? "bg-white text-[#24473d] shadow-xs"
+                      : "text-[#69726b] hover:text-[#17201b]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {roleScope === "owner" ? (
+              <Link
+                href={`/owner/hotels/${hotelId}/billing?tab=deposits`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-3.5 py-2 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap"
               >
-                {opt.label}
-              </button>
-            ))}
+                <span>Mở đối soát đầy đủ</span>
+                <VsIcon name="arrow_forward" className="text-sm" />
+              </Link>
+            ) : null}
           </div>
         </div>
 
@@ -750,10 +780,10 @@ export function VietSageBookingTab({
               <thead className="bg-[#fbf8f2] text-xs font-bold uppercase tracking-wider text-[#4a554e]">
                 <tr className="border-b border-[#e5dcd0]">
                   <th className="px-4 py-3 whitespace-nowrap">Mã đơn</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Ngày Thu</th>
                   <th className="px-4 py-3 whitespace-nowrap">Mốc</th>
                   <th className="px-4 py-3 text-right whitespace-nowrap">VietSage thu hộ</th>
                   <th className="px-4 py-3 whitespace-nowrap">Trạng thái chi trả</th>
-                  <th className="px-4 py-3 whitespace-nowrap">Tham chiếu chi trả</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#efe8dc]">
@@ -766,6 +796,9 @@ export function VietSageBookingTab({
                       {item.guestName ? (
                         <p className="text-xs text-[#69726b]">{item.guestName}</p>
                       ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
+                      {formatDate(item.paidAt)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className="inline-flex rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
@@ -787,11 +820,6 @@ export function VietSageBookingTab({
                           ? "Đã chi trả"
                           : "Chờ VietSage chi trả"}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
-                      {item.settlementRef
-                        ? `${item.settlementRef} (${formatDate(item.settledAt)})`
-                        : "—"}
                     </td>
                   </tr>
                 ))}

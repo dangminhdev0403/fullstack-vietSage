@@ -77,7 +77,7 @@ export function ServiceCatalogView({ data }: Readonly<{ data: ServicePortalData 
         title: "Đồng bộ thành công!",
         text: "Đã tự động áp dụng các thay đổi từ Google Sheets / Excel Online vào danh mục dịch vụ.",
       });
-      toast.success("Đã đồng bộ thực đơn dịch vụ thành công!");
+      toast.success("Đã đồng bộ dịch vụ");
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : "Không thể áp dụng thay đổi. Vui lòng thử lại.";
       await SwalVietSage.fire({
@@ -98,7 +98,7 @@ export function ServiceCatalogView({ data }: Readonly<{ data: ServicePortalData 
       preConfirm: () => ({ name: (document.getElementById("swal-name") as HTMLInputElement).value.trim(), unitPrice: Number((document.getElementById("swal-price") as HTMLInputElement).value), waitingMinutes: Number((document.getElementById("swal-waiting") as HTMLInputElement).value) }),
     });
     if (!result.isConfirmed) return;
-    update.mutate({ serviceId: item.id, data: result.value }, { onSuccess: () => toast.success("Cập nhật dịch vụ thành công"), onError: () => toast.error("Không thể cập nhật dịch vụ") });
+    update.mutate({ serviceId: item.id, data: result.value }, { onSuccess: () => toast.success("Đã cập nhật dịch vụ"), onError: () => toast.error("Không thể cập nhật dịch vụ") });
   };
 
   const services = queryData.data?.services ?? data.services;

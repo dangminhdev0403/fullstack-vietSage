@@ -1559,6 +1559,39 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     process.env.SEPAY_ENV = prevSepayEnv;
   });
 
+  it("settles every pending PAID hold across hotels in one global payout", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+    const updateCalls: any[] = [];
+    const prisma: any = {
+      role: { findFirst: jest.fn().mockResolvedValue({ id: "role-super-admin" }) },
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          directBookingHold: {
+            findMany: jest.fn().mockResolvedValue([
+              { hotelId: "hotel-1", code: "VSB-261222-AA11", depositAmount: 300_000 },
+              { hotelId: "hotel-2", code: "VSB-261222-BB22", depositAmount: 1_000_000 },
+            ]),
+            updateMany: jest.fn(async (args: any) => {
+              updateCalls.push(args);
+              return { count: 1 };
+            }),
+          },
+        }),
+      ),
+    };
+
+    const result = await new DirectBookingAdminService(prisma).settle(
+      { userId: "sa-1", roleId: "role-super-admin" },
+      { all: true, environment: "sandbox", reference: "FT261222001" },
+    );
+
+    expect(result).toEqual({ recorded: true, count: 2 });
+    expect(updateCalls.map((call) => call.where.hotelId)).toEqual(["hotel-1", "hotel-2"]);
+    expect(updateCalls[1].data.settlementRef).toBe("FT261222001/VSB-261222-BB22");
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
   it("returns read-only VietSage collection ledger for hotel owner", async () => {
     const prevSepayEnv = process.env.SEPAY_ENV;
     process.env.SEPAY_ENV = "sandbox";

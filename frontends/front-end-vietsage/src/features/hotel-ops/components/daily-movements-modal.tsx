@@ -522,7 +522,7 @@ export function DailyMovementsModal({
                       <option value="all">Tất cả trạng thái</option>
                       <option value="unassigned">Chưa gán phòng</option>
                       <option value="assigned">Đã gán phòng</option>
-                      <option value="checked_in">Đã nhận phòng (IN)</option>
+                      <option value="checked_in">Đã nhận phòng</option>
                     </select>
                   </>
                 ) : activeTab === "groups" ? (

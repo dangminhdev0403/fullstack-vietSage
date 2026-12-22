@@ -672,6 +672,7 @@ export const channelManagerRepository = {
     if (input.page) query.set("page", String(input.page));
     if (input.limit) query.set("limit", String(input.limit));
     if (input.status) query.set("status", input.status);
+    if (input.q) query.set("q", input.q);
     const qs = query.toString();
     const response = await requestInternalApiEnvelope<DirectBookingDepositsPage>(
       `${basePath(hotelId, scope)}/direct-booking/deposits${qs ? `?${qs}` : ""}`,

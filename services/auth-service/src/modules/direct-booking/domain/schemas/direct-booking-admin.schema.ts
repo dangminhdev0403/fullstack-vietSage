@@ -22,7 +22,8 @@ export const depositSettlementItemSchema = z.object({
 }).strict();
 
 export const depositSettlementSchema = z.object({
-  hotelId: z.string().trim().min(1).max(100),
+  hotelId: z.string().trim().min(1).max(100).optional(),
+  all: z.boolean().optional(),
   code: z.string().trim().min(1).max(80).optional(),
   amount: z.number().int().positive().optional(),
   items: z.array(depositSettlementItemSchema).min(1).max(100).optional(),
@@ -31,12 +32,15 @@ export const depositSettlementSchema = z.object({
 }).strict().superRefine((data, ctx) => {
   const hasBatch = Array.isArray(data.items) && data.items.length > 0;
   const hasSingle = Boolean(data.code) && data.amount !== undefined;
-  if (!hasBatch && !hasSingle) {
+  if (!data.all && !hasBatch && !hasSingle) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["items"],
       message: "Vui lòng chọn ít nhất một đơn thu hộ để chốt chi trả.",
     });
+  }
+  if (!data.all && !data.hotelId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["hotelId"], message: "Vui lòng chọn khách sạn." });
   }
 });
 

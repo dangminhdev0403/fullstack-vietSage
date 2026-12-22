@@ -897,7 +897,7 @@ export function RequestQueueClient({
 
     try {
       await completeOrder.mutateAsync({ orderId: order.id });
-      toast.success(`Đã hoàn thành đơn dịch vụ #${order.orderNumber} và ghi nhận vào hóa đơn phòng.`);
+      toast.success("Hoàn thành đơn dịch vụ • Đã ghi hóa đơn");
     } catch (error) {
       toast.error(getHttpErrorMessage(error, "Không thể hoàn thành đơn hàng"));
     }
@@ -931,7 +931,7 @@ export function RequestQueueClient({
 
     try {
       await cancelOrder.mutateAsync({ orderId: order.id });
-      toast.success(`Đã hủy đơn dịch vụ #${order.orderNumber}`);
+      toast.success("Đã hủy đơn dịch vụ");
     } catch (error) {
       toast.error(getHttpErrorMessage(error, "Không thể hủy đơn hàng"));
     }

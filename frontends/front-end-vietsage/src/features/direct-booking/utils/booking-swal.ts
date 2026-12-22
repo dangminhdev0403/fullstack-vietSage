@@ -10,7 +10,6 @@ const CODE_MESSAGES: Record<string, string> = {
   STOP_SELL_ACTIVE: "Hạng phòng tạm thời ngừng nhận đặt trong khoảng ngày đã chọn.",
   RESTRICTION_VIOLATION:
     "Khoảng ngày lưu trú chưa đáp ứng điều kiện nhận/trả phòng hoặc số đêm tối thiểu.",
-  MAX_ROOMS_EXCEEDED: "Tổng số phòng vượt quá giới hạn tối đa cho mỗi đơn đặt trực tuyến.",
   CHECK_IN_DATE_IN_THE_PAST: "Ngày nhận phòng không thể ở trong quá khứ.",
   INVALID_DATE_RANGE: "Ngày trả phòng phải sau ngày nhận phòng.",
   MAX_NIGHTS_EXCEEDED: "Thời gian lưu trú tối đa là 30 đêm cho mỗi đơn đặt.",

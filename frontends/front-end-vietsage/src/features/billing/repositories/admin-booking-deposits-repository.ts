@@ -77,7 +77,8 @@ export interface UpdateBookingDepositPolicyInput {
 }
 
 export interface SettleBookingDepositsInput {
-  hotelId: string;
+  hotelId?: string;
+  all?: boolean;
   environment: "sandbox" | "production";
   reference: string;
   code?: string;

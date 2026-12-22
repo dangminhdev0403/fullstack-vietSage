@@ -99,7 +99,7 @@ export async function promptAndCancelReservation(
           <div class="relative mt-1.5">
             <select id="vs-cancel-reason-select" data-cancel-reason-select class="block h-12 min-h-[44px] w-full appearance-none rounded-xl border-2 border-slate-300 bg-white px-3.5 pr-10 text-base font-medium text-slate-900 shadow-xs transition-colors hover:border-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer">
               <option value="GUEST_CANCELLED" ${defaultReasonKind === "GUEST_CANCELLED" ? "selected" : ""}>Khách báo hủy</option>
-              <option value="NO_SHOW" ${defaultReasonKind === "NO_SHOW" ? "selected" : ""}>Khách không đến (No-show)</option>
+              <option value="NO_SHOW" ${defaultReasonKind === "NO_SHOW" ? "selected" : ""}>Khách không đến</option>
             </select>
             <svg class="pointer-events-none absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-500" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
               <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.168l3.71-3.938a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd" />

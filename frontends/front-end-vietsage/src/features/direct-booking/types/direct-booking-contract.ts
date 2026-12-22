@@ -85,7 +85,6 @@ export interface PublicHotelDetailResponse {
   hotel: PublicHotelDetail;
   confirmationTemplate: PublicConfirmationPolicy;
   roomTypes: PublicRoomTypeItem[];
-  maxRoomsPerBooking: number;
   paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
   depositPercent: number;
   depositOptions?: number[];
@@ -143,7 +142,6 @@ export interface PublicQuoteResponse {
   currency: "VND";
   paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
   availableRooms: number;
-  maxRoomsPerBooking: number;
   items?: PublicQuoteRoomItem[];
   nightlyBreakdown: PublicQuoteNightlyItem[];
   perRoomTotal: number;

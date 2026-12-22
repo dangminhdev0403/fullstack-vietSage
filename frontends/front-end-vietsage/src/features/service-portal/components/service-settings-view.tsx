@@ -45,7 +45,7 @@ export function ServiceSettingsView({ data }: Readonly<{ data: ServicePortalData
 
     const handleSuccess = (coords: GeolocationCoordinates) => {
       setIsLocating(false);
-      toast.success("Đã quét vị trí GPS thành công!");
+      toast.success("Đã quét vị trí GPS");
       setLocation((prev) => ({
         ...prev,
         latitude: String(coords.latitude),
@@ -103,10 +103,10 @@ export function ServiceSettingsView({ data }: Readonly<{ data: ServicePortalData
       },
       {
         onSuccess: () => {
-          toast.success("Lưu cấu hình vị trí GPS thành công!");
+          toast.success("Đã lưu vị trí GPS");
         },
         onError: () => {
-          toast.error("Không thể lưu vị trí GPS. Vui lòng kiểm tra dữ liệu.");
+          toast.error("Không thể lưu vị trí GPS");
         },
       },
     );
@@ -133,10 +133,10 @@ export function ServiceSettingsView({ data }: Readonly<{ data: ServicePortalData
       },
       {
         onSuccess: () => {
-          toast.success("Cập nhật hồ sơ thương hiệu thành công!");
+          toast.success("Đã cập nhật hồ sơ thương hiệu");
         },
         onError: () => {
-          toast.error("Không thể cập nhật hồ sơ thương hiệu.");
+          toast.error("Không thể cập nhật hồ sơ thương hiệu");
         },
       },
     );

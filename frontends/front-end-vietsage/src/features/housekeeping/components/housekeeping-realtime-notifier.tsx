@@ -57,10 +57,7 @@ export function HousekeepingRealtimeNotifier({
         clearTimeout(timer);
         pendingStatusTimerRef.current.delete(trimmed);
       }
-      toast.dismiss(`hk-room-status-${trimmed}`);
-      toast.dismiss(`hk-room-dirty-${trimmed}`);
-      toast.dismiss(`hk-room-clean-${trimmed}`);
-      toast.dismiss(`hk-room-maint-${trimmed}`);
+      toast.dismiss(`hk-room-${trimmed}`);
     }
   }, []);
 
@@ -72,17 +69,17 @@ export function HousekeepingRealtimeNotifier({
     };
   }, []);
 
-  const notifyTaskEvent = useCallback((event: HousekeepingTaskRealtimeEvent, title: string, description: string, tone: "info" | "success" | "warning" = "info") => {
+  const notifyTaskEvent = useCallback((event: HousekeepingTaskRealtimeEvent, title: string, description?: string, tone: "info" | "success" | "warning" = "info") => {
     if (event.hotelId && event.hotelId !== hotelId) return;
     void invalidateHotelRealtimeQueries(targetQueryClient, hotelId);
     if (!isAssignedRoom(event.roomId, event.roomNumber)) return;
     const roomKey = event.roomNumber ? String(event.roomNumber).trim() : (event.roomId ?? event.taskId ?? "default");
     markTaskAction([event.roomNumber, event.roomId, event.taskId], title);
-    const roomLabel = event.roomNumber ? `Phòng ${event.roomNumber}` : "Phòng";
-    toast[tone](`${title}: ${roomLabel}`, {
-      id: `hk-task-${roomKey}`,
-      description,
-      duration: tone === "warning" ? 5000 : 3000,
+    const roomLabel = event.roomNumber ? `P.${event.roomNumber}` : "Phòng";
+    toast[tone](`${roomLabel} • ${title}`, {
+      id: `hk-room-${roomKey}`,
+      description: description || undefined,
+      duration: tone === "warning" ? 4000 : 2500,
     });
   }, [hotelId, isAssignedRoom, markTaskAction, targetQueryClient]);
 
@@ -144,26 +141,23 @@ export function HousekeepingRealtimeNotifier({
             pendingStatusTimerRef.current.delete(key);
           }
 
-          const roomLabel = raw?.roomNumber ? `Phòng ${raw.roomNumber}` : "Phòng";
+          const roomLabel = raw?.roomNumber ? `P.${raw.roomNumber}` : "Phòng";
 
           if (statusUpper === "PROCESSING") {
             playRequestAlertSound(false);
-            toast.warning(`${roomLabel} cần dọn dẹp`, {
-              id: `hk-room-status-${primaryKey}`,
-              description: "Phòng vừa chuyển sang trạng thái chờ dọn dẹp đón khách mới.",
-              duration: 4000,
+            toast.warning(`${roomLabel} • Cần dọn`, {
+              id: `hk-room-${primaryKey}`,
+              duration: 3500,
             });
           } else if (statusUpper === "AVAILABLE") {
-            toast.success(`${roomLabel} đã sạch sẽ`, {
-              id: `hk-room-status-${primaryKey}`,
-              description: "Phòng đã sẵn sàng đón khách.",
-              duration: 3000,
+            toast.success(`${roomLabel} • Sẵn sàng`, {
+              id: `hk-room-${primaryKey}`,
+              duration: 2500,
             });
           } else if (statusUpper === "MAINTENANCE" || statusUpper === "BLOCKED") {
-            toast.info(`${roomLabel} đã khóa/bảo trì`, {
-              id: `hk-room-status-${primaryKey}`,
-              description: "Phòng đang tạm khóa để kiểm tra kỹ thuật.",
-              duration: 3000,
+            toast.info(`${roomLabel} • Khóa/Bảo trì`, {
+              id: `hk-room-${primaryKey}`,
+              duration: 2500,
             });
           }
         }, 250);
@@ -175,22 +169,22 @@ export function HousekeepingRealtimeNotifier({
 
       onHousekeepingTaskCreated: (event: HousekeepingTaskRealtimeEvent) => {
         if (isAssignedRoom(event.roomId, event.roomNumber)) playRequestAlertSound(event.priority === "URGENT");
-        notifyTaskEvent(event, "Có công việc dọn phòng mới", "Phòng vừa chuyển sang hàng đợi dọn phòng.", "warning");
+        notifyTaskEvent(event, "Cần dọn", undefined, "warning");
       },
       onHousekeepingTaskClaimed: (event: HousekeepingTaskRealtimeEvent) => {
-        notifyTaskEvent(event, "Đã nhận công việc dọn phòng", event.assignedStaffName ? `${event.assignedStaffName} đang phụ trách.` : "Công việc đã được phân công.");
+        notifyTaskEvent(event, "Đã nhận dọn", event.assignedStaffName || undefined);
       },
       onHousekeepingTaskStarted: (event: HousekeepingTaskRealtimeEvent) => {
-        notifyTaskEvent(event, "Đang dọn phòng", "Công việc đã bắt đầu.");
+        notifyTaskEvent(event, "Đang dọn");
       },
       onHousekeepingTaskBlocked: (event: HousekeepingTaskRealtimeEvent) => {
-        notifyTaskEvent(event, "Công việc dọn phòng bị tạm dừng", event.reason ?? "Cần xử lý trở ngại trước khi tiếp tục.", "warning");
+        notifyTaskEvent(event, "Tạm hoãn dọn", event.reason ?? undefined, "warning");
       },
       onHousekeepingTaskCompleted: (event: HousekeepingTaskRealtimeEvent) => {
-        notifyTaskEvent(event, "Đã dọn phòng xong", "Phòng đã sẵn sàng đón khách.", "success");
+        notifyTaskEvent(event, "Đã dọn xong", undefined, "success");
       },
       onHousekeepingTaskReopened: (event: HousekeepingTaskRealtimeEvent) => {
-        notifyTaskEvent(event, "Đã mở lại công việc dọn phòng", "Phòng quay lại hàng đợi xử lý.");
+        notifyTaskEvent(event, "Cần dọn lại");
       },
 
       onCreated: (request: StaffRequestListItem) => {
@@ -210,8 +204,8 @@ export function HousekeepingRealtimeNotifier({
 
         toast[isUrgent ? "error" : "info"](
           isCleaningRelated
-            ? `Yêu cầu dọn buồng mới: Phòng ${request.roomNumber}`
-            : `Yêu cầu mới: Phòng ${request.roomNumber}`,
+            ? `P.${request.roomNumber} • Yêu cầu dọn buồng`
+            : `P.${request.roomNumber} • Yêu cầu mới`,
           {
             id: `hk-request-${request.id}`,
             description: `${request.displayName}${request.description ? ` · ${request.description}` : ""}`,
@@ -229,9 +223,9 @@ export function HousekeepingRealtimeNotifier({
         if (status === "CANCELLED") {
           toast.dismiss(`hk-request-${request.id}`);
           toast.warning(
-            `Phòng ${request.roomNumber ?? ""} đã hủy yêu cầu`,
+            request.roomNumber ? `P.${request.roomNumber} hủy yêu cầu` : "Khách hủy yêu cầu",
             {
-              id: `hk-request-cancel-${request.id}`,
+              id: `hk-request-${request.id}`,
               duration: 2500,
             },
           );

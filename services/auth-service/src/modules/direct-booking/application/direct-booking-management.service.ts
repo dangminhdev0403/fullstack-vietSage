@@ -41,6 +41,16 @@ import {
   normalizeRoomTypeKey,
 } from "./direct-booking-config.helper";
 
+function expandBookingCodeSearch(raw: string): string[] {
+  const upper = raw.trim().toUpperCase();
+  if (!upper) return [];
+  const compact = upper.replace(/[^A-Z0-9]/g, "");
+  const candidates = new Set([upper, compact]);
+  const match = compact.match(/^VSB(\d{6})([A-Z0-9]{4})$/);
+  if (match) candidates.add(`VSB-${match[1]}-${match[2]}`);
+  return [...candidates].filter(Boolean);
+}
+
 @Injectable()
 export class DirectBookingManagementService {
   private readonly appConfig = loadAppConfig();
@@ -391,6 +401,7 @@ export class DirectBookingManagementService {
     };
 
     const normalizedQ = q ? normalizePhoneDigits(q) : "";
+    const bookingCodeCandidates = q ? expandBookingCodeSearch(q) : [];
     const where: Prisma.ReservationWhereInput = {
       ...baseWhere,
       ...(statusFilter ? { status: statusFilter } : {}),
@@ -399,6 +410,12 @@ export class DirectBookingManagementService {
             OR: [
               { reservationCode: { contains: q, mode: "insensitive" } },
               { groupCode: { contains: q, mode: "insensitive" } },
+              ...(bookingCodeCandidates.length > 0
+                ? [
+                    { reservationCode: { in: bookingCodeCandidates } },
+                    { groupCode: { in: bookingCodeCandidates } },
+                  ]
+                : []),
               { guestDisplayName: { contains: q, mode: "insensitive" } },
               { guestPhone: { contains: q } },
               ...(normalizedQ.length >= 6 && normalizedQ !== q
@@ -654,13 +671,38 @@ export class DirectBookingManagementService {
       };
     }
 
-    const baseWhere = { hotelId, environment, status: "PAID" as const };
-    const filterWhere =
+    const q = query.q?.trim();
+    const normalizedQ = q ? normalizePhoneDigits(q) : "";
+    const codeCandidates = q ? expandBookingCodeSearch(q) : [];
+    const baseWhere: Prisma.DirectBookingHoldWhereInput = {
+      hotelId,
+      environment,
+      status: "PAID",
+    };
+    const searchWhere: Prisma.DirectBookingHoldWhereInput = q
+      ? {
+          OR: [
+            { code: { contains: q, mode: "insensitive" } },
+            ...(codeCandidates.length > 0 ? [{ code: { in: codeCandidates } }] : []),
+            { reference: { contains: q, mode: "insensitive" } },
+            { settlementRef: { contains: q, mode: "insensitive" } },
+            { guestPhone: { contains: q } },
+            ...(normalizedQ.length >= 6 && normalizedQ !== q
+              ? [{ guestPhone: { contains: normalizedQ } }]
+              : []),
+          ],
+        }
+      : {};
+    const statusWhere: Prisma.DirectBookingHoldWhereInput =
       query.status === "PENDING_PAYOUT"
         ? { ...baseWhere, settledAt: null }
         : query.status === "SETTLED"
           ? { ...baseWhere, settledAt: { not: null } }
           : baseWhere;
+    const filterWhere: Prisma.DirectBookingHoldWhereInput = {
+      ...statusWhere,
+      ...searchWhere,
+    };
 
     const skip = (query.page - 1) * query.limit;
 

@@ -175,6 +175,7 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         input.page ?? 1,
         input.limit ?? 10,
         input.status ?? "ALL",
+        input.q ?? "",
       ],
       queryFn: ({
         scope,

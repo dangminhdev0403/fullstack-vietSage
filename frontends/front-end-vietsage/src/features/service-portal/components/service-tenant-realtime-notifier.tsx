@@ -14,9 +14,9 @@ export function ServiceTenantRealtimeNotifier() {
   const handlers = useMemo(
     () => ({
       onReady: () => {
-        toast.success("Realtime đối tác đã kết nối", {
+        toast.success("Đã kết nối", {
           id: "service-tenant-realtime-ready",
-          duration: 2000,
+          duration: 1500,
         });
       },
       onExternalOrderCreated: (event: unknown) => {
@@ -31,19 +31,18 @@ export function ServiceTenantRealtimeNotifier() {
           guestDisplayName?: string;
         } | null;
 
-        const orderNum = raw?.orderNumber ? ` #${raw.orderNumber}` : "";
-        const room = raw?.roomNumber ? ` (Phòng ${raw.roomNumber})` : "";
+        const room = raw?.roomNumber ? ` • P.${raw.roomNumber}` : "";
         const service =
           raw?.items && raw.items.length > 1
-            ? `${raw.items[0].serviceName} (+${raw.items.length - 1} mục khác)`
+            ? `${raw.items[0].serviceName} (+${raw.items.length - 1})`
             : (raw?.serviceName ?? "Dịch vụ đối tác");
 
-        toast.info(`🔔 CÓ ĐƠN HÀNG DỊCH VỤ MỚI${orderNum}${room}!`, {
-          id: `service-tenant-order-created-${raw?.orderId ?? Date.now()}`,
-          description: `${service}${raw?.guestDisplayName ? ` - Khách: ${raw.guestDisplayName}` : ""}`,
-          duration: 12000,
+        toast.info(`Đơn dịch vụ mới${room}`, {
+          id: `service-tenant-order-${raw?.orderId ?? Date.now()}`,
+          description: `${service}${raw?.guestDisplayName ? ` • ${raw.guestDisplayName}` : ""}`,
+          duration: 6000,
           action: {
-            label: "👉 Xem ngay",
+            label: "Xem",
             onClick: () => {
               void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
               router.refresh();
@@ -58,46 +57,45 @@ export function ServiceTenantRealtimeNotifier() {
       onExternalOrderStatusChanged: (event: unknown) => {
         const raw = event as { orderId?: string; status?: string } | null;
         if (raw?.orderId) {
-          toast.info("Trạng thái đơn hàng dịch vụ đã thay đổi", {
+          toast.info("Đơn dịch vụ đã cập nhật", {
             id: `service-tenant-order-${raw.orderId}`,
-            duration: 5000,
+            duration: 3500,
           });
         }
         void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
       },
       onExternalOrderHotelAcknowledged: (event: unknown) => {
         const raw = event as { orderNumber?: string } | null;
-        const orderNum = raw?.orderNumber ? ` #${raw.orderNumber}` : "";
-        toast.success(`Khách sạn đã tiếp nhận đơn hàng${orderNum}!`, {
+        toast.success("Khách sạn đã tiếp nhận đơn", {
           id: `service-tenant-order-ack-${raw?.orderNumber ?? "latest"}`,
-          duration: 6000,
+          duration: 4000,
         });
         void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
       },
       onExternalOrderVoucherIssued: (event: unknown) => {
         const raw = event as { orderNumber?: string; voucherNumber?: string } | null;
         const code = raw?.voucherNumber ? `: ${raw.voucherNumber}` : "";
-        toast.success(`Khách sạn đã phát hành voucher${code}!`, {
+        toast.success(`Đã cấp mã phiếu${code}`, {
           id: `service-tenant-voucher-issued-${raw?.voucherNumber ?? "latest"}`,
-          duration: 8000,
+          duration: 5000,
         });
         void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
       },
       onPartnerSettlementCreated: () => {
-        toast.success("Có khoản quyết toán mới từ khách sạn", {
+        toast.success("Có khoản quyết toán mới", {
           id: "service-tenant-settlement-latest",
-          duration: 8000,
+          duration: 5000,
           action: {
-            label: "Xem đối soát",
+            label: "Xem",
             onClick: () => router.push("/service/settlements"),
           },
         });
         void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
       },
       onPartnerSettlementUpdated: () => {
-        toast.info("Thông tin quyết toán đã được cập nhật", {
+        toast.info("Đã cập nhật quyết toán", {
           id: "service-tenant-settlement-latest",
-          duration: 5000,
+          duration: 3500,
         });
         void queryClient.invalidateQueries({ queryKey: ["vietsage", "service-portal"] });
       },

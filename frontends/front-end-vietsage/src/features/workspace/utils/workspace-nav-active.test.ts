@@ -112,7 +112,7 @@ test("legacy BCA tab bookmark resolves to the unified in-house sidebar", () => {
   assert.equal(parseSidebarUrl("/hotels/hotel-1/front-desk?tab=arrivals").searchParams.get("tab"), "arrivals");
 });
 
-test("owner.hotel.billing resolves to 2 consolidated sub-nav items without cashbook and highlights multi-tab deep links", () => {
+test("owner.hotel.billing resolves to 2 compact sub-nav items and highlights multi-tab deep links", () => {
   const billingHref = "/owner/hotels/hotel-1/billing" as const;
   const [billingItem] = resolveWorkspaceSubNavigation([
     {
@@ -133,32 +133,91 @@ test("owner.hotel.billing resolves to 2 consolidated sub-nav items without cashb
     })),
     [
       {
-        label: "Hóa đơn & Công nợ",
-        tabValue: "folios",
-        matchTabValues: ["folios", "receivables"],
-        icon: "receipt_long",
+        label: "Đối soát VietSage",
+        tabValue: "deposits",
+        matchTabValues: ["deposits", "saas"],
+        icon: "account_balance",
       },
       {
-        label: "Chi phí & Phí SaaS",
-        tabValue: "expenses",
-        matchTabValues: ["expenses", "saas"],
-        icon: "payments",
+        label: "Công nợ & Chi phí",
+        tabValue: "receivables",
+        matchTabValues: ["receivables", "folios", "expenses"],
+        icon: "account_balance_wallet",
       },
     ],
   );
 
-  const [foliosGroup, expensesGroup] = children;
+  const [vietsageGroup, internalGroup] = children;
 
-  // Default (no ?tab) and unknown tab fall back to Hóa đơn & Công nợ
-  for (const activePath of [billingHref, `${billingHref}?tab=folios`, `${billingHref}?tab=receivables`, `${billingHref}?tab=unknown`]) {
-    assert.equal(isSubNavItemActive(foliosGroup, billingHref, activePath, children), true, `Expected foliosGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(expensesGroup, billingHref, activePath, children), false, `Expected expensesGroup inactive for ${activePath}`);
+  // Default (no ?tab), ?tab=deposits, ?tab=saas, and unknown tab highlight Đối soát VietSage
+  for (const activePath of [
+    billingHref,
+    `${billingHref}?tab=deposits`,
+    `${billingHref}?tab=saas`,
+    `${billingHref}?tab=SAAS`,
+    `${billingHref}?tab=unknown`,
+  ]) {
+    assert.equal(isSubNavItemActive(vietsageGroup, billingHref, activePath, children), true, `Expected vietsageGroup active for ${activePath}`);
+    assert.equal(isSubNavItemActive(internalGroup, billingHref, activePath, children), false);
   }
 
-  // ?tab=expenses and ?tab=saas highlight Chi phí & Phí SaaS exclusively
-  for (const activePath of [`${billingHref}?tab=expenses`, `${billingHref}?tab=saas`, `${billingHref}?tab=SAAS`]) {
-    assert.equal(isSubNavItemActive(expensesGroup, billingHref, activePath, children), true, `Expected expensesGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(foliosGroup, billingHref, activePath, children), false, `Expected foliosGroup inactive for ${activePath}`);
+  // ?tab=receivables, legacy ?tab=folios, and ?tab=expenses highlight Công nợ & Chi phí
+  for (const activePath of [
+    `${billingHref}?tab=receivables`,
+    `${billingHref}?tab=folios`,
+    `${billingHref}?tab=expenses`,
+  ]) {
+    assert.equal(isSubNavItemActive(internalGroup, billingHref, activePath, children), true, `Expected internalGroup active for ${activePath}`);
+    assert.equal(isSubNavItemActive(vietsageGroup, billingHref, activePath, children), false);
+  }
+});
+
+test("admin.billing resolves to 2 consolidated sub-nav items with multi-tab active matching", () => {
+  const adminBillingHref = "/admin/billing" as const;
+  const [adminBillingItem] = resolveWorkspaceSubNavigation([
+    {
+      key: "admin.billing",
+      href: adminBillingHref,
+      label: "Tài chính & đối soát",
+      icon: "payments",
+    },
+  ]);
+
+  const children = adminBillingItem.children ?? [];
+  assert.deepEqual(
+    children.map((item) => ({
+      label: item.label,
+      tabValue: item.tabValue,
+      matchTabValues: item.matchTabValues,
+      icon: item.icon,
+    })),
+    [
+      {
+        label: "Thu hộ Booking",
+        tabValue: "deposits",
+        matchTabValues: ["deposits"],
+        icon: "account_balance",
+      },
+      {
+        label: "Phí SaaS & Công nợ",
+        tabValue: "invoices",
+        matchTabValues: ["invoices", "finalize", "contracts", "localmate", "saas"],
+        icon: "receipt_long",
+      },
+    ],
+  );
+
+  const [depositsTab, invoicesTab] = children;
+
+  for (const activePath of [adminBillingHref, `${adminBillingHref}?tab=deposits`, `${adminBillingHref}?tab=unknown`]) {
+    assert.equal(isSubNavItemActive(depositsTab, adminBillingHref, activePath, children), true, `Expected depositsTab active for ${activePath}`);
+    assert.equal(isSubNavItemActive(invoicesTab, adminBillingHref, activePath, children), false);
+  }
+
+  for (const tab of ["invoices", "finalize", "contracts", "localmate", "saas"]) {
+    const activePath = `${adminBillingHref}?tab=${tab}`;
+    assert.equal(isSubNavItemActive(invoicesTab, adminBillingHref, activePath, children), true, `Expected invoicesTab active for ${activePath}`);
+    assert.equal(isSubNavItemActive(depositsTab, adminBillingHref, activePath, children), false);
   }
 });
 

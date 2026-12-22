@@ -985,7 +985,6 @@ export class DirectBookingPublicService {
       },
       confirmationTemplate: this.mapConfirmationTemplate(template),
       roomTypes: mappedRoomTypes,
-      maxRoomsPerBooking: 3,
       paymentMode: config.paymentMode,
       depositPercent,
       depositOptions,
@@ -1080,10 +1079,6 @@ export class DirectBookingPublicService {
     });
     if (!config) {
       throw new NotFoundException("HOTEL_NOT_FOUND");
-    }
-
-    if (totalRoomsCount > 3) {
-      throw new BadRequestException("MAX_ROOMS_EXCEEDED");
     }
 
     const roomTypeIds = requestedItems.map((item) => item.roomTypeId);
@@ -1237,7 +1232,6 @@ export class DirectBookingPublicService {
       currency: "VND" as const,
       paymentMode: evaluated.config.paymentMode,
       availableRooms: evaluated.availableRooms,
-      maxRoomsPerBooking: 3,
       items: evaluated.itemQuotes.map((item) => ({
         roomTypeId: item.roomType.id,
         roomTypeName: item.roomType.name,

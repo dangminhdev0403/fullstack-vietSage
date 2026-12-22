@@ -979,6 +979,41 @@ function iconGlyph(name: string): ReactNode {
         </>
       );
 
+    case "account_balance":
+      return (
+        <>
+          <path d="M3 10h18" />
+          <path d="M5 6l7-3 7 3" />
+          <path d="M4 10v8" />
+          <path d="M9.33 10v8" />
+          <path d="M14.67 10v8" />
+          <path d="M20 10v8" />
+          <path d="M3 18h18" />
+          <path d="M2 21h20" />
+        </>
+      );
+
+    case "account_balance_wallet":
+    case "wallet":
+      return (
+        <>
+          <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          <path d="M3 7h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H3" />
+          <circle cx="16.5" cy="12" r="1" />
+        </>
+      );
+
+    case "analytics":
+    case "bar_chart":
+      return (
+        <>
+          <path d="M3 3v18h18" />
+          <path d="M7 16v-4" />
+          <path d="M12 16V8" />
+          <path d="M17 16v-6" />
+        </>
+      );
+
     default:
       return (
         <>

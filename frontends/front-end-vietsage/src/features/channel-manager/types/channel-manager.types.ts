@@ -501,16 +501,21 @@ export interface UpdateDirectBookingRoomTypeInput {
 
 export interface DirectBookingOrderItem {
   id: string;
-  bookingCode: string;
+  bookingCode?: string;
+  reservationCode?: string;
   groupCode: string | null;
   status: string;
-  guestName: string;
+  guestName?: string;
+  guestDisplayName?: string;
   guestPhone: string | null;
   guestEmail: string | null;
-  roomType: string | null;
+  roomType?: string | null;
+  roomTypeName?: string | null;
   roomNumber: string | null;
-  checkInDate: string;
-  checkOutDate: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  plannedCheckInAt?: string;
+  plannedCheckOutAt?: string;
   nights?: number;
   totalAmount: number;
   currency?: string;
@@ -526,6 +531,7 @@ export interface DirectBookingOrdersQuery {
 
 export interface DirectBookingDepositsQuery {
   status?: "ALL" | "PENDING_PAYOUT" | "SETTLED";
+  q?: string;
   page?: number;
   limit?: number;
 }

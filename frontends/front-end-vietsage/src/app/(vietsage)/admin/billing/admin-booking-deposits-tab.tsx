@@ -51,6 +51,7 @@ export function AdminBookingDepositsTab() {
   const [modalPage, setModalPage] = useState(1);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, number>>({});
   const [settlementRef, setSettlementRef] = useState("");
+  const [bulkSettlementRef, setBulkSettlementRef] = useState("");
 
   // Policy form draft
   const [isPolicyOpen, setIsPolicyOpen] = useState(false);
@@ -122,6 +123,14 @@ export function AdminBookingDepositsTab() {
   const selectedTotalAmount = useMemo(
     () => selectedItems.reduce((sum, item) => sum + item.amount, 0),
     [selectedItems],
+  );
+
+  const activeSelectedHotel = useMemo(
+    () =>
+      selectedHotel
+        ? (hotelRows.find((h) => h.hotelId === selectedHotel.hotelId) ?? selectedHotel)
+        : null,
+    [hotelRows, selectedHotel],
   );
 
   const openHotelModal = (hotel: HotelDepositBalanceRow) => {
@@ -205,7 +214,7 @@ export function AdminBookingDepositsTab() {
       confirmText: "Xác nhận đã chi trả",
       cancelText: "Hủy",
     });
-    if (!confirmed) return;
+    if (!confirmed.isConfirmed) return;
 
     try {
       await settleMutation.mutateAsync({
@@ -222,6 +231,29 @@ export function AdminBookingDepositsTab() {
       );
     } catch (err) {
       await showErrorAlert("Không thể ghi nhận chi trả", extractError(err, "Không thể ghi nhận chi trả."));
+    }
+  };
+
+  const handleConfirmSettleAll = async () => {
+    const cleanRef = bulkSettlementRef.trim().toUpperCase();
+    if (cleanRef.length < 3) {
+      await showErrorAlert("Thiếu mã giao dịch", "Vui lòng nhập mã giao dịch chuyển khoản tối thiểu 3 ký tự.");
+      return;
+    }
+    const confirmed = await showConfirmDialog({
+      title: "Tất toán toàn bộ khoản đang chờ?",
+      text: `Tất cả khoản thu hộ đang chờ của mọi khách sạn sẽ chuyển sang Đã chi trả với mã ${cleanRef}.`,
+      confirmText: "Xác nhận tất toán",
+      cancelText: "Hủy",
+    });
+    if (!confirmed.isConfirmed || !policy) return;
+    try {
+      const result = await settleMutation.mutateAsync({ all: true, environment: policy.environment, reference: cleanRef });
+      setBulkSettlementRef("");
+      await mainQuery.refetch();
+      await showSuccessAlert("Đã ghi nhận chi trả", `Đã tất toán ${result.count ?? 0} khoản thu hộ đang chờ.`);
+    } catch (err) {
+      await showErrorAlert("Không thể tất toán", extractError(err, "Không thể tất toán các khoản thu hộ."));
     }
   };
 
@@ -434,6 +466,27 @@ export function AdminBookingDepositsTab() {
           </button>
         </div>
 
+        {subTab === "hotels" ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={bulkSettlementRef}
+              onChange={(e) => setBulkSettlementRef(e.target.value)}
+              placeholder="Mã giao dịch tất toán toàn bộ"
+              aria-label="Mã giao dịch tất toán toàn bộ"
+              className="min-h-10 w-56 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            />
+            <button
+              type="button"
+              disabled={bulkSettlementRef.trim().length < 3 || settleMutation.isPending || !ready}
+              onClick={() => void handleConfirmSettleAll()}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            >
+              <VsIcon name="check_circle" className="text-base" />
+              <span>Tất toán tất cả</span>
+            </button>
+          </div>
+        ) : null}
         <button
           type="button"
           onClick={() => void mainQuery.refetch()}
@@ -597,11 +650,11 @@ export function AdminBookingDepositsTab() {
       </div>
 
       {/* Centered Horizontal Modal — Hotel Payout Detail & Settlement */}
-      {selectedHotel ? (
+      {activeSelectedHotel ? (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Chi tiết thu hộ ${selectedHotel.hotelName}`}
+          aria-label={`Chi tiết thu hộ ${activeSelectedHotel.hotelName}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
           onClick={closeHotelModal}
         >
@@ -613,14 +666,14 @@ export function AdminBookingDepositsTab() {
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
               <div>
                 <h3 className="text-xl font-extrabold text-slate-900 dark:text-white text-balance">
-                  {selectedHotel.hotelName}
+                  {activeSelectedHotel.hotelName}
                 </h3>
                 <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-                  Mã: <strong className="text-slate-800 dark:text-slate-200">{selectedHotel.hotelCode}</strong>
+                  Mã: <strong className="text-slate-800 dark:text-slate-200">{activeSelectedHotel.hotelCode}</strong>
                   {" · "}Chờ chi trả:{" "}
-                  <strong className="text-amber-700">{formatVnd(selectedHotel.outstanding)}</strong>
+                  <strong className="text-amber-700">{formatVnd(activeSelectedHotel.outstanding)}</strong>
                   {" · "}Đã chi trả:{" "}
-                  <strong className="text-emerald-700">{formatVnd(selectedHotel.settled)}</strong>
+                  <strong className="text-emerald-700">{formatVnd(activeSelectedHotel.settled)}</strong>
                 </p>
               </div>
               <button
@@ -708,9 +761,7 @@ export function AdminBookingDepositsTab() {
                         <th className="px-3 py-2.5">Mốc thanh toán</th>
                         <th className="px-3 py-2.5 text-right">VietSage thu hộ</th>
                         <th className="px-3 py-2.5">Trạng thái</th>
-                        <th className="px-3 py-2.5">
-                          {modalTab === "pending" ? "Ngày thu SePay" : "Chi trả & Tham chiếu"}
-                        </th>
+                        <th className="px-3 py-2.5">Ngày Thu</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -773,17 +824,8 @@ export function AdminBookingDepositsTab() {
                                   : "Chờ VietSage chi trả"}
                               </span>
                             </td>
-                            <td className="px-3 py-3 text-xs text-slate-600 dark:text-slate-400">
-                              {modalTab === "pending" ? (
-                                <span className="whitespace-nowrap">{formatDateTime(hold.paidAt)}</span>
-                              ) : (
-                                <div>
-                                  <p className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                                    {hold.settlementRef || "—"}
-                                  </p>
-                                  <p className="whitespace-nowrap">{formatDateTime(hold.settledAt)}</p>
-                                </div>
-                              )}
+                            <td className="px-3 py-3 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {formatDateTime(hold.paidAt)}
                             </td>
                           </tr>
                         );
@@ -792,6 +834,34 @@ export function AdminBookingDepositsTab() {
                   </table>
                 </div>
               )}
+
+              {(modalPage > 1 || modalQuery.data?.hasMore) ? (
+                <div className="mt-4 flex items-center justify-end gap-2 border-t border-slate-200 pt-3 text-sm dark:border-slate-800">
+                  <span className="text-xs font-semibold text-slate-500">Trang {modalPage}</span>
+                  <button
+                    type="button"
+                    disabled={modalPage <= 1}
+                    onClick={() => {
+                      setSelectedCodes({});
+                      setModalPage((p) => Math.max(1, p - 1));
+                    }}
+                    className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    Trước
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!modalQuery.data?.hasMore}
+                    onClick={() => {
+                      setSelectedCodes({});
+                      setModalPage((p) => p + 1);
+                    }}
+                    className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                  >
+                    Sau
+                  </button>
+                </div>
+              ) : null}
             </div>
 
             {/* Modal Footer — Settlement Action Bar (pending tab only) */}

@@ -6870,34 +6870,21 @@ export function StaffRoomsClient({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-sm text-slate-900 truncate">
-                    {room.projectedBlock
-                      ? "Khóa phòng theo lịch"
-                      : "Đã khóa phòng"}
+                    {room.projectedBlock ? "Khóa theo lịch" : "Đã khóa"}
                   </p>
                   {room.projectedBlock ? (
-                    <>
-                      <p className="text-xs font-semibold text-slate-700 truncate mt-0.5 tabular-nums">
-                        Lịch khóa:{" "}
-                        {formatBlockShortDate(
-                          room.projectedBlock.startDate || room.projectedBlock.startAt,
-                        )}{" "}
-                        →{" "}
-                        {formatBlockShortDate(
-                          room.projectedBlock.endDate || room.projectedBlock.endAt,
-                        )}
-                      </p>
-                      {room.projectedBlock.reason?.trim() ? (
-                        <p
-                          title={room.projectedBlock.reason.trim()}
-                          className="text-xs font-medium text-slate-600 truncate mt-0.5 text-pretty"
-                        >
-                          {room.projectedBlock.reason.trim()}
-                        </p>
-                      ) : null}
-                    </>
+                    <p className="text-xs font-semibold text-slate-700 truncate mt-0.5 tabular-nums">
+                      {formatBlockShortDate(
+                        room.projectedBlock.startDate || room.projectedBlock.startAt,
+                      )}{" "}
+                      →{" "}
+                      {formatBlockShortDate(
+                        room.projectedBlock.endDate || room.projectedBlock.endAt,
+                      )}
+                    </p>
                   ) : (
                     <p className="text-xs font-medium text-slate-600 truncate mt-0.5">
-                      Tạm thời ngừng đón khách
+                      Ngừng đón khách
                     </p>
                   )}
                 </div>
@@ -6906,13 +6893,10 @@ export function StaffRoomsClient({
                 <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-950">
                   <VsIcon name="warning" className="text-sm text-amber-600 shrink-0" />
                   <span className="truncate">
-                    Trùng lịch đặt:{" "}
+                    Trùng lịch ·{" "}
                     {cleanGuestDisplayName(
                       room.projectedReservation.guestDisplayName,
                     ) || "Khách đặt trước"}
-                    {room.projectedReservation.reservationCode
-                      ? ` (#${room.projectedReservation.reservationCode})`
-                      : ""}
                   </span>
                 </div>
               ) : null}
