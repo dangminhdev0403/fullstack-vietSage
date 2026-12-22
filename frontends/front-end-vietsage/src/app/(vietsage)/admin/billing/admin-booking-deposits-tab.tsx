@@ -108,7 +108,7 @@ export function AdminBookingDepositsTab() {
     accountNumber: policy?.accountNumber ?? "",
     accountName: policy?.accountName ?? "",
     depositPercent: (policy?.depositPercent ?? 30) as 30 | 50 | 100,
-    holdMinutes: policy?.holdMinutes ?? 15,
+    holdMinutes: policy?.holdMinutes ?? 10,
   };
 
   const selectedItems = useMemo(

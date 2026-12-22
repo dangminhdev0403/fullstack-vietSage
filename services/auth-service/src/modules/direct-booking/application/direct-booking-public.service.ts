@@ -236,7 +236,7 @@ export class DirectBookingPublicService {
       environment,
       policy,
       depositPercent: policy?.depositPercent ?? 30,
-      holdMinutes: policy?.holdMinutes ?? 15,
+      holdMinutes: policy?.holdMinutes ?? 10,
       paymentReady: Boolean(environment && sepayReady(policy)),
     };
   }

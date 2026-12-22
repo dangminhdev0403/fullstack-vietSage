@@ -97,7 +97,7 @@ export class DirectBookingManagementService {
     const policy = id ? await this.prisma.directBookingPolicy.findUnique({ where: { id } }) : null;
     return {
       depositPercent: policy?.depositPercent ?? 30,
-      holdMinutes: policy?.holdMinutes ?? 15,
+      holdMinutes: policy?.holdMinutes ?? 10,
       paymentReady: Boolean(id && sepayReady(policy)),
     };
   }

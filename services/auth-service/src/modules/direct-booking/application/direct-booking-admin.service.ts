@@ -39,7 +39,7 @@ export class DirectBookingAdminService {
     ]);
     return {
       policy: {
-        environment, depositPercent: policy?.depositPercent ?? 30, holdMinutes: policy?.holdMinutes ?? 15,
+        environment, depositPercent: policy?.depositPercent ?? 30, holdMinutes: policy?.holdMinutes ?? 10,
         bankCode: policy?.bankCode ?? "", accountNumber: policy?.accountNumber ?? "",
         accountName: policy?.accountName ?? "", updatedAt: policy?.updatedAt ?? null,
       },
