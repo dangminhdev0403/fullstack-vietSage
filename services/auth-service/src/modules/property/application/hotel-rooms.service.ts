@@ -719,6 +719,7 @@ export class HotelRoomsService {
       guestCount: number | null;
       plannedCheckInAt: Date | null;
       plannedCheckOutAt: Date | null;
+      createdAt?: Date | null;
       blockerCode: string | null;
     };
 
@@ -746,7 +747,8 @@ export class HotelRoomsService {
 
     if (canViewReservationContext) {
       for (const res of inputs.reservations) {
-        const isOverdue = res.plannedCheckInAt.getTime() + 4 * 60 * 60 * 1000 < now.getTime();
+        const timeoutBase = res.createdAt ?? res.plannedCheckInAt;
+        const isOverdue = timeoutBase.getTime() + 12 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(res.roomId, res.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;
@@ -775,12 +777,14 @@ export class HotelRoomsService {
           guestCount: res.guestCount ?? null,
           plannedCheckInAt: res.plannedCheckInAt,
           plannedCheckOutAt: res.plannedCheckOutAt,
+          createdAt: res.createdAt ?? null,
           blockerCode,
         });
       }
 
       for (const stay of inputs.reservedStays) {
-        const isOverdue = stay.plannedCheckInAt.getTime() + 4 * 60 * 60 * 1000 < now.getTime();
+        const timeoutBase = stay.createdAt ?? stay.plannedCheckInAt;
+        const isOverdue = timeoutBase.getTime() + 12 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(stay.roomId, stay.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;
@@ -809,6 +813,7 @@ export class HotelRoomsService {
           guestCount: null,
           plannedCheckInAt: stay.plannedCheckInAt,
           plannedCheckOutAt: stay.plannedCheckOutAt,
+          createdAt: stay.createdAt ?? null,
           blockerCode,
         });
       }

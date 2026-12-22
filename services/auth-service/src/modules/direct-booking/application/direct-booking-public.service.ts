@@ -1751,7 +1751,13 @@ export class DirectBookingPublicService {
         if (replayHold) return { isReplay: true as const, hold: replayHold };
 
         const active = await tx.directBookingHold.findFirst({ where: { hotelId: evaluated.config.hotelId, guestPhone: canonicalPhone, status: "PENDING", expiresAt: { gt: new Date() } }, select: { code: true } });
-        if (active) throw new ConflictException("ACTIVE_PAYMENT_HOLD_EXISTS");
+        if (active) {
+          throw new ConflictException({
+            code: "ACTIVE_PAYMENT_HOLD_EXISTS",
+            message: "ACTIVE_PAYMENT_HOLD_EXISTS",
+            bookingCode: active.code,
+          });
+        }
         const live = await this.evaluateQuoteInternal({ slug: dto.slug, roomTypeId: dto.roomTypeId, checkInDate: dto.checkInDate, checkOutDate: dto.checkOutDate, roomsCount: dto.roomsCount, items: dto.items });
         if (live.config.paymentMode !== "BANK_DEPOSIT") {
           throw new ConflictException("PAYMENT_MODE_CHANGED");

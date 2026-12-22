@@ -501,6 +501,7 @@ export type HotelArrival = {
     totalSnapshot: number | string;
     currency: string;
   }>;
+  createdAt?: string | null;
   updatedAt?: string | null;
 };
 

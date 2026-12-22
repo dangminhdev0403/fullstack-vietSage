@@ -23,6 +23,8 @@ const CODE_MESSAGES: Record<string, string> = {
   RESERVATION_ALREADY_CANCELLED: "Đơn đặt phòng này đã được hủy trước đó.",
   ACTIVE_PAYMENT_HOLD_EXISTS:
     "Số điện thoại này đang có yêu cầu giữ phòng chờ thanh toán cọc. Vui lòng hoàn tất thanh toán hoặc hủy giữ phòng cũ trong mục Tra cứu trước khi đặt mới.",
+  CONFLICT:
+    "Bạn đang có một yêu cầu đặt phòng chưa hoàn tất. Vui lòng hoàn tất thanh toán hoặc hủy yêu cầu cũ trong mục Tra cứu trước khi đặt mới.",
   DEPOSIT_PAYMENT_NOT_READY:
     "Hệ thống thanh toán cọc trực tuyến hiện tạm ngưng. Vui lòng liên hệ khách sạn hoặc thử lại sau.",
   PAYMENT_MODE_CHANGED:
@@ -43,33 +45,69 @@ export function extractErrorMessage(
   error: unknown,
   fallback = "Đã có lỗi xảy ra. Vui lòng thử lại.",
 ): string {
-  if (typeof error === "string" && error.trim().length > 0) {
-    return CODE_MESSAGES[error.trim()] ?? error.trim();
+  const resolveCandidate = (candidate: unknown): string | undefined => {
+    if (candidate && typeof candidate === "object") {
+      const nested = candidate as Record<string, unknown>;
+      return (
+        resolveCandidate(nested.code) ||
+        resolveCandidate(nested.detail) ||
+        resolveCandidate(nested.message) ||
+        resolveCandidate(nested.error)
+      );
+    }
+    if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined;
+
+    const value = candidate.trim();
+    if (CODE_MESSAGES[value]) return CODE_MESSAGES[value];
+
+    // Some API gateways wrap the business code in a short message. Localize
+    // the known code token instead of showing an internal enum to guests.
+    const embeddedCode = Object.keys(CODE_MESSAGES).find((code) =>
+      value.toUpperCase().includes(code),
+    );
+    if (embeddedCode) return CODE_MESSAGES[embeddedCode];
+
+    // Do not expose backend enum/code names that have not been localized yet.
+    if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return undefined;
+
+    return value;
+  };
+
+  if (typeof error === "string") {
+    return resolveCandidate(error) ?? fallback;
   }
 
   if (error && typeof error === "object") {
     const record = error as Record<string, unknown>;
-    const detail = record.detail;
-    if (typeof detail === "string" && detail.trim().length > 0) {
-      return detail.trim();
+    const response = record.response && typeof record.response === "object"
+      ? (record.response as Record<string, unknown>)
+      : undefined;
+    const responseData = response?.data && typeof response.data === "object"
+      ? (response.data as Record<string, unknown>)
+      : undefined;
+    const nestedData = record.data && typeof record.data === "object"
+      ? (record.data as Record<string, unknown>)
+      : undefined;
+    const candidates = [
+      record.code,
+      nestedData?.code,
+      nestedData?.error,
+      nestedData?.message,
+      ...(Array.isArray(record.detail) ? record.detail : [record.detail]),
+      ...(Array.isArray(nestedData?.detail) ? nestedData.detail : [nestedData?.detail]),
+      record.error,
+      record.message,
+      record.data,
+      response?.data,
+      responseData?.code,
+      responseData?.error,
+      responseData?.message,
+      error instanceof Error ? error.message : undefined,
+    ];
+    for (const candidate of candidates) {
+      const message = resolveCandidate(candidate);
+      if (message) return message;
     }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail.find(
-        (item) => typeof item === "string" && item.trim().length > 0,
-      );
-      if (typeof first === "string") return first.trim();
-    }
-    if (typeof record.code === "string" && CODE_MESSAGES[record.code]) {
-      return CODE_MESSAGES[record.code];
-    }
-    if (typeof record.message === "string" && record.message.trim().length > 0) {
-      const msg = record.message.trim();
-      return CODE_MESSAGES[msg] ?? msg;
-    }
-  }
-
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return CODE_MESSAGES[error.message.trim()] ?? error.message.trim();
   }
 
   return fallback;
@@ -112,12 +150,19 @@ export async function showErrorAlert(
   error: unknown,
   title = "Không thể thực hiện",
 ) {
+  const record = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const canResumePayment =
+    record?.code === "ACTIVE_PAYMENT_HOLD_EXISTS" &&
+    typeof record.bookingCode === "string" &&
+    record.bookingCode.trim().length > 0;
   return SwalBooking.fire({
     icon: "error",
     title,
     text: extractErrorMessage(error),
     showConfirmButton: true,
-    confirmButtonText: "OK",
+    showCancelButton: canResumePayment,
+    confirmButtonText: canResumePayment ? "Tiếp tục thanh toán" : "OK",
+    cancelButtonText: "Đóng",
   });
 }
 

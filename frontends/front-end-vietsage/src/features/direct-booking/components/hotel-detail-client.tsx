@@ -42,6 +42,7 @@ import {
 } from "../utils/formatters";
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
 import { extractErrorMessage, showErrorAlert, SwalVietSage } from "../utils/booking-swal";
+import { DirectBookingApiError } from "../repositories/direct-booking-repository";
 import type { PublicRoomTypeItem } from "../types/direct-booking-contract";
 import { FormattedDescription } from "@/components/formatted-description";
 
@@ -352,7 +353,15 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
       router.push(`/booking/confirmation?code=${code}`);
     } catch (err) {
-      await showErrorAlert(err, "Đặt phòng chưa thành công");
+      const result = await showErrorAlert(err, "Đặt phòng chưa thành công");
+      if (
+        result.isConfirmed &&
+        err instanceof DirectBookingApiError &&
+        err.code === "ACTIVE_PAYMENT_HOLD_EXISTS" &&
+        err.bookingCode
+      ) {
+        router.push(`/booking/payment?code=${encodeURIComponent(err.bookingCode)}`);
+      }
     }
   };
 

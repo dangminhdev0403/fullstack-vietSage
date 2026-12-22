@@ -254,6 +254,15 @@ function displayGuest(folio: FolioListItem | undefined): string {
   return folio?.stay?.guestNameSnapshot ?? "Khách lưu trú";
 }
 
+function displayBookingCode(folio: FolioListItem | undefined): string | null {
+  const code = folio?.stay?.reservationCode;
+  if (!code) return null;
+
+  const compact = code.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  const match = compact.match(/^(VSB)(\d{6})([A-Z0-9]+)$/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : code;
+}
+
 function getFolioInvoiceId(folio: FolioListItem | undefined): string | null {
   if (!folio) return null;
   return folio.invoiceId ?? folio.billId ?? folio.invoice?.id ?? null;
@@ -1788,7 +1797,7 @@ export function StaffBillingWorkspaceClient({
               value={searchDraft}
               onChange={(event) => handleSearchChange(event.target.value)}
               maxLength={120}
-              placeholder="Số phòng, mã đoàn, tên khách"
+              placeholder="Số điện thoại, tên khách, mã đặt phòng"
               className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-base"
             />
           </form>
@@ -1900,6 +1909,11 @@ export function StaffBillingWorkspaceClient({
                         <p className="text-xs text-[var(--on-surface-variant)] truncate font-mono font-bold">
                           {folio.folioNumber ?? folio.id}
                         </p>
+                        {displayBookingCode(folio) ? (
+                          <p className="mt-0.5 text-[11px] font-semibold tracking-wide text-slate-500">
+                            Mã đặt phòng: {displayBookingCode(folio)}
+                          </p>
+                        ) : null}
                       </div>
                       <div className="text-right shrink-0">
                         <p className="text-sm font-black text-[var(--primary)]">
@@ -2252,6 +2266,11 @@ export function StaffBillingWorkspaceClient({
                       </span>
                     </span>
                   </p>
+                  {displayBookingCode(selectedFolio) ? (
+                    <p className="mt-1 inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-black tracking-wide text-amber-900">
+                      Mã đặt phòng: {displayBookingCode(selectedFolio)}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <div className="text-left sm:text-right text-xs font-medium text-[var(--on-surface-variant)] shrink-0">

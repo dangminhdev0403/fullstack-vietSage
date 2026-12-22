@@ -1573,6 +1573,7 @@ export class HotelRoomsRepository {
           status: true,
           plannedCheckInAt: true,
           plannedCheckOutAt: true,
+          createdAt: true,
           room: {
             select: {
               id: true,
@@ -1605,6 +1606,7 @@ export class HotelRoomsRepository {
           status: true,
           plannedCheckInAt: true,
           plannedCheckOutAt: true,
+          createdAt: true,
           room: {
             select: {
               id: true,

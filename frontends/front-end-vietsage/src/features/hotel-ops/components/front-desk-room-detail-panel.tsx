@@ -193,7 +193,13 @@ export function resolveRoomStatusModel(
   let opStatus: ResolvedRoomStatus = "available";
 
   const projected = room?.projectedStatus?.toUpperCase();
-  if (isNonSellablePhysical) {
+  const hasReservationProjection = Boolean(room?.projectedReservation);
+  if (hasReservationProjection && physical !== "PROCESSING" && physical !== "DIRTY") {
+    // Keep a concrete reservation visible on the room map even when the room's
+    // physical state is blocked or under maintenance. The conflict badge still
+    // communicates the physical-state mismatch to the front desk.
+    opStatus = "reserved";
+  } else if (isNonSellablePhysical) {
     opStatus = physical === "MAINTENANCE" ? "maintenance" : "blocked";
   } else if (!isFuture && !stay && ["PROCESSING", "DIRTY"].includes(physical)) {
     opStatus = "processing";

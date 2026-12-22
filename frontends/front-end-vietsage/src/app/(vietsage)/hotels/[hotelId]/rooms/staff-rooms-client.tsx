@@ -4655,6 +4655,7 @@ export function StaffRoomsClient({
         reservationCode: room.projectedReservation.reservationCode,
         plannedCheckInAt: room.projectedReservation.plannedCheckInAt,
         plannedCheckOutAt: room.projectedReservation.plannedCheckOutAt,
+        createdAt: room.projectedReservation.createdAt,
         status: room.projectedReservation.status,
       };
     }
@@ -4669,6 +4670,7 @@ export function StaffRoomsClient({
         reservationCode: todayArrival.reservationCode,
         plannedCheckInAt: todayArrival.plannedCheckInAt,
         plannedCheckOutAt: todayArrival.plannedCheckOutAt,
+        createdAt: todayArrival.createdAt,
         status: todayArrival.status,
       };
     }
@@ -4686,6 +4688,7 @@ export function StaffRoomsClient({
         reservationCode: room.upcomingReservation.reservationCode,
         plannedCheckInAt: room.upcomingReservation.plannedCheckInAt,
         plannedCheckOutAt: room.upcomingReservation.plannedCheckOutAt,
+        createdAt: room.upcomingReservation.createdAt,
         status: room.upcomingReservation.status,
       };
     }
@@ -4700,6 +4703,7 @@ export function StaffRoomsClient({
         reservationCode: upcomingArrival.reservationCode,
         plannedCheckInAt: upcomingArrival.plannedCheckInAt,
         plannedCheckOutAt: upcomingArrival.plannedCheckOutAt,
+        createdAt: upcomingArrival.createdAt,
         status: upcomingArrival.status,
       };
     }
@@ -6293,6 +6297,7 @@ export function StaffRoomsClient({
     const rawEffectiveStatus = getEffectiveRoomStatus(room, isFutureDate);
     const effectiveStatus: RoomStatusFilter = rawEffectiveStatus;
     const physicalStatus = getRoomStatus(room);
+    const hasReservationProjection = Boolean(room.projectedReservation);
     const stay = isFutureDate
       ? room.projectedStay || room.activeStay
       : room.activeStay;
@@ -6363,16 +6368,24 @@ export function StaffRoomsClient({
       todayArrival?.plannedCheckInAt ||
       (resDetails?.isReservedToday ? resDetails.plannedCheckInAt : null) ||
       null;
-    const bookingCheckInMs = bookingCheckInAt
-      ? new Date(bookingCheckInAt).getTime()
-      : Number.NaN;
+    const bookingSubmittedAt =
+      overdueArrival?.createdAt ||
+      room.projectedReservation?.createdAt ||
+      todayArrival?.createdAt ||
+      (resDetails?.isReservedToday ? resDetails.createdAt : null) ||
+      null;
+    const bookingTimeoutBaseMs = bookingSubmittedAt
+      ? new Date(bookingSubmittedAt).getTime()
+      : bookingCheckInAt
+        ? new Date(bookingCheckInAt).getTime()
+        : Number.NaN;
     const isOverdueBooking = Boolean(
       !isFutureDate &&
         !hasActiveStay &&
         bookingCheckInAt &&
-        !Number.isNaN(bookingCheckInMs) &&
+        !Number.isNaN(bookingTimeoutBaseMs) &&
         priorityClockMs !== null &&
-        bookingCheckInMs + 4 * 60 * 60 * 1000 < priorityClockMs &&
+        bookingTimeoutBaseMs + 12 * 60 * 60 * 1000 < priorityClockMs &&
         (!bookingStatus ||
           bookingStatus === "CONFIRMED" ||
           bookingStatus === "ARRIVAL_READY"),
@@ -6421,6 +6434,12 @@ export function StaffRoomsClient({
     } else if (hasActiveStay || effectiveStatus === "occupied") {
       stateCategory = isOccupiedLong ? "occupied_long" : "occupied";
     } else if (
+      hasReservationProjection ||
+      effectiveStatus === "reserved" ||
+      (!hasActiveStay && isInToday && physicalStatus !== "processing")
+    ) {
+      stateCategory = "reserved";
+    } else if (
       physicalStatus === "blocked" ||
       physicalStatus === "maintenance" ||
       effectiveStatus === "blocked" ||
@@ -6434,8 +6453,6 @@ export function StaffRoomsClient({
       stateCategory = "processing";
     } else if (isOverdueBooking) {
       stateCategory = "overdue_booking";
-    } else if (effectiveStatus === "reserved" || (!hasActiveStay && isInToday)) {
-      stateCategory = "reserved";
     } else {
       stateCategory = "available";
     }
