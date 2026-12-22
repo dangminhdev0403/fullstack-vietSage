@@ -419,6 +419,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                   <span>{isBankDeposit ? `${copy.amount} ${terms.depositPercent}%` : "Thanh toán tại quầy khi nhận phòng"}</span>
                 </span>
               </div>
+
               <h1 className="text-2xl sm:text-4xl font-extrabold text-on-surface text-balance">
                 {hotel.displayName}
               </h1>
@@ -945,9 +946,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
       {/* Mobile Sticky Multi-Room Summary Bar */}
       {selectedItems.length > 0 ? (
-        <div className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-outline-variant bg-surface/95 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden">
+        <div className="no-print fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] border-t border-outline-variant bg-surface/95 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden">
           {isMobileSummaryExpanded ? (
-            <div className="max-h-64 overflow-y-auto border-b border-outline-variant bg-surface-container-low px-4 py-3 space-y-2.5">
+            <div className="max-h-[min(40dvh,16rem)] overflow-y-auto border-b border-outline-variant bg-surface-container-low px-4 py-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-bold uppercase tracking-wider text-primary">
                   Phòng đã chọn ({totalSelectedRooms}/{maxRooms})
@@ -972,7 +973,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                       key={roomType.id}
                       className="flex items-center justify-between gap-3 py-2 text-sm"
                     >
-                      <span className="font-semibold text-on-surface truncate flex-1">
+                      <span className="min-w-0 font-semibold text-on-surface [overflow-wrap:anywhere] flex-1">
                         {roomType.name}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
@@ -981,7 +982,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             type="button"
                             onClick={() => updateRoomQuantity(roomType, -1)}
                             aria-label={`Giảm ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
@@ -993,7 +994,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             disabled={!canIncrement}
                             onClick={() => updateRoomQuantity(roomType, 1)}
                             aria-label={`Tăng ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -1048,12 +1049,12 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       {/* Centered Horizontal Modal for Fast 2-Field Pay-At-Hotel Reservation */}
       {isBookingModalOpen && selectedItems.length > 0 ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/50 p-4 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/50 p-2 sm:p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="booking-modal-title"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-outline-variant bg-surface p-6 sm:p-8 shadow-2xl space-y-6">
+          <div className="w-full max-w-2xl max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-outline-variant bg-surface p-3 sm:p-6 shadow-2xl space-y-4 sm:space-y-6 [overflow-wrap:anywhere]">
             <div className="flex items-start justify-between gap-4 border-b border-outline-variant pb-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wider text-primary">
@@ -1077,8 +1078,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               </button>
             </div>
 
-            <div className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-3 sm:p-4 text-sm">
+              <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2">
                 <div>
                   <label
                     htmlFor="modal-checkin-date"
@@ -1125,7 +1126,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     key={n}
                     type="button"
                     onClick={() => handleQuickNights(n)}
-                    className={`min-h-9 rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-11 rounded-lg px-2 sm:px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       nights === n
                         ? "bg-primary text-on-primary"
                         : "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container"
@@ -1145,7 +1146,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                       key={roomType.id}
                       className="flex items-center justify-between gap-3 py-2"
                     >
-                      <span className="font-semibold text-on-surface truncate flex-1">
+                      <span className="min-w-0 font-semibold text-on-surface [overflow-wrap:anywhere] flex-1">
                         {roomType.name}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1161,7 +1162,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                               }
                             }}
                             aria-label={`Giảm ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
@@ -1173,7 +1174,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             disabled={!canIncrement}
                             onClick={() => updateRoomQuantity(roomType, 1)}
                             aria-label={`Tăng ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -1298,7 +1299,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant pt-4">
+              <div className="flex flex-col-reverse gap-2 border-t border-outline-variant pt-4 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
                   disabled={createBookingMutation.isPending}
@@ -1314,7 +1315,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 <button
                   type="submit"
                   disabled={cannotSubmit}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-base font-bold text-on-primary hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 sm:px-6 py-2.5 text-base font-bold text-on-primary hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <span>
                     {createBookingMutation.isPending

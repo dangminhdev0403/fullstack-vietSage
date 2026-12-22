@@ -25,7 +25,7 @@ export function ConfirmationClient({ paymentPage = false }: { paymentPage?: bool
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <StorefrontHeader />
-      <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+      <main className="mx-auto w-full max-w-4xl flex-1 space-y-3 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8">
         <BookingStatus key={code} code={code} token={token} paymentPage={paymentPage} />
       </main>
       <StorefrontFooter />
@@ -116,7 +116,7 @@ function BookingStatus({ code, token, paymentPage }: { code: string; token: stri
       <>
         <div className="no-print flex items-center gap-3 rounded-2xl border border-tertiary/25 bg-tertiary-container/70 p-4 text-on-tertiary-container">
           <CheckCircle2 className="h-5 w-5 shrink-0 text-tertiary" />
-          <h1 className="text-balance text-base font-bold">{copy.confirmed} · {booking.bookingCode}</h1>
+          <h1 className="text-balance text-base font-bold">{copy.confirmed}</h1>
         </div>
         <ConfirmationVoucher booking={booking} />
       </>

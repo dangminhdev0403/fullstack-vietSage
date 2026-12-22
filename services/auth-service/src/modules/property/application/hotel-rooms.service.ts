@@ -746,7 +746,7 @@ export class HotelRoomsService {
 
     if (canViewReservationContext) {
       for (const res of inputs.reservations) {
-        const isOverdue = res.plannedCheckInAt.getTime() < todayStart.getTime();
+        const isOverdue = res.plannedCheckInAt.getTime() + 4 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(res.roomId, res.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;
@@ -780,7 +780,7 @@ export class HotelRoomsService {
       }
 
       for (const stay of inputs.reservedStays) {
-        const isOverdue = stay.plannedCheckInAt.getTime() < todayStart.getTime();
+        const isOverdue = stay.plannedCheckInAt.getTime() + 4 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(stay.roomId, stay.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;

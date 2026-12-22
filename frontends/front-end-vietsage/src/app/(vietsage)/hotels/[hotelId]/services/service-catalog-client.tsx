@@ -54,6 +54,15 @@ function toNumber(value: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function formatPriceInput(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  return digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
+}
+
+function rawPrice(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
 export function ServiceCatalogClient({
   hotelId,
   canManage = false,
@@ -585,7 +594,7 @@ export function ServiceCatalogClient({
               </div>
               <div>
                 <label htmlFor="item-price-input" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-700">Giá dịch vụ (VND)</label>
-                <input id="item-price-input" type="number" step="1000" min="0" value={itemForm.price} onChange={(event) => setItemForm({ ...itemForm, price: event.target.value })} placeholder="Theo giá nhóm dịch vụ" className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[var(--primary)]" />
+                <input id="item-price-input" type="text" inputMode="numeric" value={formatPriceInput(itemForm.price)} onChange={(event) => setItemForm({ ...itemForm, price: rawPrice(event.target.value) })} placeholder="Theo giá nhóm dịch vụ" className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[var(--primary)]" />
               </div>
               <div>
                 <label htmlFor="item-status-input" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-700">Trạng thái</label>

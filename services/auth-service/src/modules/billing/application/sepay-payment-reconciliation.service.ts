@@ -30,10 +30,11 @@ export class SePayPaymentReconciliationService {
   async reconcile(payload: SePayWebhookPayload, source: "webhook" | "api" = "webhook") {
     const environment = sepayEnvironment();
     if (!environment) return false;
+    const code = this.extractBookingCode(payload);
     // API UUIDs and webhook numeric IDs are independent. The booking service
     // records the verdict and claims the hold in one DB transaction.
     return this.booking.confirmSePay({
-      code: payload.transferType === "in" ? (payload.code?.toUpperCase() ?? "") : "",
+      code: payload.transferType === "in" ? code : "",
       amount: payload.transferAmount,
       receivedAt: payload.transactionDate,
       bank: payload.gateway,
@@ -41,6 +42,13 @@ export class SePayPaymentReconciliationService {
       eventId: environment + ":" + source + ":" + payload.id,
       reference: payload.referenceCode,
     });
+  }
+
+  private extractBookingCode(payload: SePayWebhookPayload) {
+    const raw = [payload.code, payload.content, payload.description].find((value) => value?.trim())?.trim().toUpperCase() ?? "";
+    const compact = raw.replace(/[^A-Z0-9]/g, "");
+    const match = compact.match(/VSB(\d{6})([A-Z0-9]{4})/);
+    return match ? `VSB-${match[1]}-${match[2]}` : raw;
   }
 
   @Cron(CronExpression.EVERY_MINUTE, { name: "sepay-deposits", waitForCompletion: true })
@@ -113,6 +121,8 @@ export class SePayPaymentReconciliationService {
             transferAmount: row.amount_in,
             referenceCode: row.reference_number,
             code: row.code,
+            content: row.code,
+            description: row.code,
           },
           "api",
         );

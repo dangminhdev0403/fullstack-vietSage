@@ -563,7 +563,6 @@ export function PriorityRoomsControlSection({
                           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
                         >
                           <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} aria-hidden="true" />
-                          <VsIcon name={style.iconName} className="text-xs" />
                           <span>{item.badgeLabel}</span>
                         </span>
                       </td>
@@ -612,9 +611,9 @@ export function PriorityRoomsControlSection({
                         {item.roomNumber ? `P.${item.roomNumber}` : "Chưa gán phòng"}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
                       >
-                        <VsIcon name={style.iconName} className="text-xs" />
+                        <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} aria-hidden="true" />
                         <span>{item.badgeLabel}</span>
                       </span>
                     </div>

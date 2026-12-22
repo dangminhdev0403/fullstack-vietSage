@@ -421,7 +421,7 @@ function roomStatusBadgeClass(status: RoomStatusFilter): string {
 
 function roomCardClass(status: RoomStatusFilter): string {
   if (status === "overdue")
-    return "border-2 border-rose-500 hover:border-rose-600 bg-gradient-to-b from-rose-100/90 via-rose-50/70 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-rose-500/15 transition-all cursor-pointer";
+    return "border-2 border-rose-600 hover:border-rose-700 bg-gradient-to-b from-rose-200/95 via-rose-100/85 to-rose-50/70 text-slate-950 shadow-md shadow-rose-500/20 hover:shadow-lg hover:shadow-rose-500/25 transition-all cursor-pointer";
   if (status === "reserved")
     return "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/90 via-violet-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15 transition-all cursor-pointer";
   if (status === "occupied")
@@ -6372,7 +6372,7 @@ export function StaffRoomsClient({
         bookingCheckInAt &&
         !Number.isNaN(bookingCheckInMs) &&
         priorityClockMs !== null &&
-        bookingCheckInMs < priorityClockMs &&
+        bookingCheckInMs + 4 * 60 * 60 * 1000 < priorityClockMs &&
         (!bookingStatus ||
           bookingStatus === "CONFIRMED" ||
           bookingStatus === "ARRIVAL_READY"),
@@ -6915,7 +6915,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="check_circle" className="text-base shrink-0" />
                 <span>Xác nhận phòng đã dọn xong</span>
               </button>
             ) : (
@@ -6934,7 +6933,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event_note" className="text-base shrink-0" />
                   <span>Xem / Sửa đặt trước</span>
                 </button>
               ) : (
@@ -6956,7 +6954,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name={incomingGroupCode ? "groups" : "login"} className="text-base shrink-0" />
                   <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
                 </button>
               )
@@ -6971,7 +6968,6 @@ export function StaffRoomsClient({
                     }}
                     className="flex flex-1 h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
                   >
-                    <VsIcon name="event" className="text-base shrink-0" />
                     <span>Đặt phòng trước</span>
                   </button>
                   <button
@@ -6983,7 +6979,6 @@ export function StaffRoomsClient({
                     title="Khóa phòng theo khoảng ngày"
                     className="flex shrink-0 h-10 items-center justify-center gap-1 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
                   >
-                    <VsIcon name="lock" className="text-sm shrink-0 text-slate-600" />
                     <span>Khóa lịch</span>
                   </button>
                 </div>
@@ -6996,7 +6991,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event" className="text-base shrink-0" />
                   <span>Đặt phòng trước</span>
                 </button>
               )
@@ -7010,7 +7004,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="login" className="text-base shrink-0" />
                   <span>Nhận phòng</span>
                 </button>
                 <button
@@ -7021,7 +7014,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
                   <span>Đặt trước</span>
                 </button>
               </div>
@@ -7041,7 +7033,6 @@ export function StaffRoomsClient({
                     : "bg-blue-700 hover:bg-blue-800"
                 }`}
               >
-                <VsIcon name="info" className="text-base shrink-0" />
                 <span className="truncate">Chi tiết &amp; Hóa đơn</span>
               </button>
               <button
@@ -7053,7 +7044,6 @@ export function StaffRoomsClient({
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 title="Tạo lịch đặt trước phòng này cho ngày khác"
               >
-                <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
                 <span>Đặt trước</span>
               </button>
             </div>
@@ -7066,7 +7056,6 @@ export function StaffRoomsClient({
               }}
               className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
             >
-              <VsIcon name="warning" className="text-base shrink-0" />
               <span>
                 {stateCategory === "overdue_booking"
                   ? "Xử lý đặt phòng quá hạn"
@@ -7083,7 +7072,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="check" className="text-base shrink-0" />
                 <span>Đã dọn xong</span>
               </button>
               <button
@@ -7094,7 +7082,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="tune" className="text-base shrink-0" />
                 <span>Chi tiết</span>
               </button>
             </div>
@@ -7110,7 +7097,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex flex-1 h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
               >
-                <VsIcon name="lock_open" className="text-base shrink-0" />
                 <span>Mở khóa lịch này</span>
               </button>
               <button
@@ -7121,7 +7107,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex shrink-0 h-10 items-center justify-center gap-1 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
               >
-                <VsIcon name="tune" className="text-base shrink-0" />
                 <span>Chi tiết</span>
               </button>
             </div>
@@ -7134,7 +7119,6 @@ export function StaffRoomsClient({
               }}
               className="flex w-full h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
             >
-              <VsIcon name="tune" className="text-base shrink-0" />
               <span>Cập nhật trạng thái</span>
             </button>
           )}

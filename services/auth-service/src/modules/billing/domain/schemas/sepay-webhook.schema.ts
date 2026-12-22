@@ -26,6 +26,8 @@ export const sepayWebhookPayloadSchema = z.object({
   transactionDate,
   accountNumber: text,
   code: optionalText,
+  content: optionalText,
+  description: optionalText,
   transferType: z.enum(["in", "out"]),
   transferAmount: amount,
   referenceCode: optionalText,

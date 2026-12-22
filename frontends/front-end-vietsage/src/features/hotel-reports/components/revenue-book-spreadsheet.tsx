@@ -585,7 +585,16 @@ export function RevenueBookSpreadsheet({
   function startEditingMoneyCell(cellKey: string, currentAmount: number) {
     if (!canOwnerEdit || !onEditCell) return;
     setActiveMoneyCellKey(cellKey);
-    setTempMoneyInput(currentAmount > 0 ? String(Math.round(currentAmount)) : "");
+    setTempMoneyInput(
+      currentAmount > 0
+        ? new Intl.NumberFormat("vi-VN").format(Math.round(currentAmount))
+        : "",
+    );
+  }
+
+  function formatMoneyInput(value: string) {
+    const digits = value.replace(/\D/g, "");
+    return digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
   }
 
   async function commitMoneyCell(
@@ -629,7 +638,7 @@ export function RevenueBookSpreadsheet({
           autoFocus
           value={tempMoneyInput}
           onFocus={(e) => e.target.select()}
-          onChange={(e) => setTempMoneyInput(e.target.value)}
+          onChange={(e) => setTempMoneyInput(formatMoneyInput(e.target.value))}
           onBlur={() => void commitMoneyCell(cellKey, amount, payload)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -782,7 +791,7 @@ export function RevenueBookSpreadsheet({
         <div className="flex flex-wrap items-center gap-2">
           {canOwnerEdit && (
             <span
-              className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-800 whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 whitespace-nowrap"
               title="Click trực tiếp vào ô tiền để chỉnh sửa như Excel"
             >
               <VsIcon name="edit" className="text-sm" />
