@@ -70,7 +70,8 @@ The application follows the design language in `@DESIGN.md` and enforces the fol
 - `text-base` (16px): Primary content, interactive inputs, navigation links, primary buttons.
 - `text-xl` - `text-3xl` (20px - 30px): Section headings and main page titles (`font-bold` / `font-extrabold`).
 
-### 2. Ruthless UI Pruning & Anti-Clutter
+### 2. Ruthless UI Pruning, Vibrant Button Palette & Anti-Clutter
+- **Vibrant Button Color Standard**: Primary interactive buttons MUST use fresh, bright emerald (`bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs shadow-emerald-600/20`, matching `SWAL_CONFIRM_BTN_CLASS`). Secondary, Edit, and Close/Cancel buttons MUST use crisp light surfaces (`border border-slate-300 bg-white text-slate-700 hover:bg-slate-50` or soft emerald `border-emerald-200 bg-emerald-50 text-emerald-700`). Strictly avoid dark/murky near-black buttons (`bg-[#24473d]`, `bg-[#1c3831]`, `bg-[#1c5443]`, `bg-slate-900`) on light operational surfaces.
 - **No Nested Cards**: Do not wrap cards inside cards purely for visual borders. Use purposeful whitespace and subtle surface elevation.
 - **No Duplicate Actions**: Do not place multiple action buttons or links performing the same function in the same viewport.
 - **No Giant Decorative Banners**: Avoid huge decorative banners that repeat existing page information.

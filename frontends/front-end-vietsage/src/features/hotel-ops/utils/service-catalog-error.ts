@@ -1,15 +1,20 @@
+import { extractErrorMessage, isTechnicalErrorText } from "@/libs/swal";
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nestedDetail(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined;
-  if (typeof value.detail === "string" && value.detail.trim())
+  if (typeof value.detail === "string" && value.detail.trim() && !isTechnicalErrorText(value.detail)) {
     return value.detail.trim();
+  }
   return nestedDetail(value.data) ?? nestedDetail(value.error);
 }
 
 export function getServiceCatalogErrorMessage(error: unknown): string {
+  const fallback = "Vui lòng kiểm tra dữ liệu trong hai tab đầu của Google Sheets rồi thử lại.";
+
   if (
     error instanceof Error &&
     error.message &&
@@ -20,37 +25,30 @@ export function getServiceCatalogErrorMessage(error: unknown): string {
     ) {
       return "Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng rồi thử lại.";
     }
-    return error.message;
+    return extractErrorMessage(error, fallback);
   }
 
   if (isRecord(error)) {
     const status = typeof error.status === "number" ? error.status : undefined;
     const detail = nestedDetail(error.data);
-    if (detail) return status ? `[Lỗi ${status}] ${detail}` : detail;
+    if (detail) return detail;
 
     if (isRecord(error.data)) {
-      if (typeof error.data.message === "string" && error.data.message.trim()) {
-        return status ? `[Lỗi ${status}] ${error.data.message}` : error.data.message;
+      if (typeof error.data.message === "string" && error.data.message.trim() && !isTechnicalErrorText(error.data.message)) {
+        return error.data.message.trim();
       }
       if (Array.isArray(error.data.message) && error.data.message.length > 0) {
-        return status ? `[Lỗi ${status}] ${error.data.message.join(", ")}` : error.data.message.join(", ");
+        const clean = error.data.message.filter((item): item is string => typeof item === "string" && !isTechnicalErrorText(item));
+        if (clean.length > 0) return clean.join(", ");
       }
-    }
-
-    if (
-      typeof error.message === "string" &&
-      error.message.trim() &&
-      error.message !== "BAD_REQUEST"
-    ) {
-      return status ? `[Lỗi ${status}] ${error.message}` : error.message;
     }
 
     if (status === 404) return "Không tìm thấy bảng tính Google Sheets hoặc tài nguyên.";
     if (status === 403) return "Google Sheets từ chối truy cập. Vui lòng cấp quyền xem cho liên kết.";
-    if (status) return `Yêu cầu đồng bộ thất bại (mã ${status}).`;
+    if (status) return extractErrorMessage(error, "Yêu cầu đồng bộ thất bại. Vui lòng thử lại.");
   }
 
-  return "Vui lòng kiểm tra dữ liệu trong hai tab đầu của Google Sheets rồi thử lại.";
+  return fallback;
 }
 
 type SyncNoticeInput = {

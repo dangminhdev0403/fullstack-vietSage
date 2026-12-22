@@ -57,11 +57,16 @@ function reviewReasonLabel(reason: SePayReviewEventRow["reviewReason"]): string 
   }
 }
 
+const REJECT_REASON_PRESETS = [
+  "Thông tin STK không chính xác",
+  "Chưa đối soát xong giao dịch SePay",
+  "Số tiền hoặc danh sách đơn chưa khớp",
+] as const;
+
 export function AdminBookingDepositsTab() {
-  const [subTab, setSubTab] = useState<"requests" | "hotels" | "batches" | "review">("hotels");
+  const [subTab, setSubTab] = useState<"requests" | "batches" | "review">("requests");
   const [page, setPage] = useState(1);
   const [monthFilter, setMonthFilter] = useState("");
-  const [bulkSettlementRef, setBulkSettlementRef] = useState("");
 
   // Policy form draft
   const [isPolicyOpen, setIsPolicyOpen] = useState(false);
@@ -76,8 +81,9 @@ export function AdminBookingDepositsTab() {
   // Modal A: VietQR 1-tap Payout Modal (either a REQUESTED batch or direct-pay for a hotel)
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [directPayHotel, setDirectPayHotel] = useState<HotelDepositBalanceRow | null>(null);
-  const [payoutRefInput, setPayoutRefInput] = useState("");
-  const [payoutNoteInput, setPayoutNoteInput] = useState("");
+  const [isRejectingBatch, setIsRejectingBatch] = useState(false);
+  const [rejectPreset, setRejectPreset] = useState<string>(REJECT_REASON_PRESETS[0]);
+  const [rejectCustomReason, setRejectCustomReason] = useState("");
   const [isEditingBank, setIsEditingBank] = useState(false);
   const [hotelBankDraft, setHotelBankDraft] = useState({
     bankCode: "",
@@ -92,13 +98,12 @@ export function AdminBookingDepositsTab() {
   const [ordersModalTab, setOrdersModalTab] = useState<"pending" | "settled">("pending");
   const [ordersModalPage, setOrdersModalPage] = useState(1);
   const [selectedCodes, setSelectedCodes] = useState<Record<string, number>>({});
-  const [manualSettlementRef, setManualSettlementRef] = useState("");
 
   const mainQuery = useQuery(
     depositsResource.queries.list.options({
       tab: subTab,
       page,
-      month: subTab === "hotels" || subTab === "batches" ? monthFilter || undefined : undefined,
+      month: subTab === "batches" ? monthFilter || undefined : undefined,
     }),
   );
 
@@ -139,14 +144,11 @@ export function AdminBookingDepositsTab() {
   const policy = mainQuery.data?.policy ?? null;
   const ready = Boolean(mainQuery.data?.ready);
   const requestedBatchCount = Number(mainQuery.data?.requestedBatchCount ?? 0);
+  const pendingHotelCount = Number(mainQuery.data?.pendingHotelCount ?? 0);
+  const reviewEventCount = Number(mainQuery.data?.reviewEventCount ?? 0);
 
   const requestRows = useMemo(
     () => (subTab === "requests" ? ((mainQuery.data?.rows ?? []) as AdminPayoutBatchRow[]) : []),
-    [subTab, mainQuery.data?.rows],
-  );
-
-  const hotelRows = useMemo(
-    () => (subTab === "hotels" ? ((mainQuery.data?.rows ?? []) as HotelDepositBalanceRow[]) : []),
     [subTab, mainQuery.data?.rows],
   );
 
@@ -173,15 +175,6 @@ export function AdminBookingDepositsTab() {
     [directPayHoldsQuery.data?.rows],
   );
 
-  const totalOutstandingOnPage = useMemo(
-    () => hotelRows.reduce((sum, row) => sum + Number(row.outstanding ?? 0), 0),
-    [hotelRows],
-  );
-  const totalSettledOnPage = useMemo(
-    () => hotelRows.reduce((sum, row) => sum + Number(row.settled ?? 0), 0),
-    [hotelRows],
-  );
-
   const activePolicyForm = policyDraft ?? {
     bankCode: policy?.bankCode ?? "",
     accountNumber: policy?.accountNumber ?? "",
@@ -190,21 +183,8 @@ export function AdminBookingDepositsTab() {
     holdMinutes: policy?.holdMinutes ?? 10,
   };
 
-  const activeDirectPayHotel = useMemo(
-    () =>
-      directPayHotel
-        ? (hotelRows.find((h) => h.hotelId === directPayHotel.hotelId) ?? directPayHotel)
-        : null,
-    [hotelRows, directPayHotel],
-  );
-
-  const activeSelectedHotelOrders = useMemo(
-    () =>
-      selectedHotelOrders
-        ? (hotelRows.find((h) => h.hotelId === selectedHotelOrders.hotelId) ?? selectedHotelOrders)
-        : null,
-    [hotelRows, selectedHotelOrders],
-  );
+  const activeDirectPayHotel = directPayHotel;
+  const activeSelectedHotelOrders = selectedHotelOrders;
 
   const selectedItems = useMemo(
     () => Object.entries(selectedCodes).map(([code, amount]) => ({ code, amount })),
@@ -236,16 +216,18 @@ export function AdminBookingDepositsTab() {
   const openBatchQrModal = (batchId: string) => {
     setDirectPayHotel(null);
     setActiveBatchId(batchId);
-    setPayoutRefInput("");
-    setPayoutNoteInput("");
+    setIsRejectingBatch(false);
+    setRejectPreset(REJECT_REASON_PRESETS[0]);
+    setRejectCustomReason("");
     setIsEditingBank(false);
   };
 
   const openDirectPayModal = (hotel: HotelDepositBalanceRow) => {
     setActiveBatchId(null);
     setDirectPayHotel(hotel);
-    setPayoutRefInput("");
-    setPayoutNoteInput("");
+    setIsRejectingBatch(false);
+    setRejectPreset(REJECT_REASON_PRESETS[0]);
+    setRejectCustomReason("");
     setIsEditingBank(false);
     setHotelBankDraft({
       bankCode: hotel.payoutBankCode || "",
@@ -257,8 +239,9 @@ export function AdminBookingDepositsTab() {
   const closeQrModal = () => {
     setActiveBatchId(null);
     setDirectPayHotel(null);
-    setPayoutRefInput("");
-    setPayoutNoteInput("");
+    setIsRejectingBatch(false);
+    setRejectPreset(REJECT_REASON_PRESETS[0]);
+    setRejectCustomReason("");
     setIsEditingBank(false);
   };
 
@@ -267,13 +250,11 @@ export function AdminBookingDepositsTab() {
     setOrdersModalTab("pending");
     setOrdersModalPage(1);
     setSelectedCodes({});
-    setManualSettlementRef("");
   };
 
   const closeHotelOrdersModal = () => {
     setSelectedHotelOrders(null);
     setSelectedCodes({});
-    setManualSettlementRef("");
   };
 
   const toggleSelectHold = (hold: HotelDepositHoldRow) => {
@@ -351,11 +332,10 @@ export function AdminBookingDepositsTab() {
 
   const handleConfirmPayBatch = async (batch: AdminPayoutBatchRow) => {
     if (!policy) return;
-    const cleanRef = payoutRefInput.trim().toUpperCase();
     const confirmed = await showConfirmDialog({
-      title: "Xác nhận đã chuyển khoản đợt tất toán?",
-      text: `Xác nhận đã chi trả ${formatVnd(batch.totalAmount)} (${batch.holdCount} đơn) cho ${batch.hotelName}${cleanRef ? ` với mã ${cleanRef}` : ` (mã đợt ${batch.code})`}.`,
-      confirmText: "Xác nhận đã chuyển",
+      title: "Xác nhận đã tất toán?",
+      text: `Xác nhận đã chi trả ${formatVnd(batch.totalAmount)} (${batch.holdCount} đơn) cho ${batch.hotelName} (đợt ${batch.code}).`,
+      confirmText: "Xác nhận đã tất toán",
       cancelText: "Hủy",
     });
     if (!confirmed.isConfirmed) return;
@@ -363,13 +343,11 @@ export function AdminBookingDepositsTab() {
       const res = await payBatchMutation.mutateAsync({
         batchId: batch.id,
         environment: policy.environment,
-        bankReference: cleanRef || undefined,
-        note: payoutNoteInput.trim() || undefined,
       });
       closeQrModal();
       await showSuccessAlert(
-        "Đã hoàn tất chi trả",
-        `Đợt ${res.batchCode} (${res.count} đơn · ${formatVnd(res.totalAmount)}) đã chuyển sang Đã chuyển khoản.`,
+        "Đã hoàn tất tất toán",
+        `Đợt ${res.batchCode} (${res.count} đơn · ${formatVnd(res.totalAmount)}) đã chuyển sang Đã tất toán.`,
       );
     } catch (err) {
       await showErrorAlert(
@@ -379,27 +357,27 @@ export function AdminBookingDepositsTab() {
     }
   };
 
-  const handleCancelBatch = async (batch: AdminPayoutBatchRow) => {
+  const resolvedRejectReason =
+    rejectPreset === "OTHER" ? rejectCustomReason.trim() : rejectPreset.trim();
+
+  const handleConfirmRejectBatch = async (batch: AdminPayoutBatchRow) => {
     if (!policy) return;
-    const confirmed = await showConfirmDialog({
-      title: "Từ chối / Hủy đợt yêu cầu tất toán?",
-      text: `Hủy đợt ${batch.code} của ${batch.hotelName}. Toàn bộ ${batch.holdCount} đơn sẽ quay về trạng thái chờ chi trả.`,
-      confirmText: "Hủy đợt này",
-      cancelText: "Đóng",
-    });
-    if (!confirmed.isConfirmed) return;
+    if (!resolvedRejectReason) {
+      await showErrorAlert("Thiếu lý do từ chối", "Vui lòng chọn hoặc nhập lý do từ chối.");
+      return;
+    }
     try {
       await cancelBatchMutation.mutateAsync({
         batchId: batch.id,
         environment: policy.environment,
-        reason: payoutNoteInput.trim() || "Quản trị nền tảng hủy đợt yêu cầu",
+        reason: resolvedRejectReason,
       });
       closeQrModal();
-      await showSuccessAlert("Đã hủy đợt yêu cầu", `Đợt ${batch.code} đã được hủy.`);
+      await showSuccessAlert("Đã từ chối đợt yêu cầu", `Đợt ${batch.code} đã được từ chối.`);
     } catch (err) {
       await showErrorAlert(
-        "Không thể hủy đợt",
-        extractError(err, "Không thể hủy đợt yêu cầu này."),
+        "Không thể từ chối đợt",
+        extractError(err, "Không thể từ chối đợt yêu cầu này."),
       );
     }
   };
@@ -408,11 +386,10 @@ export function AdminBookingDepositsTab() {
     if (!policy) return;
     const availableAmount = Number(hotel.availableAmount ?? hotel.outstanding ?? 0);
     const availableCount = Number(hotel.availableCount ?? hotel.pendingCount ?? 0);
-    const cleanRef = payoutRefInput.trim().toUpperCase();
     const confirmed = await showConfirmDialog({
-      title: "Xác nhận đã chuyển khoản gộp đợt?",
-      text: `Gom và chuyển trạng thái ${availableCount} đơn khả dụng (${formatVnd(availableAmount)}) của ${hotel.hotelName}${monthFilter ? ` trong tháng ${monthFilter}` : ""} sang Đã chi trả.`,
-      confirmText: "Xác nhận đã chuyển",
+      title: "Xác nhận đã tất toán?",
+      text: `Gom và chuyển trạng thái ${availableCount} đơn khả dụng (${formatVnd(availableAmount)}) của ${hotel.hotelName}${monthFilter ? ` trong tháng ${monthFilter}` : ""} sang Đã tất toán.`,
+      confirmText: "Xác nhận đã tất toán",
       cancelText: "Hủy",
     });
     if (!confirmed.isConfirmed) return;
@@ -421,8 +398,6 @@ export function AdminBookingDepositsTab() {
         hotelId: hotel.hotelId,
         environment: policy.environment,
         month: monthFilter || undefined,
-        bankReference: cleanRef || undefined,
-        note: payoutNoteInput.trim() || undefined,
       });
       closeQrModal();
       await showSuccessAlert(
@@ -439,10 +414,9 @@ export function AdminBookingDepositsTab() {
 
   const handleConfirmSettleAll = async () => {
     if (!policy) return;
-    const cleanRef = bulkSettlementRef.trim().toUpperCase();
     const confirmed = await showConfirmDialog({
       title: "Tất toán toàn bộ khoản đang chờ?",
-      text: `Tất cả khoản thu hộ đang chờ của mọi khách sạn sẽ chuyển sang Đã chi trả${cleanRef ? ` với mã ${cleanRef}` : " (hệ thống tự sinh mã đợt theo từng khách sạn)"}.`,
+      text: "Tất cả khoản thu hộ đang chờ của mọi khách sạn sẽ chuyển sang Đã chi trả (hệ thống tự sinh mã đợt theo từng khách sạn).",
       confirmText: "Xác nhận tất toán",
       cancelText: "Hủy",
     });
@@ -451,9 +425,7 @@ export function AdminBookingDepositsTab() {
       const result = await settleMutation.mutateAsync({
         all: true,
         environment: policy.environment,
-        reference: cleanRef || undefined,
       });
-      setBulkSettlementRef("");
       await mainQuery.refetch();
       await showSuccessAlert(
         "Đã hoàn tất tất toán",
@@ -469,11 +441,10 @@ export function AdminBookingDepositsTab() {
 
   const handleConfirmManualSelectedSettle = async () => {
     if (!selectedHotelOrders || !policy || selectedItems.length === 0) return;
-    const cleanRef = manualSettlementRef.trim().toUpperCase();
     const confirmed = await showConfirmDialog({
-      title: "Xác nhận đã chi trả cho khách sạn?",
-      text: `Chuyển ${selectedItems.length} đơn (${formatVnd(selectedTotalAmount)}) của ${selectedHotelOrders.hotelName} sang Đã chi trả${cleanRef ? ` với mã ${cleanRef}` : " (tự sinh mã đợt)"}.`,
-      confirmText: "Xác nhận đã chi trả",
+      title: "Xác nhận đã tất toán?",
+      text: `Chuyển ${selectedItems.length} đơn (${formatVnd(selectedTotalAmount)}) của ${selectedHotelOrders.hotelName} sang Đã tất toán (tự sinh mã đợt).`,
+      confirmText: "Xác nhận đã tất toán",
       cancelText: "Hủy",
     });
     if (!confirmed.isConfirmed) return;
@@ -481,14 +452,12 @@ export function AdminBookingDepositsTab() {
       await settleMutation.mutateAsync({
         hotelId: selectedHotelOrders.hotelId,
         environment: policy.environment,
-        reference: cleanRef || undefined,
         items: selectedItems,
       });
       setSelectedCodes({});
-      setManualSettlementRef("");
       await showSuccessAlert(
-        "Đã ghi nhận chi trả",
-        `Đã chuyển ${selectedItems.length} đơn thu hộ sang trạng thái Đã chi trả.`,
+        "Đã ghi nhận tất toán",
+        `Đã chuyển ${selectedItems.length} đơn thu hộ sang trạng thái Đã tất toán.`,
       );
     } catch (err) {
       await showErrorAlert(
@@ -524,9 +493,19 @@ export function AdminBookingDepositsTab() {
   const modalHoldCount = isBatchModal
     ? Number(modalBatch?.holdCount ?? 0)
     : Number(activeDirectPayHotel?.availableCount ?? activeDirectPayHotel?.pendingCount ?? 0);
+  const todayTag = new Date()
+    .toLocaleDateString("en-GB", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+    })
+    .replace(/\//g, "");
   const modalMemo = isBatchModal
-    ? modalBatch?.code ?? ""
-    : `VSPAY ${modalHotelCode}${monthFilter ? ` ${monthFilter.replace("-", "")}` : ""}`;
+    ? modalBatch?.code
+      ? `VIETSAGE THUC HIEN TAT TOAN ${modalBatch.code}`
+      : ""
+    : `VIETSAGE THUC HIEN TAT TOAN ${modalHotelCode} ${monthFilter ? monthFilter.replace("-", "") : todayTag}`;
   const modalQrUrl = isBatchModal
     ? modalBatch?.qrUrl ??
       buildVietQrUrl({
@@ -608,18 +587,18 @@ export function AdminBookingDepositsTab() {
           </div>
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-400">
-              Chờ chi trả
+              Khách sạn đang có công nợ
             </p>
             <p className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 dark:text-white">
-              {formatVnd(totalOutstandingOnPage)}
+              {pendingHotelCount} khách sạn
             </p>
           </div>
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-3.5 dark:border-emerald-900/40 dark:bg-emerald-950/20">
-            <p className="text-xs font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
-              Đã chi trả
+          <div className="rounded-xl border border-rose-200/80 bg-rose-50/50 p-3.5 dark:border-rose-900/40 dark:bg-rose-950/20">
+            <p className="text-xs font-bold uppercase tracking-wide text-rose-800 dark:text-rose-300">
+              Giao dịch SePay lệch
             </p>
-            <p className="mt-1 text-xl font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
-              {formatVnd(totalSettledOnPage)}
+            <p className="mt-1 text-xl font-extrabold tabular-nums text-rose-700 dark:text-rose-400">
+              {reviewEventCount} giao dịch
             </p>
           </div>
         </div>
@@ -751,20 +730,6 @@ export function AdminBookingDepositsTab() {
           <button
             type="button"
             onClick={() => {
-              setSubTab("hotels");
-              setPage(1);
-            }}
-            className={`min-h-10 rounded-lg px-3.5 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
-              subTab === "hotels"
-                ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
-                : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
-            }`}
-          >
-            Công nợ theo khách sạn
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setSubTab("batches");
               setPage(1);
             }}
@@ -782,18 +747,23 @@ export function AdminBookingDepositsTab() {
               setSubTab("review");
               setPage(1);
             }}
-            className={`min-h-10 rounded-lg px-3.5 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3.5 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               subTab === "review"
                 ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
             }`}
           >
-            Giao dịch SePay lệch
+            <span>Giao dịch SePay lệch</span>
+            {reviewEventCount > 0 ? (
+              <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-xs font-extrabold text-white">
+                {reviewEventCount}
+              </span>
+            ) : null}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {subTab === "hotels" || subTab === "batches" ? (
+          {subTab === "batches" ? (
             <div className="flex items-center gap-1.5">
               <input
                 type="month"
@@ -818,28 +788,6 @@ export function AdminBookingDepositsTab() {
                 </button>
               ) : null}
             </div>
-          ) : null}
-
-          {subTab === "hotels" ? (
-            <>
-              <input
-                type="text"
-                value={bulkSettlementRef}
-                onChange={(e) => setBulkSettlementRef(e.target.value)}
-                placeholder="Mã giao dịch tham chiếu"
-                aria-label="Mã giao dịch tất toán toàn bộ"
-                className="min-h-10 w-44 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-              />
-              <button
-                type="button"
-                disabled={settleMutation.isPending || !ready}
-                onClick={() => void handleConfirmSettleAll()}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-              >
-                <VsIcon name="check_circle" className="text-base" />
-                <span>Tất toán tất cả</span>
-              </button>
-            </>
           ) : null}
 
           <button
@@ -935,103 +883,6 @@ export function AdminBookingDepositsTab() {
               </table>
             </div>
           )
-        ) : subTab === "hotels" ? (
-          hotelRows.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">
-              Chưa có khoản thu hộ đặt phòng nào trong kỳ này.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
-                  <tr>
-                    <th className="px-4 py-3">Khách sạn</th>
-                    <th className="px-4 py-3">Tài khoản nhận</th>
-                    <th className="px-4 py-3 text-right">Đơn chờ</th>
-                    <th className="px-4 py-3 text-right">Chờ chi trả</th>
-                    <th className="px-4 py-3 text-right">Đã chi trả</th>
-                    <th className="px-4 py-3 text-right">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {hotelRows.map((row) => {
-                    const availableAmount = Number(row.availableAmount ?? row.outstanding ?? 0);
-                    const availableCount = Number(row.availableCount ?? row.pendingCount ?? 0);
-                    const openRequests = Number(row.openRequestCount ?? 0);
-                    return (
-                      <tr
-                        key={row.hotelId}
-                        onClick={() => openHotelOrdersModal(row)}
-                        className="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                      >
-                        <td className="px-4 py-3.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="font-bold text-slate-900 dark:text-white">{row.hotelName}</p>
-                            {openRequests > 0 ? (
-                              <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-800 whitespace-nowrap">
-                                {openRequests} yêu cầu rút
-                              </span>
-                            ) : null}
-                          </div>
-                          <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {row.hotelCode}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 text-xs">
-                          {row.payoutBankCode && row.payoutAccountNumber ? (
-                            <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                              {getBankShortName(row.payoutBankCode)} · {row.payoutAccountNumber}
-                            </span>
-                          ) : (
-                            <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-bold text-amber-800 whitespace-nowrap">
-                              Chưa có STK
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-slate-700 dark:text-slate-300">
-                          {Number(row.pendingCount ?? 0)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-bold tabular-nums text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                          {formatVnd(row.outstanding)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                          {formatVnd(row.settled)}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="inline-flex items-center justify-end gap-2">
-                            {availableAmount > 0 && availableCount > 0 ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openDirectPayModal(row);
-                                }}
-                                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-500 whitespace-nowrap cursor-pointer"
-                              >
-                                <VsIcon name="qr_code_2" className="text-base" />
-                                <span>Quét QR &amp; Chi trả</span>
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openHotelOrdersModal(row);
-                              }}
-                              className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 whitespace-nowrap cursor-pointer"
-                            >
-                              <span>Xem đơn</span>
-                              <VsIcon name="chevron_right" className="text-base" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )
         ) : subTab === "batches" ? (
           batchRows.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
@@ -1087,7 +938,7 @@ export function AdminBookingDepositsTab() {
                               : "border-slate-200 bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {batch.status === "PAID" ? "Đã chuyển khoản" : "Đã hủy"}
+                          {batch.status === "PAID" ? "Đã tất toán" : "Đã từ chối"}
                         </span>
                       </td>
                     </tr>
@@ -1172,7 +1023,7 @@ export function AdminBookingDepositsTab() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
@@ -1194,16 +1045,15 @@ export function AdminBookingDepositsTab() {
                       }`}
                     >
                       {modalBatch.status === "PAID"
-                        ? "Đã chuyển khoản"
+                        ? "Đã tất toán"
                         : modalBatch.status === "CANCELLED"
-                          ? "Đã hủy"
-                          : "Chờ chuyển khoản"}
+                          ? "Đã từ chối"
+                          : "Chờ duyệt"}
                     </span>
                   ) : null}
                 </div>
                 <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-                  {modalHotelName} · {modalHotelCode} · <strong>{modalHoldCount} đơn</strong> · Tổng
-                  tiền: <strong className="text-emerald-700">{formatVnd(modalAmount)}</strong>
+                  {modalHotelName} · {modalHotelCode} · <strong>{modalHoldCount} đơn</strong>
                 </p>
               </div>
               <button
@@ -1216,311 +1066,360 @@ export function AdminBookingDepositsTab() {
               </button>
             </div>
 
-            {/* Body: 2-column horizontal layout */}
-            <div className="flex-1 overflow-y-auto p-6">
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {isBatchModal && batchDetailQuery.isLoading ? (
                 <div className="py-12 text-center text-sm text-slate-500">
                   Đang tải thông tin đợt chi trả...
                 </div>
               ) : (
-                <div className="grid gap-6 lg:grid-cols-12">
-                  {/* Left Column: VietQR Card / Inline Bank Setup */}
-                  <div className="space-y-4 lg:col-span-5">
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-white text-balance">
-                          Chuyển khoản VietQR
-                        </h4>
-                        {!modalIsReadOnly && modalHotelId ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setHotelBankDraft({
-                                bankCode: modalBankCode || "",
-                                accountNumber: modalAccountNumber || "",
-                                accountName: modalAccountName || "",
-                              });
-                              setIsEditingBank((prev) => !prev);
-                            }}
-                            className="text-xs font-bold text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
-                          >
-                            {isEditingBank ? "Hủy sửa" : modalAccountNumber ? "Sửa STK" : "Nhập STK"}
-                          </button>
-                        ) : null}
-                      </div>
+                <>
+                  {/* Centered Hero Total Amount */}
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 px-6 py-3.5 text-center">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Tổng tiền cần chuyển
+                    </p>
+                    <p className="mt-0.5 text-3xl font-extrabold tabular-nums text-emerald-700">
+                      {formatVnd(modalAmount)}
+                    </p>
+                  </div>
 
-                      {isEditingBank || (!modalIsReadOnly && (!modalBankCode || !modalAccountNumber)) ? (
-                        <form
-                          onSubmit={(e) => void handleSaveHotelBankInModal(e, modalHotelId)}
-                          className="mt-3 space-y-3"
-                        >
-                          <p className="text-xs text-amber-800 text-pretty">
-                            Khách sạn chưa cấu hình tài khoản nhận tiền. Nhập nhanh bên dưới để tạo mã VietQR ngay.
-                          </p>
-                          <select
-                            required
-                            value={hotelBankDraft.bankCode}
-                            onChange={(e) =>
-                              setHotelBankDraft({ ...hotelBankDraft, bankCode: e.target.value })
-                            }
-                            className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                  {/* 2-Column Balanced Horizontal Layout */}
+                  <div className="grid gap-6 lg:grid-cols-12 items-start">
+                    {/* Left Column: VietQR Card / Inline Bank Setup */}
+                    <div className="lg:col-span-5">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white text-balance">
+                            Quét mã VietQR
+                          </h4>
+                          {!modalIsReadOnly && modalHotelId ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHotelBankDraft({
+                                  bankCode: modalBankCode || "",
+                                  accountNumber: modalAccountNumber || "",
+                                  accountName: modalAccountName || "",
+                                });
+                                setIsEditingBank((prev) => !prev);
+                              }}
+                              className="text-xs font-bold text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
+                            >
+                              {isEditingBank ? "Hủy sửa" : modalAccountNumber ? "Sửa STK" : "Nhập STK"}
+                            </button>
+                          ) : null}
+                        </div>
+
+                        {isEditingBank || (!modalIsReadOnly && (!modalBankCode || !modalAccountNumber)) ? (
+                          <form
+                            onSubmit={(e) => void handleSaveHotelBankInModal(e, modalHotelId)}
+                            className="mt-3 space-y-3"
                           >
-                            <option value="">Chọn ngân hàng...</option>
-                            {banks.map((bank) => (
-                              <option key={bank.code} value={bank.code}>
-                                {bank.shortName}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            required
-                            value={hotelBankDraft.accountNumber}
-                            onChange={(e) =>
-                              setHotelBankDraft({
-                                ...hotelBankDraft,
-                                accountNumber: e.target.value,
-                              })
-                            }
-                            placeholder="Số tài khoản nhận tiền"
-                            className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900"
-                          />
-                          <input
-                            type="text"
-                            required
-                            value={hotelBankDraft.accountName}
-                            onChange={(e) =>
-                              setHotelBankDraft({
-                                ...hotelBankDraft,
-                                accountName: e.target.value.toUpperCase(),
-                              })
-                            }
-                            placeholder="Tên chủ tài khoản"
-                            className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm uppercase text-slate-900"
-                          />
-                          <button
-                            type="submit"
-                            disabled={updateHotelBankMutation.isPending}
-                            className="min-h-11 w-full rounded-xl bg-slate-900 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-                          >
-                            {updateHotelBankMutation.isPending
-                              ? "Đang lưu & tạo QR..."
-                              : "Lưu STK & Tạo mã VietQR"}
-                          </button>
-                        </form>
-                      ) : (
-                        <div className="mt-3 space-y-3">
-                          {modalQrUrl && !modalIsReadOnly ? (
-                            <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white p-3">
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <p className="text-xs text-amber-800 text-pretty">
+                              Khách sạn chưa cấu hình tài khoản nhận tiền. Nhập nhanh bên dưới để tạo mã VietQR ngay.
+                            </p>
+                            <select
+                              required
+                              value={hotelBankDraft.bankCode}
+                              onChange={(e) =>
+                                setHotelBankDraft({ ...hotelBankDraft, bankCode: e.target.value })
+                              }
+                              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                            >
+                              <option value="">Chọn ngân hàng...</option>
+                              {banks.map((bank) => (
+                                <option key={bank.code} value={bank.code}>
+                                  {bank.shortName}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              required
+                              value={hotelBankDraft.accountNumber}
+                              onChange={(e) =>
+                                setHotelBankDraft({
+                                  ...hotelBankDraft,
+                                  accountNumber: e.target.value,
+                                })
+                              }
+                              placeholder="Số tài khoản nhận tiền"
+                              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-sm text-slate-900"
+                            />
+                            <input
+                              type="text"
+                              required
+                              value={hotelBankDraft.accountName}
+                              onChange={(e) =>
+                                setHotelBankDraft({
+                                  ...hotelBankDraft,
+                                  accountName: e.target.value.toUpperCase(),
+                                })
+                              }
+                              placeholder="Tên chủ tài khoản"
+                              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm uppercase text-slate-900"
+                            />
+                            <button
+                              type="submit"
+                              disabled={updateHotelBankMutation.isPending}
+                              className="min-h-11 w-full rounded-xl bg-emerald-600 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 cursor-pointer"
+                            >
+                              {updateHotelBankMutation.isPending
+                                ? "Đang lưu & tạo QR..."
+                                : "Lưu STK & Tạo mã VietQR"}
+                            </button>
+                          </form>
+                        ) : (
+                          <div className="mt-3 flex flex-col items-center rounded-xl border border-slate-200 bg-white p-4">
+                            {modalQrUrl && !modalIsReadOnly ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
                               <img
                                 src={modalQrUrl}
                                 alt={`Mã VietQR chuyển ${formatVnd(modalAmount)} cho ${modalHotelName}`}
-                                className="h-60 w-60 object-contain"
+                                className="h-72 w-72 sm:h-80 sm:w-80 object-contain"
                               />
-                              <p className="mt-2 text-center text-xs text-slate-600 text-pretty">
-                                Mở app ngân hàng quét mã để tự điền đúng STK, số tiền và nội dung.
+                            ) : (
+                              <p className="py-10 text-center text-xs text-slate-500">
+                                Đợt chi trả đã hoàn tất xử lý.
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Column: Bank Transfer Details + Bundled Holds */}
+                    <div className="flex flex-col gap-4 lg:col-span-7">
+                      {/* Bank Transfer Details Card (Wide, clean single-line fields) */}
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                        <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                            <p className="text-slate-500">Ngân hàng</p>
+                            <p className="mt-0.5 text-sm font-bold text-slate-900">
+                              {getBankShortName(modalBankCode)}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                            <p className="text-slate-500">Chủ tài khoản</p>
+                            <p className="mt-0.5 text-sm font-bold text-slate-900 truncate">
+                              {modalAccountName || "—"}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <p className="text-slate-500">Số tài khoản</p>
+                              <p className="mt-0.5 font-mono text-sm font-bold text-slate-900 truncate">
+                                {modalAccountNumber || "—"}
                               </p>
                             </div>
-                          ) : null}
-
-                          <dl className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
-                            <div className="flex items-center justify-between gap-2">
-                              <dt className="text-slate-500">Ngân hàng</dt>
-                              <dd className="font-bold text-slate-900">
-                                {getBankShortName(modalBankCode)}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <dt className="text-slate-500">Số tài khoản</dt>
-                              <dd className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
-                                <span>{modalAccountNumber || "—"}</span>
-                                {modalAccountNumber ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy("acc", modalAccountNumber)}
-                                    className="rounded border border-slate-200 px-1.5 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                                  >
-                                    {copiedField === "acc" ? "Đã chép" : "Chép"}
-                                  </button>
-                                ) : null}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <dt className="text-slate-500">Chủ tài khoản</dt>
-                              <dd className="font-bold text-slate-900">{modalAccountName || "—"}</dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                              <dt className="text-slate-500">Số tiền</dt>
-                              <dd className="text-sm font-extrabold tabular-nums text-emerald-700">
-                                {formatVnd(modalAmount)}
-                              </dd>
-                            </div>
-                            <div className="flex items-center justify-between gap-2">
-                              <dt className="text-slate-500">Nội dung CK</dt>
-                              <dd className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
-                                <span>{modalMemo}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopy("memo", modalMemo)}
-                                  className="rounded border border-slate-200 px-1.5 py-0.5 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                                >
-                                  {copiedField === "memo" ? "Đã chép" : "Chép"}
-                                </button>
-                              </dd>
-                            </div>
-                          </dl>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Right Column: Bundled Holds & 1-Tap Confirmation */}
-                  <div className="flex flex-col justify-between gap-4 lg:col-span-7">
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-white text-balance">
-                          Danh sách đơn gộp trong đợt · {modalHoldCount} đơn
-                        </h4>
-                        {monthFilter && !isBatchModal ? (
-                          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 whitespace-nowrap">
-                            Kỳ tháng {monthFilter}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {modalBatch?.note ? (
-                        <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
-                          <strong>Ghi chú:</strong> {modalBatch.note}
-                        </p>
-                      ) : null}
-
-                      <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
-                        <table className="w-full text-left text-xs">
-                          <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-600">
-                            <tr>
-                              <th className="px-3 py-2.5">Mã đơn</th>
-                              <th className="px-3 py-2.5">Khách</th>
-                              <th className="px-3 py-2.5 text-center">Mốc</th>
-                              <th className="px-3 py-2.5 text-right">Số tiền</th>
-                              <th className="px-3 py-2.5">Ngày thu</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {(isBatchModal
-                              ? activeBatchDetail?.holds ?? []
-                              : directPayEligibleHolds
-                            ).map((hold) => (
-                              <tr key={hold.code}>
-                                <td className="px-3 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
-                                  {hold.code}
-                                </td>
-                                <td className="px-3 py-2.5 text-slate-700">
-                                  {hold.guestName || hold.guestPhone || "—"}
-                                </td>
-                                <td className="px-3 py-2.5 text-center font-bold text-slate-700">
-                                  {hold.depositPercent}%
-                                </td>
-                                <td className="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                                  {formatVnd(hold.depositAmount)}
-                                </td>
-                                <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
-                                  {formatDateTime(hold.paidAt)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-
-                    {/* Action Area */}
-                    {modalIsReadOnly ? (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700 space-y-1">
-                        <p>
-                          <strong>Ngày xử lý:</strong>{" "}
-                          {formatDateTime(modalBatch?.paidAt ?? modalBatch?.cancelledAt)}
-                        </p>
-                        {modalBatch?.bankReference ? (
-                          <p>
-                            <strong>Mã giao dịch ngân hàng:</strong>{" "}
-                            <span className="font-mono font-bold">{modalBatch.bankReference}</span>
-                          </p>
-                        ) : null}
-                        {modalBatch?.cancelReason ? (
-                          <p>
-                            <strong>Lý do hủy:</strong> {modalBatch.cancelReason}
-                          </p>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Mã giao dịch / UNC
-                            </label>
-                            <input
-                              type="text"
-                              value={payoutRefInput}
-                              onChange={(e) => setPayoutRefInput(e.target.value)}
-                              placeholder="Để trống sẽ tự dùng mã đợt"
-                              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                            />
+                            {modalAccountNumber ? (
+                              <button
+                                type="button"
+                                onClick={() => handleCopy("acc", modalAccountNumber)}
+                                className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                              >
+                                {copiedField === "acc" ? "Đã chép" : "Chép"}
+                              </button>
+                            ) : null}
                           </div>
-                          <div>
-                            <label className="mb-1 block text-xs font-bold text-slate-700">
-                              Ghi chú
-                            </label>
-                            <input
-                              type="text"
-                              value={payoutNoteInput}
-                              onChange={(e) => setPayoutNoteInput(e.target.value)}
-                              placeholder="VD: Đã chuyển khoản qua MB"
-                              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          {isBatchModal && modalBatch ? (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5">
+                            <div className="min-w-0">
+                              <p className="text-slate-500">Nội dung CK</p>
+                              <p className="mt-0.5 font-mono text-xs font-bold text-slate-900 break-all">
+                                {modalMemo}
+                              </p>
+                            </div>
                             <button
                               type="button"
-                              disabled={isBusyPayout}
-                              onClick={() => void handleCancelBatch(modalBatch)}
-                              className="min-h-11 rounded-xl border border-rose-300 bg-white px-4 text-sm font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                              onClick={() => handleCopy("memo", modalMemo)}
+                              className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
                             >
-                              Từ chối / Hủy đợt
+                              {copiedField === "memo" ? "Đã chép" : "Chép"}
                             </button>
-                          ) : (
-                            <div />
-                          )}
-                          <button
-                            type="button"
-                            disabled={isBusyPayout || modalAmount <= 0}
-                            onClick={() => {
-                              if (isBatchModal && modalBatch) {
-                                void handleConfirmPayBatch(modalBatch);
-                              } else if (activeDirectPayHotel) {
-                                void handleConfirmDirectPayHotel(activeDirectPayHotel);
-                              }
-                            }}
-                            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                          >
-                            <VsIcon name="check_circle" className="text-base" />
-                            <span>
-                              {isBusyPayout
-                                ? "Đang xác nhận..."
-                                : `Xác nhận đã chuyển khoản · ${formatVnd(modalAmount)}`}
-                            </span>
-                          </button>
+                          </div>
                         </div>
                       </div>
-                    )}
+
+                      {/* Bundled Holds Table */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-sm font-bold text-slate-900 dark:text-white text-balance">
+                            Danh sách đơn gộp · {modalHoldCount} đơn
+                          </h4>
+                          {monthFilter && !isBatchModal ? (
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700 whitespace-nowrap">
+                              Kỳ tháng {monthFilter}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {modalBatch?.note ? (
+                          <p className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
+                            <strong>Ghi chú:</strong> {modalBatch.note}
+                          </p>
+                        ) : null}
+
+                        <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 font-bold uppercase text-slate-600">
+                              <tr>
+                                <th className="px-3 py-2.5">Mã đơn</th>
+                                <th className="px-3 py-2.5">Khách</th>
+                                <th className="px-3 py-2.5 text-center">Mốc</th>
+                                <th className="px-3 py-2.5 text-right">Số tiền</th>
+                                <th className="px-3 py-2.5">Ngày thu</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {(isBatchModal
+                                ? activeBatchDetail?.holds ?? []
+                                : directPayEligibleHolds
+                              ).map((hold) => (
+                                <tr key={hold.code}>
+                                  <td className="px-3 py-2.5 font-mono font-bold text-slate-900 whitespace-nowrap">
+                                    {hold.code}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-slate-700">
+                                    {hold.guestName || hold.guestPhone || "—"}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-bold text-slate-700">
+                                    {hold.depositPercent}%
+                                  </td>
+                                  <td className="px-3 py-2.5 text-right font-bold tabular-nums text-slate-900 whitespace-nowrap">
+                                    {formatVnd(hold.depositAmount)}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                                    {formatDateTime(hold.paidAt)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
+
+            {/* Sticky Modal Footer: Actions / Reject Reason / Read-only */}
+            {!(isBatchModal && batchDetailQuery.isLoading) ? (
+              <div className="border-t border-slate-200 bg-slate-50 px-6 py-4 dark:border-slate-800 dark:bg-slate-900/80">
+                {modalIsReadOnly ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                    <p>
+                      <strong>Ngày xử lý:</strong>{" "}
+                      {formatDateTime(modalBatch?.paidAt ?? modalBatch?.cancelledAt)}
+                    </p>
+                    {modalBatch?.cancelReason ? (
+                      <p className="text-rose-700">
+                        <strong>Lý do từ chối:</strong> {modalBatch.cancelReason}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : isRejectingBatch && isBatchModal && modalBatch ? (
+                  <div className="space-y-3">
+                    <p className="text-sm font-bold text-rose-900 text-balance">
+                      Chọn hoặc nhập lý do từ chối đợt {modalBatch.code}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {REJECT_REASON_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setRejectPreset(preset)}
+                          className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition cursor-pointer ${
+                            rejectPreset === preset
+                              ? "border-rose-500 bg-rose-600 text-white"
+                              : "border-rose-200 bg-white text-rose-800 hover:bg-rose-50"
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setRejectPreset("OTHER")}
+                        className={`min-h-10 rounded-xl border px-3 text-xs font-bold transition cursor-pointer ${
+                          rejectPreset === "OTHER"
+                            ? "border-rose-500 bg-rose-600 text-white"
+                            : "border-rose-200 bg-white text-rose-800 hover:bg-rose-50"
+                        }`}
+                      >
+                        Lý do khác
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                      {rejectPreset === "OTHER" ? (
+                        <textarea
+                          rows={2}
+                          value={rejectCustomReason}
+                          onChange={(e) => setRejectCustomReason(e.target.value)}
+                          placeholder="Nhập lý do từ chối để khách sạn biết và điều chỉnh..."
+                          className="flex-1 rounded-xl border border-rose-300 bg-white p-3 text-sm text-slate-900 focus:border-rose-500 focus:outline-none"
+                        />
+                      ) : (
+                        <div className="flex-1" />
+                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusyPayout}
+                          onClick={() => setIsRejectingBatch(false)}
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                        >
+                          <VsIcon name="arrow_back" className="text-base" />
+                          <span>Quay lại</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusyPayout || !resolvedRejectReason}
+                          onClick={() => void handleConfirmRejectBatch(modalBatch)}
+                          className="min-h-11 rounded-xl bg-rose-600 px-5 text-sm font-bold text-white hover:bg-rose-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                        >
+                          {isBusyPayout ? "Đang xử lý..." : "Xác nhận từ chối"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    {isBatchModal && modalBatch ? (
+                      <button
+                        type="button"
+                        disabled={isBusyPayout}
+                        onClick={() => setIsRejectingBatch(true)}
+                        className="min-h-11 rounded-xl border border-rose-300 bg-white px-4 text-sm font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                      >
+                        Từ chối
+                      </button>
+                    ) : (
+                      <div />
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusyPayout || modalAmount <= 0}
+                      onClick={() => {
+                        if (isBatchModal && modalBatch) {
+                          void handleConfirmPayBatch(modalBatch);
+                        } else if (activeDirectPayHotel) {
+                          void handleConfirmDirectPayHotel(activeDirectPayHotel);
+                        }
+                      }}
+                      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <VsIcon name="check_circle" className="text-base" />
+                      <span>
+                        {isBusyPayout ? "Đang xác nhận..." : "Xác nhận đã tất toán"}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -1762,13 +1661,6 @@ export function AdminBookingDepositsTab() {
                   </strong>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={manualSettlementRef}
-                    onChange={(e) => setManualSettlementRef(e.target.value)}
-                    placeholder="Mã giao dịch / UNC"
-                    className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 sm:w-64 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
                   <button
                     type="button"
                     disabled={selectedItems.length === 0 || settleMutation.isPending}
@@ -1777,7 +1669,7 @@ export function AdminBookingDepositsTab() {
                   >
                     <VsIcon name="check_circle" className="text-base" />
                     <span>
-                      {settleMutation.isPending ? "Đang cập nhật..." : "Đánh dấu Đã chi trả"}
+                      {settleMutation.isPending ? "Đang cập nhật..." : "Xác nhận đã tất toán"}
                     </span>
                   </button>
                 </div>

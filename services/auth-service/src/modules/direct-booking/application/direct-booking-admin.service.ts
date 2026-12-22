@@ -57,7 +57,7 @@ export class DirectBookingAdminService {
 
   async list(user: Actor, query: DepositsQuery) {
     const environment = await this.environment(user);
-    const [policy, rows, requestedBatchCount] = await Promise.all([
+    const [policy, rows, requestedBatchCount, pendingHotelRows, reviewEventCount] = await Promise.all([
       this.prisma.directBookingPolicy.findUnique({ where: { id: environment } }),
       this.rows(environment, query),
       typeof this.prisma.directBookingPayoutBatch?.count === "function"
@@ -65,7 +65,19 @@ export class DirectBookingAdminService {
             where: { environment, status: "REQUESTED" },
           })
         : Promise.resolve(0),
+      typeof this.prisma.$queryRaw === "function"
+        ? this.prisma.$queryRaw<Array<{ count: string }>>`
+            SELECT COUNT(DISTINCT "hotelId")::text AS count
+            FROM "DirectBookingHold"
+            WHERE environment = ${environment} AND status = 'PAID' AND "settledAt" IS NULL`
+        : Promise.resolve([{ count: "0" }]),
+      typeof this.prisma.sePayEvent?.count === "function"
+        ? this.prisma.sePayEvent.count({
+            where: { environment, success: false },
+          })
+        : Promise.resolve(0),
     ]);
+    const pendingHotelCount = Number(pendingHotelRows?.[0]?.count ?? 0);
     return {
       policy: {
         environment, depositPercent: policy?.depositPercent ?? 30, holdMinutes: policy?.holdMinutes ?? 10,
@@ -74,6 +86,8 @@ export class DirectBookingAdminService {
       },
       ready: sepayReady(policy),
       requestedBatchCount,
+      pendingHotelCount,
+      reviewEventCount,
       rows: rows.slice(0, PAGE_SIZE),
       hasMore: rows.length > PAGE_SIZE,
     };
@@ -137,11 +151,10 @@ export class DirectBookingAdminService {
             accountNumber,
             accountName,
             amount: b.totalAmount,
-            description: b.code,
+            description: `VIETSAGE THUC HIEN TAT TOAN ${b.code}`,
           }),
           requestedAt: b.requestedAt,
           paidAt: b.paidAt,
-          bankReference: b.bankReference,
           note: b.note,
           cancelReason: b.cancelReason,
         };
@@ -187,7 +200,6 @@ export class DirectBookingAdminService {
         qrUrl: null,
         requestedAt: b.requestedAt,
         paidAt: b.paidAt,
-        bankReference: b.bankReference,
         note: b.note,
         cancelReason: b.cancelReason,
       }));
@@ -397,12 +409,11 @@ export class DirectBookingAdminService {
                 accountNumber,
                 accountName,
                 amount: batch.totalAmount,
-                description: batch.code,
+                description: `VIETSAGE THUC HIEN TAT TOAN ${batch.code}`,
               })
             : null,
         requestedAt: batch.requestedAt,
         paidAt: batch.paidAt,
-        bankReference: batch.bankReference,
         note: batch.note,
         cancelledAt: batch.cancelledAt,
         cancelReason: batch.cancelReason,
@@ -488,7 +499,7 @@ export class DirectBookingAdminService {
           throw new ConflictException("Đợt chi trả không còn đơn hợp lệ để xác nhận.");
         }
 
-        const refRoot = input.bankReference?.trim().toUpperCase() || batch.code;
+        const refRoot = batch.code;
         const isMulti = holds.length > 1;
         for (const hold of holds) {
           const uniqueRef = isMulti ? `${refRoot}/${hold.code}` : refRoot;
@@ -515,7 +526,6 @@ export class DirectBookingAdminService {
             status: "PAID",
             paidAt: settledAt,
             paidBy: user.userId,
-            bankReference: input.bankReference?.trim().toUpperCase() || null,
             note: input.note?.trim() || batch.note,
             totalAmount,
             holdCount: holds.length,
@@ -571,7 +581,7 @@ export class DirectBookingAdminService {
     const monthRange = resolveVietnamMonthRange(input.month);
     const settledAt = new Date();
     const batchCode = generatePayoutBatchCode(settledAt);
-    const refRoot = input.bankReference?.trim().toUpperCase() || batchCode;
+    const refRoot = batchCode;
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -624,7 +634,6 @@ export class DirectBookingAdminService {
             requestedAt: settledAt,
             paidAt: settledAt,
             paidBy: user.userId,
-            bankReference: input.bankReference?.trim().toUpperCase() || null,
             note: input.note?.trim() || null,
           },
         });
@@ -764,7 +773,6 @@ export class DirectBookingAdminService {
                 requestedAt: settledAt,
                 paidAt: settledAt,
                 paidBy: user.userId,
-                bankReference: input.reference?.trim().toUpperCase() || null,
               },
             });
             batchIdByHotel.set(targetHotelId, batch.id);
@@ -777,7 +785,6 @@ export class DirectBookingAdminService {
                 status: "PAID",
                 paidAt: settledAt,
                 paidBy: user.userId,
-                bankReference: input.reference?.trim().toUpperCase() || null,
               },
             });
           }

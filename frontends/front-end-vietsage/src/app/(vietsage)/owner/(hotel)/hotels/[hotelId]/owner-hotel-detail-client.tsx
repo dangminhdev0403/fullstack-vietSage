@@ -351,7 +351,7 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
             type="button"
             disabled={isUpdatingPayoutAccount}
             onClick={() => void savePayoutAccountOnly()}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#24473d] px-4 text-sm font-bold text-white transition hover:bg-[#1b372f] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
           >
             <span>{isUpdatingPayoutAccount ? "Đang lưu..." : "Lưu tài khoản nhận tiền"}</span>
           </button>
@@ -484,7 +484,7 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
         <button
           type="submit"
           disabled={isSaving}
-          className="ml-auto flex h-12 min-w-[220px] items-center justify-center gap-2.5 rounded-xl bg-[var(--primary)] px-6 text-base font-semibold text-white shadow-sm transition-all hover:bg-[var(--primary-container)] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          className="ml-auto flex h-12 min-w-[220px] items-center justify-center gap-2.5 rounded-xl bg-emerald-600 px-6 text-base font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           {isSaving ? (
             <>

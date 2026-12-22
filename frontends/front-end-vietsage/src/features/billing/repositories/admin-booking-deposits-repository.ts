@@ -48,7 +48,6 @@ export interface AdminPayoutBatchRow {
   qrUrl: string | null;
   requestedAt: string;
   paidAt: string | null;
-  bankReference: string | null;
   note: string | null;
   cancelledAt?: string | null;
   cancelReason: string | null;
@@ -111,6 +110,8 @@ export interface BookingDepositsListResponse<TRow = unknown> {
   policy: BookingDepositPolicy;
   ready: boolean;
   requestedBatchCount?: number;
+  pendingHotelCount?: number;
+  reviewEventCount?: number;
   rows: TRow[];
   hasMore: boolean;
 }
@@ -152,14 +153,13 @@ export interface UpdateHotelPayoutAccountInput {
 export interface PayPayoutBatchInput {
   batchId: string;
   environment: "sandbox" | "production";
-  bankReference?: string;
   note?: string;
 }
 
 export interface CancelPayoutBatchInput {
   batchId: string;
   environment: "sandbox" | "production";
-  reason?: string;
+  reason: string;
 }
 
 export interface DirectPayHotelInput {
@@ -167,7 +167,6 @@ export interface DirectPayHotelInput {
   environment: "sandbox" | "production";
   month?: string;
   holdCodes?: string[];
-  bankReference?: string;
   note?: string;
 }
 

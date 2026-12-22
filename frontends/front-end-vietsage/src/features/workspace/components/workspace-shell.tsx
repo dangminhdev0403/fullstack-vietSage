@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/app/(vietsage)/_components/vs-dashboard-sidebar";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { VsTopBar } from "@/app/(vietsage)/_components/vs-top-bar";
+import { adminBookingDepositsResource } from "@/features/billing/resources/admin-booking-deposits-resource";
 import type { DashboardNavItem } from "@/features/workspace/types/workspace-navigation";
 import {
   isNavItemActive,
@@ -69,6 +71,8 @@ function cleanProfileDisplayName(name: string | null | undefined): string | null
 
   return cleaned || trimmed;
 }
+
+const adminDepositsResource = adminBookingDepositsResource.bind({});
 
 export function WorkspaceShell({
   children,
@@ -151,6 +155,10 @@ export function WorkspaceShell({
     [effectiveNavItems],
   );
   const hasRequestsPermission = Boolean(requestsNavItem);
+  const hasAdminBillingNav = useMemo(
+    () => effectiveNavItems.some((item) => item.key === "admin.billing"),
+    [effectiveNavItems],
+  );
 
   const { unreadCount } = useHotelMessageUnread(hotelId, {
     enabled: hasMessagePermission,
@@ -158,6 +166,15 @@ export function WorkspaceShell({
   const { pendingCount } = useHotelPendingRequests(hotelId, {
     enabled: hasRequestsPermission,
   });
+  const adminDepositsSummaryQuery = useQuery({
+    ...adminDepositsResource.queries.list.options({ tab: "requests", page: 1 }),
+    enabled: hasAdminBillingNav,
+    staleTime: 30_000,
+  });
+
+  const adminPendingPayoutCount = Number(
+    adminDepositsSummaryQuery.data?.requestedBatchCount ?? 0,
+  );
 
   const soundEnabled = useAlertAudioStore((state) => state.soundEnabled);
   const setSoundEnabled = useAlertAudioStore((state) => state.setSoundEnabled);
@@ -247,8 +264,18 @@ export function WorkspaceShell({
         tone: "default",
         ariaSuffix: "tin chưa đọc",
       },
+      "admin.billing": {
+        count: adminPendingPayoutCount,
+        tone: "default",
+        ariaSuffix: "yêu cầu tất toán chờ duyệt",
+      },
+      "admin.billing.deposits": {
+        count: adminPendingPayoutCount,
+        tone: "default",
+        ariaSuffix: "yêu cầu tất toán chờ duyệt",
+      },
     }),
-    [pendingCount, unreadCount],
+    [pendingCount, unreadCount, adminPendingPayoutCount],
   );
 
   const showOpsTopBarControls = Boolean(

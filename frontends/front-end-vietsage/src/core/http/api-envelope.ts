@@ -31,7 +31,7 @@ export function unwrapApiEnvelope<TData>(payload: unknown): ApiEnvelope<TData> {
 
 export function toApiErrorMessage(payload: unknown): string {
   if (!isRecord(payload)) {
-    return "Request failed";
+    return "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại sau.";
   }
 
   if (isRecord(payload.data)) {
@@ -46,5 +46,5 @@ export function toApiErrorMessage(payload: unknown): string {
     return message;
   }
 
-  return "Request failed";
+  return "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại sau.";
 }

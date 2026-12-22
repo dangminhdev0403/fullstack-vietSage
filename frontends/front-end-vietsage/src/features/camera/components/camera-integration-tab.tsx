@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { HttpError } from "@/core/http/http-error";
-import { showConfirmDialog } from "@/libs/swal";
+import { extractErrorMessage, showConfirmDialog } from "@/libs/swal";
 import {
   getCameraDestination,
   getChangedCameraAssignments,
@@ -103,8 +103,7 @@ function getErrorStatus(error: unknown): number | null {
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
+  return extractErrorMessage(error, fallback);
 }
 
 const cameraStatusLabels = {
@@ -502,7 +501,7 @@ export function CameraIntegrationTab({
           ) : null}
           {disconnectStation.error ? (
             <p role="alert" className="mt-2 text-base text-rose-800">
-              {disconnectStation.error.message}
+              {extractErrorMessage(disconnectStation.error, "Không thể ngắt kết nối trạm.")}
             </p>
           ) : null}
         </div>

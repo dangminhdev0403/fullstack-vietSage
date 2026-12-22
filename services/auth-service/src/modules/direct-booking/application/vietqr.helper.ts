@@ -29,7 +29,7 @@ export function buildVietQrImageUrl(input: VietQrParams): string | null {
     params.set("accountName", accountName);
   }
 
-  return `https://img.vietqr.io/image/${encodeURIComponent(bankCode)}-${encodeURIComponent(accountNumber)}-compact2.png?${params.toString()}`;
+  return `https://img.vietqr.io/image/${encodeURIComponent(bankCode)}-${encodeURIComponent(accountNumber)}-qr_only.png?${params.toString()}`;
 }
 
 /**

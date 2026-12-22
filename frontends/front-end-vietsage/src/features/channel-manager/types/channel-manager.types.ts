@@ -613,7 +613,6 @@ export interface HotelPayoutBatchItem {
   payoutAccountName: string | null;
   requestedAt: string;
   paidAt: string | null;
-  bankReference: string | null;
   note: string | null;
   cancelledAt?: string | null;
   cancelReason: string | null;

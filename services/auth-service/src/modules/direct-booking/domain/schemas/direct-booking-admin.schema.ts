@@ -63,13 +63,12 @@ export const adminUpdateHotelPayoutAccountSchema = z.object({
 
 export const adminPayPayoutBatchSchema = z.object({
   environment: z.enum(["sandbox", "production"]),
-  bankReference: optionalReferenceSchema,
   note: z.string().trim().max(500).optional(),
 }).strict();
 
 export const adminCancelPayoutBatchSchema = z.object({
   environment: z.enum(["sandbox", "production"]),
-  reason: z.string().trim().max(500).optional(),
+  reason: z.string().trim().min(1, "Vui lòng nhập lý do từ chối.").max(500),
 }).strict();
 
 export const adminDirectPayHotelSchema = z.object({
@@ -77,7 +76,6 @@ export const adminDirectPayHotelSchema = z.object({
   environment: z.enum(["sandbox", "production"]),
   month: z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
   holdCodes: z.array(z.string().trim().min(1).max(80)).min(1).max(500).optional(),
-  bankReference: optionalReferenceSchema,
   note: z.string().trim().max(500).optional(),
 }).strict();
 

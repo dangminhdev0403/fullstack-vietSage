@@ -58,18 +58,18 @@ function extractError(err: unknown, fallback: string): string {
 function batchStatusBadge(status: HotelPayoutBatchItem["status"]) {
   if (status === "PAID") {
     return {
-      label: "Đã chuyển khoản",
+      label: "Đã tất toán",
       className: "border-emerald-200 bg-emerald-50 text-emerald-700",
     };
   }
   if (status === "CANCELLED") {
     return {
-      label: "Đã hủy",
-      className: "border-slate-200 bg-slate-100 text-slate-600",
+      label: "Đã từ chối",
+      className: "border-rose-200 bg-rose-50 text-rose-700",
     };
   }
   return {
-    label: "Chờ VietSage chuyển",
+    label: "Chờ duyệt",
     className: "border-amber-200 bg-amber-50 text-amber-800",
   };
 }
@@ -77,13 +77,13 @@ function batchStatusBadge(status: HotelPayoutBatchItem["status"]) {
 function depositStatusBadge(status: DirectBookingDepositItem["payoutStatus"]) {
   if (status === "SETTLED") {
     return {
-      label: "Đã nhận tiền",
+      label: "Đã tất toán",
       className: "border-emerald-200 bg-emerald-50 text-emerald-700",
     };
   }
   if (status === "IN_BATCH") {
     return {
-      label: "Đang chờ chuyển đợt",
+      label: "Chờ duyệt đợt",
       className: "border-sky-200 bg-sky-50 text-sky-700",
     };
   }
@@ -120,7 +120,6 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
 
   // Payout request modal
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
-  const [requestNote, setRequestNote] = useState("");
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -222,7 +221,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
       setIsBankModalOpen(false);
       await showSuccessAlert(
         "Đã lưu tài khoản nhận tiền",
-        "Thông tin ngân hàng sẽ được dùng để tạo mã VietQR khi VietSage chuyển khoản chi trả.",
+        "Thông tin ngân hàng sẽ được dùng để tạo mã VietQR khi VietSage tất toán chi trả.",
       );
     } catch (err) {
       await showErrorAlert(
@@ -237,7 +236,6 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
       openBankModal();
       return;
     }
-    setRequestNote("");
     setIsRequestModalOpen(true);
   };
 
@@ -246,13 +244,12 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
     try {
       const res = await createPayoutBatch({
         month: monthFilter || undefined,
-        note: requestNote.trim() || undefined,
       });
       setIsRequestModalOpen(false);
       setViewMode("batches");
       await showSuccessAlert(
         "Đã gửi yêu cầu tất toán",
-        `Đã tạo đợt ${res.batch.code} gồm ${res.batch.holdCount} đơn (${formatVnd(res.batch.totalAmount)}). VietSage sẽ kiểm tra và chuyển khoản qua VietQR.`,
+        `Đã tạo đợt ${res.batch.code} gồm ${res.batch.holdCount} đơn (${formatVnd(res.batch.totalAmount)}). VietSage sẽ kiểm tra và tất toán qua VietQR.`,
       );
     } catch (err) {
       await showErrorAlert(
@@ -341,8 +338,8 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
             onClick={openBankModal}
             className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
               payoutAccount?.ready
-                ? "border border-[#d8d1c2] bg-[#faf8f4] text-[#1c5443] hover:bg-[#f2efe8]"
-                : "border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                : "bg-emerald-600 text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500"
             }`}
           >
             <VsIcon name="edit" className="text-base" />
@@ -372,7 +369,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               type="button"
               disabled={availableAmount <= 0 || isCreatingPayoutBatch}
               onClick={handleOpenRequestPayout}
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1c5443] px-4 text-sm font-bold text-white shadow-2xs transition hover:bg-[#153f33] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap cursor-pointer"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap cursor-pointer"
             >
               <VsIcon name="send" className="text-base" />
               <span>
@@ -390,7 +387,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
             {formatVnd(requestedAmount)}
           </p>
           <p className="mt-1 text-xs text-slate-600 text-pretty">
-            {openBatchCount} đợt · {requestedCount} đơn đang chờ chuyển khoản
+            {openBatchCount} đợt · {requestedCount} đơn đang chờ duyệt
           </p>
         </div>
 
@@ -447,8 +444,9 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
                 {(
                   [
                     { value: "ALL", label: "Tất cả" },
-                    { value: "REQUESTED", label: "Chờ chuyển" },
-                    { value: "PAID", label: "Đã chuyển" },
+                    { value: "REQUESTED", label: "Chờ duyệt" },
+                    { value: "PAID", label: "Đã tất toán" },
+                    { value: "CANCELLED", label: "Đã từ chối" },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -568,15 +566,15 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[760px] table-fixed border-collapse text-left text-sm">
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600">
                   <tr>
-                    <th className="px-5 py-3.5 whitespace-nowrap">Mã đợt</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Kỳ / Số đơn</th>
-                    <th className="px-4 py-3.5 text-right whitespace-nowrap">Tổng tiền chi trả</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Tài khoản nhận</th>
-                    <th className="px-4 py-3.5 whitespace-nowrap">Ngày tạo / Chuyển</th>
-                    <th className="px-5 py-3.5 text-right whitespace-nowrap">Trạng thái</th>
+                    <th className="w-[18%] px-5 py-3.5 whitespace-nowrap">Mã đợt</th>
+                    <th className="w-[15%] px-4 py-3.5 whitespace-nowrap">Kỳ / Số đơn</th>
+                    <th className="w-[16%] px-4 py-3.5 whitespace-nowrap">Tổng tiền tất toán</th>
+                    <th className="w-[20%] px-4 py-3.5 whitespace-nowrap">Tài khoản nhận</th>
+                    <th className="w-[17%] px-4 py-3.5 whitespace-nowrap">Ngày tạo / Tất toán</th>
+                    <th className="w-[14%] px-5 py-3.5 text-right whitespace-nowrap">Trạng thái</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -599,10 +597,10 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
                             </span>
                           ) : null}
                         </td>
-                        <td className="px-4 py-3.5 text-right font-extrabold tabular-nums text-slate-900 whitespace-nowrap">
+                        <td className="px-4 py-3.5 font-extrabold tabular-nums text-slate-900 whitespace-nowrap">
                           {formatVnd(batch.totalAmount)}
                         </td>
-                        <td className="px-4 py-3.5 text-xs text-slate-600 whitespace-nowrap">
+                        <td className="px-4 py-3.5 text-xs text-slate-600 truncate">
                           {batch.payoutBankCode && batch.payoutAccountNumber
                             ? `${getBankShortName(batch.payoutBankCode)} · ${batch.payoutAccountNumber}`
                             : "Chưa lưu STK"}
@@ -839,7 +837,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               <button
                 type="submit"
                 disabled={isUpdatingPayoutAccount}
-                className="min-h-11 rounded-xl bg-[#24473d] px-5 text-sm font-bold text-white hover:bg-[#1b372f] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 {isUpdatingPayoutAccount ? "Đang lưu..." : "Lưu tài khoản"}
               </button>
@@ -881,7 +879,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               </button>
             </div>
 
-            <div className="space-y-4 p-6">
+            <div className="p-6">
               <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
                 <div>
                   <p className="text-xs font-bold uppercase text-slate-500">Số tiền đề nghị rút</p>
@@ -903,19 +901,6 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
                   <p className="text-xs text-slate-600">{payoutAccount?.accountName}</p>
                 </div>
               </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-slate-700">
-                  Ghi chú
-                </label>
-                <input
-                  type="text"
-                  value={requestNote}
-                  onChange={(e) => setRequestNote(e.target.value)}
-                  placeholder="VD: Tất toán đợt cuối tháng 12"
-                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-sm text-slate-900 focus:border-[#24473d] focus:outline-none"
-                />
-              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-4">
@@ -929,7 +914,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               <button
                 type="submit"
                 disabled={isCreatingPayoutBatch}
-                className="min-h-11 rounded-xl bg-[#24473d] px-5 text-sm font-bold text-white hover:bg-[#1b372f] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                className="min-h-11 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 {isCreatingPayoutBatch ? "Đang gửi yêu cầu..." : "Xác nhận gửi yêu cầu"}
               </button>
@@ -975,9 +960,6 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
                     </strong>
                     {" · "}
                     {batchDetail.batch.holdCount} đơn
-                    {batchDetail.batch.bankReference
-                      ? ` · Mã UNC: ${batchDetail.batch.bankReference}`
-                      : ""}
                   </p>
                 ) : null}
               </div>
@@ -1017,7 +999,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
                     </div>
                     <div>
                       <p className="text-xs font-bold uppercase text-slate-500">
-                        {batchDetail.batch.status === "CANCELLED" ? "Lý do hủy" : "Ngày chuyển khoản"}
+                        {batchDetail.batch.status === "CANCELLED" ? "Lý do từ chối" : "Ngày tất toán"}
                       </p>
                       <p className="mt-1 font-semibold text-slate-900">
                         {batchDetail.batch.status === "CANCELLED"
@@ -1087,7 +1069,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               <button
                 type="button"
                 onClick={() => setSelectedBatchId(null)}
-                className="min-h-11 rounded-xl bg-slate-900 px-5 text-sm font-bold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
               >
                 Đóng
               </button>
@@ -1173,7 +1155,7 @@ export function OwnerBookingDepositsClient({ hotelId }: { hotelId: string }) {
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="min-h-11 rounded-xl bg-slate-900 px-5 text-sm font-bold text-white hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 text-sm font-bold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
               >
                 Đóng
               </button>

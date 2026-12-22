@@ -4086,7 +4086,6 @@ model DirectBookingPayoutBatch {
   requestedAt         DateTime                       @default(now())
   paidAt              DateTime?
   paidBy              String?                        @db.VarChar(80)
-  bankReference       String?                        @db.VarChar(120)
   note                String?                        @db.VarChar(500)
   cancelledAt         DateTime?
   cancelledBy         String?                        @db.VarChar(80)

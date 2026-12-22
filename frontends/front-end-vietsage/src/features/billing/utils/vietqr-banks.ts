@@ -66,5 +66,5 @@ export function buildVietQrUrl(params: {
   if (accountName) {
     search.set("accountName", accountName);
   }
-  return `https://img.vietqr.io/image/${encodeURIComponent(bankCode)}-${encodeURIComponent(accountNumber)}-compact2.png?${search.toString()}`;
+  return `https://img.vietqr.io/image/${encodeURIComponent(bankCode)}-${encodeURIComponent(accountNumber)}-qr_only.png?${search.toString()}`;
 }

@@ -163,9 +163,23 @@ export function ownerHttpErrorResponse(error: HttpError) {
     );
   }
 
-  return NextResponse.json(error.data ?? { status: error.status, message: error.message }, { status: error.status });
+  return NextResponse.json(
+    error.data ?? {
+      status: error.status,
+      message: error.message,
+      data: { detail: "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại sau." },
+    },
+    { status: error.status },
+  );
 }
 
 export function unknownServerErrorResponse() {
-  return NextResponse.json({ status: 500, message: "INTERNAL_SERVER_ERROR" }, { status: 500 });
+  return NextResponse.json(
+    {
+      status: 500,
+      message: "INTERNAL_SERVER_ERROR",
+      data: { detail: "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau." },
+    },
+    { status: 500 },
+  );
 }

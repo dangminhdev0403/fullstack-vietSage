@@ -1658,7 +1658,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       amount: 570_000,
       description: "VSPAY261223ABCD",
     });
-    expect(url).toContain("https://img.vietqr.io/image/VCB-1903686868-compact2.png?");
+    expect(url).toContain("https://img.vietqr.io/image/VCB-1903686868-qr_only.png?");
     expect(url).toContain("amount=570000");
     expect(url).toContain("addInfo=VSPAY261223ABCD");
     expect(

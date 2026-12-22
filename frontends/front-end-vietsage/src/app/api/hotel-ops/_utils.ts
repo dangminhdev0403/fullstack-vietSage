@@ -177,7 +177,11 @@ export function hotelOpsHttpErrorResponse(error: HttpError, context?: BffErrorCo
   }
 
   return NextResponse.json(
-    error.data ?? { status, message: error.message, data: { requestId } },
+    error.data ?? {
+      status,
+      message: error.message,
+      data: { detail: "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại sau.", requestId },
+    },
     { status, headers },
   );
 }

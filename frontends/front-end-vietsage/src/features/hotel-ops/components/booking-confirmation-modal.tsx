@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import type { Hotel } from "@/features/admin/types/admin-contract";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { extractErrorMessage, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import type {
   ConfirmationHotelInfo,
   GroupConfirmationData,
@@ -1219,7 +1219,7 @@ export function BookingConfirmationModal({
                 Không thể tải phiếu xác nhận
               </h3>
               <p className="text-xs text-slate-500 max-w-md text-pretty">
-                {error instanceof Error ? error.message : "Đã xảy ra sự cố khi tải dữ liệu từ máy chủ."}
+                {extractErrorMessage(error, "Đã xảy ra sự cố khi tải dữ liệu từ máy chủ.")}
               </p>
               <button
                 type="button"

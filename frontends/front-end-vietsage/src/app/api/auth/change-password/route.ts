@@ -25,7 +25,7 @@ export async function POST(request: Request) {
 
   const tokens = await readServerSessionTokens();
   if (!tokens.accessToken) {
-    return noStore(NextResponse.json({ status: 401, message: "UNAUTHORIZED", data: { detail: "Access token is required" } }, { status: 401 }));
+    return noStore(NextResponse.json({ status: 401, message: "UNAUTHORIZED", data: { detail: "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại." } }, { status: 401 }));
   }
 
   try {
@@ -33,8 +33,8 @@ export async function POST(request: Request) {
     return noStore(NextResponse.json(data, { status: 200 }));
   } catch (error) {
     if (error instanceof HttpError) {
-      return noStore(NextResponse.json(error.data ?? { status: error.status, message: error.message }, { status: error.status }));
+      return noStore(NextResponse.json(error.data ?? { status: error.status, message: error.message, data: { detail: "Không thể đổi mật khẩu lúc này. Vui lòng thử lại sau." } }, { status: error.status }));
     }
-    return noStore(NextResponse.json({ status: 500, message: "INTERNAL_SERVER_ERROR" }, { status: 500 }));
+    return noStore(NextResponse.json({ status: 500, message: "INTERNAL_SERVER_ERROR", data: { detail: "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau." } }, { status: 500 }));
   }
 }
