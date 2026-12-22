@@ -328,8 +328,8 @@ export function DailyMovementsModal({
         await invalidateHotelRealtimeQueries(queryClient, hotelId);
         await onRefreshData();
         await showSuccessAlert(
-          "Trả phòng thành công",
-          `Phòng ${roomLabel} đã hoàn tất trả phòng và chuyển sang trạng thái chờ dọn.`,
+          "Đã trả phòng",
+          `Phòng ${roomLabel} đang chờ dọn.`,
         );
       } catch (err) {
         await showErrorAlert(

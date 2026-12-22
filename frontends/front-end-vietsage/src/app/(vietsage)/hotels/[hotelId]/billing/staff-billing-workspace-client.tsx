@@ -613,8 +613,8 @@ export function StaffBillingWorkspaceClient({
         closedFolioRoomQuery.refetch(),
       ]);
       await showSuccessAlert(
-        `Đã chuyển ${roomLabel} sang ${statusLabels[targetStatus]}`,
-        "Trạng thái phòng đã được đồng bộ với sơ đồ phòng.",
+        "Đã cập nhật trạng thái",
+        `${roomLabel} · ${statusLabels[targetStatus]}`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -1691,8 +1691,8 @@ export function StaffBillingWorkspaceClient({
         }
       } else {
         await showSuccessAlert(
-          "Thanh toán đoàn thành công",
-          `Đã hoàn tất thanh toán & trả phòng cho ${successCount} phòng trong đoàn. Phòng đã chuyển sang trạng thái chờ dọn.`,
+          "Đã thanh toán đoàn",
+          `${successCount} phòng đang chờ dọn.`,
         );
       }
       setSelectedGroupFolioIds(new Set());
@@ -1910,7 +1910,7 @@ export function StaffBillingWorkspaceClient({
                           {folio.folioNumber ?? folio.id}
                         </p>
                         {displayBookingCode(folio) ? (
-                          <p className="mt-0.5 text-[11px] font-semibold tracking-wide text-slate-500">
+                <p className="mt-0.5 text-xs font-semibold tracking-wide text-slate-500">
                             Mã đặt phòng: {displayBookingCode(folio)}
                           </p>
                         ) : null}

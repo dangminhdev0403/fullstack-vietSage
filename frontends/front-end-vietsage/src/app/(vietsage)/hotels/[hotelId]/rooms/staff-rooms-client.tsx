@@ -2011,8 +2011,8 @@ export function StaffRoomsClient({
         expectedUpdatedAt: arrival.updatedAt ?? undefined,
       });
       await showSuccessAlert(
-        "Đã gán phòng thành công",
-        `Đã gán phòng cho khách ${arrival.guestDisplayName}.`,
+        "Đã gán phòng",
+        `${arrival.guestDisplayName}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -4737,8 +4737,8 @@ export function StaffRoomsClient({
     try {
       await staffRoomsRepository.markRoomReady(hotelId, room.id, room.updatedAt);
       await showSuccessAlert(
-        `Phòng ${roomNum} đã sẵn sàng!`,
-        "Trạng thái phòng đã chuyển thành TRỐNG.",
+        "Phòng đã sẵn sàng",
+        `Phòng ${roomNum}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -5472,8 +5472,8 @@ export function StaffRoomsClient({
         expectedUpdatedAt,
       });
       await showSuccessAlert(
-        `Phòng ${roomNum} đã chuyển sang ${labels[targetStatus]}!`,
-        "Cập nhật trạng thái thành công.",
+        "Đã cập nhật trạng thái",
+        `Phòng ${roomNum} · ${labels[targetStatus]}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -6335,6 +6335,7 @@ export function StaffRoomsClient({
       overdueArrival?.guestDisplayName ||
       todayArrival?.guestDisplayName ||
       resDetails?.guestDisplayName ||
+      room.projectedReservation?.guestDisplayName ||
       incomingOta?.guestName ||
       (arrivalCheckInYmd === targetYmd
         ? room.upcomingReservation?.guestDisplayName
@@ -6344,6 +6345,7 @@ export function StaffRoomsClient({
       overdueArrival?.plannedCheckInAt ||
       todayArrival?.plannedCheckInAt ||
       resDetails?.plannedCheckInAt ||
+      room.projectedReservation?.plannedCheckInAt ||
       incomingOta?.checkInDate ||
       room.upcomingReservation?.plannedCheckInAt;
 
@@ -6486,6 +6488,7 @@ export function StaffRoomsClient({
       overdueArrival?.plannedCheckOutAt ||
       todayArrival?.plannedCheckOutAt ||
       resDetails?.plannedCheckOutAt ||
+      room.projectedReservation?.plannedCheckOutAt ||
       incomingOta?.checkOutDate ||
       room.upcomingReservation?.plannedCheckOutAt;
 
@@ -6611,6 +6614,11 @@ export function StaffRoomsClient({
                   />
                   <span>Chờ dọn</span>
                 </div>
+              ) : stateCategory === "reserved" ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-violet-200" />
+                  <span>Đang giữ phòng</span>
+                </div>
               ) : stateCategory === "blocked" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-700 text-white border border-slate-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon name="lock" className="text-xs text-slate-200 shrink-0" />
@@ -6722,7 +6730,7 @@ export function StaffRoomsClient({
                     Dự kiến đến
                   </span>
                   <span className="mt-1 inline-block text-sm font-bold tabular-nums whitespace-nowrap text-rose-900 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-md">
-                    {formatDateTime(incomingCheckInAt)}
+                    {formatBlockShortDate(incomingCheckInAt) || "-"}
                   </span>
                 </div>
                 <div>
@@ -6730,10 +6738,78 @@ export function StaffRoomsClient({
                     Dự kiến trả
                   </span>
                   <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                    {formatDateTime(incomingCheckOutAt)}
+                    {formatBlockShortDate(incomingCheckOutAt) || "-"}
                   </span>
                 </div>
               </div>
+            </div>
+          ) : stateCategory === "reserved" ? (
+            <div className="flex flex-col justify-center">
+              {incomingCheckInAt ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 text-slate-900 min-w-0 flex-1">
+                      <VsIcon
+                        name="person"
+                        className="text-base text-violet-700 shrink-0"
+                      />
+                      <span
+                        title={arrivingGuestName}
+                        className="truncate text-sm font-bold text-slate-950"
+                      >
+                        {arrivingGuestName}
+                      </span>
+                    </div>
+                    {(incomingGroupCode || incomingSource) && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {incomingGroupCode && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-900 bg-violet-100 border border-violet-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                            <VsIcon name="groups" className="text-xs text-violet-700 shrink-0" />
+                            <span>Khách đoàn</span>
+                          </span>
+                        )}
+                        {incomingSource && (
+                          <span className="text-xs font-bold text-violet-800 whitespace-nowrap bg-violet-100/90 border border-violet-200/80 px-1.5 py-0.5 rounded-md shrink-0">
+                            {incomingSource}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-violet-50/75 border border-violet-200/80 p-2.5">
+                    <div>
+                      <span className="text-xs font-semibold text-violet-800 block">
+                        Dự kiến đến
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                        {formatBlockShortDate(incomingCheckInAt) || "-"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold text-violet-800 block">
+                        Dự kiến trả
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                        {formatBlockShortDate(incomingCheckOutAt) || "-"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-xl bg-violet-50/80 border border-violet-200/80 p-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+                    <VsIcon name="event_available" className="text-xl" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-violet-950 truncate">
+                      Đang giữ phòng
+                    </p>
+                    <p className="text-xs font-medium text-violet-800/85 truncate mt-0.5">
+                      {arrivingGuestName}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           ) : stateCategory === "available" ? (
             <div className="flex flex-col justify-center">
@@ -6774,7 +6850,7 @@ export function StaffRoomsClient({
                         Dự kiến đến
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
-                        {formatDateTime(incomingCheckInAt)}
+                        {formatBlockShortDate(incomingCheckInAt) || "-"}
                       </span>
                     </div>
                     <div>
@@ -6782,7 +6858,7 @@ export function StaffRoomsClient({
                         Dự kiến trả
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
-                        {formatDateTime(incomingCheckOutAt)}
+                        {formatBlockShortDate(incomingCheckOutAt) || "-"}
                       </span>
                     </div>
                   </div>
@@ -6807,9 +6883,9 @@ export function StaffRoomsClient({
                         Nhận phòng
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
-                        {formatDateTime(
+                        {formatBlockShortDate(
                           room.upcomingReservation.plannedCheckInAt,
-                        )}
+                        ) || "-"}
                       </span>
                     </div>
                     <div>
@@ -6817,9 +6893,9 @@ export function StaffRoomsClient({
                         Trả phòng
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
-                        {formatDateTime(
+                        {formatBlockShortDate(
                           room.upcomingReservation.plannedCheckOutAt,
-                        )}
+                        ) || "-"}
                       </span>
                     </div>
                   </div>
@@ -6889,17 +6965,6 @@ export function StaffRoomsClient({
                   )}
                 </div>
               </div>
-              {room.projectedReservation ? (
-                <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-950">
-                  <VsIcon name="warning" className="text-sm text-amber-600 shrink-0" />
-                  <span className="truncate">
-                    Trùng lịch ·{" "}
-                    {cleanGuestDisplayName(
-                      room.projectedReservation.guestDisplayName,
-                    ) || "Khách đặt trước"}
-                  </span>
-                </div>
-              ) : null}
             </div>
           )}
         </div>
@@ -6922,6 +6987,40 @@ export function StaffRoomsClient({
               <div className="flex w-full h-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700 text-xs sm:text-sm font-bold border border-slate-200 whitespace-nowrap">
                 <span>Trạng thái: {roomStatusLabel(effectiveStatus)}</span>
               </div>
+            )
+          ) : stateCategory === "reserved" ? (
+            isFutureDate ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openRoomContextPanel(room, e.currentTarget);
+                }}
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+              >
+                <span>Xem / Sửa đặt trước</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (incomingGroupCode) {
+                    openGroupCheckIn(incomingGroupCode);
+                  } else if (incomingOta && canManageStays) {
+                    void handleOtaFastCheckIn(incomingOta, room);
+                  } else if (resDetails?.arrival) {
+                    handleCheckInArrival(resDetails.arrival);
+                  } else if (resDetails) {
+                    handleCheckInReservationGeneric(room, resDetails);
+                  } else {
+                    openRoomContextPanel(room, e.currentTarget);
+                  }
+                }}
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+              >
+                <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
+              </button>
             )
           ) : stateCategory === "available" ? (
             isInToday || effectiveStatus === "reserved" ? (
@@ -7170,9 +7269,9 @@ export function StaffRoomsClient({
         : formatTimeOnly(value);
     };
     const departure = clock(stay?.plannedCheckOutAt, stateCategory === "overdue_checkout");
-    const arrival = clock(incomingCheckInAt);
-    const overdueBookingTime = clock(bookingCheckInAt || incomingCheckInAt, true);
-    const nextArrival = clock(room.upcomingReservation?.plannedCheckInAt);
+    const arrival = formatBlockShortDate(incomingCheckInAt);
+    const overdueBookingTime = formatBlockShortDate(bookingCheckInAt || incomingCheckInAt);
+    const nextArrival = formatBlockShortDate(room.upcomingReservation?.plannedCheckInAt);
     const stayStartText = clock(stay?.checkedInAt ?? stay?.plannedCheckInAt, true);
     const turnaroundTiming =
       isOutToday && isInToday
@@ -7186,7 +7285,7 @@ export function StaffRoomsClient({
         nextArrival ? `Đặt ${nextArrival}` : undefined,
       ],
       reserved: [
-        "Đã đặt",
+        "Đang giữ phòng",
         "border-violet-400 bg-violet-100/90 text-violet-950 hover:border-violet-500 hover:bg-violet-100",
         "bg-violet-700 text-white border-violet-800",
         isInToday && arrival
@@ -7223,11 +7322,9 @@ export function StaffRoomsClient({
         "Khóa phòng",
         "border-slate-400 bg-slate-200/85 text-slate-900 hover:border-slate-500 hover:bg-slate-200",
         "bg-slate-700 text-white border-slate-800",
-        room.projectedReservation
-          ? `Trùng lịch: ${cleanGuestDisplayName(room.projectedReservation.guestDisplayName) || "Khách đặt trước"}`
-          : room.projectedBlock
-            ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
-            : undefined,
+        room.projectedBlock
+          ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
+          : undefined,
       ],
       overdue_checkout: [
         "Quá hạn trả phòng",
@@ -8661,7 +8758,7 @@ export function StaffRoomsClient({
       )}
 
       {/* Guest QR Preview Portal */}
-      {roomQrPreview
+      {roomQrPreview && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/45 p-4 sm:p-6"
@@ -8742,7 +8839,7 @@ export function StaffRoomsClient({
         : null}
 
       {/* Arrivals Modal Portal */}
-      {isArrivalsOpen
+      {isArrivalsOpen && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/50 p-4 sm:p-6"
@@ -8986,7 +9083,7 @@ export function StaffRoomsClient({
         : null}
 
       {/* Future Reservation Modal Portal */}
-      {isReservationOpen
+      {isReservationOpen && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/50 p-4 sm:p-6"

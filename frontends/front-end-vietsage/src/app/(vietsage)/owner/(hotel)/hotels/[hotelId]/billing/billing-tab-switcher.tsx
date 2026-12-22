@@ -32,7 +32,7 @@ const BILLING_GROUPS: readonly BillingGroupOption[] = [
     icon: "account_balance",
     defaultTab: "deposits",
     subTabs: [
-      { id: "deposits", label: "Thu hộ Booking", icon: "account_balance" },
+      { id: "deposits", label: "Đối soát đặt phòng", icon: "account_balance" },
       { id: "saas", label: "Phí VietSage SaaS", icon: "analytics" },
     ],
   },

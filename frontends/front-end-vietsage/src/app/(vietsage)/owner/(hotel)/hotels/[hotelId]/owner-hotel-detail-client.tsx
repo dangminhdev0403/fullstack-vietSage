@@ -6,8 +6,12 @@ import { SwalVietSage } from "@/libs/swal";
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type { Hotel } from "@/features/admin/types/admin-contract";
+import { useVietQrBanks } from "@/features/billing/hooks/use-vietqr-banks";
 import { HotelHeroMediaCard } from "@/features/channel-manager/components/hotel-hero-media-card";
-import { useDirectBookingConfig } from "@/features/channel-manager/hooks/use-channel-manager";
+import {
+  useDirectBookingConfig,
+  useHotelPayoutBatches,
+} from "@/features/channel-manager/hooks/use-channel-manager";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
 
 type OwnerHotelDetailClientProps = {
@@ -63,6 +67,36 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
     hotelId: hotel.id,
     roleScope: "owner",
   });
+  const { updatePayoutAccount, isUpdatingPayoutAccount } = useHotelPayoutBatches({
+    hotelId: hotel.id,
+    roleScope: "owner",
+    enabled: false,
+  });
+  const { banks, getBankShortName } = useVietQrBanks();
+
+  const savedPayoutBankCode = bookingConfigData?.config.payoutBankCode ?? "";
+  const savedPayoutAccountNumber = bookingConfigData?.config.payoutAccountNumber ?? "";
+  const savedPayoutAccountName = bookingConfigData?.config.payoutAccountName ?? "";
+  const [payoutDraft, setPayoutDraft] = useState<{
+    bankCode: string;
+    accountNumber: string;
+    accountName: string;
+  } | null>(null);
+
+  const activePayout = payoutDraft ?? {
+    bankCode: savedPayoutBankCode,
+    accountNumber: savedPayoutAccountNumber,
+    accountName: savedPayoutAccountName,
+  };
+  const isPayoutConfigured = Boolean(
+    savedPayoutBankCode && savedPayoutAccountNumber && savedPayoutAccountName,
+  );
+  const hasPayoutDraftChanges =
+    payoutDraft !== null &&
+    (payoutDraft.bankCode.trim().toUpperCase() !== savedPayoutBankCode ||
+      payoutDraft.accountNumber.trim() !== savedPayoutAccountNumber ||
+      payoutDraft.accountName.trim().toUpperCase() !== savedPayoutAccountName);
+
   const hotelAvatarUrl =
     bookingConfigData?.config.thumbnailUrl?.trim() ||
     bookingConfigData?.config.galleryImages?.find((u) => typeof u === "string" && u.trim())?.trim() ||
@@ -76,6 +110,47 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       area: hotel.area ?? "",
     });
     setLocation(locationFromHotel(hotel));
+    setPayoutDraft(null);
+  }
+
+  async function savePayoutAccountOnly() {
+    const bankCode = activePayout.bankCode.trim().toUpperCase();
+    const accountNumber = activePayout.accountNumber.trim();
+    const accountName = activePayout.accountName.trim().toUpperCase();
+    if (!bankCode || !accountNumber || accountName.length < 2) {
+      await SwalVietSage.fire({
+        icon: "warning",
+        title: "Thiếu thông tin tài khoản",
+        text: "Vui lòng chọn ngân hàng, nhập số tài khoản và tên chủ tài khoản.",
+        showConfirmButton: true,
+        confirmButtonText: "OK",
+      });
+      return;
+    }
+    try {
+      await updatePayoutAccount({ bankCode, accountNumber, accountName });
+      setPayoutDraft(null);
+      await SwalVietSage.fire({
+        icon: "success",
+        title: "Đã lưu tài khoản nhận tiền",
+        text: `Đã cập nhật ${getBankShortName(bankCode)} · ${accountNumber} để tạo mã VietQR khi tất toán.`,
+        showConfirmButton: true,
+        confirmButtonText: "OK",
+      });
+    } catch (error) {
+      await SwalVietSage.fire({
+        icon: "error",
+        title: "Không thể lưu tài khoản nhận tiền",
+        text:
+          error instanceof HttpError
+            ? toApiErrorMessage(error.data)
+            : error instanceof Error
+              ? error.message
+              : "Vui lòng kiểm tra lại thông tin tài khoản.",
+        showConfirmButton: true,
+        confirmButtonText: "OK",
+      });
+    }
   }
 
   async function submitHotel(event: FormEvent<HTMLFormElement>) {
@@ -128,6 +203,20 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           locationSource: location.locationSource ?? null,
         },
       });
+
+      if (
+        hasPayoutDraftChanges &&
+        activePayout.bankCode.trim() &&
+        activePayout.accountNumber.trim() &&
+        activePayout.accountName.trim().length >= 2
+      ) {
+        await updatePayoutAccount({
+          bankCode: activePayout.bankCode.trim().toUpperCase(),
+          accountNumber: activePayout.accountNumber.trim(),
+          accountName: activePayout.accountName.trim().toUpperCase(),
+        });
+        setPayoutDraft(null);
+      }
 
       await SwalVietSage.fire({
         icon: "success",
@@ -229,8 +318,108 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
               className={inputClass}
             />
             <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
-              Hiển thị trên kênh đặt phòng VietSage Booking để khách liên hệ trực tiếp.
+              Hiển thị trên kênh đặt phòng trực tuyến để khách liên hệ trực tiếp.
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Payout Bank Account Card (VietQR) */}
+      <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-7 shadow-[0_4px_20px_rgba(23,32,27,0.04)] space-y-6">
+        <div className="flex flex-col gap-3 border-b border-[#eae3d5] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-extrabold text-[#17201b] text-balance">
+                Tài khoản ngân hàng nhận tất toán
+              </h2>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                  isPayoutConfigured
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-amber-200 bg-amber-50 text-amber-800"
+                }`}
+              >
+                {isPayoutConfigured ? "Sẵn sàng nhận VietQR" : "Chưa cấu hình"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm font-medium text-[#5a6760] text-pretty">
+              Dùng để tạo mã VietQR tự động khi Quản trị nền tảng chi trả tiền đặt phòng cho khách sạn theo đợt.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isUpdatingPayoutAccount}
+            onClick={() => void savePayoutAccountOnly()}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#24473d] px-4 text-sm font-bold text-white transition hover:bg-[#1b372f] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <span>{isUpdatingPayoutAccount ? "Đang lưu..." : "Lưu tài khoản nhận tiền"}</span>
+          </button>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <div>
+            <label htmlFor="hotel-payout-bank" className={labelClass}>
+              Ngân hàng nhận tiền
+            </label>
+            <select
+              id="hotel-payout-bank"
+              value={activePayout.bankCode}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  bankCode: event.target.value,
+                })
+              }
+              className={inputClass}
+            >
+              <option value="">Chọn ngân hàng...</option>
+              {banks.map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.shortName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="hotel-payout-account-number" className={labelClass}>
+              Số tài khoản
+            </label>
+            <input
+              id="hotel-payout-account-number"
+              type="text"
+              maxLength={32}
+              value={activePayout.accountNumber}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  accountNumber: event.target.value,
+                })
+              }
+              placeholder="Ví dụ: 190368686868"
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="hotel-payout-account-name" className={labelClass}>
+              Tên chủ tài khoản
+            </label>
+            <input
+              id="hotel-payout-account-name"
+              type="text"
+              maxLength={120}
+              value={activePayout.accountName}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  accountName: event.target.value.toUpperCase(),
+                })
+              }
+              placeholder="Ví dụ: CONG TY GRAND SAIGON"
+              className={`${inputClass} uppercase`}
+            />
           </div>
         </div>
       </div>
@@ -287,12 +476,15 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       {/* Hotel Hero Images (3 Representative Photos) */}
       <HotelHeroMediaCard hotelId={hotel.id} roleScope="owner" />
 
-      {/* Submit Action Bar */}
-      <div className="flex justify-end pt-2">
+      {/* Submit Action Bar (sticky so owner can save from any scroll position) */}
+      <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5ddcd] bg-[#fffcf7]/95 px-4 py-3 sm:px-6 shadow-[0_10px_30px_rgba(23,32,27,0.12)] backdrop-blur-md">
+        <p className="text-xs sm:text-sm font-medium text-[#5a6760] text-pretty">
+          Thay đổi thông tin cơ bản, tài khoản nhận tiền và vị trí sẽ được lưu cùng lúc.
+        </p>
         <button
           type="submit"
           disabled={isSaving}
-          className="flex h-13 min-w-[240px] items-center justify-center gap-2.5 rounded-xl bg-[var(--primary)] px-8 text-base font-semibold text-white shadow-sm transition-all hover:bg-[var(--primary-container)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="ml-auto flex h-12 min-w-[220px] items-center justify-center gap-2.5 rounded-xl bg-[var(--primary)] px-6 text-base font-semibold text-white shadow-sm transition-all hover:bg-[var(--primary-container)] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           {isSaving ? (
             <>

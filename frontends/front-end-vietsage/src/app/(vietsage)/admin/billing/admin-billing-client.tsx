@@ -867,7 +867,7 @@ export function AdminBillingClient({
           }`}
         >
           <VsIcon name="account_balance" className="text-base" />
-          <span>Thu hộ Booking</span>
+          <span>Đối soát đặt phòng</span>
         </button>
         <button
           type="button"

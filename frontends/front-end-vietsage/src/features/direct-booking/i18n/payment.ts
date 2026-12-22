@@ -29,7 +29,7 @@ const copy = {
   copyFailed: labels("Vui lòng chọn và sao chép thủ công.", "Select and copy manually.", "请手动复制。", "직접 복사하세요.", "Скопируйте вручную.", "खुद कॉपी करें।"),
   failed: labels("Chưa thể kiểm tra. Vui lòng thử lại và không chuyển thêm tiền.", "Cannot verify. Retry without sending money again.", "暂时无法查询。请重试，勿重复付款。", "확인 실패. 추가 송금 없이 다시 시도하세요.", "Проверка не удалась. Повторите проверку, не платите снова.", "जाँच नहीं हुई। पुनः प्रयास करें, पैसे फिर न भेजें।"),
   release: labels("Giữ phòng còn", "Time left", "剩余时间", "남은 시간", "Осталось", "शेष समय"),
-  refund: labels("Để hủy phòng hoặc yêu cầu hoàn tiền, vui lòng liên hệ khách sạn.", "Contact the hotel for cancellation or a refund.", "取消或退款请联系酒店。", "취소 및 환불은 호텔에 문의하세요.", "Для отмены или возврата обратитесь в отель.", "रद्द करने या धनवापसी के लिए होटल से संपर्क करें।"),
+  refund: labels("Hủy/hoàn tiền: vui lòng liên hệ khách sạn.", "For cancellation or refund, contact the hotel.", "取消或退款请联系酒店。", "취소 및 환불은 호텔에 문의하세요.", "Отмена и возврат — через отель.", "रद्द या रिफंड के लिए होटल से संपर्क करें।"),
   confirmed: labels("Đã xác nhận đặt phòng", "Booking confirmed", "预订已确认", "예약 확정", "Бронь подтверждена", "बुकिंग पक्की है"),
   qr: labels("Quét mã bằng ứng dụng ngân hàng và giữ nguyên nội dung chuyển khoản.", "Scan with your banking app and keep the memo unchanged.", "使用银行应用扫码，保留转账备注。", "은행 앱으로 스캔하고 메모를 유지하세요.", "Отсканируйте в банковском приложении, не меняя назначение.", "बैंक ऐप से स्कैन करें और विवरण न बदलें।"),
 };

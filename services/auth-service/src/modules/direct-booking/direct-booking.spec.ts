@@ -7,6 +7,7 @@ import { addDaysYmd, todayYmd, VIETNAM_TIME_ZONE } from "../../common/time/vietn
 import { DirectBookingAdminService } from "./application/direct-booking-admin.service";
 import { DirectBookingManagementService } from "./application/direct-booking-management.service";
 import { DirectBookingPublicService } from "./application/direct-booking-public.service";
+import { buildVietQrImageUrl, resolveVietnamMonthRange } from "./application/vietqr.helper";
 import {
   buildHotelMediaKey,
   extractHotelMediaKeyFromUrl,
@@ -1646,6 +1647,213 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     });
     expect(res.items[0].payoutStatus).toBe("PENDING_PAYOUT");
     expect(res.items[1].payoutStatus).toBe("SETTLED");
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
+  it("builds standard VietQR QuickLink URL and Vietnam month UTC bounds", () => {
+    const url = buildVietQrImageUrl({
+      bankCode: "vcb",
+      accountNumber: "1903686868",
+      accountName: "GRAND SAIGON",
+      amount: 570_000,
+      description: "VSPAY261223ABCD",
+    });
+    expect(url).toContain("https://img.vietqr.io/image/VCB-1903686868-compact2.png?");
+    expect(url).toContain("amount=570000");
+    expect(url).toContain("addInfo=VSPAY261223ABCD");
+    expect(
+      buildVietQrImageUrl({
+        bankCode: "",
+        accountNumber: "123",
+        amount: 100_000,
+        description: "TEST",
+      }),
+    ).toBeNull();
+
+    const range = resolveVietnamMonthRange("2026-12");
+    expect(range?.start.toISOString()).toBe("2026-11-30T17:00:00.000Z");
+    expect(range?.end.toISOString()).toBe("2026-12-31T17:00:00.000Z");
+  });
+
+  it("allows hotel to create payout batch request and blocks when bank account is missing", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+
+    const missingBankPrisma: any = {
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          hotelDirectBookingConfig: {
+            findUnique: jest.fn().mockResolvedValue({
+              payoutBankCode: null,
+              payoutAccountNumber: null,
+              payoutAccountName: null,
+            }),
+          },
+        }),
+      ),
+    };
+    await expect(
+      new DirectBookingManagementService(missingBankPrisma).createHotelPayoutBatch(
+        "hotel-1",
+        "owner-1",
+        {},
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    const createdBatches: any[] = [];
+    const claimedUpdates: any[] = [];
+    const okPrisma: any = {
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          hotelDirectBookingConfig: {
+            findUnique: jest.fn().mockResolvedValue({
+              payoutBankCode: "VCB",
+              payoutAccountNumber: "1234567890",
+              payoutAccountName: "KHACH SAN MINH 123",
+            }),
+          },
+          directBookingHold: {
+            findMany: jest.fn().mockResolvedValue([
+              { code: "VSB-261222-AA11", depositAmount: 300_000 },
+              { code: "VSB-261222-BB22", depositAmount: 270_000 },
+            ]),
+            updateMany: jest.fn(async (args: any) => {
+              claimedUpdates.push(args);
+              return { count: 2 };
+            }),
+          },
+          directBookingPayoutBatch: {
+            create: jest.fn(async (args: any) => {
+              const row = { id: "batch-1", requestedAt: new Date(), ...args.data };
+              createdBatches.push(row);
+              return row;
+            }),
+          },
+        }),
+      ),
+    };
+
+    const created = await new DirectBookingManagementService(okPrisma).createHotelPayoutBatch(
+      "hotel-1",
+      "owner-1",
+      { note: "Rút đợt 1" },
+    );
+    expect(created.batch.status).toBe("REQUESTED");
+    expect(created.batch.totalAmount).toBe(570_000);
+    expect(created.batch.holdCount).toBe(2);
+    expect(createdBatches[0].payoutBankCode).toBe("VCB");
+    expect(claimedUpdates[0].data.payoutBatchId).toBe("batch-1");
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
+  it("allows Super Admin to pay or cancel a requested payout batch without manual bank reference", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+
+    const holdUpdates: any[] = [];
+    const batchUpdates: any[] = [];
+    const prisma: any = {
+      role: { findFirst: jest.fn().mockResolvedValue({ id: "role-super-admin" }) },
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          directBookingPayoutBatch: {
+            findFirst: jest.fn().mockResolvedValue({
+              id: "batch-1",
+              code: "VSPAY261223ABCD",
+              hotelId: "hotel-1",
+              environment: "sandbox",
+              status: "REQUESTED",
+              totalAmount: 570_000,
+              holdCount: 2,
+              note: null,
+            }),
+            update: jest.fn(async (args: any) => {
+              batchUpdates.push(args);
+              return args.data;
+            }),
+          },
+          directBookingHold: {
+            findMany: jest.fn().mockResolvedValue([
+              { code: "VSB-261222-AA11", hotelId: "hotel-1", depositAmount: 300_000 },
+              { code: "VSB-261222-BB22", hotelId: "hotel-1", depositAmount: 270_000 },
+            ]),
+            updateMany: jest.fn(async (args: any) => {
+              holdUpdates.push(args);
+              return { count: 1 };
+            }),
+          },
+        }),
+      ),
+    };
+
+    const adminService = new DirectBookingAdminService(prisma);
+    const paid = await adminService.payPayoutBatch(
+      { userId: "sa-1", roleId: "role-super-admin" },
+      "batch-1",
+      { environment: "sandbox" },
+    );
+    expect(paid).toEqual({
+      recorded: true,
+      batchId: "batch-1",
+      batchCode: "VSPAY261223ABCD",
+      count: 2,
+      totalAmount: 570_000,
+    });
+    expect(holdUpdates[0].data.settlementRef).toBe("VSPAY261223ABCD/VSB-261222-AA11");
+    expect(batchUpdates[0].data.status).toBe("PAID");
+
+    const cancelled = await adminService.cancelPayoutBatch(
+      { userId: "sa-1", roleId: "role-super-admin" },
+      "batch-1",
+      { environment: "sandbox", reason: "Sai số tài khoản" },
+    );
+    expect(cancelled.cancelled).toBe(true);
+    expect(holdUpdates[2].data).toEqual({ payoutBatchId: null });
+    expect(batchUpdates[1].data.status).toBe("CANCELLED");
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
+  it("allows Super Admin to direct-pay a hotel without manual bank reference", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+    const holdUpdates: any[] = [];
+    const prisma: any = {
+      role: { findFirst: jest.fn().mockResolvedValue({ id: "role-super-admin" }) },
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          hotelDirectBookingConfig: {
+            findUnique: jest.fn().mockResolvedValue({
+              payoutBankCode: "MB",
+              payoutAccountNumber: "0999888777",
+              payoutAccountName: "MINH HOTEL",
+            }),
+          },
+          directBookingHold: {
+            findMany: jest.fn().mockResolvedValue([
+              { code: "VSB-261222-CC33", depositAmount: 540_000 },
+            ]),
+            updateMany: jest.fn(async (args: any) => {
+              holdUpdates.push(args);
+              return { count: 1 };
+            }),
+          },
+          directBookingPayoutBatch: {
+            create: jest.fn(async (args: any) => ({ id: "batch-direct-1", ...args.data })),
+          },
+        }),
+      ),
+    };
+
+    const res = await new DirectBookingAdminService(prisma).directPayHotel(
+      { userId: "sa-1", roleId: "role-super-admin" },
+      { hotelId: "hotel-1", environment: "sandbox", month: "2026-12" },
+    );
+    expect(res.recorded).toBe(true);
+    expect(res.count).toBe(1);
+    expect(res.totalAmount).toBe(540_000);
+    expect(res.batchCode).toMatch(/^VSPAY\d{6}[A-F0-9]{4}$/);
+    expect(holdUpdates[0].data.payoutBatchId).toBe("batch-direct-1");
+    expect(holdUpdates[0].data.settlementRef).toBe(res.batchCode);
     process.env.SEPAY_ENV = prevSepayEnv;
   });
 });

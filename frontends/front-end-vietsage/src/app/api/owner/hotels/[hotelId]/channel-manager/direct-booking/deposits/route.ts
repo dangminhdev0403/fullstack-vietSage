@@ -15,11 +15,13 @@ export async function GET(request: Request, context: Params) {
   const { searchParams } = new URL(request.url);
   const query: Record<string, string> = {};
   const status = searchParams.get("status");
+  const month = searchParams.get("month");
   const q = searchParams.get("q");
   const page = searchParams.get("page");
   const limit = searchParams.get("limit");
 
   if (status) query.status = status;
+  if (month) query.month = month;
   if (q) query.q = q;
   if (page) query.page = page;
   if (limit) query.limit = limit;

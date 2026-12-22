@@ -50,3 +50,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ path:
   const resolvedParams = await context.params;
   return proxyToNest(request, resolvedParams);
 }
+
+export async function PUT(request: Request, context: { params: Promise<{ path: string[] }> }) {
+  const resolvedParams = await context.params;
+  return proxyToNest(request, resolvedParams);
+}

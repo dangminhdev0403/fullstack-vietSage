@@ -801,8 +801,8 @@ export function FrontDeskRoomDetailPanel({
         await refetchFolio();
       }
       await showSuccessAlert(
-        "Đã cập nhật đơn giá phòng",
-        `Đơn giá cho lượt lưu trú hiện tại đã đổi thành ${formatVnd(parsedRate)} (không thay đổi giá mặc định của phòng).`,
+        "Đã cập nhật đơn giá",
+        `${formatVnd(parsedRate)} (chỉ áp dụng lượt lưu trú này)`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -964,8 +964,8 @@ export function FrontDeskRoomDetailPanel({
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       onClose();
       await showSuccessAlert(
-        `Đã chuyển phòng ${roomNumberDisplay} về ${targetLabel}`,
-        "Trạng thái phòng đã được đồng bộ lại.",
+        "Đã cập nhật trạng thái",
+        `Phòng ${roomNumberDisplay} · ${targetLabel}`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -1030,8 +1030,8 @@ export function FrontDeskRoomDetailPanel({
       setMovePreviousRoomStatus("PROCESSING");
       onClose();
       await showSuccessAlert(
-        "Đổi phòng thành công",
-        `Đã chuyển khách ${effectiveStay.guestDisplayName || ""} từ phòng ${roomNumberDisplay} sang phòng ${targetRoom.roomNumber}.`,
+        "Đã đổi phòng",
+        `${effectiveStay.guestDisplayName ? `${effectiveStay.guestDisplayName} · ` : ""}P.${roomNumberDisplay} → P.${targetRoom.roomNumber}`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -1133,7 +1133,7 @@ export function FrontDeskRoomDetailPanel({
                         void navigator.clipboard.writeText(activeReservationCode);
                         void showSuccessAlert(
                           "Đã sao chép",
-                          `Mã đặt phòng #${activeReservationCode} đã được sao chép vào bộ nhớ tạm.`,
+                          `#${activeReservationCode}`,
                         );
                       }
                     }}

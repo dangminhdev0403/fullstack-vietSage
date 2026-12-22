@@ -520,7 +520,16 @@ export function PriorityRoomsControlSection({
                   return (
                     <tr
                       key={item.id}
-                      className="transition-colors hover:bg-slate-50/90"
+                      role="button"
+                      tabIndex={0}
+                      onClick={(event) => onInspectItem(item, event.currentTarget)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onInspectItem(item, event.currentTarget);
+                        }
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
                     >
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-col gap-0.5">
@@ -543,7 +552,7 @@ export function PriorityRoomsControlSection({
 
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button type="button" onClick={(event) => onInspectItem(item, event.currentTarget)} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
+                          <button type="button" onClick={(event) => { event.stopPropagation(); onInspectItem(item, event.currentTarget); }} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
                             {item.guestName || item.roomNumber || "Chi tiết"}
                           </button>
                           {item.groupCode ? (
@@ -574,7 +583,11 @@ export function PriorityRoomsControlSection({
                       </td>
 
                       <td className="px-4 py-3 align-middle text-right">
-                        <div className="inline-flex items-center justify-end gap-2">
+                        <div
+                          className="inline-flex items-center justify-end gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
                           <PriorityRowActions
                             item={item}
                             permissions={{ canCheckInStay, canManageRooms, canManageReservations }}

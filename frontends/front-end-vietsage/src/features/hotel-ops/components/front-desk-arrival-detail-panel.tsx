@@ -14,7 +14,6 @@ import type {
   HotelArrival,
   HotelRoomSummary,
 } from "@/features/hotel-ops/types/hotel-ops-contract";
-import { getArrivalStatusDisplay } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { GroupCheckInModal } from "@/features/hotel-ops/components/group-check-in-modal";
 import { BookingConfirmationModal } from "@/features/hotel-ops/components/booking-confirmation-modal";
 import { EditReservationModal } from "@/features/hotel-ops/components/edit-reservation-modal";
@@ -503,8 +502,8 @@ export function FrontDeskArrivalDetailPanel({
       });
 
       await showSuccessAlert(
-        "Gán phòng thành công",
-        `Đã gán ${roomName} cho khách ${arrival.guestDisplayName}.`,
+        "Đã gán phòng",
+        `${roomName} · ${arrival.guestDisplayName}`,
       );
 
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
@@ -602,7 +601,9 @@ export function FrontDeskArrivalDetailPanel({
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       await showSuccessAlert(
         "Đã hủy đặt phòng",
-        `Đã hủy đặt phòng #${activeArrival.reservationCode}. Phòng ${activeArrival.room?.roomNumber ? `P.${activeArrival.room.roomNumber} ` : ""}đã được đưa về trạng thái TRỐNG và tiền cọc được bảo toàn trong doanh thu.`,
+        activeArrival.room?.roomNumber
+          ? `#${activeArrival.reservationCode} · Phòng ${activeArrival.room.roomNumber} đã trống`
+          : `#${activeArrival.reservationCode}`,
       );
       onClose();
     } catch (err) {
@@ -661,8 +662,8 @@ export function FrontDeskArrivalDetailPanel({
       setDepositSplit(createPaymentSplitState(depositSplit.mode === "MIXED" ? "BANK_TRANSFER" : depositSplit.mode));
       setDepositNotes("");
       await showSuccessAlert(
-        "Đã ghi nhận thanh toán cọc",
-        `Đã lưu khoản trả trước (${splitCheck.summaryLabel}) cho đơn #${arrival.reservationCode || arrival.id}.`,
+        "Đã ghi nhận cọc",
+        `#${arrival.reservationCode || arrival.id} · ${splitCheck.summaryLabel}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
     } catch (err) {
@@ -686,8 +687,8 @@ export function FrontDeskArrivalDetailPanel({
       });
       void refetchReceivables();
       await showSuccessAlert(
-        "Chuyển công nợ thành công",
-        `Đã chuyển khoản phải thu cho khách ${arrival.guestDisplayName}.`,
+        "Đã chuyển công nợ",
+        `${arrival.guestDisplayName}`,
       );
     } catch (err) {
       await showErrorAlert(
@@ -716,8 +717,8 @@ export function FrontDeskArrivalDetailPanel({
       });
       void refetchReceivables();
       await showSuccessAlert(
-        "Thu hồi công nợ thành công",
-        `Đã cập nhật khoản thanh toán công nợ (${splitCheck.summaryLabel}).`,
+        "Đã thu công nợ",
+        `${splitCheck.summaryLabel}`,
       );
     } catch (err) {
       await showErrorAlert(
@@ -764,7 +765,7 @@ export function FrontDeskArrivalDetailPanel({
                           void navigator.clipboard.writeText(arrival.reservationCode);
                           void showSuccessAlert(
                             "Đã sao chép",
-                            `Mã đặt phòng #${arrival.reservationCode} đã được sao chép vào bộ nhớ tạm.`,
+                            `#${arrival.reservationCode}`,
                           );
                         }
                       }}
@@ -819,64 +820,12 @@ export function FrontDeskArrivalDetailPanel({
                 Khách đặt trước · Dự kiến nhận: {formatDateTime(activeArrival.plannedCheckInAt)}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {isOverdueUncheckedInArrival ? (
-                canManageReservations || canCheckInStay ? (
-                  <button
-                    type="button"
-                    disabled={isCheckingIn || isCancelling || isLoadingHotelCalendar || isLoadingBookingPayments}
-                    onClick={() => openOverdueResolutionPrompt()}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-amber-700 px-4 py-2 text-base font-bold text-white transition hover:bg-amber-800 disabled:opacity-50 whitespace-nowrap"
-                  >
-                    <VsIcon name="schedule" className="text-lg" />
-                    <span>Xử lý quá hạn</span>
-                  </button>
-                ) : null
-              ) : !isArchived &&
-                activeArrival.status !== "CHECKED_IN" &&
-                (activeArrival.roomId ? (
-                  canCheckInStay ? (
-                    <button
-                      type="button"
-                      disabled={isCheckingIn || isCancelling}
-                      onClick={() => handleStartCheckIn()}
-                      className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white px-3.5 text-xs sm:text-sm font-black shadow-xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-                    >
-                      <VsIcon name="login" className="text-base" />
-                      <span>
-                        {isCheckingIn
-                          ? "Đang nhận..."
-                          : isToday
-                            ? "Nhận phòng ngay"
-                            : "Nhận phòng sớm"}
-                      </span>
-                    </button>
-                  ) : null
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setIsAssigningMode(true)}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs sm:text-sm font-bold shadow-xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-                  >
-                    <VsIcon name="meeting_room" className="text-base" />
-                    <span>Gán phòng ngay</span>
-                  </button>
-                ))}
-              {activeArrival.groupCode && !activeArrival.groupCode.startsWith("CHANNEX:") && (
-                <button
-                  type="button"
-                  onClick={() => setIsGroupDrawerOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-900 px-3.5 text-xs sm:text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
-                >
-                  <VsIcon name="groups" className="text-base text-purple-700" />
-                  <span>Quản lý đoàn</span>
-                </button>
-              )}
+            <div className="flex items-center gap-2 shrink-0">
               {canManageReservations && !isArchived && (
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(true)}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 px-3.5 text-xs sm:text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 px-3.5 text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
                   <VsIcon name="edit" className="text-base text-blue-700" />
                   <span>Chỉnh sửa</span>
@@ -886,58 +835,29 @@ export function FrontDeskArrivalDetailPanel({
                 ref={closeButtonRef}
                 type="button"
                 onClick={onClose}
-                aria-label="Quay lại"
-                title="Quay lại"
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-3.5 text-xs sm:text-sm font-bold shadow-2xs transition active:scale-[0.98] cursor-pointer min-h-[40px] shrink-0 whitespace-nowrap"
+                aria-label="Đóng"
+                title="Đóng"
+                className="inline-flex h-11 w-11 min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 shadow-2xs transition active:scale-[0.98] cursor-pointer shrink-0"
               >
-                <VsIcon name="arrow_back" className="text-lg text-slate-600" />
-                <span>Quay lại</span>
+                <VsIcon name="close" className="text-xl" />
               </button>
             </div>
           </header>
 
           {/* Body */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
-            {/* Warning banner if room is not yet allocated */}
-            {!activeArrival.roomId && (
-              <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-900 font-medium shadow-2xs">
-                <VsIcon name="warning" className="text-base text-amber-600 shrink-0" />
-                <span>
-                  Đơn đặt phòng này chưa được phân bổ phòng cụ thể. Bạn có thể chọn và gán phòng trống khả dụng ngay bên dưới trước khi khách làm thủ tục nhận phòng.
-                </span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
               {/* Card 1: Guest Information */}
               <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5 space-y-4">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <VsIcon name="person" className="text-slate-600 text-lg" />
-                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-700">
-                        Thông tin khách đặt phòng
-                      </h3>
-                    </div>
-                    {canManageReservations && !isArchived && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditModalOpen(true)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 transition cursor-pointer"
-                      >
-                        <VsIcon name="edit" className="text-sm" />
-                        <span>Sửa thông tin</span>
-                      </button>
-                    )}
+                  <div className="flex items-center gap-2 border-b border-slate-200/80 pb-2.5">
+                    <VsIcon name="person" className="text-slate-600 text-lg" />
+                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-700">
+                      Thông tin khách đặt phòng
+                    </h3>
                   </div>
                   <div className="space-y-3 text-base">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-slate-600">Khách đại diện:</span>
-                      <span className="font-black text-slate-900 text-lg">
-                        {activeArrival.guestDisplayName || "Chưa rõ"}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="text-sm font-semibold text-slate-600">Số điện thoại:</span>
                       {activeArrival.guestPhone ? (
                         <a
@@ -951,21 +871,16 @@ export function FrontDeskArrivalDetailPanel({
                         <span className="text-slate-400 font-medium">Chưa cung cấp</span>
                       )}
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
-                      <span className="text-sm font-semibold text-slate-600">Mã đặt phòng:</span>
-                      <div className="flex items-center gap-2">
-                        <BookingSourceBadge
-                          bookingChannel={activeArrival.bookingChannel}
-                          sourceCategory={activeArrival.sourceCategory}
-                          groupCode={activeArrival.groupCode}
-                          reservationCode={activeArrival.reservationCode}
-                        />
-                        <span className="font-mono font-bold text-slate-800 bg-slate-200 px-2.5 py-0.5 rounded text-sm">
-                          #{activeArrival.reservationCode}
-                        </span>
-                      </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm font-semibold text-slate-600">Nguồn đặt:</span>
+                      <BookingSourceBadge
+                        bookingChannel={activeArrival.bookingChannel}
+                        sourceCategory={activeArrival.sourceCategory}
+                        groupCode={activeArrival.groupCode}
+                        reservationCode={activeArrival.reservationCode}
+                      />
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <span className="text-sm font-semibold text-slate-600">Đoàn / Ghi chú:</span>
                       {activeArrival.groupCode && !activeArrival.groupCode.startsWith("CHANNEX:") ? (
                         <div className="flex items-center gap-2">
@@ -978,32 +893,18 @@ export function FrontDeskArrivalDetailPanel({
                             className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-100 hover:text-purple-900 transition-all cursor-pointer whitespace-nowrap shadow-2xs min-h-[32px]"
                           >
                             <VsIcon name="groups" className="h-3.5 w-3.5 text-purple-600" />
-                            <span>Mở quản lý đoàn</span>
+                            <span>Quản lý đoàn</span>
                           </button>
                         </div>
                       ) : activeArrival.notes ? (
-                        <span className="font-semibold text-slate-800 text-sm">
+                        <span className="font-semibold text-slate-800 text-sm text-pretty text-right">
                           {activeArrival.notes}
                         </span>
                       ) : (
-                        <span className="font-semibold text-slate-800 text-sm">
-                          Khách lẻ (không ghi chú)
+                        <span className="font-medium text-slate-500 text-sm">
+                          Khách lẻ
                         </span>
                       )}
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-slate-600">Trạng thái:</span>
-                      {(() => {
-                        const statusDisplay = getArrivalStatusDisplay(activeArrival, todayYmd);
-                        return (
-                          <span
-                            className={`inline-flex items-center gap-1.5 font-bold px-2.5 py-1 rounded text-xs border ${statusDisplay.badgeClass}`}
-                          >
-                            <span className={`h-1.5 w-1.5 rounded-full ${statusDisplay.dotClass}`} />
-                            <span>{statusDisplay.label}</span>
-                          </span>
-                        );
-                      })()}
                     </div>
                   </div>
                 </div>
@@ -1012,23 +913,11 @@ export function FrontDeskArrivalDetailPanel({
               {/* Card 2: Schedule & Pricing */}
               <section className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs space-y-4">
                 <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <VsIcon name="calendar_month" className="text-slate-500 text-lg" />
-                      <h3 className="text-sm font-black uppercase tracking-wider text-slate-700">
-                        Lịch lưu trú & Chi phí dự kiến
-                      </h3>
-                    </div>
-                    {canManageReservations && (
-                      <button
-                        type="button"
-                        onClick={() => setIsEditModalOpen(true)}
-                        className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 transition cursor-pointer"
-                      >
-                        <VsIcon name="edit" className="text-sm" />
-                        <span>Sửa ngày / giá</span>
-                      </button>
-                    )}
+                  <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
+                    <VsIcon name="calendar_month" className="text-slate-500 text-lg" />
+                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-700">
+                      Lịch lưu trú & Chi phí dự kiến
+                    </h3>
                   </div>
                   <div className="space-y-3 text-sm">
                     <div className="flex items-center justify-between">
@@ -1201,8 +1090,8 @@ export function FrontDeskArrivalDetailPanel({
                               await staffRoomsRepository.markRoomReady(hotelId, arrival.roomId, assignedRoomLive?.updatedAt);
                               await invalidateHotelRealtimeQueries(queryClient, hotelId);
                               await showSuccessAlert(
-                                "Phòng đã sẵn sàng!",
-                                `Đã xác nhận Phòng ${arrival.room?.roomNumber || ""} sạch và sẵn sàng đón khách.`,
+                                "Phòng đã sẵn sàng",
+                                `Phòng ${arrival.room?.roomNumber || ""}`,
                               );
                             } catch (err) {
                               await showErrorAlert(
@@ -1691,16 +1580,7 @@ export function FrontDeskArrivalDetailPanel({
                     <span>Chế độ xem lịch đặt</span>
                   </div>
                 )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsAssigningMode(true)}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 px-5 py-2.5 text-white font-bold text-sm shadow-md transition cursor-pointer min-h-[44px] whitespace-nowrap"
-                >
-                  <VsIcon name="meeting_room" className="text-lg" />
-                  <span>Gán phòng trước</span>
-                </button>
-              )}
+              ) : null}
             </div>
           </footer>
         </div>

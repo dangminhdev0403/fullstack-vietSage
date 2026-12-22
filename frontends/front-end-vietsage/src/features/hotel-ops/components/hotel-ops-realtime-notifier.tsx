@@ -516,6 +516,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           taskType?: string | null;
           priority?: string | null;
@@ -543,6 +544,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           assignedStaffName?: string | null;
         } | null;
@@ -565,6 +567,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           assignedStaffName?: string | null;
         } | null;
@@ -586,6 +589,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           reason?: string | null;
           note?: string | null;
@@ -613,6 +617,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           assignedStaffName?: string | null;
         } | null;
@@ -635,6 +640,7 @@ export function HotelOpsRealtimeNotifier({ hotelId }: Readonly<{ hotelId: string
         const raw = event as {
           hotelId?: string;
           taskId?: string;
+          roomId?: string;
           roomNumber?: string | null;
           reason?: string | null;
         } | null;

@@ -166,8 +166,8 @@ export function RoomTypesCatalogModal({
       onUpdated?.();
 
       await showSuccessAlert(
-        "Cập nhật giá gốc thành công",
-        `Hạng phòng "${item.name}" đã được cập nhật giá gốc ${formatVndDisplay(numericPrice)} và sẵn sàng đồng bộ sang kênh bán phòng.`,
+        "Đã cập nhật giá gốc",
+        `${item.name} · ${formatVndDisplay(numericPrice)}`,
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Vui lòng thử lại sau.";
@@ -276,8 +276,8 @@ export function RoomTypesCatalogModal({
 
       if (failedMessages.length === 0) {
         await showSuccessAlert(
-          "Đã lưu toàn bộ thành công",
-          `Đã cập nhật ${succeededIds.length} hạng phòng và sẵn sàng đồng bộ sang kênh bán phòng.`,
+          "Đã lưu thay đổi",
+          `Đã cập nhật ${succeededIds.length} hạng phòng.`,
         );
       } else {
         await showErrorAlert(
@@ -327,8 +327,8 @@ export function RoomTypesCatalogModal({
       onUpdated?.();
 
       await showSuccessAlert(
-        "Tạo loại phòng thành công",
-        `Hạng phòng "${trimmedName}" đã được thiết lập với giá gốc ${formatVndDisplay(numericPrice)}.`,
+        "Đã tạo hạng phòng",
+        `${trimmedName} · ${formatVndDisplay(numericPrice)}`,
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Vui lòng kiểm tra lại.";

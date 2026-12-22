@@ -372,7 +372,7 @@ function getSubNavCandidatesForItem(
     return [
       {
         key: "deposits",
-        label: "Thu hộ Booking",
+        label: "Đối soát đặt phòng",
         tabValue: "deposits",
         matchTabValues: ["deposits"],
         icon: "account_balance",

@@ -763,7 +763,8 @@ model AuditLog {
 }
 
 model Hotel {
-  directBookingHolds DirectBookingHold[]
+  directBookingHolds         DirectBookingHold[]
+  directBookingPayoutBatches DirectBookingPayoutBatch[]
   resetBackups                  HotelResetBackup[]
   id                            String                        @id @default(cuid())
   tenantId                      String                        @unique
@@ -3839,9 +3840,12 @@ model HotelDirectBookingConfig {
   slug            String                   @unique @db.VarChar(120)
   thumbnailUrl    String?                  @db.VarChar(500)
   galleryImages   Json?
-  autoAssignRoom  Boolean                  @default(false)
-  paymentMode     DirectBookingPaymentMode @default(PAY_AT_HOTEL)
-  createdAt       DateTime                 @default(now())
+  autoAssignRoom      Boolean                  @default(false)
+  paymentMode         DirectBookingPaymentMode @default(PAY_AT_HOTEL)
+  payoutBankCode      String?                  @db.VarChar(32)
+  payoutAccountNumber String?                  @db.VarChar(40)
+  payoutAccountName   String?                  @db.VarChar(120)
+  createdAt           DateTime                 @default(now())
   updatedAt       DateTime                 @updatedAt
   hotel           Hotel                    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
@@ -4043,15 +4047,57 @@ model DirectBookingHold {
   paidAt DateTime?
   eventId String? @unique
   reference String?
-  settledAt DateTime?
-  settledBy String?
+  settledAt     DateTime?
+  settledBy     String?
   settlementRef String?
+  payoutBatchId String?
+  payoutBatch   DirectBookingPayoutBatch? @relation(fields: [payoutBatchId], references: [id], onDelete: SetNull)
   @@unique([environment, settlementRef])
   @@index([hotelId,status,expiresAt])
   @@index([environment,status,settledAt,hotelId])
+  @@index([environment,hotelId,status,settledAt,payoutBatchId,paidAt])
+  @@index([payoutBatchId])
   @@index([status,expiresAt])
   @@index([guestPhone,status])
   @@index([guestEmail,status])
+}
+
+enum DirectBookingPayoutBatchStatus {
+  REQUESTED
+  PAID
+  CANCELLED
+}
+
+model DirectBookingPayoutBatch {
+  id                  String                         @id @default(cuid())
+  code                String                         @unique @db.VarChar(48)
+  hotelId             String
+  hotel               Hotel                          @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  environment         String                         @db.VarChar(24)
+  status              DirectBookingPayoutBatchStatus @default(REQUESTED)
+  source              String                         @default("HOTEL_REQUEST") @db.VarChar(24)
+  periodMonth         String?                        @db.VarChar(7)
+  totalAmount         Int
+  holdCount           Int
+  payoutBankCode      String?                        @db.VarChar(32)
+  payoutAccountNumber String?                        @db.VarChar(40)
+  payoutAccountName   String?                        @db.VarChar(120)
+  requestedBy         String?                        @db.VarChar(80)
+  requestedAt         DateTime                       @default(now())
+  paidAt              DateTime?
+  paidBy              String?                        @db.VarChar(80)
+  bankReference       String?                        @db.VarChar(120)
+  note                String?                        @db.VarChar(500)
+  cancelledAt         DateTime?
+  cancelledBy         String?                        @db.VarChar(80)
+  cancelReason        String?                        @db.VarChar(500)
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+  holds               DirectBookingHold[]
+
+  @@index([environment, status, requestedAt])
+  @@index([environment, hotelId, status, requestedAt])
+  @@index([environment, status, paidAt])
 }
 
 model DirectBookingHoldRoom {

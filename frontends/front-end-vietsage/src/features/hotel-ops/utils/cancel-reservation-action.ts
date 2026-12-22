@@ -170,11 +170,11 @@ export async function promptAndCancelReservation(
     await onAfterCancel?.();
     await showSuccessAlert(
       "Đã hủy đặt phòng",
-      `Đã hủy đặt phòng ${displayCode ? `#${displayCode}` : displayGuest}. ${
-        displayRoom
-          ? `Phòng P.${displayRoom} đã được đưa về trạng thái TRỐNG`
-          : "Đặt phòng đã được giải phóng"
-      } và tiền cọc được bảo toàn trong doanh thu.`,
+      displayRoom
+        ? `${displayCode ? `#${displayCode}` : displayGuest} · Phòng ${displayRoom} đã trống`
+        : displayCode
+          ? `#${displayCode}`
+          : displayGuest,
     );
     return true;
   } catch (err) {

@@ -193,7 +193,7 @@ test("admin.billing resolves to 2 consolidated sub-nav items with multi-tab acti
     })),
     [
       {
-        label: "Thu hộ Booking",
+        label: "Đối soát đặt phòng",
         tabValue: "deposits",
         matchTabValues: ["deposits"],
         icon: "account_balance",

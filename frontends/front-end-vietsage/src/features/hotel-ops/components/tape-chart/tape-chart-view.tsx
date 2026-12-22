@@ -2345,10 +2345,7 @@ export function TapeChartView({
       setPlacementSourceBlock(null);
       setSelectedBlock(null);
       if (onRefresh) onRefresh();
-      await showSuccessAlert(
-        "Chuyển phòng thành công",
-        "Hệ thống đã cập nhật vị trí xếp phòng và đồng bộ dữ liệu.",
-      );
+      await showSuccessAlert("Đã chuyển phòng", "");
     },
     onError: (err: Error) => {
       const msg = err instanceof Error ? err.message : "Không thể chuyển phòng. Vui lòng thử lại.";

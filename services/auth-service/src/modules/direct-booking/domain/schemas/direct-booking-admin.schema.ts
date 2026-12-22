@@ -12,8 +12,9 @@ export const collectionPolicySchema = z.object({
 
 export const depositsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
-  tab: z.enum(["hotels", "pending", "settled", "review"]).default("hotels"),
+  tab: z.enum(["requests", "hotels", "batches", "pending", "settled", "review"]).default("hotels"),
   hotelId: z.string().trim().min(1).max(100).optional(),
+  month: z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
 }).refine((q) => !["pending", "settled"].includes(q.tab) || Boolean(q.hotelId));
 
 export const depositSettlementItemSchema = z.object({
@@ -21,13 +22,20 @@ export const depositSettlementItemSchema = z.object({
   amount: z.number().int().positive(),
 }).strict();
 
+const optionalReferenceSchema = z
+  .string()
+  .trim()
+  .transform((val) => (val === "" ? undefined : val.toUpperCase()))
+  .pipe(z.string().regex(/^[A-Z0-9][A-Z0-9._/-]{2,119}$/).optional())
+  .optional();
+
 export const depositSettlementSchema = z.object({
   hotelId: z.string().trim().min(1).max(100).optional(),
   all: z.boolean().optional(),
   code: z.string().trim().min(1).max(80).optional(),
   amount: z.number().int().positive().optional(),
   items: z.array(depositSettlementItemSchema).min(1).max(100).optional(),
-  reference: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._/-]{2,119}$/),
+  reference: optionalReferenceSchema,
   environment: z.enum(["sandbox", "production"]),
 }).strict().superRefine((data, ctx) => {
   const hasBatch = Array.isArray(data.items) && data.items.length > 0;
@@ -44,6 +52,39 @@ export const depositSettlementSchema = z.object({
   }
 });
 
+export const adminPayoutBatchIdParamSchema = z.string().trim().min(1).max(80);
+export const adminHotelIdParamSchema = z.string().trim().min(1).max(80);
+
+export const adminUpdateHotelPayoutAccountSchema = z.object({
+  bankCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{1,24}$/, "Mã ngân hàng không hợp lệ."),
+  accountNumber: z.string().trim().regex(/^[A-Za-z0-9]{4,32}$/, "Số tài khoản từ 4–32 ký tự."),
+  accountName: z.string().trim().min(2, "Vui lòng nhập tên chủ tài khoản.").max(120),
+}).strict();
+
+export const adminPayPayoutBatchSchema = z.object({
+  environment: z.enum(["sandbox", "production"]),
+  bankReference: optionalReferenceSchema,
+  note: z.string().trim().max(500).optional(),
+}).strict();
+
+export const adminCancelPayoutBatchSchema = z.object({
+  environment: z.enum(["sandbox", "production"]),
+  reason: z.string().trim().max(500).optional(),
+}).strict();
+
+export const adminDirectPayHotelSchema = z.object({
+  hotelId: z.string().trim().min(1).max(100),
+  environment: z.enum(["sandbox", "production"]),
+  month: z.string().trim().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  holdCodes: z.array(z.string().trim().min(1).max(80)).min(1).max(500).optional(),
+  bankReference: optionalReferenceSchema,
+  note: z.string().trim().max(500).optional(),
+}).strict();
+
 export type CollectionPolicy = z.infer<typeof collectionPolicySchema>;
 export type DepositsQuery = z.infer<typeof depositsQuerySchema>;
 export type DepositSettlement = z.infer<typeof depositSettlementSchema>;
+export type AdminUpdateHotelPayoutAccount = z.infer<typeof adminUpdateHotelPayoutAccountSchema>;
+export type AdminPayPayoutBatch = z.infer<typeof adminPayPayoutBatchSchema>;
+export type AdminCancelPayoutBatch = z.infer<typeof adminCancelPayoutBatchSchema>;
+export type AdminDirectPayHotel = z.infer<typeof adminDirectPayHotelSchema>;
