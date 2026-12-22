@@ -19,6 +19,7 @@ import { sepayEnvironment, sepayReady } from "./sepay-config";
 import {
   AdminDirectBookingOverviewQueryDto,
   DeleteDirectBookingMediaDto,
+  ListDirectBookingDepositsQueryDto,
   ListDirectBookingOrdersQueryDto,
   UpdateDirectBookingConfigDto,
   UpdateDirectBookingRoomTypeDto,
@@ -627,6 +628,105 @@ export class DirectBookingManagementService {
           totalRoomTypesCount: h.roomTypes.length,
           directBookingsCount30d: stats.count,
           directRevenue30d: stats.revenue,
+        };
+      }),
+      page: query.page,
+      limit: query.limit,
+      total,
+    };
+  }
+
+  async listHotelDeposits(hotelId: string, query: ListDirectBookingDepositsQueryDto) {
+    const environment = sepayEnvironment();
+    if (!environment) {
+      return {
+        summary: {
+          totalCollected: 0,
+          pendingPayout: 0,
+          settledAmount: 0,
+          pendingCount: 0,
+          settledCount: 0,
+        },
+        items: [],
+        page: query.page,
+        limit: query.limit,
+        total: 0,
+      };
+    }
+
+    const baseWhere = { hotelId, environment, status: "PAID" as const };
+    const filterWhere =
+      query.status === "PENDING_PAYOUT"
+        ? { ...baseWhere, settledAt: null }
+        : query.status === "SETTLED"
+          ? { ...baseWhere, settledAt: { not: null } }
+          : baseWhere;
+
+    const skip = (query.page - 1) * query.limit;
+
+    const [pendingAgg, settledAgg, total, holds] = await Promise.all([
+      this.prisma.directBookingHold.aggregate({
+        where: { ...baseWhere, settledAt: null },
+        _sum: { depositAmount: true },
+        _count: { code: true },
+      }),
+      this.prisma.directBookingHold.aggregate({
+        where: { ...baseWhere, settledAt: { not: null } },
+        _sum: { depositAmount: true },
+        _count: { code: true },
+      }),
+      this.prisma.directBookingHold.count({ where: filterWhere }),
+      this.prisma.directBookingHold.findMany({
+        where: filterWhere,
+        select: {
+          code: true,
+          depositPercent: true,
+          depositAmount: true,
+          totalAmount: true,
+          guestPhone: true,
+          checkInAt: true,
+          checkOutAt: true,
+          paidAt: true,
+          reference: true,
+          settledAt: true,
+          settlementRef: true,
+          snapshot: true,
+        },
+        orderBy: [{ paidAt: "desc" }, { code: "desc" }],
+        skip,
+        take: query.limit,
+      }),
+    ]);
+
+    const pendingPayout = Number(pendingAgg._sum.depositAmount ?? 0);
+    const settledAmount = Number(settledAgg._sum.depositAmount ?? 0);
+    const pendingCount = pendingAgg._count.code;
+    const settledCount = settledAgg._count.code;
+
+    return {
+      summary: {
+        totalCollected: pendingPayout + settledAmount,
+        pendingPayout,
+        settledAmount,
+        pendingCount,
+        settledCount,
+      },
+      items: holds.map((h) => {
+        const snap = (h.snapshot ?? {}) as { guestName?: string };
+        return {
+          code: h.code,
+          depositPercent: h.depositPercent,
+          depositAmount: h.depositAmount,
+          totalAmount: h.totalAmount,
+          guestName: snap.guestName ?? "",
+          guestPhone: h.guestPhone,
+          checkInAt: h.checkInAt,
+          checkOutAt: h.checkOutAt,
+          paidAt: h.paidAt,
+          reference: h.reference,
+          settledAt: h.settledAt,
+          settlementRef: h.settlementRef,
+          payoutStatus: h.settledAt ? ("SETTLED" as const) : ("PENDING_PAYOUT" as const),
         };
       }),
       page: query.page,

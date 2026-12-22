@@ -141,6 +141,7 @@ export class HotelRevenueBookService {
             persistedNotes,
             serviceCategories,
             debtCarryovers,
+            settledVietSageHolds,
           ] = await Promise.all([
             tx.folio.findMany({
               where: {
@@ -323,6 +324,28 @@ export class HotelRevenueBookService {
               where: { hotelId, ...roomFilter },
               select: { accountKey: true, sourceMonth: true, targetMonth: true, amount: true },
             }),
+            typeof (tx as { directBookingHold?: { findMany?: unknown } }).directBookingHold?.findMany ===
+            "function"
+              ? tx.directBookingHold.findMany({
+                  where: {
+                    hotelId,
+                    status: "PAID",
+                    settledAt: instantWindow,
+                    ...(roomIds === null ? {} : { rooms: { some: { roomId: { in: roomIds } } } }),
+                  },
+                  select: {
+                    code: true,
+                    depositPercent: true,
+                    depositAmount: true,
+                    settledAt: true,
+                    settlementRef: true,
+                    snapshot: true,
+                    rooms: { select: { roomId: true }, take: 1 },
+                  },
+                  orderBy: [{ settledAt: "asc" }, { code: "asc" }],
+                  take: 10001,
+                })
+              : Promise.resolve([]),
           ]);
           assertBookLimit(folios.length);
           assertBookLimit(deposits.length);
@@ -336,6 +359,7 @@ export class HotelRevenueBookService {
             persistedNotes,
             serviceCategories,
             debtCarryovers,
+            settledVietSageHolds,
           };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -647,6 +671,43 @@ export class HotelRevenueBookService {
               amount: allocation.allocatedAmount,
             })),
           ),
+        });
+      }
+      for (const hold of data.settledVietSageHolds) {
+        if (!hold.settledAt) continue;
+        const snap = (hold.snapshot ?? {}) as { guestName?: string };
+        const accountId = `vietsage-settlement:${hold.code}`;
+        const guestSuffix = snap.guestName ? ` · ${snap.guestName}` : "";
+        accounts.push({
+          id: accountId,
+          source: "DEPOSIT",
+          date: toYmd(hold.settledAt, timeZone),
+          roomId: hold.rooms[0]?.roomId ?? null,
+          roomNumber: null,
+          documentNumber: hold.settlementRef ?? hold.code,
+          description: `VietSage tất toán thu hộ ${hold.depositPercent}% (${hold.code}${guestSuffix})`,
+          category: null,
+          amount: null,
+          notes: `Tự động ghi nhận từ tất toán SePay VietSage · Mã GD: ${hold.settlementRef ?? "—"} (Khóa chỉnh sửa)`,
+          declarationStatus: null,
+          version: null,
+          voidedAt: null,
+          charges: [],
+          collections: [
+            {
+              id: accountId,
+              date: hold.settledAt,
+              amount: new Prisma.Decimal(hold.depositAmount),
+              method: "BANK_TRANSFER",
+              reference: hold.settlementRef,
+            },
+          ],
+          adjustments: [
+            {
+              date: hold.settledAt,
+              amount: new Prisma.Decimal(hold.depositAmount),
+            },
+          ],
         });
       }
       for (const entry of data.manual) {
@@ -1239,6 +1300,11 @@ export class HotelRevenueBookService {
   }
 
   async updateNote(userId: string, roleId: string, hotelId: string, input: UpdateRevenueNote) {
+    if (input.accountKey.startsWith("vietsage-settlement:")) {
+      throw new ForbiddenException(
+        "Khoản tất toán thu hộ VietSage là dữ liệu đối soát hệ thống, không thể chỉnh sửa.",
+      );
+    }
     const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const cleanNote = input.notes?.trim() || "";
     try {
@@ -1720,6 +1786,11 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: EditRevenueBookCell,
   ) {
+    if (input.accountKey.startsWith("vietsage-settlement:")) {
+      throw new ForbiddenException(
+        "Khoản tất toán thu hộ VietSage là dữ liệu đối soát hệ thống, không thể chỉnh sửa.",
+      );
+    }
     const { scope } = await this.assertCanOwnerEditBook(userId, roleId, hotelId);
     const timeZone = resolveTimeZone(scope.hotel.timezone);
     const targetAmount = new Prisma.Decimal(input.amount);

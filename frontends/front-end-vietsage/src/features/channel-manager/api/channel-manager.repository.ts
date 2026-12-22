@@ -40,6 +40,8 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  DirectBookingDepositsQuery,
+  DirectBookingDepositsPage,
   UploadDirectBookingMediaInput,
   UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
@@ -655,6 +657,24 @@ export const channelManagerRepository = {
     const qs = query.toString();
     const response = await requestInternalApiEnvelope<DirectBookingOrdersPage>(
       `${basePath(hotelId, scope)}/direct-booking/bookings${qs ? `?${qs}` : ""}`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async getDirectBookingDeposits(
+    hotelId: string,
+    input: DirectBookingDepositsQuery = {},
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<DirectBookingDepositsPage> {
+    const query = new URLSearchParams();
+    if (input.page) query.set("page", String(input.page));
+    if (input.limit) query.set("limit", String(input.limit));
+    if (input.status) query.set("status", input.status);
+    const qs = query.toString();
+    const response = await requestInternalApiEnvelope<DirectBookingDepositsPage>(
+      `${basePath(hotelId, scope)}/direct-booking/deposits${qs ? `?${qs}` : ""}`,
       { method: "GET", signal },
     );
     return response.data;

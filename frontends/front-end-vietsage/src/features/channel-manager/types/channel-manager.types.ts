@@ -524,6 +524,42 @@ export interface DirectBookingOrdersQuery {
   limit?: number;
 }
 
+export interface DirectBookingDepositsQuery {
+  status?: "ALL" | "PENDING_PAYOUT" | "SETTLED";
+  page?: number;
+  limit?: number;
+}
+
+export interface DirectBookingDepositItem {
+  code: string;
+  depositPercent: number;
+  depositAmount: number;
+  totalAmount: number;
+  guestName: string;
+  guestPhone: string;
+  checkInAt: string;
+  checkOutAt: string;
+  paidAt: string | null;
+  reference: string | null;
+  settledAt: string | null;
+  settlementRef: string | null;
+  payoutStatus: "PENDING_PAYOUT" | "SETTLED";
+}
+
+export interface DirectBookingDepositsPage {
+  summary: {
+    totalCollected: number;
+    pendingPayout: number;
+    settledAmount: number;
+    pendingCount: number;
+    settledCount: number;
+  };
+  items: DirectBookingDepositItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
 export interface DirectBookingOrdersPage {
   items: DirectBookingOrderItem[];
   total: number;

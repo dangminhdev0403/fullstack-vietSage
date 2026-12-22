@@ -559,7 +559,7 @@ export function RevenueBookSpreadsheet({
   }
 
   function startEditingNote(accountKey: string, currentNote: string) {
-    if (!canManage) return;
+    if (!canManage || accountKey.startsWith("vietsage-settlement:")) return;
     setActiveNoteKey(accountKey);
     setTempNoteInput(currentNote);
   }
@@ -725,7 +725,7 @@ export function RevenueBookSpreadsheet({
       );
     }
 
-    if (!canManage) {
+    if (!canManage || accountKey.startsWith("vietsage-settlement:")) {
       return (
         <div className="px-1.5 py-0.5 text-left text-xs">
           {currentNote ? (

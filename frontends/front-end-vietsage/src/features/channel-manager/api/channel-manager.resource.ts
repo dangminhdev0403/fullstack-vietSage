@@ -40,6 +40,8 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  DirectBookingDepositsQuery,
+  DirectBookingDepositsPage,
   UploadDirectBookingMediaInput,
   UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
@@ -162,6 +164,27 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         DirectBookingOrdersQuery
       >): Promise<DirectBookingOrdersPage> =>
         channelManagerRepository.getDirectBookingOrders(
+          scope.hotelId,
+          input,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    directBookingDeposits: defineQuery({
+      inputKey: (input: DirectBookingDepositsQuery) => [
+        input.page ?? 1,
+        input.limit ?? 10,
+        input.status ?? "ALL",
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        DirectBookingDepositsQuery
+      >): Promise<DirectBookingDepositsPage> =>
+        channelManagerRepository.getDirectBookingDeposits(
           scope.hotelId,
           input,
           scope.roleScope,

@@ -104,6 +104,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
   const [websiteHoneypot, setWebsiteHoneypot] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [selectedDepositPercent, setSelectedDepositPercent] = useState<number | null>(null);
 
   const today = getTodayYmd();
 
@@ -173,6 +174,21 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
     [selectedItems],
   );
 
+  const depositOptions = useMemo(() => {
+    const fromApi = data?.depositOptions;
+    if (Array.isArray(fromApi) && fromApi.length > 0) return fromApi;
+    if (data?.paymentMode !== "BANK_DEPOSIT") return [];
+    const base = data?.depositPercent ?? 30;
+    return base >= 100 ? [100] : [base, 100];
+  }, [data?.depositOptions, data?.depositPercent, data?.paymentMode]);
+
+  const activeDepositPercent = useMemo(() => {
+    if (selectedDepositPercent !== null && depositOptions.includes(selectedDepositPercent)) {
+      return selectedDepositPercent;
+    }
+    return depositOptions[0] ?? data?.depositPercent ?? 30;
+  }, [selectedDepositPercent, depositOptions, data?.depositPercent]);
+
   const quoteInput = useMemo(() => {
     if (selectedItems.length === 0 || !checkInDate || !checkOutDate || checkOutDate <= checkInDate) {
       return null;
@@ -185,8 +201,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       })),
       checkInDate,
       checkOutDate,
+      ...(data?.paymentMode === "BANK_DEPOSIT" ? { depositPercent: activeDepositPercent } : {}),
     };
-  }, [slug, selectedItems, checkInDate, checkOutDate]);
+  }, [slug, selectedItems, checkInDate, checkOutDate, data?.paymentMode, activeDepositPercent]);
 
   const quoteQuery = usePublicQuote(quoteInput);
   const createBookingMutation = useCreateDirectBooking();
@@ -287,6 +304,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         guestCount: guests,
         idempotencyKey: idempotencyKey || createIdempotencyKey(),
         website: websiteHoneypot,
+        ...(quote.paymentMode === "BANK_DEPOSIT" ? { depositPercent: quote.depositPercent } : {}),
         expectedPaymentMode: quote.paymentMode,
         expectedDepositAmount: quote.depositAmount,
         expectedTotalAmount: quote.totalAmount,
@@ -416,7 +434,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container whitespace-nowrap">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>{isBankDeposit ? `${copy.amount} ${terms.depositPercent}%` : "Thanh toán tại quầy khi nhận phòng"}</span>
+                  <span>
+                    {isBankDeposit
+                      ? depositOptions.length > 1
+                        ? `${copy.amount} ${depositOptions.join("% / ")}%`
+                        : `${copy.amount} ${terms.depositPercent}%`
+                      : "Thanh toán tại quầy khi nhận phòng"}
+                  </span>
                 </span>
               </div>
 
@@ -1221,19 +1245,80 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
             </div>
 
             {isBankDeposit && (
-              <section className="space-y-2 border-b border-outline-variant pb-4 text-base">
+              <section className="space-y-3 border-b border-outline-variant pb-4 text-base">
                 {!terms.paymentReady ? (
                   <p role="alert" className="text-error text-pretty">{copy.unavailable}</p>
-                ) : quoteQuery.data && (
+                ) : (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-primary">
-                      <span>{copy.amount} ({terms.depositPercent}%)</span>
-                      <span>{formatVnd(quoteQuery.data.depositAmount)}</span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span>{copy.due}</span>
-                      <span>{formatVnd(quoteQuery.data.totalAmount - quoteQuery.data.depositAmount)}</span>
-                    </div>
+                    {depositOptions.length > 1 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-on-surface">
+                          Chọn mức thanh toán trực tuyến
+                        </p>
+                        <div
+                          role="radiogroup"
+                          aria-label="Chọn mức thanh toán trực tuyến"
+                          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                        >
+                          {depositOptions.map((pct) => {
+                            const selected = activeDepositPercent === pct;
+                            const totalForPreview = quoteQuery.data?.totalAmount ?? fallbackTotalAmount;
+                            const previewAmount = Math.round((totalForPreview * pct) / 100);
+                            return (
+                              <button
+                                key={pct}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => {
+                                  setSelectedDepositPercent(pct);
+                                  setIdempotencyKey(createIdempotencyKey());
+                                }}
+                                className={`flex min-h-11 flex-col items-start justify-between gap-1 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                                  selected
+                                    ? "border-primary bg-primary-container/50 text-on-surface ring-1 ring-primary"
+                                    : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary/50 hover:bg-surface-container-low"
+                                }`}
+                              >
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span className="text-sm font-bold text-on-surface whitespace-nowrap">
+                                    {pct === 100 ? "Thanh toán đủ 100%" : `Thanh toán trước ${pct}%`}
+                                  </span>
+                                  {pct === depositOptions[0] ? (
+                                    <span className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-semibold text-primary whitespace-nowrap">
+                                      Mặc định
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <span className="text-sm font-bold text-primary whitespace-nowrap">
+                                  {formatVnd(previewAmount)}
+                                </span>
+                                <span className="text-xs text-on-surface-variant text-pretty">
+                                  {pct === 100
+                                    ? "Không cần thanh toán thêm tại quầy"
+                                    : `Còn lại ${100 - pct}% thanh toán tại quầy`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {quoteQuery.data && (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-primary">
+                          <span>{copy.amount} ({quoteQuery.data.depositPercent}%)</span>
+                          <span className="whitespace-nowrap">{formatVnd(quoteQuery.data.depositAmount)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span>{copy.due}</span>
+                          <span className="whitespace-nowrap">
+                            {formatVnd(quoteQuery.data.totalAmount - quoteQuery.data.depositAmount)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
               </section>

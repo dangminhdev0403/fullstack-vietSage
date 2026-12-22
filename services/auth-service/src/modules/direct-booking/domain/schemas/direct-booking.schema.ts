@@ -58,6 +58,12 @@ export const publicHotelDetailQuerySchema = z.object({
 
 export type PublicHotelDetailQueryDto = z.infer<typeof publicHotelDetailQuerySchema>;
 
+export const publicDepositPercentSchema = z.union([
+  z.literal(30),
+  z.literal(50),
+  z.literal(100),
+]);
+
 export const publicQuoteBodySchema = z
   .object({
     slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
@@ -66,6 +72,7 @@ export const publicQuoteBodySchema = z
     checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
     roomsCount: z.coerce.number().int().min(1).max(20).optional(),
     items: z.array(publicQuoteRoomItemSchema).min(1).max(20).optional(),
+    depositPercent: publicDepositPercentSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if ((!data.items || data.items.length === 0) && !data.roomTypeId) {
@@ -102,6 +109,7 @@ export const publicCreateReservationBodySchema = z
     guestCount: z.coerce.number().int().min(1).max(60).default(2),
     notes: z.string().trim().max(500).optional(),
     idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    depositPercent: publicDepositPercentSchema.optional(),
     expectedPaymentMode: z.enum(["BANK_DEPOSIT","PAY_AT_HOTEL","ONLINE_FULL"]).optional(),
     expectedTotalAmount: z.number().int().positive().optional(),
     expectedDepositAmount: z.number().int().nonnegative().optional(),
@@ -205,6 +213,16 @@ export const listDirectBookingOrdersQuerySchema = z.object({
 });
 
 export type ListDirectBookingOrdersQueryDto = z.infer<typeof listDirectBookingOrdersQuerySchema>;
+
+export const listDirectBookingDepositsQuerySchema = z.object({
+  status: z.enum(["ALL", "PENDING_PAYOUT", "SETTLED"]).default("ALL"),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type ListDirectBookingDepositsQueryDto = z.infer<
+  typeof listDirectBookingDepositsQuerySchema
+>;
 
 export const adminDirectBookingOverviewQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),

@@ -374,6 +374,7 @@ function getSubNavCandidatesForItem(
       { key: "finalize", label: "Chốt kỳ theo tháng", tabValue: "finalize", icon: "bolt" },
       { key: "contracts", label: "Hợp đồng & Biểu phí", tabValue: "contracts", icon: "apartment" },
       { key: "localmate", label: "Biểu phí LocalMate", tabValue: "localmate", icon: "handshake" },
+      { key: "deposits", label: "Thu hộ Booking", tabValue: "deposits", icon: "account_balance" },
     ];
   }
 

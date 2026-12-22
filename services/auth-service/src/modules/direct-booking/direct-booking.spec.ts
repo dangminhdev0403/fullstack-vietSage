@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { addDaysYmd, todayYmd, VIETNAM_TIME_ZONE } from "../../common/time/vietnam-temporal";
+import { DirectBookingAdminService } from "./application/direct-booking-admin.service";
 import { DirectBookingManagementService } from "./application/direct-booking-management.service";
 import { DirectBookingPublicService } from "./application/direct-booking-public.service";
 import {
@@ -1372,5 +1373,198 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
       service.cancelByCode("VSB-261223-EF56", { contact: "0901234567" }),
     ).rejects.toThrow(new ConflictException("PAID_BOOKING_CANNOT_SELF_CANCEL"));
     expect(prisma.reservation.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("supports guest-selectable 30% and 100% milestones on quote and rejects unsupported percent", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+    const checkIn = tomorrow;
+    const checkOutDate = addDaysYmd(tomorrow, 1);
+    const prisma: any = {
+      hotelDirectBookingConfig: {
+        findFirst: jest.fn().mockResolvedValue(buildConfig({ paymentMode: "BANK_DEPOSIT" })),
+      },
+      directBookingPolicy: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: "sandbox",
+          depositPercent: 30,
+          holdMinutes: 15,
+          bankCode: "MBBANK",
+          accountNumber: "0123456789",
+          accountName: "VIETSAGE",
+          updatedBy: "admin-1",
+        }),
+      },
+      roomType: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "rt-1",
+            hotelId: "hotel-1",
+            name: "Deluxe",
+            normalizedKey: "deluxe",
+            isListedOnline: true,
+            basePrice: 1_000_000,
+            maxOccupancy: 2,
+          },
+        ]),
+      },
+    };
+    const ariCoreService: any = {
+      getInventoryGrid: jest.fn().mockResolvedValue({
+        roomTypes: [
+          {
+            roomType: "Deluxe",
+            days: [
+              {
+                date: checkIn,
+                availableRooms: 2,
+                rate: 1_000_000,
+                ratePlanCode: "STANDARD",
+                minStayArrival: 1,
+                minStayThrough: 1,
+                maxStay: 0,
+                stopSell: false,
+                closedToArrival: false,
+                closedToDeparture: false,
+              },
+            ],
+          },
+        ],
+      }),
+    };
+
+    const service = new DirectBookingPublicService(prisma, ariCoreService, {} as any);
+
+    const q30 = await service.quote({
+      slug: "grand-saigon",
+      roomTypeId: "rt-1",
+      checkInDate: checkIn,
+      checkOutDate,
+      roomsCount: 1,
+      depositPercent: 30,
+    });
+    expect(q30.depositPercent).toBe(30);
+    expect(q30.depositAmount).toBe(300_000);
+    expect(q30.depositOptions).toEqual([30, 100]);
+
+    const q100 = await service.quote({
+      slug: "grand-saigon",
+      roomTypeId: "rt-1",
+      checkInDate: checkIn,
+      checkOutDate,
+      roomsCount: 1,
+      depositPercent: 100,
+    });
+    expect(q100.depositPercent).toBe(100);
+    expect(q100.depositAmount).toBe(1_000_000);
+    expect(q100.depositOptions).toEqual([30, 100]);
+
+    await expect(
+      service.quote({
+        slug: "grand-saigon",
+        roomTypeId: "rt-1",
+        checkInDate: checkIn,
+        checkOutDate,
+        roomsCount: 1,
+        depositPercent: 50,
+      }),
+    ).rejects.toThrow(new BadRequestException("INVALID_DEPOSIT_PERCENT"));
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
+  it("allows Super Admin to batch-settle PAID holds directly without extra reconciliation status", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+    const updateCalls: any[] = [];
+    const prisma: any = {
+      role: { findFirst: jest.fn().mockResolvedValue({ id: "role-super-admin" }) },
+      $transaction: jest.fn(async (fn: any) =>
+        fn({
+          directBookingHold: {
+            updateMany: jest.fn(async (args: any) => {
+              updateCalls.push(args);
+              return { count: 1 };
+            }),
+          },
+        }),
+      ),
+    };
+
+    const adminService = new DirectBookingAdminService(prisma);
+    const result = await adminService.settle(
+      { userId: "sa-1", roleId: "role-super-admin" },
+      {
+        hotelId: "hotel-1",
+        environment: "sandbox",
+        reference: "FT261222001",
+        items: [
+          { code: "VSB-261222-AA11", amount: 300_000 },
+          { code: "VSB-261222-BB22", amount: 1_000_000 },
+        ],
+      },
+    );
+
+    expect(result).toEqual({ recorded: true, count: 2 });
+    expect(updateCalls).toHaveLength(2);
+    expect(updateCalls[0].data.settlementRef).toBe("FT261222001/VSB-261222-AA11");
+    expect(updateCalls[1].data.settlementRef).toBe("FT261222001/VSB-261222-BB22");
+    process.env.SEPAY_ENV = prevSepayEnv;
+  });
+
+  it("returns read-only VietSage collection ledger for hotel owner", async () => {
+    const prevSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
+    const prisma: any = {
+      directBookingHold: {
+        aggregate: jest
+          .fn()
+          .mockResolvedValueOnce({ _sum: { depositAmount: 300_000 }, _count: { code: 1 } })
+          .mockResolvedValueOnce({ _sum: { depositAmount: 1_000_000 }, _count: { code: 1 } }),
+        count: jest.fn().mockResolvedValue(2),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            code: "VSB-261222-AA11",
+            depositPercent: 30,
+            depositAmount: 300_000,
+            totalAmount: 1_000_000,
+            guestPhone: "0901234567",
+            checkInAt: new Date("2026-12-23T07:00:00Z"),
+            checkOutAt: new Date("2026-12-24T05:00:00Z"),
+            paidAt: new Date("2026-12-22T09:00:00Z"),
+            reference: "SEPAY001",
+            settledAt: null,
+            settlementRef: null,
+            snapshot: { guestName: "Nguyễn Văn A" },
+          },
+          {
+            code: "VSB-261222-BB22",
+            depositPercent: 100,
+            depositAmount: 1_000_000,
+            totalAmount: 1_000_000,
+            guestPhone: "0909888777",
+            checkInAt: new Date("2026-12-23T07:00:00Z"),
+            checkOutAt: new Date("2026-12-24T05:00:00Z"),
+            paidAt: new Date("2026-12-22T08:00:00Z"),
+            reference: "SEPAY002",
+            settledAt: new Date("2026-12-22T10:00:00Z"),
+            settlementRef: "FT261222001",
+            snapshot: { guestName: "Trần Thị B" },
+          },
+        ]),
+      },
+    };
+
+    const mgmt = new DirectBookingManagementService(prisma);
+    const res = await mgmt.listHotelDeposits("hotel-1", { status: "ALL", page: 1, limit: 20 });
+    expect(res.summary).toEqual({
+      totalCollected: 1_300_000,
+      pendingPayout: 300_000,
+      settledAmount: 1_000_000,
+      pendingCount: 1,
+      settledCount: 1,
+    });
+    expect(res.items[0].payoutStatus).toBe("PENDING_PAYOUT");
+    expect(res.items[1].payoutStatus).toBe("SETTLED");
+    process.env.SEPAY_ENV = prevSepayEnv;
   });
 });

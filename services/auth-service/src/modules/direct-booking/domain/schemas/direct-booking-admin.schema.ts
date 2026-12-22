@@ -16,13 +16,29 @@ export const depositsQuerySchema = z.object({
   hotelId: z.string().trim().min(1).max(100).optional(),
 }).refine((q) => !["pending", "settled"].includes(q.tab) || Boolean(q.hotelId));
 
-export const depositSettlementSchema = z.object({
-  hotelId: z.string().trim().min(1).max(100),
+export const depositSettlementItemSchema = z.object({
   code: z.string().trim().min(1).max(80),
   amount: z.number().int().positive(),
+}).strict();
+
+export const depositSettlementSchema = z.object({
+  hotelId: z.string().trim().min(1).max(100),
+  code: z.string().trim().min(1).max(80).optional(),
+  amount: z.number().int().positive().optional(),
+  items: z.array(depositSettlementItemSchema).min(1).max(100).optional(),
   reference: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._/-]{2,119}$/),
   environment: z.enum(["sandbox", "production"]),
-}).strict();
+}).strict().superRefine((data, ctx) => {
+  const hasBatch = Array.isArray(data.items) && data.items.length > 0;
+  const hasSingle = Boolean(data.code) && data.amount !== undefined;
+  if (!hasBatch && !hasSingle) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["items"],
+      message: "Vui lòng chọn ít nhất một đơn thu hộ để chốt chi trả.",
+    });
+  }
+});
 
 export type CollectionPolicy = z.infer<typeof collectionPolicySchema>;
 export type DepositsQuery = z.infer<typeof depositsQuerySchema>;

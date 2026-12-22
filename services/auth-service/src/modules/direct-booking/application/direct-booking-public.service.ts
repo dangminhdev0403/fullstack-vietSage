@@ -208,6 +208,25 @@ export class DirectBookingPublicService {
     };
   }
 
+  private resolveDepositOptions(defaultPercent: number): number[] {
+    if (defaultPercent >= 100) return [100];
+    return [defaultPercent, 100];
+  }
+
+  private resolveEffectiveDepositPercent(
+    paymentMode: string,
+    defaultPercent: number,
+    requestedPercent?: number,
+  ): number {
+    if (paymentMode !== "BANK_DEPOSIT") return 0;
+    const allowed = this.resolveDepositOptions(defaultPercent);
+    if (requestedPercent === undefined) return defaultPercent;
+    if (!allowed.includes(requestedPercent)) {
+      throw new BadRequestException("INVALID_DEPOSIT_PERCENT");
+    }
+    return requestedPercent;
+  }
+
   private async loadDepositPolicy(client: any = this.prisma) {
     const environment = sepayEnvironment();
     const policy = environment && typeof client.directBookingPolicy?.findUnique === "function"
@@ -301,7 +320,10 @@ export class DirectBookingPublicService {
       lookupToken,
       status,
       paymentMode: "BANK_DEPOSIT" as const,
-      paymentStatusLabel: `Cọc trước ${hold.depositPercent}% qua SePay`,
+      paymentStatusLabel:
+        Number(hold.depositPercent) === 100
+          ? "Thanh toán trước 100% qua SePay"
+          : `Thanh toán trước ${hold.depositPercent}% qua SePay`,
       bookingChannel: "VIETSAGE_BOOKING" as const,
       hotel: { id: hold.hotelId, slug: config.slug ?? "", name: hotel.name ?? "Khách sạn", address: hotel.area ?? null, city: hotel.province ?? null, hotlinePhone: hotel.hotlinePhone ?? null },
       roomType: { id: first.roomTypeId, name: roomItems.length > 1 ? roomItems.map((item: any) => `${item.roomsCount} × ${item.roomTypeName}`).join(", ") : first.roomTypeName },
@@ -943,6 +965,9 @@ export class DirectBookingPublicService {
 
     const paymentPolicy = await this.loadDepositPolicy();
     const depositPercent = config.paymentMode === "BANK_DEPOSIT" ? paymentPolicy.depositPercent : 0;
+    const depositOptions = config.paymentMode === "BANK_DEPOSIT"
+      ? this.resolveDepositOptions(paymentPolicy.depositPercent)
+      : [];
     return {
       hotel: {
         id: config.hotelId,
@@ -963,6 +988,7 @@ export class DirectBookingPublicService {
       maxRoomsPerBooking: 3,
       paymentMode: config.paymentMode,
       depositPercent,
+      depositOptions,
       paymentReady: config.paymentMode !== "BANK_DEPOSIT" || paymentPolicy.paymentReady,
     };
   }
@@ -1185,9 +1211,17 @@ export class DirectBookingPublicService {
   async quote(dto: PublicQuoteBodyDto) {
     const evaluated = await this.evaluateQuoteInternal(dto);
     const paymentPolicy = await this.loadDepositPolicy();
-    const depositPercent = evaluated.config.paymentMode === "BANK_DEPOSIT" ? paymentPolicy.depositPercent : 0;
+    const depositOptions = evaluated.config.paymentMode === "BANK_DEPOSIT"
+      ? this.resolveDepositOptions(paymentPolicy.depositPercent)
+      : [];
+    const depositPercent = this.resolveEffectiveDepositPercent(
+      evaluated.config.paymentMode,
+      paymentPolicy.depositPercent,
+      dto.depositPercent,
+    );
     return {
       depositPercent,
+      depositOptions,
       depositAmount: evaluated.config.paymentMode === "BANK_DEPOSIT" ? Math.round(evaluated.totalAmount * depositPercent / 100) : 0,
       paymentReady: evaluated.config.paymentMode !== "BANK_DEPOSIT" || paymentPolicy.paymentReady,
       hotelId: evaluated.config.hotelId,
@@ -1673,7 +1707,11 @@ export class DirectBookingPublicService {
     if (dto.expectedTotalAmount !== undefined && dto.expectedTotalAmount !== evaluated.totalAmount) {
       throw new ConflictException("QUOTE_CHANGED");
     }
-    const depositPercent = evaluated.config.paymentMode === "BANK_DEPOSIT" ? paymentPolicy.depositPercent : 0;
+    const depositPercent = this.resolveEffectiveDepositPercent(
+      evaluated.config.paymentMode,
+      paymentPolicy.depositPercent,
+      dto.depositPercent,
+    );
     const depositAmount = evaluated.config.paymentMode === "BANK_DEPOSIT" ? Math.round(evaluated.totalAmount * depositPercent / 100) : 0;
     if (dto.expectedDepositAmount !== undefined && dto.expectedDepositAmount !== depositAmount) {
       throw new ConflictException("DEPOSIT_AMOUNT_CHANGED");

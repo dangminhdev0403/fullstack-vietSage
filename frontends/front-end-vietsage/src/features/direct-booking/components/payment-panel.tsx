@@ -71,8 +71,17 @@ export function PaymentPanel({
     <section className="space-y-4 rounded-2xl border border-outline-variant bg-surface p-4 shadow-sm sm:p-8">
       <header className="flex flex-col items-start gap-3 border-b border-outline-variant pb-4 sm:flex-row sm:justify-between sm:gap-4">
         <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+            {cancelled ? "Đã hủy" : expired ? copy.expired : copy.pending}
+          </p>
           <h1 className="text-balance text-xl font-extrabold text-on-surface sm:text-2xl">
-            {cancelled ? "Đã hủy giữ phòng" : expired ? copy.expired : "Thanh toán tiền cọc"}
+            {booking.depositPercent === 100
+              ? "Hoàn tất thanh toán để xác nhận phòng"
+              : cancelled
+                ? "Đã hủy giữ phòng"
+                : expired
+                  ? copy.expired
+                  : "Hoàn tất cọc để giữ phòng"}
           </h1>
           <p className="mt-1 text-sm text-on-surface-variant">
             {copy.code} <strong className="text-on-surface">{booking.bookingCode}</strong>
@@ -106,7 +115,11 @@ export function PaymentPanel({
                 {copy.total} {formatVnd(booking.totalAmount)}
               </span>
               <span>•</span>
-              <span>Cọc {booking.depositPercent}%</span>
+              <span>
+                {booking.depositPercent === 100
+                  ? "Thanh toán đủ 100%"
+                  : `Thanh toán trước ${booking.depositPercent}%`}
+              </span>
             </div>
           </div>
           {booking.qrUrl && (

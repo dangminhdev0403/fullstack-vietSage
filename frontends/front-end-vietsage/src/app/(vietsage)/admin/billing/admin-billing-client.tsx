@@ -12,6 +12,7 @@ import { localMateAdminResource } from "@/features/localmate-admin/resource";
 
 import { ADMIN_BILLING_PAGE_SIZE, type Contract, type Period } from "@/features/billing/repositories/admin-saas-billing-repository";
 import { adminSaasBillingResource } from "@/features/billing/resources/admin-saas-billing-resource";
+import { AdminBookingDepositsTab } from "./admin-booking-deposits-tab";
 import { useQuery } from "@tanstack/react-query";
 
 const billing = adminSaasBillingResource.bind({});
@@ -50,7 +51,7 @@ function getMonthRange(monthStr: string): { periodStart: string; periodEnd: stri
 export function AdminBillingClient({
   activeView = "invoices",
 }: {
-  activeView?: "invoices" | "finalize" | "contracts" | "localmate";
+  activeView?: "invoices" | "finalize" | "contracts" | "localmate" | "deposits";
 } = {}) {
   const [invoicePage, setInvoicePage] = useState(1);
   const [finalizePage, setFinalizePage] = useState(1);
@@ -58,17 +59,18 @@ export function AdminBillingClient({
 
   const searchParams = useSearchParams();
   const rawTabParam = searchParams?.get("tab");
-  const resolvedUrlTab: "invoices" | "finalize" | "contracts" | "localmate" =
+  const resolvedUrlTab: "invoices" | "finalize" | "contracts" | "localmate" | "deposits" =
     rawTabParam === "finalize" ||
     rawTabParam === "contracts" ||
     rawTabParam === "invoices" ||
-    rawTabParam === "localmate"
+    rawTabParam === "localmate" ||
+    rawTabParam === "deposits"
       ? rawTabParam
       : activeView;
 
-  const [activeTab, setActiveTab] = useState<"invoices" | "finalize" | "contracts" | "localmate">(
-    resolvedUrlTab,
-  );
+  const [activeTab, setActiveTab] = useState<
+    "invoices" | "finalize" | "contracts" | "localmate" | "deposits"
+  >(resolvedUrlTab);
 
   const [prevResolvedTab, setPrevResolvedTab] = useState(resolvedUrlTab);
   if (prevResolvedTab !== resolvedUrlTab) {
@@ -87,7 +89,9 @@ export function AdminBillingClient({
   const [isSavingLocalMateFee, setIsSavingLocalMateFee] = useState<boolean>(false);
   const [simTourPrice, setSimTourPrice] = useState<number>(1000000);
 
-  const handleTabChange = (tab: "invoices" | "finalize" | "contracts" | "localmate") => {
+  const handleTabChange = (
+    tab: "invoices" | "finalize" | "contracts" | "localmate" | "deposits",
+  ) => {
     setActiveTab(tab);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -99,7 +103,9 @@ export function AdminBillingClient({
               ? "/finance/finalize"
               : tab === "contracts"
                 ? "/finance/contracts"
-                : "/admin/billing?tab=localmate";
+                : tab === "deposits"
+                  ? "/admin/billing?tab=deposits"
+                  : "/admin/billing?tab=localmate";
         window.history.replaceState(null, "", `${targetPath}${url.search}`);
       } else {
         if (tab === "invoices") {
@@ -120,7 +126,8 @@ export function AdminBillingClient({
         tabParam === "finalize" ||
         tabParam === "contracts" ||
         tabParam === "invoices" ||
-        tabParam === "localmate"
+        tabParam === "localmate" ||
+        tabParam === "deposits"
       ) {
         setActiveTab(tabParam);
       }
@@ -263,7 +270,7 @@ export function AdminBillingClient({
   const hotels = hotelsQuery.data?.items ?? [];
   const activeHotelIds = new Set((contractHotelsQuery.data ?? []).map(({ hotelId }) => hotelId));
   const tableQuery = activeTab === "invoices" ? periodsQuery : contractListQuery;
-  const listError = activeTab !== "localmate" && tableQuery.isError;
+  const listError = activeTab !== "localmate" && activeTab !== "deposits" && tableQuery.isError;
   const loadError = summaryQuery.isError || listError || (activeTab === "localmate" && localMatePricingQuery.isError)
     ? "Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại."
     : null;
@@ -271,7 +278,11 @@ export function AdminBillingClient({
   async function refreshData() {
     await Promise.all([
       summaryQuery.refetch(),
-      ...(activeTab === "localmate" ? [localMatePricingQuery.refetch()] : [tableQuery.refetch()]),
+      ...(activeTab === "localmate"
+        ? [localMatePricingQuery.refetch()]
+        : activeTab === "deposits"
+          ? []
+          : [tableQuery.refetch()]),
       ...(selectedDetailId ? [periodDetailQuery.refetch()] : []),
       ...(showCreateModal ? [hotelsQuery.refetch(), contractHotelsQuery.refetch()] : []),
     ]);
@@ -632,7 +643,9 @@ export function AdminBillingClient({
                   ? "bg-indigo-600 text-white"
                   : activeTab === "contracts"
                     ? "bg-slate-800 text-white dark:bg-slate-700"
-                    : "bg-teal-600 text-white"
+                    : activeTab === "deposits"
+                      ? "bg-amber-600 text-white"
+                      : "bg-teal-600 text-white"
             }`}
           >
             <VsIcon
@@ -643,20 +656,24 @@ export function AdminBillingClient({
                     ? "bolt"
                     : activeTab === "contracts"
                       ? "apartment"
-                      : "handshake"
+                      : activeTab === "deposits"
+                        ? "account_balance"
+                        : "handshake"
               }
               className="text-2xl"
             />
           </span>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white text-balance">
               {activeTab === "invoices"
                 ? "Hóa đơn & Công nợ"
                 : activeTab === "finalize"
                   ? "Chốt kỳ cước theo tháng"
                   : activeTab === "contracts"
                     ? "Hợp đồng & Biểu phí SaaS"
-                    : "Biểu phí Nền tảng LocalMate"}
+                    : activeTab === "deposits"
+                      ? "Thu hộ Booking SePay"
+                      : "Biểu phí Nền tảng LocalMate"}
             </h1>
           </div>
         </div>
@@ -911,6 +928,19 @@ export function AdminBillingClient({
             >
               {localMateFeeRate}%
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleTabChange("deposits")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all min-h-9 whitespace-nowrap ${
+              activeTab === "deposits"
+                ? "bg-white text-amber-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-amber-400 dark:border-slate-700"
+                : "text-slate-500 hover:bg-white/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white"
+            }`}
+          >
+            <VsIcon name="account_balance" className="text-base" />
+            <span>Thu hộ Booking</span>
           </button>
         </nav>
 
@@ -1474,6 +1504,11 @@ export function AdminBillingClient({
           </div>
         </div>
       )}
+
+      {/* ========================================================================= */}
+      {/* VIEW 5: THU HỘ BOOKING SEPAY & CHI TRẢ KHÁCH SẠN (SUPER ADMIN ONLY) */}
+      {/* ========================================================================= */}
+      {activeTab === "deposits" && <AdminBookingDepositsTab />}
 
       {/* ========================================================================= */}
       {/* VIEW 4: CẤU HÌNH BIỂU PHÍ NỀN TẢNG LOCALMATE (LOCALMATE PLATFORM PRICING) */}

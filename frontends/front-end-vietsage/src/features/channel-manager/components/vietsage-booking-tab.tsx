@@ -17,6 +17,7 @@ import {
 } from "@/libs/swal";
 import {
   useDirectBookingConfig,
+  useDirectBookingDeposits,
   useDirectBookingOrders,
   useDirectBookingRoomTypes,
   useUpdateDirectBookingConfig,
@@ -87,6 +88,7 @@ export function VietSageBookingTab({
 
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatus, setOrderStatus] = useState("");
+  const [depositFilter, setDepositFilter] = useState<"ALL" | "PENDING_PAYOUT" | "SETTLED">("ALL");
   const { ordersPage, isLoading: isOrdersLoading } = useDirectBookingOrders({
     hotelId,
     roleScope,
@@ -95,6 +97,15 @@ export function VietSageBookingTab({
       limit: 10,
       q: orderSearch.trim() || undefined,
       status: orderStatus || undefined,
+    },
+  });
+  const { depositsPage, isLoading: isDepositsLoading } = useDirectBookingDeposits({
+    hotelId,
+    roleScope,
+    query: {
+      page: 1,
+      limit: 10,
+      status: depositFilter,
     },
   });
 
@@ -382,7 +393,13 @@ export function VietSageBookingTab({
                   {isPublished ? "Đang mở bán công khai" : "Chưa mở bán"}
                 </span>
                 <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                  {isDepositMode ? configData?.config.paymentReady ? `VietSage thu hộ ${depositPercent}%` : "Chưa sẵn sàng thu cọc" : "Thanh toán tại quầy"}
+                  {isDepositMode
+                    ? configData?.config.paymentReady
+                      ? depositPercent < 100
+                        ? `VietSage thu hộ ${depositPercent}% / 100%`
+                        : "VietSage thu hộ 100%"
+                      : "Chưa sẵn sàng thu hộ"
+                    : "Thanh toán tại quầy"}
                 </span>
               </div>
               <p className="text-sm text-[#69726b] text-pretty">
@@ -459,7 +476,13 @@ export function VietSageBookingTab({
                       : "border-[#d8cbb6] bg-white text-[#4a554e] hover:bg-[#fbf8f2]"
                   }`}
                 >
-                  <span>{isDepositMode ? `Cọc trước ${depositPercent}%` : "Thanh toán tại quầy"}</span>
+                  <span>
+                    {isDepositMode
+                      ? depositPercent < 100
+                        ? `Thu hộ SePay ${depositPercent}% / 100%`
+                        : "Thu hộ SePay 100%"
+                      : "Thanh toán tại quầy"}
+                  </span>
                   <VsIcon name={isDepositMode ? "account_balance" : "payments"} className="text-base" />
                 </button>
 
@@ -644,6 +667,131 @@ export function VietSageBookingTab({
                       <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
                         {order.status}
                       </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4b. VietSage SePay Collection & Payout Ledger (Read-only for Hotel Owner) */}
+      <section className="rounded-2xl border border-[#e5dcd0] bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-[#17201b] text-balance">
+              Sổ theo dõi thu hộ VietSage
+            </h3>
+            <p className="text-sm text-[#69726b] text-pretty">
+              Mọi khoản khách thanh toán trước (30% / 100%) đều về tài khoản SePay của VietSage và được VietSage chuyển trả sau cho khách sạn.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-1 shrink-0">
+            {(
+              [
+                { value: "ALL", label: "Tất cả" },
+                { value: "PENDING_PAYOUT", label: "Chờ VietSage chi trả" },
+                { value: "SETTLED", label: "Đã chi trả" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setDepositFilter(opt.value)}
+                className={`min-h-9 rounded-lg px-3 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                  depositFilter === opt.value
+                    ? "bg-white text-[#24473d] shadow-xs"
+                    : "text-[#69726b] hover:text-[#17201b]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-3.5">
+            <p className="text-xs font-semibold text-[#69726b]">Tổng VietSage đã thu hộ</p>
+            <p className="mt-1 text-lg font-extrabold text-[#17201b] tabular-nums">
+              {formatVnd(depositsPage?.summary.totalCollected ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+            <p className="text-xs font-semibold text-amber-800">
+              Chờ VietSage chi trả ({depositsPage?.summary.pendingCount ?? 0} đơn)
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-amber-700 tabular-nums">
+              {formatVnd(depositsPage?.summary.pendingPayout ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+            <p className="text-xs font-semibold text-emerald-800">
+              Đã nhận từ VietSage ({depositsPage?.summary.settledCount ?? 0} đơn)
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-emerald-700 tabular-nums">
+              {formatVnd(depositsPage?.summary.settledAmount ?? 0)}
+            </p>
+          </div>
+        </div>
+
+        {isDepositsLoading ? (
+          <div className="py-6 text-center text-sm text-[#69726b]">
+            Đang tải sổ thu hộ VietSage...
+          </div>
+        ) : (depositsPage?.items.length ?? 0) === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#d8cbb6] bg-[#fbf8f2] p-6 text-center text-sm text-[#69726b]">
+            Chưa có khoản thu hộ SePay nào phù hợp bộ lọc.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-[#e5dcd0]">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="bg-[#fbf8f2] text-xs font-bold uppercase tracking-wider text-[#4a554e]">
+                <tr className="border-b border-[#e5dcd0]">
+                  <th className="px-4 py-3 whitespace-nowrap">Mã đơn</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Mốc</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">VietSage thu hộ</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Trạng thái chi trả</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Tham chiếu chi trả</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#efe8dc]">
+                {(depositsPage?.items ?? []).map((item) => (
+                  <tr key={item.code} className="hover:bg-[#fcfaf7] transition-colors">
+                    <td className="px-4 py-3">
+                      <p className="font-mono text-xs font-bold text-[#24473d] whitespace-nowrap">
+                        {item.code}
+                      </p>
+                      {item.guestName ? (
+                        <p className="text-xs text-[#69726b]">{item.guestName}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="inline-flex rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
+                        {item.depositPercent}%
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-[#7d603a] tabular-nums whitespace-nowrap">
+                      {formatVnd(item.depositAmount)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                          item.payoutStatus === "SETTLED"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {item.payoutStatus === "SETTLED"
+                          ? "Đã chi trả"
+                          : "Chờ VietSage chi trả"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
+                      {item.settlementRef
+                        ? `${item.settlementRef} (${formatDate(item.settledAt)})`
+                        : "—"}
                     </td>
                   </tr>
                 ))}

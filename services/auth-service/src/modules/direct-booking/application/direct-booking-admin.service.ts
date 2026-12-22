@@ -7,9 +7,15 @@ import { sepayEnvironment, sepayReady } from "./sepay-config";
 
 const PAGE_SIZE = 20;
 type Actor = Pick<AuthenticatedUser, "userId" | "roleId">;
-type HotelBalance = { hotelId: string; hotelName: string; hotelCode: string; outstanding: string; settled: string };
-const canSettle = (rows: { status: string }[]) =>
-  rows.length > 0 && rows.every(row => ["CONFIRMED", "ARRIVAL_READY", "CHECKED_IN"].includes(row.status));
+type HotelBalance = {
+  hotelId: string;
+  hotelName: string;
+  hotelCode: string;
+  outstanding: string;
+  settled: string;
+  pendingCount: string;
+  settledCount: string;
+};
 
 @Injectable()
 export class DirectBookingAdminService {
@@ -48,7 +54,9 @@ export class DirectBookingAdminService {
       return this.prisma.$queryRaw<HotelBalance[]>`
         SELECT h.id AS "hotelId", h.name AS "hotelName", h.code AS "hotelCode",
           COALESCE(SUM(d."depositAmount") FILTER (WHERE d."settledAt" IS NULL),0)::text AS outstanding,
-          COALESCE(SUM(d."depositAmount") FILTER (WHERE d."settledAt" IS NOT NULL),0)::text AS settled
+          COALESCE(SUM(d."depositAmount") FILTER (WHERE d."settledAt" IS NOT NULL),0)::text AS settled,
+          COUNT(*) FILTER (WHERE d."settledAt" IS NULL)::text AS "pendingCount",
+          COUNT(*) FILTER (WHERE d."settledAt" IS NOT NULL)::text AS "settledCount"
         FROM "DirectBookingHold" d JOIN "Hotel" h ON h.id = d."hotelId"
         WHERE d.environment = ${environment} AND d.status = 'PAID'
         GROUP BY h.id ORDER BY h.name, h.id LIMIT ${take} OFFSET ${skip}`;
@@ -63,16 +71,43 @@ export class DirectBookingAdminService {
     if (!hotelId) throw new ConflictException("Chưa chọn khách sạn.");
     const holds = await this.prisma.directBookingHold.findMany({
       where: { environment, hotelId, status: "PAID", settledAt: tab === "settled" ? { not: null } : null },
-      select: { code: true, depositAmount: true, paidAt: true, reference: true, settledAt: true, settlementRef: true, settledBy: true },
+      select: {
+        code: true,
+        depositPercent: true,
+        depositAmount: true,
+        totalAmount: true,
+        guestPhone: true,
+        checkInAt: true,
+        checkOutAt: true,
+        paidAt: true,
+        reference: true,
+        settledAt: true,
+        settlementRef: true,
+        settledBy: true,
+        snapshot: true,
+      },
       orderBy: [{ paidAt: "desc" }, { code: "desc" }], skip, take,
     });
-    if (!holds.length || tab === "settled") return holds;
-    const codes = holds.map(h => h.code);
-    const reservations = await this.prisma.reservation.findMany({
-      where: { hotelId, bookingChannel: "VIETSAGE_BOOKING", OR: [{ groupCode: { in: codes } }, { reservationCode: { in: codes } }] },
-      select: { groupCode: true, reservationCode: true, status: true },
+    return holds.map((h) => {
+      const snap = (h.snapshot ?? {}) as { guestName?: string };
+      return {
+        code: h.code,
+        depositPercent: h.depositPercent,
+        depositAmount: h.depositAmount,
+        totalAmount: h.totalAmount,
+        guestName: snap.guestName ?? "",
+        guestPhone: h.guestPhone,
+        checkInAt: h.checkInAt,
+        checkOutAt: h.checkOutAt,
+        paidAt: h.paidAt,
+        reference: h.reference,
+        settledAt: h.settledAt,
+        settlementRef: h.settlementRef,
+        settledBy: h.settledBy,
+        payoutStatus: h.settledAt ? ("SETTLED" as const) : ("PENDING_PAYOUT" as const),
+        eligible: h.settledAt === null,
+      };
     });
-    return holds.map(h => ({ ...h, eligible: canSettle(reservations.filter(r => r.groupCode === h.code || r.reservationCode === h.code)) }));
   }
 
   async configure(user: Actor, input: CollectionPolicy) {
@@ -95,25 +130,43 @@ export class DirectBookingAdminService {
   }
 
   async settle(user: Actor, input: DepositSettlement) {
-    const { code, hotelId, amount, reference } = input;
+    const { hotelId, reference } = input;
+    const items =
+      input.items && input.items.length > 0
+        ? input.items
+        : input.code && input.amount !== undefined
+          ? [{ code: input.code, amount: input.amount }]
+          : [];
+    if (items.length === 0) {
+      throw new ConflictException("Chưa chọn đơn thu hộ để chốt chi trả.");
+    }
     const environment = await this.environment(user, input.environment);
+    const settledAt = new Date();
+    const isBatch = items.length > 1;
     try {
       return await this.prisma.$transaction(async tx => {
-        const reservations = await tx.$queryRaw<{ status: string }[]>`
-          SELECT status FROM "Reservation"
-          WHERE "hotelId" = ${hotelId} AND "bookingChannel" = 'VIETSAGE_BOOKING'
-            AND ("groupCode" = ${code} OR "reservationCode" = ${code}) FOR UPDATE`;
-        if (!canSettle(reservations)) throw new ConflictException("Đơn cần đối soát trước khi tất toán.");
-        const result = await tx.directBookingHold.updateMany({
-          where: { environment, hotelId, code, status: "PAID", depositAmount: amount, settledAt: null },
-          data: { settledAt: new Date(), settledBy: user.userId, settlementRef: reference },
-        });
-        if (result.count !== 1) throw new ConflictException("Khoản cọc đã tất toán hoặc thông tin không khớp.");
-        return { recorded: true };
+        for (const item of items) {
+          const uniqueRef = isBatch ? `${reference}/${item.code}` : reference;
+          const result = await tx.directBookingHold.updateMany({
+            where: {
+              environment,
+              hotelId,
+              code: item.code,
+              status: "PAID",
+              depositAmount: item.amount,
+              settledAt: null,
+            },
+            data: { settledAt, settledBy: user.userId, settlementRef: uniqueRef },
+          });
+          if (result.count !== 1) {
+            throw new ConflictException(`Khoản thu hộ ${item.code} đã chi trả hoặc thông tin không khớp.`);
+          }
+        }
+        return { recorded: true, count: items.length };
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        throw new ConflictException("Mã giao dịch tất toán đã được sử dụng.");
+        throw new ConflictException("Mã giao dịch chi trả đã được sử dụng.");
       }
       throw error;
     }

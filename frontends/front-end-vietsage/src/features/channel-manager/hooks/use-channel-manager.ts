@@ -8,6 +8,7 @@ import type {
   AvailabilityUpdateItem,
   BulkUpdatePayload,
   ChannexChannelUpdateInput,
+  DirectBookingDepositsQuery,
   DirectBookingOrdersQuery,
   RestrictionUpdateItem,
   UpdateDirectBookingConfigInput,
@@ -529,6 +530,40 @@ export function useDirectBookingOrders(options: {
 
   return {
     ordersPage: query.data ?? null,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+export function useDirectBookingDeposits(options: {
+  hotelId: string | null | undefined;
+  query?: DirectBookingDepositsQuery;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, query: filter = {}, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.directBookingDeposits.options(filter),
+    [boundResource, filter],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  return {
+    depositsPage: query.data ?? null,
     isLoading: query.isLoading,
     isFetching: query.isFetching,
     isError: query.isError,

@@ -12,6 +12,7 @@ import {
   deleteDirectBookingMediaSchema,
   directBookingHotelIdParamSchema,
   directBookingRoomTypeIdParamSchema,
+  listDirectBookingDepositsQuerySchema,
   listDirectBookingOrdersQuerySchema,
   updateDirectBookingConfigSchema,
   updateDirectBookingRoomTypeSchema,
@@ -130,6 +131,20 @@ export class DirectBookingManagementController {
     const parsedQuery = parseWithZod(listDirectBookingOrdersQuerySchema, query);
     await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.listHotelDirectBookings(hotelId, parsedQuery);
+  }
+
+  @Get("hotels/:hotelId/direct-booking/deposits")
+  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "platform.hotels.view"])
+  @SuccessMessage("Lấy sổ theo dõi thu hộ VietSage thành công")
+  async listHotelDirectBookingDeposits(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Query() query: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsedQuery = parseWithZod(listDirectBookingDepositsQuerySchema, query);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.listHotelDeposits(hotelId, parsedQuery);
   }
 
   @Get("admin/direct-booking/overview")

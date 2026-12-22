@@ -88,6 +88,7 @@ export interface PublicHotelDetailResponse {
   maxRoomsPerBooking: number;
   paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
   depositPercent: number;
+  depositOptions?: number[];
   paymentReady: boolean;
 }
 
@@ -103,6 +104,7 @@ export interface PublicQuoteRequest {
   items?: PublicRoomSelectionItem[];
   checkInDate: string;
   checkOutDate: string;
+  depositPercent?: number;
 }
 
 export interface PublicQuoteNightlyItem {
@@ -125,6 +127,7 @@ export interface PublicQuoteRoomItem {
 
 export interface PublicQuoteResponse {
   depositPercent: number;
+  depositOptions?: number[];
   depositAmount: number;
   paymentReady: boolean;
   hotelId: string;
@@ -148,6 +151,7 @@ export interface PublicQuoteResponse {
 }
 
 export interface CreateDirectBookingRequest {
+  depositPercent?: number;
   expectedPaymentMode?: PublicQuoteResponse["paymentMode"];
   expectedDepositAmount?: number;
   expectedTotalAmount?: number;
