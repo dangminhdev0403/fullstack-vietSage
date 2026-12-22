@@ -46,6 +46,11 @@ export interface SePayReviewEventRow {
   amount: string | number;
   reference: string | null;
   createdAt: string;
+  reviewReason?: "PAYMENT_AFTER_EXPIRY" | "UNKNOWN_BOOKING" | "AMOUNT_MISMATCH" | "REVIEW_REQUIRED";
+  holdStatus?: string | null;
+  expectedAmount?: string | number | null;
+  guestName?: string | null;
+  guestPhone?: string | null;
 }
 
 export interface BookingDepositsListResponse<TRow = unknown> {

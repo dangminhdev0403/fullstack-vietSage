@@ -16,6 +16,7 @@ const apiHosts = {
   sandbox: "https://userapi-sandbox.sepay.vn/v2/transactions",
   production: "https://userapi.sepay.vn/v2/transactions",
 } as const;
+const RECONCILIATION_LOOKBACK_MS = 2 * 60 * 60_000;
 
 @Injectable()
 export class SePayPaymentReconciliationService {
@@ -45,10 +46,15 @@ export class SePayPaymentReconciliationService {
   }
 
   private extractBookingCode(payload: SePayWebhookPayload) {
-    const raw = [payload.code, payload.content, payload.description].find((value) => value?.trim())?.trim().toUpperCase() ?? "";
-    const compact = raw.replace(/[^A-Z0-9]/g, "");
-    const match = compact.match(/VSB(\d{6})([A-Z0-9]{4})/);
-    return match ? `VSB-${match[1]}-${match[2]}` : raw;
+    const candidates = [payload.code, payload.content, payload.description]
+      .map((value) => value?.trim().toUpperCase() ?? "")
+      .filter(Boolean);
+    for (const candidate of candidates) {
+      const compact = candidate.replace(/[^A-Z0-9]/g, "");
+      const match = compact.match(/VSB(\d{6})([A-Z0-9]{4})/);
+      if (match) return `VSB-${match[1]}-${match[2]}`;
+    }
+    return candidates[0] ?? "";
   }
 
   @Cron(CronExpression.EVERY_MINUTE, { name: "sepay-deposits", waitForCompletion: true })
@@ -58,13 +64,14 @@ export class SePayPaymentReconciliationService {
     const now = new Date();
     if (!environment || !token || now.getTime() < this.nextPollAt) return;
 
-    // Repeat the entire active window to catch late indexing, including the
-    // final poll after expiration. An expired hold can only go to review.
+    // Repeat a bounded recent window to catch late indexing, including the
+    // final poll after expiration. An expired hold can only go to review and
+    // must never be auto-confirmed.
     const oldest = await this.prisma.directBookingHold.findFirst({
       where: {
         environment,
         status: { in: ["PENDING", "EXPIRED"] },
-        expiresAt: { gt: new Date(now.getTime() - 2 * 60_000) },
+        expiresAt: { gt: new Date(now.getTime() - RECONCILIATION_LOOKBACK_MS) },
       },
       orderBy: { createdAt: "asc" },
       select: { createdAt: true },

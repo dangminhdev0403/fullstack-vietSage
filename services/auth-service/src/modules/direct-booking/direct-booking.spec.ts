@@ -1213,6 +1213,54 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     }
   });
 
+  it("routes a late SePay transfer to review without confirming an expired hold", async () => {
+    const eventCreate = jest.fn().mockResolvedValue({});
+    const expiredHold = {
+      code: "VSB-261223-LATE",
+      status: "EXPIRED",
+      environment: "sandbox",
+      createdAt: new Date(Date.now() - 20 * 60_000),
+      expiresAt: new Date(Date.now() - 10 * 60_000),
+      depositAmount: 300_000,
+      bankCode: "ACB",
+      accountNumber: "8747311",
+    };
+    const tx: any = {
+      $executeRawUnsafe: jest.fn().mockResolvedValue(1),
+      sePayEvent: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: eventCreate,
+      },
+      directBookingHold: {
+        findFirst: jest.fn().mockResolvedValue(expiredHold),
+      },
+    };
+    const service = new DirectBookingPublicService(
+      { $transaction: jest.fn(async (callback: any) => callback(tx)) } as any,
+      {} as any,
+      {} as any,
+    );
+
+    const confirmed = await service.confirmSePay({
+      code: "VSB-261223-LATE",
+      amount: 300_000,
+      receivedAt: new Date(),
+      bank: "ACB",
+      account: "8747311",
+      eventId: "sandbox:webhook:late-1",
+      reference: "FT-LATE-1",
+    });
+
+    expect(confirmed).toBe(false);
+    expect(eventCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        code: "VSB-261223-LATE",
+        reference: "FT-LATE-1",
+        success: false,
+      }),
+    }));
+  });
+
   it("createReservation idempotent replay on PAID hold returns materialized reservation instead of CANCELLED", async () => {
     const prisma: any = {
       directBookingHold: {

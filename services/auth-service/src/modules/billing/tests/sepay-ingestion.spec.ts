@@ -92,7 +92,7 @@ describe("SePay transport", () => {
     const { send, response, confirmSePay } = setup();
     await send();
     expect(confirmSePay).toHaveBeenCalledWith({
-      code: "VSB2612229F1A",
+      code: "VSB-261222-9F1A",
       amount: 3000,
       bank: "TST",
       account: "000123",
@@ -107,10 +107,10 @@ describe("SePay transport", () => {
     expect(confirmSePay).toHaveBeenLastCalledWith(expect.objectContaining({ code: "" }));
     expect(response.json).toHaveBeenLastCalledWith({ success: false });
   });
-  it("does not use the free-form memo if the recognized code is missing", async () => {
+  it("extracts the booking code from transaction content when the provider code field is empty", async () => {
     const { send, confirmSePay } = setup();
-    await send({ ...webhook, code: "" });
-    expect(confirmSePay).toHaveBeenCalledWith(expect.objectContaining({ code: "" }));
+    await send({ ...webhook, code: "VSB2612229", content: "VSB261222AAAA" });
+    expect(confirmSePay).toHaveBeenCalledWith(expect.objectContaining({ code: "VSB-261222-AAAA" }));
   });
   it("rejects missing credentials, changed bytes, expired or future timestamps and wrong environments", async () => {
     const { send, confirmSePay } = setup();
@@ -166,7 +166,7 @@ describe("SePay transport", () => {
         reference: null,
         receivedAt: new Date("2026-12-21T05:34:56Z"),
         amount: 3000,
-        code: "VSB2612229F1A",
+        code: "VSB-261222-9F1A",
       }),
     );
   });

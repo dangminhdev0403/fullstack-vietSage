@@ -519,11 +519,15 @@ export function AdminBookingDepositsTab() {
           </div>
         ) : (
           <div className="overflow-x-auto">
+            <div className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              Giao dịch trong danh sách này chưa được tự động xác nhận. Nếu là giao dịch sau hạn, hãy đối soát thủ công trước khi quyết định xử lý booking.
+            </div>
             <table className="w-full text-left text-sm">
               <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
                 <tr>
                   <th className="px-4 py-3">Mã giao dịch</th>
                   <th className="px-4 py-3">Mã thanh toán</th>
+                  <th className="px-4 py-3">Kết quả kiểm tra</th>
                   <th className="px-4 py-3 text-right">Số tiền</th>
                   <th className="px-4 py-3">Thời gian</th>
                 </tr>
@@ -536,6 +540,24 @@ export function AdminBookingDepositsTab() {
                     </td>
                     <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
                       {ev.code || "—"}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-bold whitespace-nowrap ${
+                        ev.reviewReason === "PAYMENT_AFTER_EXPIRY"
+                          ? "border-rose-200 bg-rose-50 text-rose-800"
+                          : "border-amber-200 bg-amber-50 text-amber-800"
+                      }`}>
+                        {ev.reviewReason === "PAYMENT_AFTER_EXPIRY"
+                          ? "Chuyển sau hạn"
+                          : ev.reviewReason === "AMOUNT_MISMATCH"
+                            ? "Sai số tiền"
+                            : ev.reviewReason === "UNKNOWN_BOOKING"
+                              ? "Không khớp booking"
+                              : "Cần đối soát"}
+                      </span>
+                      {ev.guestName ? (
+                        <p className="mt-1 text-xs text-slate-500">{ev.guestName}{ev.guestPhone ? ` · ${ev.guestPhone}` : ""}</p>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 text-right font-bold tabular-nums text-rose-700 whitespace-nowrap">
                       {formatVnd(ev.amount)}

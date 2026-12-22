@@ -17,6 +17,12 @@ type HotelBalance = {
   settledCount: string;
 };
 
+function canonicalBookingCode(value: string): string {
+  const compact = value.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+  const match = compact.match(/^(VSB)(\d{6})([A-Z0-9]{4})$/);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : value;
+}
+
 @Injectable()
 export class DirectBookingAdminService {
   constructor(private readonly prisma: PrismaService) {}
@@ -62,10 +68,47 @@ export class DirectBookingAdminService {
         GROUP BY h.id ORDER BY h.name, h.id LIMIT ${take} OFFSET ${skip}`;
     }
     if (tab === "review") {
-      return this.prisma.sePayEvent.findMany({
+      const events = await this.prisma.sePayEvent.findMany({
         where: { environment, success: false },
         select: { id: true, code: true, amount: true, reference: true, createdAt: true },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take,
+      });
+      const codes = events
+        .map((event) => event.code)
+        .filter((code): code is string => Boolean(code));
+      const holds = codes.length > 0
+        ? await this.prisma.directBookingHold.findMany({
+            where: {
+              environment,
+              code: { in: [...new Set(codes.flatMap((code) => [code, canonicalBookingCode(code)]))] },
+            },
+            select: { code: true, status: true, expiresAt: true, depositAmount: true, guestPhone: true, snapshot: true },
+          })
+        : [];
+      const holdByCode = new Map(holds.map((hold) => [hold.code, hold]));
+
+      return events.map((event) => {
+        const hold = event.code
+          ? holdByCode.get(event.code) ?? holdByCode.get(canonicalBookingCode(event.code))
+          : undefined;
+        const snapshot = (hold?.snapshot ?? {}) as { guestName?: string };
+        const amountMatches = hold ? Number(hold.depositAmount) === Number(event.amount) : false;
+        const reviewReason = !hold
+          ? "UNKNOWN_BOOKING"
+          : hold.status === "EXPIRED"
+            ? "PAYMENT_AFTER_EXPIRY"
+            : !amountMatches
+              ? "AMOUNT_MISMATCH"
+              : "REVIEW_REQUIRED";
+
+        return {
+          ...event,
+          reviewReason,
+          holdStatus: hold?.status ?? null,
+          expectedAmount: hold?.depositAmount ?? null,
+          guestName: snapshot.guestName ?? null,
+          guestPhone: hold?.guestPhone ?? null,
+        };
       });
     }
     if (!hotelId) throw new ConflictException("Chưa chọn khách sạn.");
