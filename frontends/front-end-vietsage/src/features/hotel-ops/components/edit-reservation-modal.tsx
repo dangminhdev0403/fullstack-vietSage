@@ -266,7 +266,7 @@ function VnDateTimeInput({
     const digitsOnly = dateText.replace(/\D/g, "");
     if (digitsOnly.length === 4 && Number(digitsOnly) >= 1900 && Number(digitsOnly) <= new Date().getFullYear()) {
       const year = Number(digitsOnly);
-      const _iso = `${year}-01-01`;
+      const iso = `${year}-01-01`;
       setDateText(`01/01/${year}`);
       emitCombined(`01/01/${year}`, timeText);
       return;

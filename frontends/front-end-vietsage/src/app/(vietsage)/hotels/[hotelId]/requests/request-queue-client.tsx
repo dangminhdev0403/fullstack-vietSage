@@ -689,7 +689,7 @@ export function RequestQueueClient({
     return `${basePath}?${params.toString()}`;
   }
 
-  function _applyStatusFilter(status: GuestRequestStatus) {
+  function applyStatusFilter(status: GuestRequestStatus) {
     const nextFilters = {
       ...filters,
       status: filters.status === status ? "" : status,

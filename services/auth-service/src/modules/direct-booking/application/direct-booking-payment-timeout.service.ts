@@ -18,7 +18,10 @@ export class DirectBookingPaymentTimeoutService {
         data: { status: ReservationStatus.PAYMENT_EXPIRED },
       }),
       typeof (this.prisma as any).directBookingHold?.updateMany === "function"
-        ? this.prisma.directBookingHold.updateMany({ where: { status: "PENDING", expiresAt: { lte: now } }, data: { status: "EXPIRED" } })
+        ? this.prisma.directBookingHold.updateMany({
+            where: { status: "PENDING", expiresAt: { lte: now } },
+            data: { status: "EXPIRED" },
+          })
         : Promise.resolve({ count: 0 }),
     ]);
     const total = result.count + holdResult.count;

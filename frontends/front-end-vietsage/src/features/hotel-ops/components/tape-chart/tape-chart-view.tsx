@@ -30,7 +30,7 @@ import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-sour
 import {
   escapeHtml,
   formatAdjustReservationDatesConfirmHtml,
-  _formatCheckOutConfirmHtml,
+  formatCheckOutConfirmHtml,
   formatEarlyCheckInConfirmHtml,
   formatExtendStayConfirmHtml,
   formatRoomDirtyWarningHtml,
@@ -56,7 +56,7 @@ import type {
 } from "@/features/hotel-ops/types/hotel-ops-contract";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { staffRoomsRepository } from "@/features/hotel-ops/repositories/staff-rooms-repository";
-import { _roomPlanRepository } from "@/features/hotel-ops/repositories/room-plan-repository";
+import { roomPlanRepository } from "@/features/hotel-ops/repositories/room-plan-repository";
 import { roomPlanResource } from "@/features/hotel-ops/resources/room-plan-resource";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
@@ -373,11 +373,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
   dragOverCellKey,
   dragOverDayYmd,
   handleDragOverCell,
-  _handleDragLeaveCell,
+  handleDragLeaveCell,
   handleDropOnRoom,
   handleDragStart,
   setSelectedBlock,
-  _onOpenCheckIn,
+  onOpenCheckIn,
   onSelectRoom,
   onToggleRoomBlocked,
   onProcessingRoomClick,
@@ -2206,7 +2206,7 @@ export function TapeChartView({
   const [placementModalOpen, setPlacementModalOpen] = useState(false);
   const [placementSourceBlock, setPlacementSourceBlock] = useState<RoomPlanBlock | null>(null);
   const [placementTargetRoomId, setPlacementTargetRoomId] = useState<string>("");
-  const [_placementTargetSwapResId, setPlacementTargetSwapResId] = useState<string>("");
+  const [placementTargetSwapResId, setPlacementTargetSwapResId] = useState<string>("");
 
   // Drag over drop target highlighting
   const [dragOverCellKey, setDragOverCellKey] = useState<string | null>(null);
@@ -2223,7 +2223,7 @@ export function TapeChartView({
 
   const {
     data: planData,
-    isLoading: _isPlanLoading,
+    isLoading: isPlanLoading,
     isFetching: isPlanFetching,
     refetch: refetchPlan,
   } = useQuery({
@@ -3515,7 +3515,7 @@ export function TapeChartView({
   );
 
   // Open placement modal for accessible button
-  const _handleOpenPlacementModal = (block: RoomPlanBlock) => {
+  const handleOpenPlacementModal = (block: RoomPlanBlock) => {
     if (isReadOnly) return;
     setPlacementSourceBlock(block);
     setPlacementTargetRoomId("");
@@ -4834,7 +4834,7 @@ export function TapeChartView({
   );
 
   // Adjacent room reservations context (prior & next bookings) for fast extension / move decisions
-  const _roomContextInfo = useMemo(() => {
+  const roomContextInfo = useMemo(() => {
     if (!selectedBlock) return null;
     const roomBlocks = (blocksByRoomId.get(selectedBlock.roomId) || [])
       .filter((b) => b.id !== selectedBlock.id && b.status !== "CANCELLED")

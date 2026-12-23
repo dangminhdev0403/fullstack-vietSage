@@ -176,9 +176,18 @@ export class AriCoreService {
 
     const [holds, reservations, guestStays, roomBlocks] = await Promise.all([
       this.prisma.directBookingHold?.findMany({
-        where: { hotelId, status: "PENDING", expiresAt: { gt: new Date() },
-          checkInAt: { lt: windowEnd }, checkOutAt: { gt: windowStart } },
-        select: { checkInAt: true, checkOutAt: true, rooms: {select:{ roomId:true,roomTypeId:true }} }
+        where: {
+          hotelId,
+          status: "PENDING",
+          expiresAt: { gt: new Date() },
+          checkInAt: { lt: windowEnd },
+          checkOutAt: { gt: windowStart },
+        },
+        select: {
+          checkInAt: true,
+          checkOutAt: true,
+          rooms: { select: { roomId: true, roomTypeId: true } },
+        },
       }) ?? [],
       this.prisma.reservation.findMany({
         where: {
@@ -272,7 +281,8 @@ export class AriCoreService {
     const vietnamDate = (value: Date): string => toYmd(value, VIETNAM_TIME_ZONE);
     // Temporary inventory only. No guest details are exposed to the hotel.
     for (const hold of holds) {
-      const from = vietnamDate(hold.checkInAt), until = vietnamDate(hold.checkOutAt);
+      const from = vietnamDate(hold.checkInAt),
+        until = vietnamDate(hold.checkOutAt);
       for (const room of hold.rooms) {
         const type = roomTypeNameById.get(room.roomTypeId);
         if (!type) continue;

@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
 import type { AuthenticatedUser } from "../../../shared/security/authenticated-user";
@@ -13,7 +19,11 @@ import type {
 } from "../domain/schemas/direct-booking-admin.schema";
 import { ensureDirectBookingConfig } from "./direct-booking-config.helper";
 import { sepayEnvironment, sepayReady } from "./sepay-config";
-import { buildVietQrImageUrl, generatePayoutBatchCode, resolveVietnamMonthRange } from "./vietqr.helper";
+import {
+  buildVietQrImageUrl,
+  generatePayoutBatchCode,
+  resolveVietnamMonthRange,
+} from "./vietqr.helper";
 
 const PAGE_SIZE = 20;
 type Actor = Pick<AuthenticatedUser, "userId" | "roleId">;
@@ -46,43 +56,56 @@ export class DirectBookingAdminService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async environment(user: Actor, expected?: string) {
-    if (!user?.userId || !user.roleId || !await this.prisma.role.findFirst({
-      where: { id: user.roleId, code: "SUPER_ADMIN", status: "ACTIVE" }, select: { id: true },
-    })) throw new ForbiddenException();
+    if (
+      !user?.userId ||
+      !user.roleId ||
+      !(await this.prisma.role.findFirst({
+        where: { id: user.roleId, code: "SUPER_ADMIN", status: "ACTIVE" },
+        select: { id: true },
+      }))
+    )
+      throw new ForbiddenException();
     const environment = sepayEnvironment();
-    if (!environment) throw new ServiceUnavailableException("Cấu hình môi trường SePay không hợp lệ.");
-    if (expected && environment !== expected) throw new ConflictException("Môi trường đã thay đổi. Hãy tải lại trang.");
+    if (!environment)
+      throw new ServiceUnavailableException("Cấu hình môi trường SePay không hợp lệ.");
+    if (expected && environment !== expected)
+      throw new ConflictException("Môi trường đã thay đổi. Hãy tải lại trang.");
     return environment;
   }
 
   async list(user: Actor, query: DepositsQuery) {
     const environment = await this.environment(user);
-    const [policy, rows, requestedBatchCount, pendingHotelRows, reviewEventCount] = await Promise.all([
-      this.prisma.directBookingPolicy.findUnique({ where: { id: environment } }),
-      this.rows(environment, query),
-      typeof this.prisma.directBookingPayoutBatch?.count === "function"
-        ? this.prisma.directBookingPayoutBatch.count({
-            where: { environment, status: "REQUESTED" },
-          })
-        : Promise.resolve(0),
-      typeof this.prisma.$queryRaw === "function"
-        ? this.prisma.$queryRaw<Array<{ count: string }>>`
+    const [policy, rows, requestedBatchCount, pendingHotelRows, reviewEventCount] =
+      await Promise.all([
+        this.prisma.directBookingPolicy.findUnique({ where: { id: environment } }),
+        this.rows(environment, query),
+        typeof this.prisma.directBookingPayoutBatch?.count === "function"
+          ? this.prisma.directBookingPayoutBatch.count({
+              where: { environment, status: "REQUESTED" },
+            })
+          : Promise.resolve(0),
+        typeof this.prisma.$queryRaw === "function"
+          ? this.prisma.$queryRaw<Array<{ count: string }>>`
             SELECT COUNT(DISTINCT "hotelId")::text AS count
             FROM "DirectBookingHold"
             WHERE environment = ${environment} AND status = 'PAID' AND "settledAt" IS NULL`
-        : Promise.resolve([{ count: "0" }]),
-      typeof this.prisma.sePayEvent?.count === "function"
-        ? this.prisma.sePayEvent.count({
-            where: { environment, success: false },
-          })
-        : Promise.resolve(0),
-    ]);
+          : Promise.resolve([{ count: "0" }]),
+        typeof this.prisma.sePayEvent?.count === "function"
+          ? this.prisma.sePayEvent.count({
+              where: { environment, success: false },
+            })
+          : Promise.resolve(0),
+      ]);
     const pendingHotelCount = Number(pendingHotelRows?.[0]?.count ?? 0);
     return {
       policy: {
-        environment, depositPercent: policy?.depositPercent ?? 30, holdMinutes: policy?.holdMinutes ?? 10,
-        bankCode: policy?.bankCode ?? "", accountNumber: policy?.accountNumber ?? "",
-        accountName: policy?.accountName ?? "", updatedAt: policy?.updatedAt ?? null,
+        environment,
+        depositPercent: policy?.depositPercent ?? 30,
+        holdMinutes: policy?.holdMinutes ?? 10,
+        bankCode: policy?.bankCode ?? "",
+        accountNumber: policy?.accountNumber ?? "",
+        accountName: policy?.accountName ?? "",
+        updatedAt: policy?.updatedAt ?? null,
       },
       ready: sepayReady(policy),
       requestedBatchCount,
@@ -242,25 +265,37 @@ export class DirectBookingAdminService {
       const events = await this.prisma.sePayEvent.findMany({
         where: { environment, success: false },
         select: { id: true, code: true, amount: true, reference: true, createdAt: true },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take,
       });
       const codes = events
         .map((event) => event.code)
         .filter((code): code is string => Boolean(code));
-      const holds = codes.length > 0
-        ? await this.prisma.directBookingHold.findMany({
-            where: {
-              environment,
-              code: { in: [...new Set(codes.flatMap((code) => [code, canonicalBookingCode(code)]))] },
-            },
-            select: { code: true, status: true, expiresAt: true, depositAmount: true, guestPhone: true, snapshot: true },
-          })
-        : [];
+      const holds =
+        codes.length > 0
+          ? await this.prisma.directBookingHold.findMany({
+              where: {
+                environment,
+                code: {
+                  in: [...new Set(codes.flatMap((code) => [code, canonicalBookingCode(code)]))],
+                },
+              },
+              select: {
+                code: true,
+                status: true,
+                expiresAt: true,
+                depositAmount: true,
+                guestPhone: true,
+                snapshot: true,
+              },
+            })
+          : [];
       const holdByCode = new Map(holds.map((hold) => [hold.code, hold]));
 
       return events.map((event) => {
         const hold = event.code
-          ? holdByCode.get(event.code) ?? holdByCode.get(canonicalBookingCode(event.code))
+          ? (holdByCode.get(event.code) ?? holdByCode.get(canonicalBookingCode(event.code)))
           : undefined;
         const snapshot = (hold?.snapshot ?? {}) as { guestName?: string };
         const amountMatches = hold ? Number(hold.depositAmount) === Number(event.amount) : false;
@@ -308,7 +343,9 @@ export class DirectBookingAdminService {
         payoutBatch: { select: { code: true, status: true } },
         snapshot: true,
       },
-      orderBy: [{ paidAt: "desc" }, { code: "desc" }], skip, take,
+      orderBy: [{ paidAt: "desc" }, { code: "desc" }],
+      skip,
+      take,
     });
     return holds.map((h) => {
       const snap = (h.snapshot ?? {}) as { guestName?: string };
@@ -380,7 +417,8 @@ export class DirectBookingAdminService {
       throw new NotFoundException("Không tìm thấy đợt chi trả.");
     }
 
-    const bankCode = batch.payoutBankCode || batch.hotel.directBookingConfig?.payoutBankCode || null;
+    const bankCode =
+      batch.payoutBankCode || batch.hotel.directBookingConfig?.payoutBankCode || null;
     const accountNumber =
       batch.payoutAccountNumber || batch.hotel.directBookingConfig?.payoutAccountNumber || null;
     const accountName =
@@ -658,7 +696,9 @@ export class DirectBookingAdminService {
             },
           });
           if (updated.count !== 1) {
-            throw new ConflictException(`Khoản thu hộ ${hold.code} đã chi trả hoặc nằm trong đợt khác.`);
+            throw new ConflictException(
+              `Khoản thu hộ ${hold.code} đã chi trả hoặc nằm trong đợt khác.`,
+            );
           }
         }
 
@@ -684,13 +724,17 @@ export class DirectBookingAdminService {
     const data = { ...settings, updatedBy: user.userId };
     const stale = "Cấu hình đã thay đổi. Hãy tải lại trước khi lưu.";
     if (updatedAt) {
-      const result = await this.prisma.directBookingPolicy.updateMany({ where: { id, updatedAt: new Date(updatedAt) }, data });
+      const result = await this.prisma.directBookingPolicy.updateMany({
+        where: { id, updatedAt: new Date(updatedAt) },
+        data,
+      });
       if (result.count !== 1) throw new ConflictException(stale);
     } else {
       try {
         await this.prisma.directBookingPolicy.create({ data: { id, ...data } });
       } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new ConflictException(stale);
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")
+          throw new ConflictException(stale);
         throw error;
       }
     }
@@ -712,7 +756,7 @@ export class DirectBookingAdminService {
     const environment = await this.environment(user, input.environment);
     const settledAt = new Date();
     try {
-      return await this.prisma.$transaction(async tx => {
+      return await this.prisma.$transaction(async (tx) => {
         if (input.all) {
           const pending = await tx.directBookingHold.findMany({
             where: { environment, status: "PAID", settledAt: null },
@@ -724,7 +768,8 @@ export class DirectBookingAdminService {
             amount: Number(hold.depositAmount),
             hotelId: hold.hotelId,
           }));
-          if (items.length === 0) throw new ConflictException("Không còn khoản thu hộ nào đang chờ chi trả.");
+          if (items.length === 0)
+            throw new ConflictException("Không còn khoản thu hộ nào đang chờ chi trả.");
         }
 
         // Group by hotelId to record payout batch history when batch table is available.
@@ -812,7 +857,9 @@ export class DirectBookingAdminService {
             },
           });
           if (result.count !== 1) {
-            throw new ConflictException(`Khoản thu hộ ${item.code} đã chi trả hoặc thông tin không khớp.`);
+            throw new ConflictException(
+              `Khoản thu hộ ${item.code} đã chi trả hoặc thông tin không khớp.`,
+            );
           }
         }
         return { recorded: true, count: items.length };

@@ -754,11 +754,22 @@ export class ReservationRoomAllocationService {
     checkOutAt: Date,
     excludedReservationId?: string,
   ): Promise<boolean> {
-    if (await tx.directBookingHoldRoom?.findFirst({
-      where: {roomId, hold: {hotelId, status:"PENDING", expiresAt:{gt:new Date()},
-        checkInAt:{lt:checkOutAt},checkOutAt:{gt:checkInAt}}},
-      select:{id:true},
-    })) return true;
+    if (
+      await tx.directBookingHoldRoom?.findFirst({
+        where: {
+          roomId,
+          hold: {
+            hotelId,
+            status: "PENDING",
+            expiresAt: { gt: new Date() },
+            checkInAt: { lt: checkOutAt },
+            checkOutAt: { gt: checkInAt },
+          },
+        },
+        select: { id: true },
+      })
+    )
+      return true;
     if (!tx.reservation?.findFirst) return false;
 
     const resOverlap = await tx.reservation.findFirst({

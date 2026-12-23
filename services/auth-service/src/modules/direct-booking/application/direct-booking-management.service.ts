@@ -405,7 +405,11 @@ export class DirectBookingManagementService {
     const baseWhere: Prisma.ReservationWhereInput = {
       hotelId,
       bookingChannel: "VIETSAGE_BOOKING",
-      AND: [{ status: { notIn: [ReservationStatus.PAYMENT_PENDING, ReservationStatus.PAYMENT_EXPIRED] } }],
+      AND: [
+        {
+          status: { notIn: [ReservationStatus.PAYMENT_PENDING, ReservationStatus.PAYMENT_EXPIRED] },
+        },
+      ],
     };
 
     const normalizedQ = q ? normalizePhoneDigits(q) : "";
@@ -602,7 +606,14 @@ export class DirectBookingManagementService {
         where: {
           bookingChannel: "VIETSAGE_BOOKING",
           createdAt: { gte: thirtyDaysAgo },
-          status: { notIn: [ReservationStatus.CANCELLED, ReservationStatus.NO_SHOW, ReservationStatus.PAYMENT_PENDING, ReservationStatus.PAYMENT_EXPIRED] },
+          status: {
+            notIn: [
+              ReservationStatus.CANCELLED,
+              ReservationStatus.NO_SHOW,
+              ReservationStatus.PAYMENT_PENDING,
+              ReservationStatus.PAYMENT_EXPIRED,
+            ],
+          },
         },
         select: {
           hotelId: true,
@@ -1014,11 +1025,7 @@ export class DirectBookingManagementService {
           payoutAccountName: true,
         },
       });
-      if (
-        !config?.payoutBankCode ||
-        !config?.payoutAccountNumber ||
-        !config?.payoutAccountName
-      ) {
+      if (!config?.payoutBankCode || !config?.payoutAccountNumber || !config?.payoutAccountName) {
         throw new BadRequestException(
           "Vui lòng cấu hình tài khoản ngân hàng nhận tiền trước khi gửi yêu cầu tất toán.",
         );
@@ -1037,9 +1044,7 @@ export class DirectBookingManagementService {
         orderBy: [{ paidAt: "asc" }, { code: "asc" }],
       });
       if (holds.length === 0) {
-        throw new ConflictException(
-          "Không còn đơn thu hộ khả dụng nào để gửi yêu cầu tất toán.",
-        );
+        throw new ConflictException("Không còn đơn thu hộ khả dụng nào để gửi yêu cầu tất toán.");
       }
 
       const totalAmount = holds.reduce((sum, h) => sum + Number(h.depositAmount), 0);

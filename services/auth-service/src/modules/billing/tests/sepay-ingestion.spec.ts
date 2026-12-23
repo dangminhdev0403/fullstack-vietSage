@@ -150,7 +150,14 @@ describe("SePay transport", () => {
     findMany.mockResolvedValueOnce([{ id: "sandbox:api:aaaabbbb-3333-4444-8555-000000000001" }]);
     await service.pollActiveHolds();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const url = new URL(String(fetchMock.mock.calls[1][0]));
+    const requestUrl = fetchMock.mock.calls[1][0];
+    const url = new URL(
+      typeof requestUrl === "string"
+        ? requestUrl
+        : requestUrl instanceof URL
+          ? requestUrl.href
+          : requestUrl.url,
+    );
     expect(url.origin).toBe("https://userapi-sandbox.sepay.vn");
     expect(url.searchParams.get("page")).toBe("2");
     expect(url.searchParams.get("transaction_date_from")).toBeTruthy();

@@ -2425,7 +2425,7 @@ function GroupCheckInForm({
   }
 
   const totalGuests = roomsState.reduce((sum, r) => sum + r.guests.length, 0);
-  const _activeGuest = activeRoom.guests[activeRoom.activeGuestIndex] || activeRoom.guests[0];
+  const activeGuest = activeRoom.guests[activeRoom.activeGuestIndex] || activeRoom.guests[0];
   const activeGuestLabel =
     activeRoom.activeGuestIndex === 0
       ? "Khách 1 (Chính)"

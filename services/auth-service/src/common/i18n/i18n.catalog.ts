@@ -7,11 +7,14 @@ export const I18N_CATALOG: TranslationCatalog = {
     "common.success": "Gọi API thành công",
     "errors.badRequest": "Yêu cầu không hợp lệ",
     "errors.conflict": "Xung đột dữ liệu",
-    "errors.database.authenticationFailed": "Kết nối dữ liệu hệ thống đang gặp sự cố. Vui lòng thử lại sau.",
+    "errors.database.authenticationFailed":
+      "Kết nối dữ liệu hệ thống đang gặp sự cố. Vui lòng thử lại sau.",
     "errors.database.duplicateField": "Giá trị bị trùng cho trường: {field}",
     "errors.database.duplicateValue": "Dữ liệu đã tồn tại trong hệ thống. Vui lòng kiểm tra lại.",
-    "errors.database.foreignKeyFailed": "Dữ liệu đang được liên kết với thông tin khác nên không thể thực hiện thao tác này.",
-    "errors.database.initializationFailed": "Hệ thống đang khởi tạo hoặc bảo trì. Vui lòng thử lại sau.",
+    "errors.database.foreignKeyFailed":
+      "Dữ liệu đang được liên kết với thông tin khác nên không thể thực hiện thao tác này.",
+    "errors.database.initializationFailed":
+      "Hệ thống đang khởi tạo hoặc bảo trì. Vui lòng thử lại sau.",
     "errors.database.invalidRequest": "Yêu cầu xử lý dữ liệu không hợp lệ. Vui lòng kiểm tra lại.",
     "errors.database.missingRequiredField": "Vui lòng điền đầy đủ các thông tin bắt buộc.",
     "errors.database.requestFailed": "Không thể xử lý dữ liệu lúc này. Vui lòng thử lại sau.",

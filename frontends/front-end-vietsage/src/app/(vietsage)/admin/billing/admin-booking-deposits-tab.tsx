@@ -245,7 +245,7 @@ export function AdminBookingDepositsTab() {
     setIsEditingBank(false);
   };
 
-  const _openHotelOrdersModal = (hotel: HotelDepositBalanceRow) => {
+  const openHotelOrdersModal = (hotel: HotelDepositBalanceRow) => {
     setSelectedHotelOrders(hotel);
     setOrdersModalTab("pending");
     setOrdersModalPage(1);
@@ -412,7 +412,7 @@ export function AdminBookingDepositsTab() {
     }
   };
 
-  const _handleConfirmSettleAll = async () => {
+  const handleConfirmSettleAll = async () => {
     if (!policy) return;
     const confirmed = await showConfirmDialog({
       title: "Tất toán toàn bộ khoản đang chờ?",

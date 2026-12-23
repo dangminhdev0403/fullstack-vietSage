@@ -8,6 +8,7 @@ import { DirectBookingAdminService } from "./application/direct-booking-admin.se
 import { DirectBookingManagementService } from "./application/direct-booking-management.service";
 import { DirectBookingPublicService } from "./application/direct-booking-public.service";
 import { buildVietQrImageUrl, resolveVietnamMonthRange } from "./application/vietqr.helper";
+import { RequestRealtimeEmitter } from "../../request-realtime.emitter";
 import {
   buildHotelMediaKey,
   extractHotelMediaKeyFromUrl,
@@ -1050,11 +1051,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     process.env.SEPAY_ENV = "sandbox";
 
     const emitSpy = jest
-      .spyOn(
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        require("../../request-realtime.emitter").RequestRealtimeEmitter,
-        "emitChannelBookingCreated",
-      )
+      .spyOn(RequestRealtimeEmitter, "emitChannelBookingCreated")
       .mockImplementation(() => {});
 
     try {
@@ -1253,13 +1250,15 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     });
 
     expect(confirmed).toBe(false);
-    expect(eventCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        code: "VSB-261223-LATE",
-        reference: "FT-LATE-1",
-        success: false,
+    expect(eventCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          code: "VSB-261223-LATE",
+          reference: "FT-LATE-1",
+          success: false,
+        }),
       }),
-    }));
+    );
   });
 
   it("createReservation idempotent replay on PAID hold returns materialized reservation instead of CANCELLED", async () => {
@@ -1278,7 +1277,11 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
             province: "TP.HCM",
             area: "Quận 1",
             hotlinePhone: "0281234567",
-            directBookingConfig: { hotelId: "hotel-1", slug: "grand-saigon", paymentMode: "BANK_DEPOSIT" },
+            directBookingConfig: {
+              hotelId: "hotel-1",
+              slug: "grand-saigon",
+              paymentMode: "BANK_DEPOSIT",
+            },
             confirmationTemplate: { title: "PHIẾU XÁC NHẬN ĐẶT PHÒNG" },
           },
         }),
@@ -1351,13 +1354,21 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
           isPublished: true,
           autoAssignRoom: true,
           paymentMode: "ONLINE_FULL",
-          hotel: { id: "hotel-1", name: "Grand Saigon", province: "TP.HCM", area: "Q1", hotlinePhone: null },
+          hotel: {
+            id: "hotel-1",
+            name: "Grand Saigon",
+            province: "TP.HCM",
+            area: "Q1",
+            hotlinePhone: null,
+          },
         }),
       },
       roomType: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: "rt-1", name: "Deluxe", basePrice: 1_000_000, maxOccupancy: 2 },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: "rt-1", name: "Deluxe", basePrice: 1_000_000, maxOccupancy: 2 },
+          ]),
       },
     };
     const ariCoreService: any = {
@@ -1829,9 +1840,9 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
             }),
           },
           directBookingHold: {
-            findMany: jest.fn().mockResolvedValue([
-              { code: "VSB-261222-CC33", depositAmount: 540_000 },
-            ]),
+            findMany: jest
+              .fn()
+              .mockResolvedValue([{ code: "VSB-261222-CC33", depositAmount: 540_000 }]),
             updateMany: jest.fn(async (args: any) => {
               holdUpdates.push(args);
               return { count: 1 };

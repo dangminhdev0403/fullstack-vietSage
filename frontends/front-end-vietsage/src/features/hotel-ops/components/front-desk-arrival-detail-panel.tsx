@@ -114,7 +114,7 @@ export function FrontDeskArrivalDetailPanel({
   const [isCheckingIn, setIsCheckingIn] = useState<boolean>(false);
   const [isCancelling, setIsCancelling] = useState<boolean>(false);
   const [isCheckInModalOpen, setIsCheckInModalOpen] = useState<boolean>(false);
-  const [_checkInError, setCheckInError] = useState<string | undefined>();
+  const [checkInError, setCheckInError] = useState<string | undefined>();
   const [isConfirmationOpen, setIsConfirmationOpen] = useState<boolean>(false);
   const [isGroupDrawerOpen, setIsGroupDrawerOpen] = useState<boolean>(false);
   const [depositMode, setDepositMode] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
@@ -317,7 +317,7 @@ export function FrontDeskArrivalDetailPanel({
   }
 
   const checkInYmd = hotelDate.format(new Date(activeArrival.plannedCheckInAt));
-  const _checkOutYmd = hotelDate.format(new Date(activeArrival.plannedCheckOutAt));
+  const checkOutYmd = hotelDate.format(new Date(activeArrival.plannedCheckOutAt));
   const checkOutMs = new Date(activeArrival.plannedCheckOutAt).getTime();
   const isScheduleExpired = Number.isNaN(checkOutMs) || checkOutMs <= referenceNowMs;
 

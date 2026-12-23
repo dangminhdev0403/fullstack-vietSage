@@ -51,7 +51,7 @@ test("automatic repair carries one persisted budget and explicit deployment auth
   const full = repairPrompt({ ...repair, deliveryAuthorized: true }, repo);
   assert.match(full, /explicitly authorized repair through production deployment/);
   assert.match(full, /actual MERGED SHA/);
-  assert.match(full, /continue until success/);
+  assert.match(full, /3 retries/);
   assert.doesNotMatch(full, /Do not commit, push, open a PR, deploy/);
   assert.deepEqual(parseRepairResult('Done\nREPAIR_RESULT {"status":"ready"}'), { text: "Done", result: { status: "ready" } });
   for (const line of ['null', '{"status":"invented"}', '{broken}']) {

@@ -2,7 +2,7 @@
 /* eslint-disable react-hooks/exhaustive-deps -- billing overlays intentionally bind to the active workspace snapshot. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import _Link from "next/link";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -342,12 +342,12 @@ export function StaffBillingWorkspaceClient({
   const [groupSurchargeInput, setGroupSurchargeInput] = useState<string>("");
   const [groupDiscountNote, setGroupDiscountNote] = useState<string>("");
   const [groupSurchargeNote, setGroupSurchargeNote] = useState<string>("");
-  const [_groupCashGivenInput, _setGroupCashGivenInput] = useState<string>("");
+  const [groupCashGivenInput, setGroupCashGivenInput] = useState<string>("");
   const [groupTableSearch, setGroupTableSearch] = useState<string>("");
   const [groupTableStatusFilter, setGroupTableStatusFilter] = useState<
     "ALL" | "PENDING" | "OPEN" | "CLOSED"
   >("ALL");
-  const [_bankCopied, _setBankCopied] = useState<boolean>(false);
+  const [bankCopied, setBankCopied] = useState<boolean>(false);
   const [previewFolioId, setPreviewFolioId] = useState<string | null>(null);
   const previewQuery = useQuery({
     ...folioPreviewResource.bind({ hotelId }).queries.detail.options(previewFolioId ?? ""),
@@ -2111,7 +2111,7 @@ export function StaffBillingWorkspaceClient({
                       const isClosed = folio.status === "CLOSED";
                       const totalAmt = getFolioTotalAmount(folio);
                       const rCharge = getFolioRoomCharge(folio);
-                      const _svcCharge = Math.max(0, totalAmt - rCharge);
+                      const svcCharge = Math.max(0, totalAmt - rCharge);
                       const badge = getStatusBadge(folio.status);
                       const guestName = displayGuest(folio);
 

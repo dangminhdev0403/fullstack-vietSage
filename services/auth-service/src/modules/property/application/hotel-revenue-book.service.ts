@@ -324,8 +324,8 @@ export class HotelRevenueBookService {
               where: { hotelId, ...roomFilter },
               select: { accountKey: true, sourceMonth: true, targetMonth: true, amount: true },
             }),
-            typeof (tx as { directBookingHold?: { findMany?: unknown } }).directBookingHold?.findMany ===
-            "function"
+            typeof (tx as { directBookingHold?: { findMany?: unknown } }).directBookingHold
+              ?.findMany === "function"
               ? tx.directBookingHold.findMany({
                   where: {
                     hotelId,

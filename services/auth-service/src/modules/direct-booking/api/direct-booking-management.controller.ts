@@ -139,7 +139,12 @@ export class DirectBookingManagementController {
   }
 
   @Get("hotels/:hotelId/direct-booking/deposits")
-  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "hotel.billing.view", "platform.hotels.view"])
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
   @SuccessMessage("Lấy sổ đối soát đặt phòng thành công")
   async listHotelDirectBookingDeposits(
     @Req() req: RequestWithRequiredUser,
@@ -172,7 +177,12 @@ export class DirectBookingManagementController {
   }
 
   @Get("hotels/:hotelId/direct-booking/payout-batches")
-  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "hotel.billing.view", "platform.hotels.view"])
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
   @SuccessMessage("Lấy danh sách đợt tất toán thành công")
   async listHotelPayoutBatches(
     @Req() req: RequestWithRequiredUser,
@@ -186,7 +196,12 @@ export class DirectBookingManagementController {
   }
 
   @Get("hotels/:hotelId/direct-booking/payout-batches/:batchId")
-  @RequirePermission(["hotel.channels.view", "hotel.reservations.view", "hotel.billing.view", "platform.hotels.view"])
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
   @SuccessMessage("Lấy chi tiết đợt tất toán thành công")
   async getHotelPayoutBatchDetail(
     @Req() req: RequestWithRequiredUser,

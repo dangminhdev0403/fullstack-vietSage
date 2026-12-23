@@ -37,10 +37,10 @@ test("actions reflect the current repair state", () => {
 
 test("automatic repairs expose one full-delivery authorization and no manual intermediate checks", () => {
   assert.deepEqual(actionsFor({ automatic: true, status: "ready", repairRound: 1 }), ["deliver", "diff"]);
-  for (const status of ["blocked", "exhausted"]) {
+  for (const status of ["blocked"]) {
     assert.deepEqual(actionsFor({ automatic: true, status, repairRound: 2 }), ["continue", "ops:runs", "diff"]);
   }
-  for (const status of ["deployed", "resolved"]) {
+  for (const status of ["exhausted", "deployed", "resolved"]) {
     assert.deepEqual(actionsFor({ automatic: true, status, repairRound: 2 }), ["ops:runs", "diff"]);
   }
   assert.deepEqual(actionsFor({ automatic: true, status: "running" }), ["pause", "diff"]);
@@ -101,7 +101,7 @@ test("automatic repair persists continuous rounds across failed CI, verifies exa
       TELEGRAM_BOT_TOKEN: "fixture", TELEGRAM_ALLOWED_CHAT_ID: "-111", FIXTURE_CAPTURE: capture,
       FIXTURE_STOP_PATH: path.join(stateDir, `${id}.stop.json`), CI_OUTCOME: outcome } });
     assert.throws(() => invoke("--repair-check"), (error) => error.status === 1);
-    assert.match(invoke("--repair-round"), /1\/∞/);
+    assert.match(invoke("--repair-round"), /1\/4/);
     await mkdir(path.join(wt, "scripts"));
     await writeFile(path.join(wt, "scripts", "telegram-ci-repair.mjs"), "first fix\n");
     assert.throws(() => invoke("--repair-check", "fail"), (error) => error.status === 1);
@@ -110,7 +110,7 @@ test("automatic repair persists continuous rounds across failed CI, verifies exa
     assert.equal(saved.verifiedSha, null);
     assert.deepEqual(saved.failedSteps, ["Local CI failed step compose: regression"]);
     assert.throws(() => invoke("--repair-check"), (error) => error.status === 1);
-    assert.match(invoke("--repair-round"), /2\/∞/);
+    assert.match(invoke("--repair-round"), /2\/4/);
     await writeFile(path.join(wt, "scripts", "telegram-ci-repair.mjs"), "second fix\n");
     assert.match(invoke("--repair-check"), /Local CI PASS/);
     saved = JSON.parse(await readFile(stateFile, "utf8"));
