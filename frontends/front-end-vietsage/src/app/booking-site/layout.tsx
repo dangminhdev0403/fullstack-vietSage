@@ -7,11 +7,11 @@ export const metadata: Metadata = {
     template: "%s | VietSage Booking",
   },
   description:
-    "Khám phá hệ thống khách sạn và khu nghỉ dưỡng tuyển chọn trên VietSage Booking. Đặt phòng trực tiếp, xác nhận tức thì và thanh toán tại quầy khi nhận phòng.",
+    "Khám phá hệ thống khách sạn và khu nghỉ dưỡng tuyển chọn trên VietSage Booking. Đặt phòng trực tiếp, đặt cọc trực tuyến hoặc thanh toán tại quầy theo chính sách khách sạn.",
   openGraph: {
     title: "VietSage Booking — Đặt Phòng Khách Sạn & Nghỉ Dưỡng Trực Tuyến",
     description:
-      "Đặt phòng trực tiếp từ hệ thống khách sạn VietSage, xác nhận tức thì và thanh toán tại quầy khi nhận phòng.",
+      "Đặt phòng trực tiếp từ hệ thống khách sạn VietSage, đặt cọc trực tuyến hoặc thanh toán tại quầy theo chính sách khách sạn.",
     type: "website",
     images: ["/images/hero-cover.jpg"],
   },

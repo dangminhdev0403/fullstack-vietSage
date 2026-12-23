@@ -421,7 +421,7 @@ export interface ChannexChannelUpdateInput {
   }>;
 }
 
-export type DirectBookingPaymentMode = "PAY_AT_HOTEL" | "ONLINE_FULL";
+export type DirectBookingPaymentMode = "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
 
 export interface HotelConfirmationTemplate {
   id?: string;
@@ -446,6 +446,12 @@ export interface DirectBookingConfig {
   galleryImages: string[];
   autoAssignRoom: boolean;
   paymentMode: DirectBookingPaymentMode;
+  depositPercent: number;
+  holdMinutes: number;
+  paymentReady: boolean;
+  payoutBankCode?: string | null;
+  payoutAccountNumber?: string | null;
+  payoutAccountName?: string | null;
 }
 
 export interface DirectBookingConfigResponse {
@@ -483,6 +489,7 @@ export interface DirectBookingRoomTypeItem {
 }
 
 export interface UpdateDirectBookingRoomTypeInput {
+  name?: string;
   isListedOnline?: boolean;
   description?: string | null;
   areaSqm?: number | null;
@@ -491,20 +498,27 @@ export interface UpdateDirectBookingRoomTypeInput {
   hasSeaView?: boolean;
   amenities?: string[];
   images?: string[];
+  basePrice?: number | null;
+  maxOccupancy?: number | null;
 }
 
 export interface DirectBookingOrderItem {
   id: string;
-  bookingCode: string;
+  bookingCode?: string;
+  reservationCode?: string;
   groupCode: string | null;
   status: string;
-  guestName: string;
+  guestName?: string;
+  guestDisplayName?: string;
   guestPhone: string | null;
   guestEmail: string | null;
-  roomType: string | null;
+  roomType?: string | null;
+  roomTypeName?: string | null;
   roomNumber: string | null;
-  checkInDate: string;
-  checkOutDate: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  plannedCheckInAt?: string;
+  plannedCheckOutAt?: string;
   nights?: number;
   totalAmount: number;
   currency?: string;
@@ -516,6 +530,127 @@ export interface DirectBookingOrdersQuery {
   q?: string;
   page?: number;
   limit?: number;
+}
+
+export interface DirectBookingDepositsQuery {
+  status?: "ALL" | "PENDING_PAYOUT" | "IN_BATCH" | "SETTLED";
+  month?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface HotelPayoutAccountInfo {
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+  ready: boolean;
+}
+
+export interface UpdateHotelPayoutAccountInput {
+  bankCode: string;
+  accountNumber: string;
+  accountName: string;
+}
+
+export interface DirectBookingDepositItem {
+  code: string;
+  depositPercent: number;
+  depositAmount: number;
+  totalAmount: number;
+  guestName: string;
+  guestPhone: string;
+  checkInAt: string;
+  checkOutAt: string;
+  paidAt: string | null;
+  reference: string | null;
+  settledAt: string | null;
+  settlementRef: string | null;
+  payoutBatchId?: string | null;
+  payoutBatchCode?: string | null;
+  payoutStatus: "PENDING_PAYOUT" | "IN_BATCH" | "SETTLED";
+}
+
+export interface DirectBookingDepositsPage {
+  summary: {
+    totalCollected: number;
+    pendingPayout: number;
+    settledAmount: number;
+    pendingCount: number;
+    settledCount: number;
+  };
+  batchSummary?: {
+    availableForRequest: number;
+    availableCount: number;
+    requestedPayout: number;
+    requestedCount: number;
+    openBatchCount: number;
+  };
+  payoutAccount?: HotelPayoutAccountInfo;
+  items: DirectBookingDepositItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface HotelPayoutBatchesQuery {
+  status?: "ALL" | "REQUESTED" | "PAID" | "CANCELLED";
+  month?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface HotelPayoutBatchItem {
+  id: string;
+  code: string;
+  status: "REQUESTED" | "PAID" | "CANCELLED";
+  source: string;
+  periodMonth: string | null;
+  totalAmount: number;
+  holdCount: number;
+  payoutBankCode: string | null;
+  payoutAccountNumber: string | null;
+  payoutAccountName: string | null;
+  requestedAt: string;
+  paidAt: string | null;
+  note: string | null;
+  cancelledAt?: string | null;
+  cancelReason: string | null;
+}
+
+export interface HotelPayoutBatchesPage {
+  items: HotelPayoutBatchItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface HotelPayoutBatchDetailResponse {
+  batch: HotelPayoutBatchItem;
+  holds: Array<{
+    code: string;
+    depositPercent: number;
+    depositAmount: number;
+    totalAmount: number;
+    guestName: string;
+    guestPhone: string;
+    checkInAt: string;
+    checkOutAt: string;
+    paidAt: string | null;
+    reference: string | null;
+    settledAt: string | null;
+    settlementRef: string | null;
+  }>;
+}
+
+export interface CreateHotelPayoutBatchInput {
+  month?: string;
+  note?: string;
+}
+
+export interface CancelHotelPayoutBatchInput {
+  batchId: string;
+  reason?: string;
 }
 
 export interface DirectBookingOrdersPage {

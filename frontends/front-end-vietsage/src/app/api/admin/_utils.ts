@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 
 import { HttpError } from "@/core/http/http-error";
+import { extractErrorMessage } from "@/libs/swal";
 
 export function unauthorizedResponse() {
   return NextResponse.json(
     {
       status: 401,
       message: "UNAUTHORIZED",
-      data: { detail: "Access token is required" },
+      data: { detail: "Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại." },
     },
     { status: 401 },
   );
@@ -35,6 +36,7 @@ export function httpErrorResponse(error: HttpError) {
     error.data ?? {
       status: error.status,
       message: error.message,
+      data: { detail: extractErrorMessage(error) },
     },
     { status: error.status },
   );
@@ -48,6 +50,7 @@ export function unknownServerErrorResponse(error?: unknown) {
     {
       status: 500,
       message: "INTERNAL_SERVER_ERROR",
+      data: { detail: "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau." },
     },
     { status: 500 },
   );

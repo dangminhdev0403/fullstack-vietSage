@@ -25,6 +25,15 @@ const MAX_ROOM_PHOTOS = 10;
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+function formatPriceInput(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  return digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
+}
+
+function rawPrice(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
 export function RoomTypeShowcaseModal({
   hotelId,
   roomType,
@@ -44,6 +53,9 @@ export function RoomTypeShowcaseModal({
   });
 
   const [isListedOnline, setIsListedOnline] = useState(true);
+  const [name, setName] = useState("");
+  const [basePrice, setBasePrice] = useState("");
+  const [maxOccupancy, setMaxOccupancy] = useState("");
   const [hasSeaView, setHasSeaView] = useState(false);
   const [areaSqm, setAreaSqm] = useState("");
   const [bedType, setBedType] = useState("");
@@ -57,6 +69,9 @@ export function RoomTypeShowcaseModal({
     setSyncedRoomType(roomType);
     if (roomType) {
       setIsListedOnline(roomType.isListedOnline);
+      setName(roomType.name);
+      setBasePrice(roomType.basePrice != null ? String(roomType.basePrice) : "");
+      setMaxOccupancy(roomType.maxOccupancy != null ? String(roomType.maxOccupancy) : "");
       setHasSeaView(Boolean(roomType.hasSeaView));
       setAreaSqm(roomType.areaSqm != null ? String(roomType.areaSqm) : "");
       setBedType(roomType.bedType ?? "");
@@ -137,6 +152,9 @@ export function RoomTypeShowcaseModal({
 
     try {
       await updateRoomType(roomType.id, {
+        name: name.trim(),
+        basePrice: basePrice.trim() ? Number(basePrice) : null,
+        maxOccupancy: maxOccupancy.trim() ? Number(maxOccupancy) : null,
         isListedOnline,
         description: description.trim() || null,
         areaSqm: areaSqm.trim() ? Number(areaSqm) : null,
@@ -150,7 +168,7 @@ export function RoomTypeShowcaseModal({
       onClose();
       await showSuccessAlert(
         "Cập nhật thành công",
-        `Đã lưu hình ảnh và thông tin hiển thị cho hạng phòng "${roomType.name}".`,
+        `Đã lưu thông tin hiển thị cho hạng phòng "${name.trim()}".`,
       );
     } catch (error) {
       await showErrorAlert(
@@ -315,6 +333,21 @@ export function RoomTypeShowcaseModal({
                 className="h-4 w-4 rounded border-[#d8cbb6] text-[#24473d]"
               />
               <span>Có hướng biển / tầm nhìn đẹp</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <label className="space-y-1.5 text-sm">
+              <span className="block text-xs font-bold text-[#24473d]">Tên hạng phòng</span>
+              <input type="text" value={name} disabled={!canManage} onChange={(e) => setName(e.target.value)} required maxLength={160} className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none" />
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="block text-xs font-bold text-[#24473d]">Giá cơ sở / đêm (₫)</span>
+              <input type="text" inputMode="numeric" minLength={0} value={formatPriceInput(basePrice)} disabled={!canManage} onChange={(e) => setBasePrice(rawPrice(e.target.value))} placeholder="VD: 900.000" className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none" />
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="block text-xs font-bold text-[#24473d]">Sức chứa (khách)</span>
+              <input type="number" min={1} max={20} value={maxOccupancy} disabled={!canManage} onChange={(e) => setMaxOccupancy(e.target.value)} required className="w-full rounded-xl border border-[#d8cbb6] bg-white px-3.5 py-2.5 text-sm text-[#17201b] focus:border-[#24473d] focus:outline-none" />
             </label>
           </div>
 

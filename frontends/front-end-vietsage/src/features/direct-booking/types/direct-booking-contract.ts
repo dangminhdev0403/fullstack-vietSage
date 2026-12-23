@@ -85,8 +85,10 @@ export interface PublicHotelDetailResponse {
   hotel: PublicHotelDetail;
   confirmationTemplate: PublicConfirmationPolicy;
   roomTypes: PublicRoomTypeItem[];
-  maxRoomsPerBooking: number;
-  paymentMode: "PAY_AT_HOTEL";
+  paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
+  depositPercent: number;
+  depositOptions?: number[];
+  paymentReady: boolean;
 }
 
 export interface PublicRoomSelectionItem {
@@ -101,6 +103,7 @@ export interface PublicQuoteRequest {
   items?: PublicRoomSelectionItem[];
   checkInDate: string;
   checkOutDate: string;
+  depositPercent?: number;
 }
 
 export interface PublicQuoteNightlyItem {
@@ -122,6 +125,10 @@ export interface PublicQuoteRoomItem {
 }
 
 export interface PublicQuoteResponse {
+  depositPercent: number;
+  depositOptions?: number[];
+  depositAmount: number;
+  paymentReady: boolean;
   hotelId: string;
   hotelName: string;
   slug: string;
@@ -133,9 +140,8 @@ export interface PublicQuoteResponse {
   roomsCount: number;
   totalRoomsCount?: number;
   currency: "VND";
-  paymentMode: "PAY_AT_HOTEL";
+  paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
   availableRooms: number;
-  maxRoomsPerBooking: number;
   items?: PublicQuoteRoomItem[];
   nightlyBreakdown: PublicQuoteNightlyItem[];
   perRoomTotal: number;
@@ -143,6 +149,10 @@ export interface PublicQuoteResponse {
 }
 
 export interface CreateDirectBookingRequest {
+  depositPercent?: number;
+  expectedPaymentMode?: PublicQuoteResponse["paymentMode"];
+  expectedDepositAmount?: number;
+  expectedTotalAmount?: number;
   slug: string;
   roomTypeId?: string;
   roomsCount?: number;
@@ -177,11 +187,19 @@ export interface PublicBookingRoomItem {
 }
 
 export interface PublicBookingView {
+  depositPercent: number;
+  depositAmount: number;
+  paidAmount: number;
+  paymentExpiresAt: string | null;
+  paymentAccount: { bankCode: string; accountNumber: string; accountName: string } | null;
+  qrUrl: string | null;
+  paymentCode: string | null;
+  sandbox: boolean;
   bookingCode: string;
   groupCode: string | null;
   lookupToken: string | null;
-  status: "CONFIRMED" | "ARRIVAL_READY" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
-  paymentMode: "PAY_AT_HOTEL";
+  status: "PAYMENT_PENDING" | "PAYMENT_EXPIRED" | "CONFIRMED" | "ARRIVAL_READY" | "CHECKED_IN" | "CHECKED_OUT" | "CANCELLED" | "NO_SHOW";
+  paymentMode: "PAY_AT_HOTEL" | "BANK_DEPOSIT" | "ONLINE_FULL";
   paymentStatusLabel: string;
   bookingChannel: "VIETSAGE_BOOKING";
   hotel: {

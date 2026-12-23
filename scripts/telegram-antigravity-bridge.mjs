@@ -38,6 +38,7 @@ import {
   runCodexRepair,
   selectAutoFixCandidate,
   verifiedFailure,
+  repairRoundLabel,
   MAX_REPAIR_ROUNDS,
   parseRepairResult,
   repairJobs,
@@ -173,8 +174,8 @@ const BOT_COMMANDS = [
   { command: "audit", description: "Mode Siêu Rà Soát (Antigravity kiểm tra tổng thể)" },
   { command: "fix", description: "Sửa run lỗi gần nhất bằng Antigravity (/fix [id])" },
   { command: "fixcodex", description: "Sửa run lỗi gần nhất bằng Codex (/fixcodex [id])" },
-  { command: "fixdeploy", description: "Sửa đến deploy, tối đa 2 vòng (Antigravity)" },
-  { command: "fixdeploycodex", description: "Sửa đến deploy, tối đa 2 vòng (Codex)" },
+  { command: "fixdeploy", description: "Sửa đến deploy liên tục đến khi thành công (Antigravity)" },
+  { command: "fixdeploycodex", description: "Sửa đến deploy liên tục đến khi thành công (Codex)" },
 ];
 
 const QUICK_MENU_KEYBOARD = {
@@ -200,7 +201,7 @@ const POST_FIX_KEYBOARD = {
   inline_keyboard: [
     [
       { text: "🔍 Xem file đã sửa", callback_data: "post_fix:diff" },
-      { text: "🚀 Duyệt & Push master", callback_data: "post_fix:push_ask" },
+      { text: "🚀 Sửa đến deploy theo PR", callback_data: "post_fix:push_ask" },
     ],
     [
       { text: "🧪 Kiểm tra lại", callback_data: "post_fix:verify" },
@@ -1241,13 +1242,13 @@ async function finishRepair(id, version, message) {
     if (result?.status === "ready" && !session.deliveryAuthorized && state.clean && state.ahead &&
         state.branch === session.fixBranch && state.sha === session.verifiedSha) {
       status = "ready";
-      banner = `✅ Local CI đạt trên ${state.sha.slice(0, 12)} · ${session.repairRound}/${MAX_REPAIR_ROUNDS} vòng.`;
+      banner = `✅ Local CI đạt trên ${state.sha.slice(0, 12)} · vòng ${repairRoundLabel(session.repairRound)}.`;
     } else if (result?.status === "resolved" && state.clean && !state.ahead) {
       status = "resolved";
       banner = "✅ Nhánh đích đã xử lý sự cố, không cần bản sửa mới.";
     } else if (result?.status === "exhausted" && session.repairRound >= MAX_REPAIR_ROUNDS) {
       status = "exhausted";
-      banner = "⛔ Đã hết 2 vòng sửa tự động; giữ nguyên worktree để kiểm tra.";
+      banner = `⛔ Chưa deploy thành công sau ${MAX_REPAIR_ROUNDS - 1} lần retry; giữ phiên để kiểm tra blocker.`;
     } else if (result?.status === "deployed" && session.deliveryAuthorized &&
         state.clean && state.sha === session.verifiedSha && state.branch === session.fixBranch &&
         /^[a-f0-9]{40}$/.test(result.sha || "") && /^\d+$/.test(String(result.runId)) &&
@@ -1424,7 +1425,7 @@ async function processRepairAction(session, action, userId) {
   }
   if (action === "continue") {
     if (session.automatic && session.repairRound >= MAX_REPAIR_ROUNDS) {
-      throw new Error("Đã hết 2 vòng sửa cho sự cố này. Không tự reset ngân sách.");
+      throw new Error(`Đã dùng hết ${MAX_REPAIR_ROUNDS - 1} lần retry; cần xử lý blocker hoặc bắt đầu phiên mới.`);
     }
     const running = changeRepair(session, "running", { verifiedSha: null });
     await sendRepairCard(running, "⏳ Đang tiếp tục sửa trên worktree hiện tại.").catch(() => {});
@@ -1432,14 +1433,13 @@ async function processRepairAction(session, action, userId) {
     return;
   }
   if (action === "deliver") {
-    if (!session.automatic || session.deliveryAuthorized ||
-        (session.repairRound >= MAX_REPAIR_ROUNDS && session.status !== "ready")) {
-      throw new Error("Không còn vòng sửa hoặc phiên không hỗ trợ tự động deploy.");
+    if (!session.automatic || session.deliveryAuthorized || session.repairRound >= MAX_REPAIR_ROUNDS) {
+      throw new Error("Phiên không hỗ trợ tự động deploy hoặc đã được cấp quyền.");
     }
     const running = changeRepair(session, "running", {
       deliveryAuthorized: true, authorizedBy: userId, authorizedAt: new Date().toISOString(),
     });
-    await sendRepairCard(running, "⏳ Đã nhận quyền push nhánh sửa → PR → deploy production theo bảo vệ GitHub, trong ngân sách 2 vòng hiện tại.");
+    await sendRepairCard(running, "⏳ Đã nhận quyền push nhánh sửa → PR → deploy production theo bảo vệ GitHub; sẽ tiếp tục đến khi deploy thành công hoặc gặp blocker bên ngoài.");
     await startRepairAgent(running);
     return;
   }
@@ -1630,8 +1630,8 @@ async function dispatchRepair({ runId, kind, runner, requestedBy, threadId, auto
     await sendRepairCard(session, autoFix
       ? `🤖 Auto-Fix (lần 1/${MAX_AUTO_FIX_ATTEMPTS}) — Đang tự động sửa trong worktree riêng.`
       : deliveryAuthorized
-      ? "⏳ Đang sửa → CI → PR → deploy production, tối đa 2 vòng; giữ bảo vệ GitHub."
-      : "⏳ Đang sửa → commit cục bộ → CI local, tối đa 2 vòng; không push/deploy.").catch(() => {});
+      ? `⏳ Đang sửa → CI → PR → deploy production; tối đa ${MAX_REPAIR_ROUNDS - 1} lần retry, giữ bảo vệ GitHub.`
+      : "⏳ Đang sửa → commit cục bộ → CI local; không push/deploy.").catch(() => {});
     await startRepairAgent(session);
   } catch (error) {
     recentTriggers.delete(key);
@@ -1663,7 +1663,7 @@ if (["--repair-round", "--repair-check", "--repair-state"].includes(args[0])) {
       }
       if (mode === "--repair-round") {
         if (!Number.isInteger(session.repairRound) || session.repairRound < 0 || session.repairRound >= MAX_REPAIR_ROUNDS) {
-          throw new Error("Đã hết 2 vòng sửa cho sự cố này. Dừng và báo cáo; không tạo phiên mới.");
+          throw new Error(`Đã hết ${MAX_REPAIR_ROUNDS - 1} lần retry; dừng và báo cáo blocker.`);
         }
         saveRepair({ ...session, repairRound: session.repairRound + 1, verifiedSha: null });
         console.log(`Repair round ${session.repairRound + 1}/${MAX_REPAIR_ROUNDS}`);
@@ -2162,15 +2162,15 @@ async function handleCallbackQuery(cq) {
   if (data === "post_fix:push_ask") {
     await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
     await sendTelegramHtml(
-      "🚀 <b>Xác nhận Commit &amp; Push lên <code>master</code>?</b>\n" +
-        "• Antigravity sẽ chỉ commit các file fix hợp lệ (không commit secrets/file rác) rồi push lên <code>master</code> để kích hoạt CI/CD.",
+      "🚀 <b>Xác nhận chạy quy trình sửa đến deploy?</b>\n" +
+        "• Antigravity sẽ kiểm tra thay đổi local, tạo nhánh sửa riêng, chạy Fast Preflight, push nhánh, mở PR, chờ CI Required, merge theo bảo vệ GitHub và theo dõi Deploy Production đến khi thành công.",
       {
         ...threadExtra,
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "✅ Xác nhận Push master",
+                text: "✅ Xác nhận chạy đến deploy",
                 callback_data: "post_fix:push_confirm",
               },
               { text: "❌ Hủy", callback_data: "post_fix:cancel" },
@@ -2192,7 +2192,7 @@ async function handleCallbackQuery(cq) {
     }
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
-      text: "🚀 Đã giao Antigravity commit & push lên master!",
+      text: "🚀 Đã giao Antigravity chạy protected-master workflow đến deploy!",
     });
     await markButtonAsSent(cq, data, "⏳ Đang commit & push...");
     await dispatchToAntigravity(
@@ -2201,7 +2201,7 @@ async function handleCallbackQuery(cq) {
         kind: "chat",
         requestedBy: userName,
         userPrompt:
-          "Review the current local fix changes in git status, stage only the valid fix files (never secrets or unrelated untracked junk), commit with a concise message, push to origin master, and report the pushed commit SHA to Telegram.",
+          "Run the complete protected-master workflow for the current local fix. Inspect git status and stage only valid fix files (never secrets or unrelated untracked junk). Preserve unrelated dirty work. Create/use a task branch from the intended base; never push directly to master/main. Commit the scoped fix, run node scripts/fast-preflight.mjs on the exact outgoing commit, and stop before push if it fails. If it passes, push only the task branch, create or reuse a PR into master, wait for CI Required and all applicable reviews on the exact PR head, squash-merge through normal protection, then follow the merged commit's CI, Deploy Production, and readiness checks. If any check/deploy fails, inspect the first failing log, fix the root cause in the same protected flow, rerun the required checks, and continue until deployment succeeds or a real external blocker is proven. Send one final Vietnamese report only after success or blocker; do not stop midway or ask for another continuation click.",
         threadId,
       },
       { quietAck: true }

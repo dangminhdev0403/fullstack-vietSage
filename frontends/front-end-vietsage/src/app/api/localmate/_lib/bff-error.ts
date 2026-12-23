@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { toApiErrorMessage } from "@/core/http/api-envelope";
+import { extractErrorMessage } from "@/libs/swal";
 
 export function toBffErrorResponse(error: unknown, fallbackMessage: string) {
   const err = error as
@@ -8,8 +9,9 @@ export function toBffErrorResponse(error: unknown, fallbackMessage: string) {
     | undefined;
   const status = typeof err?.status === "number" ? err.status : 500;
   const upstreamMessage = err?.data ? toApiErrorMessage(err.data) : null;
+  const safeMessage = extractErrorMessage(upstreamMessage || err?.message || fallbackMessage, fallbackMessage);
   return NextResponse.json(
-    { error: upstreamMessage || err?.message || fallbackMessage },
+    { error: safeMessage },
     { status, headers: { "Cache-Control": "no-store" } },
   );
 }

@@ -619,7 +619,7 @@ export class ReservationsController {
   }
 
   @RequirePermission("hotel.reservations.manage")
-  @SuccessMessage("Báo vắng mặt (No-show) thành công")
+  @SuccessMessage("Báo vắng mặt thành công")
   @ApiDescript("Đánh dấu khách không đến nhận phòng và giải phóng phòng đã gán")
   @ApiParam({ name: "hotelId", type: String })
   @ApiParam({ name: "reservationId", type: String })

@@ -89,22 +89,18 @@ test("AdminBillingClient source contract for debt and settlement invariants", as
   });
 
   await t.test(
-    "onboard modal validates active contracts and includes live fee estimator",
+    "onboard modal validates active contracts and supports FIXED and PERCENTAGE models",
     () => {
       assert.ok(
         code.includes("activeHotelIds") || code.includes("activeContractHotelIds"),
         "Must track active hotel contract IDs to prevent duplicate contracts",
       );
       assert.ok(
-        code.includes("projectedMonthlyFee") || code.includes("Mô phỏng doanh thu"),
-        "Must provide live simulation/estimator for projected SaaS fees",
-      );
-      assert.ok(
         code.includes("onboard-hotel-select"),
         "Must use dropdown select for hotel entities",
       );
       assert.ok(
-        code.includes("pricingModel: \"FIXED\"") && code.includes("pricingModel: \"PERCENTAGE\""),
+        code.includes('pricingModel: "FIXED"') && code.includes('pricingModel: "PERCENTAGE"'),
         "Must support both FIXED and PERCENTAGE pricing models",
       );
     },
@@ -126,35 +122,27 @@ test("AdminBillingClient source contract for debt and settlement invariants", as
   );
 
   await t.test(
-    "integrates LocalMate platform fee configuration and live commission simulator",
+    "integrates compact LocalMate platform fee modal without bloated tour commission simulator",
     () => {
       assert.ok(
-        code.includes('handleTabChange("localmate")'),
-        "Must have tab switch handler for LocalMate fee configuration",
-      );
-      assert.ok(
         code.includes("Biểu phí LocalMate"),
-        "Must render Biểu phí LocalMate tab button in segmented control tab bar",
+        "Must render Biểu phí LocalMate trigger and modal title",
       );
       assert.ok(
         code.includes("localMateAdminRepository") &&
-        code.includes("pricingConfig") &&
-        code.includes("updatePricingConfig"),
+          code.includes("pricingConfig") &&
+          code.includes("updatePricingConfig"),
         "Must interact with localMateAdminRepository to fetch and persist fee rate",
       );
       assert.ok(
         code.includes("localmate-fee-input"),
         "Must provide input field for LocalMate platform fee rate",
       );
-      assert.ok(
-        code.includes("simTourPrice") && code.includes("sim-tour-price-input"),
-        "Must include live commission simulator for LocalMate tour bookings",
-      );
-      assert.ok(
-        code.includes("Phân định rõ ràng 3 luồng doanh thu trên nền tảng VietSage"),
-        "Must explicitly separate LocalMate, Marketplace, and Hotel SaaS revenue streams",
+      assert.equal(
+        code.includes("sim-tour-price-input"),
+        false,
+        "Must remove bloated LocalMate tour commission simulator",
       );
     },
   );
 });
-

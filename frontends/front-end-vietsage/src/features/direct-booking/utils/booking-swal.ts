@@ -10,7 +10,6 @@ const CODE_MESSAGES: Record<string, string> = {
   STOP_SELL_ACTIVE: "Hạng phòng tạm thời ngừng nhận đặt trong khoảng ngày đã chọn.",
   RESTRICTION_VIOLATION:
     "Khoảng ngày lưu trú chưa đáp ứng điều kiện nhận/trả phòng hoặc số đêm tối thiểu.",
-  MAX_ROOMS_EXCEEDED: "Tổng số phòng vượt quá giới hạn tối đa cho mỗi đơn đặt trực tuyến.",
   CHECK_IN_DATE_IN_THE_PAST: "Ngày nhận phòng không thể ở trong quá khứ.",
   INVALID_DATE_RANGE: "Ngày trả phòng phải sau ngày nhận phòng.",
   MAX_NIGHTS_EXCEEDED: "Thời gian lưu trú tối đa là 30 đêm cho mỗi đơn đặt.",
@@ -21,6 +20,22 @@ const CODE_MESSAGES: Record<string, string> = {
   RESERVATION_ALREADY_CHECKED_IN:
     "Đơn đặt phòng đã làm thủ tục nhận phòng nên không thể tự hủy trực tuyến.",
   RESERVATION_ALREADY_CANCELLED: "Đơn đặt phòng này đã được hủy trước đó.",
+  ACTIVE_PAYMENT_HOLD_EXISTS:
+    "Số điện thoại này đang có yêu cầu giữ phòng chờ thanh toán cọc. Vui lòng hoàn tất thanh toán hoặc hủy giữ phòng cũ trong mục Tra cứu trước khi đặt mới.",
+  CONFLICT:
+    "Bạn đang có một yêu cầu đặt phòng chưa hoàn tất. Vui lòng hoàn tất thanh toán hoặc hủy yêu cầu cũ trong mục Tra cứu trước khi đặt mới.",
+  DEPOSIT_PAYMENT_NOT_READY:
+    "Hệ thống thanh toán cọc trực tuyến hiện tạm ngưng. Vui lòng liên hệ khách sạn hoặc thử lại sau.",
+  PAYMENT_MODE_CHANGED:
+    "Hình thức thanh toán của khách sạn vừa được cập nhật. Vui lòng tải lại trang để xem thông tin mới nhất.",
+  QUOTE_CHANGED:
+    "Giá phòng vừa thay đổi theo tình trạng phòng thực tế. Vui lòng kiểm tra lại báo giá trước khi đặt.",
+  DEPOSIT_AMOUNT_CHANGED:
+    "Số tiền cọc yêu cầu vừa được cập nhật. Vui lòng kiểm tra lại báo giá trước khi tiếp tục.",
+  ONLINE_FULL_PAYMENT_NOT_SUPPORTED:
+    "Hình thức thanh toán toàn bộ trực tuyến hiện chưa mở trên kênh này. Vui lòng liên hệ khách sạn.",
+  PAID_BOOKING_CANNOT_SELF_CANCEL:
+    "Đơn đặt phòng đã thanh toán cọc không thể tự hủy trực tuyến. Vui lòng liên hệ trực tiếp khách sạn để được hỗ trợ hủy hoặc hoàn tiền.",
   RATE_LIMIT_EXCEEDED: "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",
   BAD_REQUEST: "Thông tin đặt phòng chưa hợp lệ. Vui lòng kiểm tra lại.",
 };
@@ -29,33 +44,69 @@ export function extractErrorMessage(
   error: unknown,
   fallback = "Đã có lỗi xảy ra. Vui lòng thử lại.",
 ): string {
-  if (typeof error === "string" && error.trim().length > 0) {
-    return CODE_MESSAGES[error.trim()] ?? error.trim();
+  const resolveCandidate = (candidate: unknown): string | undefined => {
+    if (candidate && typeof candidate === "object") {
+      const nested = candidate as Record<string, unknown>;
+      return (
+        resolveCandidate(nested.code) ||
+        resolveCandidate(nested.detail) ||
+        resolveCandidate(nested.message) ||
+        resolveCandidate(nested.error)
+      );
+    }
+    if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined;
+
+    const value = candidate.trim();
+    if (CODE_MESSAGES[value]) return CODE_MESSAGES[value];
+
+    // Some API gateways wrap the business code in a short message. Localize
+    // the known code token instead of showing an internal enum to guests.
+    const embeddedCode = Object.keys(CODE_MESSAGES).find((code) =>
+      value.toUpperCase().includes(code),
+    );
+    if (embeddedCode) return CODE_MESSAGES[embeddedCode];
+
+    // Do not expose backend enum/code names that have not been localized yet.
+    if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return undefined;
+
+    return value;
+  };
+
+  if (typeof error === "string") {
+    return resolveCandidate(error) ?? fallback;
   }
 
   if (error && typeof error === "object") {
     const record = error as Record<string, unknown>;
-    const detail = record.detail;
-    if (typeof detail === "string" && detail.trim().length > 0) {
-      return detail.trim();
+    const response = record.response && typeof record.response === "object"
+      ? (record.response as Record<string, unknown>)
+      : undefined;
+    const responseData = response?.data && typeof response.data === "object"
+      ? (response.data as Record<string, unknown>)
+      : undefined;
+    const nestedData = record.data && typeof record.data === "object"
+      ? (record.data as Record<string, unknown>)
+      : undefined;
+    const candidates = [
+      record.code,
+      nestedData?.code,
+      nestedData?.error,
+      nestedData?.message,
+      ...(Array.isArray(record.detail) ? record.detail : [record.detail]),
+      ...(Array.isArray(nestedData?.detail) ? nestedData.detail : [nestedData?.detail]),
+      record.error,
+      record.message,
+      record.data,
+      response?.data,
+      responseData?.code,
+      responseData?.error,
+      responseData?.message,
+      error instanceof Error ? error.message : undefined,
+    ];
+    for (const candidate of candidates) {
+      const message = resolveCandidate(candidate);
+      if (message) return message;
     }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail.find(
-        (item) => typeof item === "string" && item.trim().length > 0,
-      );
-      if (typeof first === "string") return first.trim();
-    }
-    if (typeof record.code === "string" && CODE_MESSAGES[record.code]) {
-      return CODE_MESSAGES[record.code];
-    }
-    if (typeof record.message === "string" && record.message.trim().length > 0) {
-      const msg = record.message.trim();
-      return CODE_MESSAGES[msg] ?? msg;
-    }
-  }
-
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return CODE_MESSAGES[error.message.trim()] ?? error.message.trim();
   }
 
   return fallback;
@@ -98,12 +149,19 @@ export async function showErrorAlert(
   error: unknown,
   title = "Không thể thực hiện",
 ) {
+  const record = error && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const canResumePayment =
+    record?.code === "ACTIVE_PAYMENT_HOLD_EXISTS" &&
+    typeof record.bookingCode === "string" &&
+    record.bookingCode.trim().length > 0;
   return SwalBooking.fire({
     icon: "error",
     title,
     text: extractErrorMessage(error),
     showConfirmButton: true,
-    confirmButtonText: "OK",
+    showCancelButton: canResumePayment,
+    confirmButtonText: canResumePayment ? "Tiếp tục thanh toán" : "OK",
+    cancelButtonText: "Đóng",
   });
 }
 

@@ -51,12 +51,12 @@ export async function POST(request: Request) {
       status: res.status,
       headers: { "Cache-Control": "no-store" },
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       {
         status: 502,
         message: "UPSTREAM_ERROR",
-        data: { detail: error instanceof Error ? error.message : "Backend unavailable" },
+        data: { detail: "Không thể kết nối đến máy chủ dịch vụ. Vui lòng thử lại sau." },
       },
       { status: 502, headers: { "Cache-Control": "no-store" } },
     );
@@ -94,12 +94,12 @@ export async function GET(request: Request) {
       status: res.status,
       headers: { "Cache-Control": "no-store" },
     });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       {
         status: 502,
         message: "UPSTREAM_ERROR",
-        data: { detail: error instanceof Error ? error.message : "Backend unavailable" },
+        data: { detail: "Không thể kết nối đến máy chủ dịch vụ. Vui lòng thử lại sau." },
       },
       { status: 502, headers: { "Cache-Control": "no-store" } },
     );

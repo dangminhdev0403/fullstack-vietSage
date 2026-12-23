@@ -224,7 +224,7 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     key: "admin.billing",
     personas: ["platform_admin"],
     href: "/admin/billing",
-    label: "Phí VietSage SaaS",
+    label: "Tài chính & đối soát",
     icon: "payments",
     order: 50,
     section: "ADMINISTRATION",

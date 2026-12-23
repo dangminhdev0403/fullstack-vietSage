@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- room availability is evaluated against the active modal snapshot. */
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -2916,8 +2917,8 @@ function GroupCheckInForm({
 
               <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 {/* SĐT khách */}
-                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
-                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">SĐT:</span>
+                <div className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-sm">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-sm whitespace-nowrap">SĐT:</span>
                   <input
                     type="tel"
                     placeholder="09xx..."
@@ -2936,13 +2937,13 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className="w-28 sm:w-32 bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                    className="w-32 sm:w-36 bg-transparent text-sm font-semibold tabular-nums text-slate-900 outline-none"
                   />
                 </div>
 
                 {/* Hạn trả phòng */}
-                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
-                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">Hạn trả:</span>
+                <div className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-sm">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-sm whitespace-nowrap">Hạn trả:</span>
                   <ViDateTimeInput
                     ariaLabel="Hạn trả phòng"
                     value={toVietnamDatetimeLocal(activeRoom.plannedCheckOutAt)}
@@ -2958,7 +2959,7 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className="bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
+                    className="bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
                   />
                 </div>
 

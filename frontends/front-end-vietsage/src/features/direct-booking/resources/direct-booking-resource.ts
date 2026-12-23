@@ -79,6 +79,7 @@ export const directBookingResource = createResource<PublicScope>()({
           : `${input.roomTypeId ?? ""}:${input.roomsCount ?? 1}`,
         input.checkInDate,
         input.checkOutDate,
+        input.depositPercent ?? "",
       ],
       queryFn: ({ input, signal }: ResourceQueryContext<PublicScope, PublicQuoteRequest>) =>
         directBookingRepository.quoteStay(input, signal),

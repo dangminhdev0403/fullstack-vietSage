@@ -167,6 +167,7 @@ test("booking subdomain rewrites storefront routes internally without invoking A
     ["/hotels/a21-hotel", "/booking-site/hotels/a21-hotel"],
     ["/properties/123", "/booking-site/properties/123"],
     ["/booking/lookup?code=VS-1", "/booking-site/booking/lookup"],
+    ["/booking/payment?code=VS-1", "/booking-site/booking/payment"],
     ["/booking/confirmation?code=VS-1", "/booking-site/booking/confirmation"],
   ]) {
     const response = await bookingRequest(input);

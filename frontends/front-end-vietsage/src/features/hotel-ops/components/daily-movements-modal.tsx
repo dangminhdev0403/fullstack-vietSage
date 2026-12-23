@@ -328,8 +328,8 @@ export function DailyMovementsModal({
         await invalidateHotelRealtimeQueries(queryClient, hotelId);
         await onRefreshData();
         await showSuccessAlert(
-          "Trả phòng thành công",
-          `Phòng ${roomLabel} đã hoàn tất trả phòng và chuyển sang trạng thái chờ dọn.`,
+          "Đã trả phòng",
+          `Phòng ${roomLabel} đang chờ dọn.`,
         );
       } catch (err) {
         await showErrorAlert(
@@ -522,7 +522,7 @@ export function DailyMovementsModal({
                       <option value="all">Tất cả trạng thái</option>
                       <option value="unassigned">Chưa gán phòng</option>
                       <option value="assigned">Đã gán phòng</option>
-                      <option value="checked_in">Đã nhận phòng (IN)</option>
+                      <option value="checked_in">Đã nhận phòng</option>
                     </select>
                   </>
                 ) : activeTab === "groups" ? (

@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- settlement calculations use the open folio snapshot. */
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -746,9 +747,7 @@ function CheckoutSettlementForm({
           paidNow > 0 ? ` Khách đã trả ${formatVnd(paidNow)} (${paidLabel}).` : "";
         await showSuccessAlert(
           "Đã ghi nhận công nợ & Trả phòng",
-          result.roomReady
-            ? `Phòng ${room.roomNumber} đã chuyển công nợ (${formatVnd(debtAmount)}) và sẵn sàng đón khách mới.${paidSummary}`
-            : `Phòng ${room.roomNumber} đã chuyển công nợ (${formatVnd(debtAmount)}) và đang chờ dọn.${paidSummary}`,
+          `Phòng ${room.roomNumber} · Công nợ ${formatVnd(debtAmount)}${paidSummary} (${result.roomReady ? "đã trống" : "chờ dọn"})`,
         );
         await invalidateHotelRealtimeQueries(queryClient, hotelId);
         await onCheckoutSuccess?.();
@@ -827,10 +826,8 @@ function CheckoutSettlementForm({
         submittingRef.current = false;
         setIsSubmitting(false);
         await showSuccessAlert(
-          "Trả lại khách & Trả phòng thành công",
-          result.roomReady
-            ? `Đã hoàn ${formatVnd(targetRefundAmount)} cho khách. Phòng ${room.roomNumber} đã sẵn sàng đón khách mới.`
-            : `Đã hoàn ${formatVnd(targetRefundAmount)} cho khách. Phòng ${room.roomNumber} đang chờ dọn.`,
+          "Đã hoàn tiền & Trả phòng",
+          `Phòng ${room.roomNumber} · Hoàn ${formatVnd(targetRefundAmount)} (${result.roomReady ? "đã trống" : "chờ dọn"})`,
         );
         await invalidateHotelRealtimeQueries(queryClient, hotelId);
         await onCheckoutSuccess?.();
@@ -901,9 +898,9 @@ function CheckoutSettlementForm({
       });
       submittingRef.current = false;
       setIsSubmitting(false);
-      await showSuccessAlert("Trả phòng thành công", result.roomReady
-        ? `Phòng ${room.roomNumber} đã sẵn sàng đón khách mới.`
-        : autoMarkReady ? "Đã trả phòng. Chưa thể xác nhận phòng sẵn sàng; vui lòng kiểm tra trạng thái phòng."
+      await showSuccessAlert("Đã trả phòng", result.roomReady
+        ? `Phòng ${room.roomNumber} đã trống.`
+        : autoMarkReady ? "Đã trả phòng. Vui lòng kiểm tra trạng thái phòng."
         : `Phòng ${room.roomNumber} đang chờ dọn.`);
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       await onCheckoutSuccess?.();

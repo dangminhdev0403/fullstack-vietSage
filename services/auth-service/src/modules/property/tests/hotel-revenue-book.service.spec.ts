@@ -1974,4 +1974,54 @@ describe("hotel revenue book workflows", () => {
       amount: 250000,
     });
   });
+
+  it("auto-fills settled VietSage payouts into the revenue book as locked BANK_TRANSFER receipts and blocks all edits", async () => {
+    const { service, tx } = setup();
+    const settledAt = new Date("2026-11-15T04:00:00Z");
+    (tx as any).directBookingHold = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          code: "VSB-261115-AA11",
+          depositPercent: 30,
+          depositAmount: 300_000,
+          settledAt,
+          settlementRef: "FT261115001",
+          snapshot: { guestName: "Nguyễn Văn A" },
+          rooms: [{ roomId: "room-1" }],
+        },
+      ]),
+    };
+
+    const book = await service.getBook("owner-1", "role-owner", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+
+    const entry = book.entries.find((e) => e.id === "vietsage-settlement:VSB-261115-AA11");
+    expect(entry).toBeDefined();
+    expect(entry?.source).toBe("DEPOSIT");
+    expect(entry?.revenueTotal).toBe(0);
+    expect(entry?.closingBalance).toBe(0);
+    expect(entry?.collections).toHaveLength(1);
+    expect(entry?.collections[0].method).toBe("BANK_TRANSFER");
+    expect(entry?.collections[0].amount).toBe(300_000);
+    expect(entry?.collections[0].reference).toBe("FT261115001");
+    expect(book.summary.bankTransferTotal).toBe(300_000);
+    expect(book.summary.roomRevenue).toBe(0);
+
+    await expect(
+      service.editInlineCell("owner-1", "role-owner", "hotel-a", {
+        accountKey: "vietsage-settlement:VSB-261115-AA11",
+        field: "PAYMENT_BANK_TRANSFER",
+        amount: 500_000,
+      }),
+    ).rejects.toThrow("không thể chỉnh sửa");
+
+    await expect(
+      service.updateNote("owner-1", "role-owner", "hotel-a", {
+        accountKey: "vietsage-settlement:VSB-261115-AA11",
+        notes: "Thử sửa ghi chú",
+      }),
+    ).rejects.toThrow("không thể chỉnh sửa");
+  });
 });

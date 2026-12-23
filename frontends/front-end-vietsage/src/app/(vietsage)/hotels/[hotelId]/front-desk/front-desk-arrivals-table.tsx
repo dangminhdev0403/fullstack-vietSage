@@ -162,6 +162,7 @@ export function FrontDeskArrivalsTable({
               <div className="flex flex-wrap items-center gap-1.5">
                 <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
                   onClick={(event) => {
+                    event.stopPropagation();
                     lastFocusedTriggerRef.current = event.currentTarget;
                     setSelectedArrival(arrival);
                   }}>
@@ -202,6 +203,7 @@ export function FrontDeskArrivalsTable({
                   type="button"
                   className="inline-flex min-h-9 items-center whitespace-nowrap rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-blue-700"
                   onClick={(event) => {
+                    event.stopPropagation();
                     lastFocusedTriggerRef.current = event.currentTarget;
                     setSelectedArrival(arrival);
                   }}
@@ -245,7 +247,6 @@ export function FrontDeskArrivalsTable({
     [todayYmd, canAssignRoom],
   );
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: arrivals,
     columns,
@@ -298,7 +299,23 @@ export function FrontDeskArrivalsTable({
             <tbody className="divide-y divide-slate-100 bg-white">
               {table.getRowModel().rows.map((row) => {
                 return (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={(e) => {
+                      lastFocusedTriggerRef.current = e.currentTarget;
+                      setSelectedArrival(row.original);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        lastFocusedTriggerRef.current = e.currentTarget;
+                        setSelectedArrival(row.original);
+                      }
+                    }}
+                    className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  >
                     {row.getVisibleCells().map((cell) => {
                       const meta = cell.column.columnDef.meta as ArrivalColumnMeta | undefined;
                       return (

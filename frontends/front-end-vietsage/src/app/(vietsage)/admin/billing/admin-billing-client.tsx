@@ -1,30 +1,89 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { showConfirmDialog, showErrorAlert, showSuccessAlert, showWarningAlert } from "@/libs/swal";
+import { useQuery } from "@tanstack/react-query";
+import {
+  showConfirmDialog,
+  showErrorAlert,
+  showSuccessAlert,
+  showWarningAlert,
+} from "@/libs/swal";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { ViDateInput } from "@/components/ui/vi-date-input";
 import { DebtStatementModal } from "@/app/(vietsage)/_components/debt-statement-modal";
 import { localMateAdminRepository } from "@/features/localmate-admin/repository";
 import { localMateAdminResource } from "@/features/localmate-admin/resource";
-
-import { ADMIN_BILLING_PAGE_SIZE, type Contract, type Period } from "@/features/billing/repositories/admin-saas-billing-repository";
+import {
+  ADMIN_BILLING_PAGE_SIZE,
+  type Contract,
+  type Period,
+} from "@/features/billing/repositories/admin-saas-billing-repository";
 import { adminSaasBillingResource } from "@/features/billing/resources/admin-saas-billing-resource";
-import { useQuery } from "@tanstack/react-query";
+import { AdminBookingDepositsTab } from "./admin-booking-deposits-tab";
 
 const billing = adminSaasBillingResource.bind({});
 const localMatePricing = localMateAdminResource.bind({}).queries.pricingConfig;
 
-function BillingPager({ page, total, setPage }: { page: number; total: number; setPage: (page: number) => void }) {
+type BillingTabParam =
+  | "deposits"
+  | "invoices"
+  | "finalize"
+  | "contracts"
+  | "localmate";
+
+function resolveTabParam(
+  raw: string | null | undefined,
+  fallback: BillingTabParam,
+): BillingTabParam {
+  if (
+    raw === "deposits" ||
+    raw === "invoices" ||
+    raw === "finalize" ||
+    raw === "contracts" ||
+    raw === "localmate"
+  ) {
+    return raw;
+  }
+  return fallback;
+}
+
+function BillingPager({
+  page,
+  total,
+  setPage,
+}: {
+  page: number;
+  total: number;
+  setPage: (page: number) => void;
+}) {
   const pages = Math.max(1, Math.ceil(total / ADMIN_BILLING_PAGE_SIZE));
   if (pages === 1 && page === 1) return null;
   return (
-    <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-end gap-2 border-t px-3 py-2 text-sm">
-      <span>{total} kết quả · Trang {page}/{pages}</span>
-      <button type="button" className="min-h-11 rounded-lg border px-3 disabled:opacity-40" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trước</button>
-      <button type="button" className="min-h-11 rounded-lg border px-3 disabled:opacity-40" disabled={page >= pages} onClick={() => setPage(page + 1)}>Sau</button>
+    <nav
+      aria-label="Phân trang"
+      className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 px-4 py-3 text-sm dark:border-slate-800"
+    >
+      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+        {total} kết quả · Trang {page}/{pages}
+      </span>
+      <button
+        type="button"
+        className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+        disabled={page <= 1}
+        onClick={() => setPage(page - 1)}
+      >
+        Trước
+      </button>
+      <button
+        type="button"
+        className="min-h-10 rounded-lg border border-slate-300 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+        disabled={page >= pages}
+        onClick={() => setPage(page + 1)}
+      >
+        Sau
+      </button>
     </nav>
   );
 }
@@ -48,47 +107,67 @@ function getMonthRange(monthStr: string): { periodStart: string; periodEnd: stri
 }
 
 export function AdminBillingClient({
-  activeView = "invoices",
+  activeView = "deposits",
 }: {
-  activeView?: "invoices" | "finalize" | "contracts" | "localmate";
+  activeView?: BillingTabParam;
 } = {}) {
-  const [invoicePage, setInvoicePage] = useState(1);
-  const [finalizePage, setFinalizePage] = useState(1);
-  const [contractPage, setContractPage] = useState(1);
-
   const searchParams = useSearchParams();
-  const rawTabParam = searchParams?.get("tab");
-  const resolvedUrlTab: "invoices" | "finalize" | "contracts" | "localmate" =
-    rawTabParam === "finalize" ||
-    rawTabParam === "contracts" ||
-    rawTabParam === "invoices" ||
-    rawTabParam === "localmate"
-      ? rawTabParam
-      : activeView;
+  const resolvedUrlTab = resolveTabParam(searchParams?.get("tab"), activeView);
 
-  const [activeTab, setActiveTab] = useState<"invoices" | "finalize" | "contracts" | "localmate">(
-    resolvedUrlTab,
+  const [topView, setTopView] = useState<"deposits" | "saas">(
+    resolvedUrlTab === "deposits" ? "deposits" : "saas",
+  );
+  const [saasSubTab, setSaasSubTab] = useState<"invoices" | "contracts">(
+    resolvedUrlTab === "contracts" ? "contracts" : "invoices",
+  );
+
+  // Modals triggered from Header or legacy URL tabs
+  const [showBatchFinalizeModal, setShowBatchFinalizeModal] = useState(
+    resolvedUrlTab === "finalize",
+  );
+  const [showLocalMateModal, setShowLocalMateModal] = useState(
+    resolvedUrlTab === "localmate",
   );
 
   const [prevResolvedTab, setPrevResolvedTab] = useState(resolvedUrlTab);
   if (prevResolvedTab !== resolvedUrlTab) {
     setPrevResolvedTab(resolvedUrlTab);
-    setActiveTab(resolvedUrlTab);
+    if (resolvedUrlTab === "deposits") {
+      setTopView("deposits");
+    } else {
+      setTopView("saas");
+      if (resolvedUrlTab === "contracts") {
+        setSaasSubTab("contracts");
+      } else {
+        setSaasSubTab("invoices");
+      }
+      if (resolvedUrlTab === "finalize") {
+        setShowBatchFinalizeModal(true);
+      }
+      if (resolvedUrlTab === "localmate") {
+        setShowLocalMateModal(true);
+      }
+    }
   }
 
-  // LocalMate Platform Fee Configuration State
-  const [localMateFeeDraft, setLocalMateFeeInput] = useState<number | null>(null);
-  const localMatePricingQuery = useQuery({
-    ...localMatePricing.options(undefined as never),
-    enabled: activeTab === "localmate",
-  });
-  const localMateFeeRate = Number(localMatePricingQuery.data?.localMatePlatformFeeRate ?? 15);
-  const localMateFeeInput = localMateFeeDraft ?? localMateFeeRate;
-  const [isSavingLocalMateFee, setIsSavingLocalMateFee] = useState<boolean>(false);
-  const [simTourPrice, setSimTourPrice] = useState<number>(1000000);
+  const handleTabChange = (tab: BillingTabParam) => {
+    if (tab === "deposits") {
+      setTopView("deposits");
+    } else {
+      setTopView("saas");
+      if (tab === "contracts") {
+        setSaasSubTab("contracts");
+      } else {
+        setSaasSubTab("invoices");
+      }
+      if (tab === "finalize") {
+        setShowBatchFinalizeModal(true);
+      }
+      if (tab === "localmate") {
+        setShowLocalMateModal(true);
+      }
+    }
 
-  const handleTabChange = (tab: "invoices" | "finalize" | "contracts" | "localmate") => {
-    setActiveTab(tab);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (url.pathname.startsWith("/finance")) {
@@ -99,13 +178,17 @@ export function AdminBillingClient({
               ? "/finance/finalize"
               : tab === "contracts"
                 ? "/finance/contracts"
-                : "/admin/billing?tab=localmate";
+                : tab === "deposits"
+                  ? "/admin/billing?tab=deposits"
+                  : "/admin/billing?tab=localmate";
         window.history.replaceState(null, "", `${targetPath}${url.search}`);
       } else {
-        if (tab === "invoices") {
-          url.searchParams.delete("tab");
+        if (tab === "deposits") {
+          url.searchParams.set("tab", "deposits");
+        } else if (tab === "contracts") {
+          url.searchParams.set("tab", "contracts");
         } else {
-          url.searchParams.set("tab", tab);
+          url.searchParams.set("tab", "invoices");
         }
         window.history.replaceState(null, "", `${url.pathname}${url.search}`);
       }
@@ -115,56 +198,44 @@ export function AdminBillingClient({
   useEffect(() => {
     const syncFromUrl = () => {
       const params = new URLSearchParams(window.location.search);
-      const tabParam = params.get("tab");
-      if (
-        tabParam === "finalize" ||
-        tabParam === "contracts" ||
-        tabParam === "invoices" ||
-        tabParam === "localmate"
-      ) {
-        setActiveTab(tabParam);
+      const next = resolveTabParam(params.get("tab"), activeView);
+      if (next === "deposits") {
+        setTopView("deposits");
+      } else {
+        setTopView("saas");
+        setSaasSubTab(next === "contracts" ? "contracts" : "invoices");
+        if (next === "finalize") setShowBatchFinalizeModal(true);
+        if (next === "localmate") setShowLocalMateModal(true);
       }
     };
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
-  }, []);
+  }, [activeView]);
 
-  const handleSaveLocalMateFee = async (e?: FormEvent) => {
-    if (e) e.preventDefault();
-    if (localMateFeeInput < 0 || localMateFeeInput > 100) {
-      await showWarningAlert(
-        "Tỷ lệ không hợp lệ",
-        "Mức phí VietSage thu LocalMate phải từ 0% đến 100%.",
-      );
-      return;
-    }
+  // Pagination
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [finalizePage, setFinalizePage] = useState(1);
+  const [contractPage, setContractPage] = useState(1);
 
-    setIsSavingLocalMateFee(true);
-    try {
-      const updated = await localMateAdminRepository.updatePricingConfig(localMateFeeInput);
-      await localMatePricingQuery.refetch();
-      setLocalMateFeeInput(null);
-      await showSuccessAlert(
-        "Cập nhật thành công",
-        `Đã lưu mức phí VietSage thu LocalMate là ${updated.localMatePlatformFeeRate}%.`,
-      );
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Không thể cập nhật biểu phí LocalMate.";
-      await showErrorAlert("Lỗi", msg);
-    } finally {
-      setIsSavingLocalMateFee(false);
-    }
-  };
-
-
-  // Invoices Tab Filters
+  // Invoices Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "UNPAID" | "OVERDUE" | "PAID">("ALL");
   const [monthFilter, setMonthFilter] = useState<string>("ALL");
 
-  // Batch / Quick Finalize Tab State
+  // Multi-select Batch Settlement State
+  const [selectedPeriodIds, setSelectedPeriodIds] = useState<Record<string, boolean>>({});
+  const [batchSettlementMethod, setBatchSettlementMethod] = useState<"BANK_TRANSFER" | "CASH">(
+    "BANK_TRANSFER",
+  );
+  const [isBatchSettling, setIsBatchSettling] = useState(false);
+
+  // Batch Finalize Modal State
   const [finalizeMonth, setFinalizeMonth] = useState<string>(getMonthString());
   const [isBatchFinalizing, setIsBatchFinalizing] = useState(false);
+
+  // LocalMate Platform Fee Configuration State
+  const [localMateFeeDraft, setLocalMateFeeInput] = useState<number | null>(null);
+  const [isSavingLocalMateFee, setIsSavingLocalMateFee] = useState(false);
 
   // Modal: Onboard Contract
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -175,23 +246,8 @@ export function AdminBillingClient({
     pricingValue: "10000",
     billingStartedAt: new Date().toISOString().substring(0, 10),
   });
-  // Simulation states for fee estimation preview
-  const [simCheckins, setSimCheckins] = useState(500);
-  const [simMonthlyRevenue, setSimMonthlyRevenue] = useState(150000000);
 
-  // Modal: Single / Custom Finalize
-  const [showFinalizeModal, setShowFinalizeModal] = useState(false);
-  const [selectedContractId, setSelectedContractId] = useState("");
-  const [finalizeForm, setFinalizeForm] = useState({
-    periodStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-      .toISOString()
-      .substring(0, 10),
-    periodEnd: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)
-      .toISOString()
-      .substring(0, 10),
-  });
-
-  // Modal: Settlement
+  // Modal: Settlement (Single Period)
   const [showSettlementModal, setShowSettlementModal] = useState(false);
   const [selectedPeriod, setSelectedPeriod] = useState<Period | null>(null);
   const [settlementForm, setSettlementForm] = useState({
@@ -222,7 +278,21 @@ export function AdminBillingClient({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const summaryQuery = useQuery(billing.queries.summary.options(undefined as never));
+  // Clear batch selection whenever page or filters change
+  const selectionScope = `${invoicePage}|${statusFilter}|${monthFilter}|${debouncedSearch}`;
+  const [prevSelectionScope, setPrevSelectionScope] = useState(selectionScope);
+  if (prevSelectionScope !== selectionScope) {
+    setPrevSelectionScope(selectionScope);
+    setSelectedPeriodIds({});
+  }
+
+  const isSaasView = topView === "saas";
+
+  const summaryQuery = useQuery({
+    ...billing.queries.summary.options(undefined as never),
+    enabled: isSaasView,
+  });
+
   const periodsQuery = useQuery({
     ...billing.queries.periods.options({
       page: invoicePage,
@@ -232,55 +302,153 @@ export function AdminBillingClient({
       isOverdue: statusFilter === "OVERDUE" || undefined,
       paymentState: statusFilter === "PAID" ? "PAID" : undefined,
     }),
-    enabled: activeTab === "invoices",
+    enabled: isSaasView && saasSubTab === "invoices",
   });
+
   const contractListQuery = useQuery({
-    ...billing.queries.contracts.options(
-      activeTab === "finalize"
-        ? { page: finalizePage, status: "ACTIVE", periodStart: finalizeMonth + "-01" }
-        : { page: contractPage },
-    ),
-    enabled: activeTab === "contracts" || activeTab === "finalize",
+    ...billing.queries.contracts.options({ page: contractPage }),
+    enabled: isSaasView && saasSubTab === "contracts",
   });
+
+  const finalizeContractsQuery = useQuery({
+    ...billing.queries.contracts.options({
+      page: finalizePage,
+      status: "ACTIVE",
+      periodStart: `${finalizeMonth}-01`,
+    }),
+    enabled: isSaasView && showBatchFinalizeModal,
+  });
+
+  const localMatePricingQuery = useQuery({
+    ...localMatePricing.options(undefined as never),
+    enabled: isSaasView,
+  });
+
   const periodDetailQuery = useQuery({
     ...billing.queries.period.options(selectedDetailId ?? ""),
     enabled: selectedDetailId !== null,
   });
+
   const hotelsQuery = useQuery({
     ...billing.queries.hotels.options(undefined as never),
     enabled: showCreateModal,
   });
+
   const contractHotelsQuery = useQuery({
     ...billing.queries.contractHotels.options(undefined as never),
     enabled: showCreateModal,
   });
 
   const summary = summaryQuery.data ?? null;
-  const filteredPeriods = periodsQuery.data?.items ?? [];
+  const filteredPeriods = useMemo(() => periodsQuery.data?.items ?? [], [periodsQuery.data?.items]);
   const contracts = contractListQuery.data?.items ?? [];
+  const finalizeContracts = finalizeContractsQuery.data?.items ?? [];
   const activeContractCount = summary?.activeContracts ?? 0;
   const selectedDetailPeriod = periodDetailQuery.data ?? null;
   const hotels = hotelsQuery.data?.items ?? [];
   const activeHotelIds = new Set((contractHotelsQuery.data ?? []).map(({ hotelId }) => hotelId));
-  const tableQuery = activeTab === "invoices" ? periodsQuery : contractListQuery;
-  const listError = activeTab !== "localmate" && tableQuery.isError;
-  const loadError = summaryQuery.isError || listError || (activeTab === "localmate" && localMatePricingQuery.isError)
-    ? "Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại."
-    : null;
+
+  const localMateFeeRate = Number(localMatePricingQuery.data?.localMatePlatformFeeRate ?? 15);
+  const localMateFeeInput = localMateFeeDraft ?? localMateFeeRate;
+
+  const activeTableQuery = saasSubTab === "invoices" ? periodsQuery : contractListQuery;
+  const listError = isSaasView && activeTableQuery.isError;
+  const loadError =
+    isSaasView && (summaryQuery.isError || listError)
+      ? "Không tải được dữ liệu tài chính VietSage. Vui lòng thử lại."
+      : null;
+
+  const unpaidPeriodsOnPage = useMemo(
+    () => filteredPeriods.filter((p) => p.paymentState !== "PAID"),
+    [filteredPeriods],
+  );
+
+  const selectedUnpaidPeriods = useMemo(
+    () => unpaidPeriodsOnPage.filter((p) => Boolean(selectedPeriodIds[p.id])),
+    [unpaidPeriodsOnPage, selectedPeriodIds],
+  );
+
+  const selectedTotalOutstanding = useMemo(
+    () =>
+      selectedUnpaidPeriods.reduce(
+        (sum, p) => sum + Number(p.outstandingAmount ?? p.total ?? 0),
+        0,
+      ),
+    [selectedUnpaidPeriods],
+  );
+
+  const allUnpaidSelected =
+    unpaidPeriodsOnPage.length > 0 &&
+    unpaidPeriodsOnPage.every((p) => Boolean(selectedPeriodIds[p.id]));
+
+  const toggleSelectPeriod = (periodId: string) => {
+    setSelectedPeriodIds((prev) => {
+      const next = { ...prev };
+      if (next[periodId]) {
+        delete next[periodId];
+      } else {
+        next[periodId] = true;
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllUnpaid = () => {
+    if (allUnpaidSelected) {
+      setSelectedPeriodIds({});
+      return;
+    }
+    const next: Record<string, boolean> = {};
+    for (const p of unpaidPeriodsOnPage) {
+      next[p.id] = true;
+    }
+    setSelectedPeriodIds(next);
+  };
 
   async function refreshData() {
     await Promise.all([
-      summaryQuery.refetch(),
-      ...(activeTab === "localmate" ? [localMatePricingQuery.refetch()] : [tableQuery.refetch()]),
+      ...(isSaasView ? [summaryQuery.refetch(), activeTableQuery.refetch(), localMatePricingQuery.refetch()] : []),
+      ...(showBatchFinalizeModal ? [finalizeContractsQuery.refetch()] : []),
       ...(selectedDetailId ? [periodDetailQuery.refetch()] : []),
       ...(showCreateModal ? [hotelsQuery.refetch(), contractHotelsQuery.refetch()] : []),
     ]);
   }
 
-  // Settlement Handlers
+  // LocalMate Fee Save
+  const handleSaveLocalMateFee = async (e?: FormEvent) => {
+    if (e) e.preventDefault();
+    if (localMateFeeInput < 0 || localMateFeeInput > 100) {
+      await showWarningAlert(
+        "Tỷ lệ không hợp lệ",
+        "Mức phí VietSage thu LocalMate phải từ 0% đến 100%.",
+      );
+      return;
+    }
+
+    setIsSavingLocalMateFee(true);
+    try {
+      const updated = await localMateAdminRepository.updatePricingConfig(localMateFeeInput);
+      await localMatePricingQuery.refetch();
+      setLocalMateFeeInput(null);
+      setShowLocalMateModal(false);
+      await showSuccessAlert(
+        "Cập nhật thành công",
+        `Đã lưu mức phí VietSage thu LocalMate là ${updated.localMatePlatformFeeRate}%.`,
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Không thể cập nhật biểu phí LocalMate.";
+      await showErrorAlert("Lỗi", msg);
+    } finally {
+      setIsSavingLocalMateFee(false);
+    }
+  };
+
+  // Single Period Settlement Handlers
   const openSettlementModal = (period: Period) => {
     if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") {
-      setSettlementError("Môi trường trình duyệt không hỗ trợ crypto.randomUUID để khởi tạo mã idempotency an toàn.");
+      setSettlementError(
+        "Môi trường trình duyệt không hỗ trợ crypto.randomUUID để khởi tạo mã idempotency an toàn.",
+      );
       return;
     }
 
@@ -353,6 +521,94 @@ export function AdminBillingClient({
     }
   };
 
+  // Batch Settlement Handler
+  const handleBatchSettle = async () => {
+    if (selectedUnpaidPeriods.length === 0) return;
+    if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") {
+      await showErrorAlert(
+        "Lỗi trình duyệt",
+        "Môi trường trình duyệt không hỗ trợ crypto.randomUUID để khởi tạo mã idempotency an toàn.",
+      );
+      return;
+    }
+
+    const methodLabel =
+      batchSettlementMethod === "CASH" ? "Tiền mặt" : "Chuyển khoản ngân hàng";
+    const confirmResult = await showConfirmDialog({
+      title: `Tất toán ${selectedUnpaidPeriods.length} kỳ hóa đơn?`,
+      text: `Xác nhận ghi nhận thanh toán toàn bộ dư nợ ${selectedTotalOutstanding.toLocaleString("vi-VN")} VND cho ${selectedUnpaidPeriods.length} kỳ đã chọn (${methodLabel}).`,
+      confirmText: "Tất toán tất cả",
+      cancelText: "Hủy bỏ",
+      icon: "warning",
+    });
+    if (!confirmResult.isConfirmed) return;
+
+    setIsBatchSettling(true);
+    let succeededCount = 0;
+    const failedItems: string[] = [];
+    const settledIds = new Set<string>();
+
+    try {
+      for (const period of selectedUnpaidPeriods) {
+        const amount = Number(period.outstandingAmount ?? period.total ?? 0);
+        if (amount <= 0) continue;
+        const key = `settle_${period.id}_${crypto.randomUUID()}`;
+        try {
+          await requestInternalApiEnvelope(
+            `/api/admin/platform-billing/periods/${period.id}/settlement`,
+            {
+              method: "POST",
+              body: {
+                amount,
+                method: batchSettlementMethod,
+                idempotencyKey: key,
+              },
+            },
+          );
+          succeededCount += 1;
+          settledIds.add(period.id);
+        } catch (err: unknown) {
+          const hotelName = period.contract?.hotel?.name || "Khách sạn";
+          const msg = err instanceof Error ? err.message : "Không thể ghi nhận thanh toán";
+          failedItems.push(`${hotelName}: ${msg}`);
+        }
+      }
+
+      if (settledIds.size > 0) {
+        setSelectedPeriodIds((prev) => {
+          const next = { ...prev };
+          for (const id of settledIds) {
+            delete next[id];
+          }
+          return next;
+        });
+      }
+
+      await refreshData();
+
+      if (failedItems.length === 0) {
+        await showSuccessAlert(
+          "Tất toán thành công",
+          `Đã ghi nhận thanh toán cho toàn bộ ${succeededCount} kỳ hóa đơn đã chọn.`,
+        );
+      } else if (succeededCount > 0) {
+        await showWarningAlert(
+          "Tất toán một phần",
+          `Thành công ${succeededCount}/${selectedUnpaidPeriods.length} kỳ. Lỗi: ${failedItems.slice(0, 3).join("; ")}`,
+        );
+      } else {
+        await showErrorAlert(
+          "Tất toán thất bại",
+          failedItems.slice(0, 3).join("; ") ||
+            "Không thể ghi nhận thanh toán cho các kỳ đã chọn.",
+        );
+      }
+    } finally {
+      setIsBatchSettling(false);
+    }
+  };
+
+  // Manual Debt Notice Handler
   const handleIssueDebtNotice = async (periodId: string) => {
     const result = await showConfirmDialog({
       title: "Ghi nhận đã nhắc nợ?",
@@ -382,6 +638,7 @@ export function AdminBillingClient({
     }
   };
 
+  // Batch Finalize Handlers
   const handleBatchFinalize = async () => {
     const { periodStart, periodEnd } = getMonthRange(finalizeMonth);
     const [y, m] = finalizeMonth.split("-");
@@ -410,8 +667,9 @@ export function AdminBillingClient({
         "Chốt kỳ thành công",
         `Đã chốt hóa đơn kỳ Tháng ${m}/${y} cho ${count} khách sạn đối tác.`,
       );
+      setShowBatchFinalizeModal(false);
+      setSaasSubTab("invoices");
       void refreshData();
-      handleTabChange("invoices");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể chốt kỳ hóa đơn hàng loạt";
       await showErrorAlert("Lỗi", msg);
@@ -452,34 +710,7 @@ export function AdminBillingClient({
     }
   };
 
-  const handleFinalizePeriod = async (e: FormEvent) => {
-    e.preventDefault();
-    const confirmResult = await showConfirmDialog({
-      title: "Xác nhận chốt kỳ hóa đơn",
-      text: `Bạn có chắc chắn muốn chốt hóa đơn cho kỳ từ ${finalizeForm.periodStart} đến ${finalizeForm.periodEnd}?`,
-      confirmText: "Xác nhận chốt",
-      cancelText: "Hủy bỏ",
-      icon: "warning",
-    });
-    if (!confirmResult.isConfirmed) return;
-
-    try {
-      await requestInternalApiEnvelope(
-        `/api/admin/platform-billing/contracts/${selectedContractId}/finalize`,
-        {
-          method: "POST",
-          body: finalizeForm,
-        },
-      );
-      await showSuccessAlert("Thành công", "Đã chốt hóa đơn kỳ thanh toán thành công");
-      setShowFinalizeModal(false);
-      void refreshData();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Không thể chốt hóa đơn";
-      await showErrorAlert("Lỗi", msg);
-    }
-  };
-
+  // Onboard Contract Handler
   const handleCreateContract = async (e: FormEvent) => {
     e.preventDefault();
     if (!createForm.hotelId) {
@@ -487,8 +718,7 @@ export function AdminBillingClient({
       return;
     }
 
-    const hasActive = activeHotelIds.has(createForm.hotelId);
-    if (hasActive) {
+    if (activeHotelIds.has(createForm.hotelId)) {
       await showWarningAlert(
         "Khách sạn đã có hợp đồng",
         "Khách sạn này đã có hợp đồng tính phí đang hoạt động. Vui lòng chọn khách sạn khác hoặc cập nhật biểu phí.",
@@ -547,6 +777,7 @@ export function AdminBillingClient({
     }
   };
 
+  // Price Revision Handler
   const handleAddRevision = async (e: FormEvent) => {
     e.preventDefault();
     if (!revisionContract) return;
@@ -620,699 +851,801 @@ export function AdminBillingClient({
   };
 
   return (
-    <div className="w-full space-y-5 px-4 sm:px-6 lg:px-8 py-6">
-      {/* Page Header */}
-      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-        <div className="flex items-center gap-4">
-          <span
-            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-sm ${
-              activeTab === "invoices"
-                ? "bg-emerald-600 text-white"
-                : activeTab === "finalize"
-                  ? "bg-indigo-600 text-white"
-                  : activeTab === "contracts"
-                    ? "bg-slate-800 text-white dark:bg-slate-700"
-                    : "bg-teal-600 text-white"
-            }`}
-          >
-            <VsIcon
-              name={
-                activeTab === "invoices"
-                  ? "receipt_long"
-                  : activeTab === "finalize"
-                    ? "bolt"
-                    : activeTab === "contracts"
-                      ? "apartment"
-                      : "handshake"
-              }
-              className="text-2xl"
-            />
-          </span>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              {activeTab === "invoices"
-                ? "Hóa đơn & Công nợ"
-                : activeTab === "finalize"
-                  ? "Chốt kỳ cước theo tháng"
-                  : activeTab === "contracts"
-                    ? "Hợp đồng & Biểu phí SaaS"
-                    : "Biểu phí Nền tảng LocalMate"}
-            </h1>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 min-h-10 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-500 transition-colors whitespace-nowrap"
-          >
-            <VsIcon name="add_circle" className="text-base" />
-            Onboard hợp đồng
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Công nợ còn lại */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            handleTabChange("invoices");
-            setStatusFilter("UNPAID");
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleTabChange("invoices");
-              setStatusFilter("UNPAID");
-            }
-          }}
-          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-amber-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-slate-800 dark:bg-slate-900"
+    <div className="w-full space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+      {/* Mobile-only 2-view switcher (desktop navigation lives in workspace sidebar) */}
+      <nav
+        aria-label="Chuyển mục tài chính"
+        className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/80 p-1 md:hidden dark:border-slate-800 dark:bg-slate-900"
+      >
+        <button
+          type="button"
+          onClick={() => handleTabChange("deposits")}
+          className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+            topView === "deposits"
+              ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+          }`}
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Công nợ còn lại
-              </p>
-              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-amber-600 dark:text-amber-400">
-                {Number(summary?.outstandingAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-xs font-bold text-amber-600/70">VND</span>
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Phí đã chốt:{" "}
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  {Number(summary?.finalizedAmount ?? 0).toLocaleString("vi-VN")} đ
-                </span>
-              </p>
+          <VsIcon name="account_balance" className="text-base" />
+          <span>Đối soát đặt phòng</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => handleTabChange("invoices")}
+          className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+            topView === "saas"
+              ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+              : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+          }`}
+        >
+          <VsIcon name="receipt_long" className="text-base" />
+          <span>Phí SaaS &amp; Công nợ</span>
+        </button>
+      </nav>
+
+      {/* ========================================================================= */}
+      {/* VIEW 1: THU HỘ BOOKING SEPAY (CLEAN — NO SAAS KPI / ONBOARD CHROME)       */}
+      {/* ========================================================================= */}
+      {topView === "deposits" && <AdminBookingDepositsTab />}
+
+      {/* ========================================================================= */}
+      {/* VIEW 2: PHÍ SAAS & CÔNG NỢ (LEAN FLAT RECONCILIATION WORKSPACE)           */}
+      {/* ========================================================================= */}
+      {topView === "saas" && (
+        <>
+          {/* Compact Header Bar + 3-KPI Strip */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="space-y-1">
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white text-balance">
+                  Phí SaaS &amp; Công nợ
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 text-pretty">
+                  Quản lý kỳ cước SaaS khách sạn, đối soát tất toán hàng loạt và cấu hình biểu phí nền tảng.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowBatchFinalizeModal(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-sm font-bold text-white shadow-xs hover:bg-indigo-500 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <VsIcon name="bolt" className="text-base" />
+                  <span>Chốt kỳ tháng</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 text-sm font-bold text-white shadow-xs hover:bg-emerald-500 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <VsIcon name="add_circle" className="text-base" />
+                  <span>Onboard hợp đồng</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowLocalMateModal(true)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <VsIcon name="handshake" className="text-base text-teal-600 dark:text-teal-400" />
+                  <span>Biểu phí LocalMate ({localMateFeeRate}%)</span>
+                </button>
+              </div>
             </div>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-500 dark:bg-amber-950/50 dark:text-amber-400">
-              <VsIcon name="pending_actions" className="text-base" />
-            </span>
-          </div>
-        </div>
 
-        {/* Card 2: Quá hạn thu hồi */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            handleTabChange("invoices");
-            setStatusFilter("OVERDUE");
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleTabChange("invoices");
-              setStatusFilter("OVERDUE");
-            }
-          }}
-          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-red-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-red-500/30 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Quá hạn thu hồi
-              </p>
-              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-red-600 dark:text-red-400">
-                {Number(summary?.overdueAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-xs font-bold text-red-600/70">VND</span>
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  {summary?.overduePeriodCount ?? 0} kỳ
-                </span>{" "}
-                cần ưu tiên thu hồi
-              </p>
+            {/* 3 Clean Clickable KPI Cards */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSaasSubTab("invoices");
+                  setInvoicePage(1);
+                  setStatusFilter("UNPAID");
+                }}
+                className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                  saasSubTab === "invoices" && statusFilter === "UNPAID"
+                    ? "border-amber-400 bg-amber-50/80 ring-2 ring-amber-500/20 dark:border-amber-600 dark:bg-amber-950/30"
+                    : "border-amber-200/80 bg-amber-50/40 hover:border-amber-300 dark:border-amber-900/50 dark:bg-amber-950/20"
+                }`}
+              >
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                  Công nợ còn lại
+                </p>
+                <p className="mt-1 text-lg font-extrabold tabular-nums text-amber-700 dark:text-amber-400">
+                  {Number(summary?.outstandingAmount ?? 0).toLocaleString("vi-VN")} ₫
+                </p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 text-pretty">
+                  Phí đã chốt:{" "}
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {Number(summary?.finalizedAmount ?? 0).toLocaleString("vi-VN")} đ
+                  </span>
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSaasSubTab("invoices");
+                  setInvoicePage(1);
+                  setStatusFilter("OVERDUE");
+                }}
+                className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                  saasSubTab === "invoices" && statusFilter === "OVERDUE"
+                    ? "border-red-400 bg-red-50/80 ring-2 ring-red-500/20 dark:border-red-600 dark:bg-red-950/30"
+                    : "border-red-200/80 bg-red-50/40 hover:border-red-300 dark:border-red-900/50 dark:bg-red-950/20"
+                }`}
+              >
+                <p className="text-xs font-semibold uppercase tracking-wide text-red-800 dark:text-red-300">
+                  Quá hạn thu hồi
+                </p>
+                <p className="mt-1 text-lg font-extrabold tabular-nums text-red-700 dark:text-red-400">
+                  {Number(summary?.overdueAmount ?? 0).toLocaleString("vi-VN")} ₫
+                </p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 text-pretty">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {summary?.overduePeriodCount ?? 0} kỳ
+                  </span>{" "}
+                  cần ưu tiên
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSaasSubTab("invoices");
+                  setInvoicePage(1);
+                  setStatusFilter("PAID");
+                }}
+                className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                  saasSubTab === "invoices" && statusFilter === "PAID"
+                    ? "border-emerald-400 bg-emerald-50/80 ring-2 ring-emerald-500/20 dark:border-emerald-600 dark:bg-emerald-950/30"
+                    : "border-emerald-200/80 bg-emerald-50/40 hover:border-emerald-300 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                }`}
+              >
+                <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                  Đã thu
+                </p>
+                <p className="mt-1 text-lg font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {Number(summary?.collectedAmount ?? 0).toLocaleString("vi-VN")} ₫
+                </p>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 text-pretty">
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {summary?.activeContracts ?? 0} hợp đồng
+                  </span>{" "}
+                  hoạt động
+                </p>
+              </button>
             </div>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-red-50 text-red-500 dark:bg-red-950/50 dark:text-red-400">
-              <VsIcon name="warning" className="text-base" />
-            </span>
-          </div>
-        </div>
+          </section>
 
-        {/* Card 3: Đã thu */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => {
-            handleTabChange("invoices");
-            setStatusFilter("PAID");
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleTabChange("invoices");
-              setStatusFilter("PAID");
-            }
-          }}
-          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-emerald-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Đã thu
-              </p>
-              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-emerald-600 dark:text-emerald-400">
-                {Number(summary?.collectedAmount ?? 0).toLocaleString("vi-VN")}
-                <span className="ml-1 text-xs font-bold text-emerald-600/70">VND</span>
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Ghi nhận thanh toán thực tế
-              </p>
+          {loadError && (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-pretty">{loadError}</span>
+                <button
+                  type="button"
+                  onClick={() => void refreshData()}
+                  className="min-h-10 rounded-xl bg-red-700 px-4 text-sm font-bold text-white whitespace-nowrap cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
             </div>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-400">
-              <VsIcon name="payments" className="text-base" />
-            </span>
-          </div>
-        </div>
+          )}
 
-        {/* Card 4: Hợp đồng Active */}
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => handleTabChange("contracts")}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              handleTabChange("contracts");
-            }
-          }}
-          className="group cursor-pointer rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs transition-all hover:border-blue-300 hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-slate-800 dark:bg-slate-900"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Hợp đồng hoạt động
-              </p>
-              <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums tracking-tight text-slate-900 dark:text-white">
-                {summary?.activeContracts ?? 0}
-                <span className="ml-1 text-xs font-bold text-slate-500">khách sạn</span>
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Đang tính phí theo lượt check-in
-              </p>
-            </div>
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-500 dark:bg-blue-950/50 dark:text-blue-400">
-              <VsIcon name="description" className="text-base" />
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {loadError && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-red-200 bg-red-50 p-4 text-base font-medium text-red-800"
-        >
+          {/* 2 Crisp Inner Sub-tabs + Refresh */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span>{loadError}</span>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 dark:border-slate-800 dark:bg-slate-900">
+              <button
+                type="button"
+                onClick={() => handleTabChange("invoices")}
+                className={`min-h-10 rounded-lg px-4 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+                  saasSubTab === "invoices"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                Kỳ hóa đơn &amp; Tất toán
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabChange("contracts")}
+                className={`min-h-10 rounded-lg px-4 text-sm font-bold transition whitespace-nowrap cursor-pointer ${
+                  saasSubTab === "contracts"
+                    ? "bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400"
+                }`}
+              >
+                Hợp đồng khách sạn
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => void refreshData()}
-              className="min-h-11 rounded-xl bg-red-700 px-4 text-base font-bold text-white"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 whitespace-nowrap cursor-pointer"
             >
-              Thử lại
+              <VsIcon name="refresh" className="text-base" />
+              <span>Làm mới</span>
             </button>
           </div>
-        </div>
-      )}
 
-      {/* Navigation Tab Bar — Segmented Control Style */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/60 bg-slate-100/70 px-2 py-2 dark:border-slate-800 dark:bg-slate-900/60 md:justify-end md:border-transparent md:bg-transparent md:p-0">
-        <nav className="flex flex-wrap gap-1 md:hidden" aria-label="Finance Views Navigation">
-          <button
-            type="button"
-            onClick={() => handleTabChange("invoices")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all min-h-9 ${
-              activeTab === "invoices"
-                ? "bg-white text-emerald-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-emerald-400 dark:border-slate-700"
-                : "text-slate-500 hover:bg-white/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white"
-            }`}
-          >
-            <VsIcon name="receipt_long" className="text-base" />
-            <span>Hóa đơn & Công nợ</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
-                activeTab === "invoices"
-                  ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                  : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
-              }`}
-            >
-              {summary?.finalizedPeriods ?? "—"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange("finalize")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all min-h-9 ${
-              activeTab === "finalize"
-                ? "bg-white text-indigo-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-indigo-400 dark:border-slate-700"
-                : "text-slate-500 hover:bg-white/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white"
-            }`}
-          >
-            <VsIcon name="bolt" className="text-base" />
-            <span>Chốt kỳ theo tháng</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange("contracts")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all min-h-9 ${
-              activeTab === "contracts"
-                ? "bg-white text-slate-900 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-white dark:border-slate-700"
-                : "text-slate-500 hover:bg-white/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white"
-            }`}
-          >
-            <VsIcon name="apartment" className="text-base" />
-            <span>Hợp đồng & Biểu phí</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange("localmate")}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-all min-h-9 ${
-              activeTab === "localmate"
-                ? "bg-white text-teal-700 shadow-sm border border-slate-200/80 dark:bg-slate-800 dark:text-teal-400 dark:border-slate-700"
-                : "text-slate-500 hover:bg-white/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white"
-            }`}
-          >
-            <VsIcon name="handshake" className="text-base" />
-            <span>Biểu phí LocalMate</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-extrabold ${
-                activeTab === "localmate"
-                  ? "bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300"
-                  : "bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-400"
-              }`}
-            >
-              {localMateFeeRate}%
-            </span>
-          </button>
-        </nav>
-
-        <button
-          type="button"
-          onClick={() => void refreshData()}
-          title="Tải lại dữ liệu"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
-        >
-          <VsIcon name="refresh" className="text-base" />
-          <span>Làm mới</span>
-        </button>
-      </div>
-
-
-
-      {/* ========================================================================= */}
-      {/* VIEW 1: DANH SÁCH HÓA ĐƠN & CÔNG NỢ (ACTIONABLE INVOICES TABLE) */}
-      {/* ========================================================================= */}
-      {activeTab === "invoices" && (
-        <div className="space-y-4">
-          {/* Filters & Search Toolbar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative flex-1 max-w-lg">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3.5 pointer-events-none text-slate-400">
-                <VsIcon name="search" className="text-lg" />
-              </span>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => { setInvoicePage(1); setSearchQuery(e.target.value); }}
-                placeholder="Tìm khách sạn theo tên hoặc mã..."
-                className="w-full rounded-xl border border-slate-300 pl-10 pr-4 py-2.5 text-sm font-medium text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => { setInvoicePage(1); setSearchQuery(""); }}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
-                >
-                  <VsIcon name="cancel" className="text-base" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => { setInvoicePage(1); setStatusFilter("ALL"); }}
-                className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
-                  statusFilter === "ALL"
-                    ? "bg-primary text-on-primary"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
-                }`}
-              >
-                Tất cả
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setInvoicePage(1); setStatusFilter("UNPAID"); }}
-                className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
-                  statusFilter === "UNPAID"
-                    ? "bg-amber-600 text-white shadow-sm"
-                    : "bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-300"
-                }`}
-              >
-                Chưa thanh toán
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setInvoicePage(1); setStatusFilter("OVERDUE"); }}
-                className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
-                  statusFilter === "OVERDUE"
-                    ? "bg-red-600 text-white shadow-sm"
-                    : "bg-red-50 text-red-800 hover:bg-red-100 dark:bg-red-950/60 dark:text-red-300"
-                }`}
-              >
-                Quá hạn
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { setInvoicePage(1); setStatusFilter("PAID"); }}
-                className={`rounded-xl px-3.5 py-2 text-sm font-bold transition-all ${
-                  statusFilter === "PAID"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                }`}
-              >
-                Đã thu
-              </button>
-
-              <input
-                type="month"
-                aria-label="Kỳ cước"
-                value={monthFilter === "ALL" ? "" : monthFilter}
-                onChange={(e) => { setInvoicePage(1); setMonthFilter(e.target.value || "ALL"); }}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800"
-              />
-            </div>
-          </div>
-
-          {/* Full-width Spacious Actionable Table */}
-          {periodsQuery.isPending ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className="inline-flex h-12 w-12 animate-spin items-center justify-center rounded-full border-4 border-emerald-500 border-t-transparent text-emerald-500"></div>
-              <p className="mt-4 text-base font-semibold text-slate-600 dark:text-slate-400">
-                Đang tải danh sách kỳ hóa đơn &amp; công nợ...
-              </p>
-            </div>
-          ) : listError ? null : filteredPeriods.length === 0 && invoicePage === 1 ? (
-            <div className="rounded-2xl border-2 border-dashed border-slate-300 p-12 text-center dark:border-slate-800 bg-white dark:bg-slate-900">
-              <VsIcon name="search_off" className="mx-auto text-4xl text-slate-400" />
-              <h3 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
-                Không tìm thấy kỳ hóa đơn nào
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                {searchQuery || statusFilter !== "ALL" || monthFilter !== "ALL"
-                  ? "Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm để xem các kỳ khác."
-                  : "Chưa có kỳ hóa đơn nào được chốt trên toàn hệ thống."}
-              </p>
-              {(searchQuery || statusFilter !== "ALL" || monthFilter !== "ALL") && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInvoicePage(1);
-                    setSearchQuery("");
-                    setStatusFilter("ALL");
-                    setMonthFilter("ALL");
-                  }}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Xóa tất cả bộ lọc
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50/80 border-b border-slate-200/80 text-xs font-bold uppercase tracking-wider text-slate-600 dark:bg-slate-800/60 dark:border-slate-800 dark:text-slate-400">
-                    <tr>
-                      <th className="px-3.5 py-3.5 whitespace-nowrap">Khách sạn đối tác</th>
-                      <th className="px-3.5 py-3.5 whitespace-nowrap">Kỳ cước</th>
-                      <th className="px-3.5 py-3.5 text-center whitespace-nowrap">Trạng thái</th>
-                      <th className="px-3.5 py-3.5 text-right whitespace-nowrap">Tổng tiền</th>
-                      <th className="px-3.5 py-3.5 text-right whitespace-nowrap">Còn nợ</th>
-                      <th className="px-3.5 py-3.5 text-right whitespace-nowrap">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {filteredPeriods.map((p) => {
-                      const isFullyPaid = p.paymentState === "PAID";
-                      const hotelName = p.contract?.hotel?.name || "Khách sạn";
-                      const outstanding = p.outstandingAmount ?? p.total ?? 0;
-
-                      return (
-                        <tr
-                          key={p.id}
-                          onClick={() => setSelectedDetailId(p.id)}
-                          className="cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
-                        >
-                          <td className="px-3.5 py-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                            <span className="text-sm font-bold text-slate-900 dark:text-white">
-                              {hotelName}
-                            </span>
-                          </td>
-
-                          <td className="px-3.5 py-3 font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                            Kỳ T{new Date(p.periodStart).getMonth() + 1}/{new Date(p.periodStart).getFullYear()}
-                          </td>
-
-                          <td className="px-3.5 py-3 text-center whitespace-nowrap">
-                            <div className="flex items-center justify-center gap-1.5 flex-nowrap">
-                              <span
-                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
-                                  p.paymentState === "PAID"
-                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                    : p.paymentState === "PARTIALLY_PAID"
-                                      ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
-                                      : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                }`}
-                              >
-                                {p.paymentState === "PAID"
-                                  ? "Đã thanh toán"
-                                  : p.paymentState === "PARTIALLY_PAID"
-                                    ? "Thanh toán 1 phần"
-                                    : "Chưa thanh toán"}
-                              </span>
-                              {p.isOverdue && (
-                                <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-extrabold text-red-800 dark:bg-red-950 dark:text-red-300 whitespace-nowrap">
-                                  Quá hạn
-                                </span>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="px-3.5 py-3 text-right font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                            {Number(p.total ?? 0).toLocaleString("vi-VN")} đ
-                          </td>
-
-                          <td className="px-3.5 py-3 text-right font-mono font-extrabold text-amber-600 dark:text-amber-400 whitespace-nowrap">
-                            {Number(outstanding).toLocaleString("vi-VN")} đ
-                          </td>
-
-                          <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5 flex-nowrap">
-                              {!isFullyPaid ? (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openSettlementModal(p);
-                                  }}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-500 transition-all active:scale-98 whitespace-nowrap cursor-pointer"
-                                >
-                                  <VsIcon name="payments" className="text-sm" />
-                                  <span className="whitespace-nowrap">Thanh toán</span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedDetailId(p.id);
-                                  }}
-                                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 transition-all whitespace-nowrap cursor-pointer"
-                                >
-                                  <VsIcon name="visibility" className="text-sm" />
-                                  <span className="whitespace-nowrap">Chi tiết</span>
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <BillingPager page={invoicePage} total={periodsQuery.data?.total ?? 0} setPage={setInvoicePage} />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* VIEW 2: CHỐT KỲ CƯỚC THEO THÁNG (MONTHLY BILLING CYCLE / BATCH FINALIZE) */}
-      {/* ========================================================================= */}
-      {activeTab === "finalize" && (
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/60 via-slate-50 to-white p-6 shadow-sm dark:border-indigo-900/60 dark:from-indigo-950/30 dark:via-slate-900 dark:to-slate-900">
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 max-w-2xl">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-3 py-1 text-xs font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">
-                  <VsIcon name="auto_mode" className="text-sm" />
-                  Quy trình chốt sổ chu kỳ SaaS
-                </span>
-                <h2 className="mt-2 text-2xl font-extrabold text-slate-900 dark:text-white">
-                  Chốt doanh thu &amp; phát hành hóa đơn theo tháng
-                </h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  Chọn tháng cần chốt sổ. Hệ thống sẽ tự động tính toán số lượt check-in thực tế và niêm phong hóa đơn cho các khách sạn đối tác.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <div className="flex h-11 items-center gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 shadow-sm transition-all hover:border-slate-300 focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800/90 dark:hover:border-slate-600 shrink-0">
-                  <label htmlFor="finalize-month-input" className="shrink-0 text-sm font-semibold text-slate-600 dark:text-slate-300">
-                    Chọn tháng:
-                  </label>
+          {/* ======================================================================= */}
+          {/* SUB-TAB 1: KỲ HÓA ĐƠN & TẤT TOÁN (MULTI-SELECT BATCH SETTLEMENT)       */}
+          {/* ======================================================================= */}
+          {saasSubTab === "invoices" && (
+            <div className="space-y-4">
+              {/* Filter Toolbar */}
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:flex-row lg:items-center lg:justify-between">
+                <div className="relative flex-1 max-w-md">
+                  <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                    <VsIcon name="search" className="text-lg" />
+                  </span>
                   <input
-                    id="finalize-month-input"
-                    type="month"
-                    value={finalizeMonth}
-                    onChange={(e) => { if (e.target.value) { setFinalizePage(1); setFinalizeMonth(e.target.value); } }}
-                    className="border-0 bg-transparent text-sm font-bold text-slate-900 outline-none dark:text-white cursor-pointer [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-75 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setInvoicePage(1);
+                      setSearchQuery(e.target.value);
+                    }}
+                    placeholder="Tìm khách sạn theo tên hoặc mã..."
+                    className="min-h-10 w-full rounded-xl border border-slate-300 pl-9 pr-8 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvoicePage(1);
+                        setSearchQuery("");
+                      }}
+                      aria-label="Xóa từ khóa tìm kiếm"
+                      className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <VsIcon name="cancel" className="text-base" />
+                    </button>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleBatchFinalize}
-                  disabled={isBatchFinalizing || activeContractCount === 0}
-                  className="inline-flex h-11 items-center justify-center gap-2.5 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-500 hover:shadow-lg hover:shadow-indigo-600/30 disabled:opacity-50 transition-all active:scale-[0.98] shrink-0 whitespace-nowrap"
-                >
-                  {isBatchFinalizing ? (
-                    <>
-                      <VsIcon name="progress_activity" className="text-base animate-spin" />
-                      <span>Đang chốt sổ...</span>
-                    </>
-                  ) : (
-                    <>
-                      <VsIcon name="bolt" className="text-base text-amber-300" />
-                      <span>Chốt tất cả khách sạn</span>
-                      <span className="inline-flex items-center justify-center rounded-lg bg-white/20 px-2 py-0.5 text-xs font-bold leading-none text-white">
-                        {activeContractCount}
-                      </span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { key: "ALL", label: "Tất cả" },
+                      { key: "UNPAID", label: "Chưa thanh toán" },
+                      { key: "OVERDUE", label: "Quá hạn" },
+                      { key: "PAID", label: "Đã thu" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setInvoicePage(1);
+                        setStatusFilter(item.key);
+                      }}
+                      className={`min-h-10 rounded-xl px-3 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        statusFilter === item.key
+                          ? item.key === "UNPAID"
+                            ? "bg-amber-600 text-white"
+                            : item.key === "OVERDUE"
+                              ? "bg-red-600 text-white"
+                              : item.key === "PAID"
+                                ? "bg-emerald-600 text-white"
+                                : "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
 
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <div className="mb-4 flex items-center justify-between">
+                  <input
+                    type="month"
+                    aria-label="Lọc theo kỳ cước"
+                    value={monthFilter === "ALL" ? "" : monthFilter}
+                    onChange={(e) => {
+                      setInvoicePage(1);
+                      setMonthFilter(e.target.value || "ALL");
+                    }}
+                    className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  />
+                </div>
+              </div>
+
+              {/* Inline Batch Settlement Action Bar */}
+              {selectedUnpaidPeriods.length > 0 && (
+                <div className="flex flex-col gap-3 rounded-2xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 shadow-xs dark:border-emerald-800 dark:bg-emerald-950/40 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-emerald-950 dark:text-emerald-100">
+                    <span className="inline-flex items-center rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white whitespace-nowrap">
+                      Đã chọn {selectedUnpaidPeriods.length} kỳ
+                    </span>
+                    <span className="tabular-nums">
+                      Tổng {selectedTotalOutstanding.toLocaleString("vi-VN")} đ
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPeriodIds({})}
+                      className="text-xs font-semibold text-emerald-700 underline hover:text-emerald-900 dark:text-emerald-300 whitespace-nowrap cursor-pointer"
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Phương thức tất toán hàng loạt"
+                      value={batchSettlementMethod}
+                      onChange={(e) =>
+                        setBatchSettlementMethod(e.target.value as "BANK_TRANSFER" | "CASH")
+                      }
+                      className="min-h-10 rounded-xl border border-emerald-300 bg-white px-3 text-xs font-bold text-slate-800 dark:border-emerald-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
+                      <option value="CASH">Tiền mặt</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={isBatchSettling}
+                      onClick={() => void handleBatchSettle()}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <VsIcon
+                        name={isBatchSettling ? "progress_activity" : "payments"}
+                        className={`text-base ${isBatchSettling ? "animate-spin" : ""}`}
+                      />
+                      <span>
+                        {isBatchSettling ? "Đang tất toán..." : "Tất toán tất cả đã chọn"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Lean Periods Table */}
+              {periodsQuery.isPending ? (
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                  Đang tải danh sách kỳ hóa đơn &amp; công nợ...
+                </div>
+              ) : listError ? null : filteredPeriods.length === 0 && invoicePage === 1 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-800 dark:bg-slate-900">
+                  <VsIcon name="search_off" className="mx-auto text-3xl text-slate-400" />
+                  <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white text-balance">
+                    Không tìm thấy kỳ hóa đơn nào
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500 text-pretty">
+                    {searchQuery || statusFilter !== "ALL" || monthFilter !== "ALL"
+                      ? "Thử thay đổi bộ lọc hoặc từ khóa tìm kiếm để xem các kỳ khác."
+                      : "Chưa có kỳ hóa đơn nào được chốt trên hệ thống."}
+                  </p>
+                  {(searchQuery || statusFilter !== "ALL" || monthFilter !== "ALL") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvoicePage(1);
+                        setSearchQuery("");
+                        setStatusFilter("ALL");
+                        setMonthFilter("ALL");
+                      }}
+                      className="mt-3 inline-flex min-h-10 items-center rounded-xl border border-slate-300 px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                    >
+                      Xóa bộ lọc
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                        <tr>
+                          <th className="w-10 px-3.5 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label="Chọn tất cả kỳ chưa thanh toán"
+                              checked={allUnpaidSelected}
+                              disabled={unpaidPeriodsOnPage.length === 0}
+                              onChange={toggleSelectAllUnpaid}
+                              className="h-4 w-4 rounded border-slate-300 accent-emerald-600 cursor-pointer disabled:opacity-40"
+                            />
+                          </th>
+                          <th className="px-3.5 py-3 whitespace-nowrap">Khách sạn</th>
+                          <th className="px-3.5 py-3 whitespace-nowrap">Kỳ cước</th>
+                          <th className="px-3.5 py-3 text-center whitespace-nowrap">Trạng thái</th>
+                          <th className="px-3.5 py-3 text-right whitespace-nowrap">Tổng tiền</th>
+                          <th className="px-3.5 py-3 text-right whitespace-nowrap">Còn nợ</th>
+                          <th className="px-3.5 py-3 text-right whitespace-nowrap">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {filteredPeriods.map((p) => {
+                          const isFullyPaid = p.paymentState === "PAID";
+                          const hotelName = p.contract?.hotel?.name || "Khách sạn";
+                          const outstanding = p.outstandingAmount ?? p.total ?? 0;
+                          const isChecked = Boolean(selectedPeriodIds[p.id]);
+
+                          return (
+                            <tr
+                              key={p.id}
+                              onClick={() => setSelectedDetailId(p.id)}
+                              className={`cursor-pointer transition-colors ${
+                                isChecked
+                                  ? "bg-emerald-50/60 dark:bg-emerald-950/20"
+                                  : "hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                              }`}
+                            >
+                              <td
+                                className="w-10 px-3.5 py-3 text-center"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {!isFullyPaid ? (
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Chọn kỳ cước của ${hotelName}`}
+                                    checked={isChecked}
+                                    onChange={() => toggleSelectPeriod(p.id)}
+                                    className="h-4 w-4 rounded border-slate-300 accent-emerald-600 cursor-pointer"
+                                  />
+                                ) : (
+                                  <span className="text-xs text-slate-300 dark:text-slate-700">—</span>
+                                )}
+                              </td>
+
+                              <td className="px-3.5 py-3 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                {hotelName}
+                              </td>
+
+                              <td className="px-3.5 py-3 font-mono text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                Kỳ T{new Date(p.periodStart).getMonth() + 1}/
+                                {new Date(p.periodStart).getFullYear()}
+                              </td>
+
+                              <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                                <div className="inline-flex items-center justify-center gap-1.5 flex-nowrap">
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                                      p.paymentState === "PAID"
+                                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                        : p.paymentState === "PARTIALLY_PAID"
+                                          ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+                                          : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                    }`}
+                                  >
+                                    {p.paymentState === "PAID"
+                                      ? "Đã thanh toán"
+                                      : p.paymentState === "PARTIALLY_PAID"
+                                        ? "Thanh toán 1 phần"
+                                        : "Chưa thanh toán"}
+                                  </span>
+                                  {p.isOverdue && (
+                                    <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800 dark:bg-red-950 dark:text-red-300 whitespace-nowrap">
+                                      Quá hạn
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="px-3.5 py-3 text-right font-mono font-bold tabular-nums text-slate-900 dark:text-white whitespace-nowrap">
+                                {Number(p.total ?? 0).toLocaleString("vi-VN")} đ
+                              </td>
+
+                              <td className="px-3.5 py-3 text-right font-mono font-bold tabular-nums text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                                {Number(outstanding).toLocaleString("vi-VN")} đ
+                              </td>
+
+                              <td className="px-3.5 py-3 text-right whitespace-nowrap">
+                                {!isFullyPaid ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openSettlementModal(p);
+                                    }}
+                                    className="inline-flex min-h-9 items-center gap-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 transition-colors whitespace-nowrap cursor-pointer"
+                                  >
+                                    <VsIcon name="payments" className="text-sm" />
+                                    <span>Thanh toán</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedDetailId(p.id);
+                                    }}
+                                    className="inline-flex min-h-9 items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 transition-colors whitespace-nowrap cursor-pointer"
+                                  >
+                                    <VsIcon name="visibility" className="text-sm" />
+                                    <span>Chi tiết</span>
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <BillingPager
+                    page={invoicePage}
+                    total={periodsQuery.data?.total ?? 0}
+                    setPage={setInvoicePage}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ======================================================================= */}
+          {/* SUB-TAB 2: HỢP ĐỒNG KHÁCH SẠN (LEAN CONTRACTS TABLE)                   */}
+          {/* ======================================================================= */}
+          {saasSubTab === "contracts" && (
+            <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              {contractListQuery.isPending ? (
+                <div className="p-10 text-center text-sm text-slate-500" role="status">
+                  Đang tải danh sách hợp đồng khách sạn...
+                </div>
+              ) : listError ? null : contracts.length === 0 && contractPage === 1 ? (
+                <div className="p-10 text-center text-sm text-slate-500">
+                  Chưa có hợp đồng SaaS nào được khởi tạo.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                      <tr>
+                        <th className="px-4 py-3 whitespace-nowrap">Khách sạn</th>
+                        <th className="px-4 py-3 whitespace-nowrap">Biểu phí SaaS</th>
+                        <th className="px-4 py-3 text-center whitespace-nowrap">Ngày bắt đầu</th>
+                        <th className="px-4 py-3 text-center whitespace-nowrap">Trạng thái</th>
+                        <th className="px-4 py-3 text-center whitespace-nowrap">Số kỳ đã chốt</th>
+                        <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {contracts.map((c) => {
+                        const latestRev = c.revisions[0];
+                        return (
+                          <tr
+                            key={c.id}
+                            className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                              {c.hotel?.name || c.hotelId}
+                            </td>
+
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <span className="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                                {latestRev
+                                  ? Number(latestRev.roomDayUnitPrice).toLocaleString("vi-VN")
+                                  : 0}{" "}
+                                {latestRev?.pricingModel === "PERCENTAGE"
+                                  ? "% doanh thu"
+                                  : "đ / lượt"}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-center font-mono text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {new Date(c.billingStartedAt).toLocaleDateString("vi-VN")}
+                            </td>
+
+                            <td className="px-4 py-3.5 text-center whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                                  c.status === "ACTIVE"
+                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                    : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                }`}
+                              >
+                                <span
+                                  className={`h-1.5 w-1.5 rounded-full ${
+                                    c.status === "ACTIVE" ? "bg-emerald-600" : "bg-slate-400"
+                                  }`}
+                                />
+                                {c.status === "ACTIVE"
+                                  ? "Đang hoạt động"
+                                  : c.status === "SUSPENDED"
+                                    ? "Tạm dừng"
+                                    : c.status}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-center font-bold tabular-nums text-slate-700 dark:text-slate-300">
+                              {c.finalizedPeriodCount}
+                            </td>
+
+                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRevisionContract(c);
+                                    setRevisionForm({
+                                      pricingModel: latestRev?.pricingModel || "FIXED",
+                                      pricingValue: String(latestRev?.roomDayUnitPrice || 10000),
+                                      effectiveFrom: new Date().toISOString().substring(0, 10),
+                                    });
+                                    setShowRevisionModal(true);
+                                  }}
+                                  className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                                >
+                                  Điều chỉnh giá
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleContractStatus(c)}
+                                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                                    c.status === "ACTIVE"
+                                      ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                                      : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                                  }`}
+                                >
+                                  {c.status === "ACTIVE" ? "Tạm dừng" : "Kích hoạt"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {!listError && (
+                <BillingPager
+                  page={contractPage}
+                  total={contractListQuery.data?.total ?? 0}
+                  setPage={setContractPage}
+                />
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 1: CHỐT KỲ THÁNG (CENTERED HORIZONTAL MODAL max-w-4xl)              */}
+      {/* ========================================================================= */}
+      {showBatchFinalizeModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chốt kỳ cước theo tháng"
+        >
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/40 shrink-0">
               <div>
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Khách sạn áp dụng trong kỳ ({finalizeMonth})
-                </h3>
-                <p className="text-sm text-slate-500">
-                  Trạng thái chốt sổ của các khách sạn đối tác cho tháng được chọn.
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
+                  Chốt kỳ cước theo tháng
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 text-pretty">
+                  Chọn tháng cần chốt sổ để tính phí check-in và phát hành kỳ hóa đơn cho các khách sạn đang hoạt động.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowBatchFinalizeModal(false)}
+                aria-label="Đóng hộp thoại chốt kỳ tháng"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <VsIcon name="close" className="text-xl" />
+              </button>
             </div>
 
-            {contractListQuery.isPending ? (
-              <p role="status">Đang tải hợp đồng…</p>
-            ) : listError ? null : contracts.length === 0 && finalizePage === 1 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm italic text-slate-400">
-                Không có hợp đồng nào đang ở trạng thái Đang hoạt động. Hãy vào tab &quot;Hợp đồng &amp; Biểu phí&quot; để onboard khách sạn.
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-6 py-3.5 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="finalize-month-input"
+                  className="text-xs font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap"
+                >
+                  Tháng chốt sổ:
+                </label>
+                <input
+                  id="finalize-month-input"
+                  type="month"
+                  value={finalizeMonth}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setFinalizePage(1);
+                      setFinalizeMonth(e.target.value);
+                    }
+                  }}
+                  className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                />
               </div>
-            ) : (
-              <div className="overflow-x-auto">
+
+              <button
+                type="button"
+                onClick={() => void handleBatchFinalize()}
+                disabled={isBatchFinalizing || activeContractCount === 0}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white shadow-xs hover:bg-indigo-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <VsIcon
+                  name={isBatchFinalizing ? "progress_activity" : "bolt"}
+                  className={`text-base ${isBatchFinalizing ? "animate-spin" : ""}`}
+                />
+                <span>
+                  {isBatchFinalizing
+                    ? "Đang chốt sổ..."
+                    : `Chốt tất cả khách sạn (${activeContractCount})`}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {finalizeContractsQuery.isPending ? (
+                <div className="p-8 text-center text-sm text-slate-500" role="status">
+                  Đang tải danh sách hợp đồng hoạt động...
+                </div>
+              ) : finalizeContracts.length === 0 && finalizePage === 1 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Không có hợp đồng nào đang hoạt động để chốt kỳ.
+                </div>
+              ) : (
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
                     <tr>
-                      <th className="px-4 py-3 whitespace-nowrap">Khách sạn</th>
+                      <th className="px-6 py-3 whitespace-nowrap">Khách sạn</th>
                       <th className="px-4 py-3 whitespace-nowrap">Biểu phí SaaS</th>
-                      <th className="px-4 py-3 whitespace-nowrap">Trạng thái kỳ này</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                      <th className="px-4 py-3 whitespace-nowrap">Trạng thái kỳ ({finalizeMonth})</th>
+                      <th className="px-6 py-3 text-right whitespace-nowrap">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {contracts.map((c) => {
+                    {finalizeContracts.map((c) => {
                       const latestRev = c.revisions[0];
-                      const existingPeriodForMonth = c.selectedPeriodId;
-
+                      const existingPeriodId = c.selectedPeriodId;
                       return (
-                        <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                          <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">
-                            <div>{c.hotel?.name}</div>
-                            <span className="font-mono text-xs text-slate-500">{c.hotel?.code}</span>
+                        <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="px-6 py-3 font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                            {c.hotel?.name}
                           </td>
-                          <td className="px-4 py-3.5 text-sm text-slate-700 dark:text-slate-300">
-                            <strong>
-                              {latestRev
-                                ? Number(latestRev.roomDayUnitPrice).toLocaleString("vi-VN")
-                                : 0}{" "}
-                              {latestRev?.pricingModel === "PERCENTAGE" ? "%" : "VND / lượt"}
-                            </strong>
+                          <td className="px-4 py-3 text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {latestRev
+                              ? Number(latestRev.roomDayUnitPrice).toLocaleString("vi-VN")
+                              : 0}{" "}
+                            {latestRev?.pricingModel === "PERCENTAGE" ? "%" : "VND / lượt"}
                           </td>
-                          <td className="px-4 py-3.5">
-                            {existingPeriodForMonth ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-extrabold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                <VsIcon name="check_circle" className="text-xs" />
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {existingPeriodId ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap">
                                 Đã chốt hóa đơn
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                                <VsIcon name="schedule" className="text-xs" />
+                              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400 whitespace-nowrap">
                                 Chưa chốt kỳ này
                               </span>
                             )}
                           </td>
-                          <td className="px-4 py-3.5 text-right">
-                            {existingPeriodForMonth ? (
+                          <td className="px-6 py-3 text-right whitespace-nowrap">
+                            {existingPeriodId ? (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSelectedDetailId(existingPeriodForMonth);
+                                  setShowBatchFinalizeModal(false);
+                                  setSelectedDetailId(existingPeriodId);
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                className="min-h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap cursor-pointer"
                               >
                                 Xem hóa đơn
                               </button>
-
                             ) : (
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickFinalizeHotel(c.id, c.hotel?.name)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-500 shadow-sm"
-                                >
-                                  <VsIcon name="fact_check" className="text-xs" />
-                                  Chốt kỳ ngay
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedContractId(c.id);
-                                    setShowFinalizeModal(true);
-                                  }}
-                                  title="Chốt kỳ với khoảng ngày tùy chỉnh"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                >
-                                  Tùy chọn ngày
-                                </button>
-                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleQuickFinalizeHotel(c.id, c.hotel?.name || "Khách sạn")
+                                }
+                                className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-500 whitespace-nowrap cursor-pointer"
+                              >
+                                <VsIcon name="fact_check" className="text-sm" />
+                                <span>Chốt kỳ ngay</span>
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -1320,817 +1653,396 @@ export function AdminBillingClient({
                     })}
                   </tbody>
                 </table>
-              </div>
-            )}
-            {!listError && <BillingPager page={finalizePage} total={contractListQuery.data?.total ?? 0} setPage={setFinalizePage} />}
+              )}
+            </div>
+
+            <BillingPager
+              page={finalizePage}
+              total={finalizeContractsQuery.data?.total ?? 0}
+              setPage={setFinalizePage}
+            />
           </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* VIEW 3: QUẢN LÝ HỢP ĐỒNG & BIỂU PHÍ (HOTELS & PRICING CONTRACTS) */}
+      {/* MODAL 2: ONBOARD CONTRACT (CLEAN CENTERED MODAL max-w-xl, NO SIMULATOR)   */}
       {/* ========================================================================= */}
-      {activeTab === "contracts" && (
-        <div className="space-y-6">
-          <div>
-            <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white text-balance">
-              Danh sách Hợp đồng &amp; Biểu phí đối tác
-            </h2>
-            <p className="text-sm text-slate-500 text-pretty">
-              Quản lý các thỏa thuận mức phí tính theo lượt check-in hoặc % doanh thu cho từng khách sạn.
-            </p>
-          </div>
+      {showCreateModal &&
+        (() => {
+          const availableHotels = hotels.filter((h) => !activeHotelIds.has(h.id));
+          const activeHotels = hotels.filter((h) => activeHotelIds.has(h.id));
+          const isSelectedActive = !!createForm.hotelId && activeHotelIds.has(createForm.hotelId);
 
-          {/* Callout to LocalMate Fee Separation */}
-          <div className="rounded-2xl border border-teal-200/80 bg-gradient-to-r from-teal-50/80 to-emerald-50/60 p-4.5 dark:border-teal-900/60 dark:bg-teal-950/30 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm">
-                <VsIcon name="handshake" className="text-xl" />
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h4 className="text-sm font-bold text-teal-950 dark:text-teal-200">
-                    Phí Nền tảng LocalMate (Tour &amp; Hướng dẫn viên): Hiện đang thu {localMateFeeRate}%
-                  </h4>
-                  <span className="rounded-full bg-teal-100 px-2 py-0.5 text-xs font-extrabold text-teal-800 dark:bg-teal-900 dark:text-teal-300">
-                    Chính sách riêng
-                  </span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  LocalMate là nghiệp vụ hướng dẫn viên du lịch địa phương, tách biệt hoàn toàn với biểu phí SaaS phòng và dịch vụ Marketplace bên ngoài.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleTabChange("localmate")}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-600 transition-colors shadow-sm"
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Onboard hợp đồng VietSage SaaS"
             >
-              <span>Xem &amp; chỉnh sửa phí LocalMate</span>
-              <VsIcon name="arrow_forward" className="text-xs" />
-            </button>
-          </div>
-
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            {contractListQuery.isPending ? <p className="p-4" role="status">Đang tải hợp đồng…</p> : listError ? null : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 border-b border-slate-200/80 text-xs font-bold uppercase tracking-wider text-slate-600 dark:bg-slate-800 dark:border-slate-800 dark:text-slate-400">
-                  <tr>
-                    <th className="px-5 py-4 whitespace-nowrap">Khách sạn</th>
-                    <th className="px-5 py-4 whitespace-nowrap">Biểu phí SaaS</th>
-                    <th className="px-5 py-4 text-center whitespace-nowrap">Ngày bắt đầu</th>
-                    <th className="px-5 py-4 text-center whitespace-nowrap">Trạng thái</th>
-                    <th className="px-5 py-4 text-center whitespace-nowrap">Số kỳ đã chốt</th>
-                    <th className="px-5 py-4 text-right whitespace-nowrap">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {contracts.map((c) => {
-                    const latestRev = c.revisions[0];
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                        <td className="px-5 py-4 font-bold text-slate-900 dark:text-white">
-                          <div className="text-base">{c.hotel?.name || c.hotelId}</div>
-                          <span className="font-mono text-xs font-bold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
-                            {c.hotel?.code}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                            {latestRev
-                              ? Number(latestRev.roomDayUnitPrice).toLocaleString("vi-VN")
-                              : 0}{" "}
-                            {latestRev?.pricingModel === "PERCENTAGE" ? "%" : (latestRev?.currency ?? "VND")}
-                          </span>
-                          <span className="block text-xs text-slate-400">
-                            {latestRev?.pricingModel === "PERCENTAGE"
-                              ? "% doanh thu phòng"
-                              : "VND / lượt check-in"}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-center font-mono text-sm text-slate-600 dark:text-slate-400">
-                          {new Date(c.billingStartedAt).toLocaleDateString("vi-VN")}
-                        </td>
-
-                        <td className="px-5 py-4 text-center">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold ${
-                              c.status === "ACTIVE"
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                            }`}
-                          >
-                            <span className={`h-2 w-2 rounded-full ${c.status === "ACTIVE" ? "bg-emerald-500" : "bg-slate-400"}`}></span>
-                            {c.status === "ACTIVE" ? "Đang hoạt động" : c.status === "SUSPENDED" ? "Tạm dừng" : c.status}
-                          </span>
-                        </td>
-
-                        <td className="px-5 py-4 text-center font-bold text-slate-700 dark:text-slate-300">
-                          {c.finalizedPeriodCount}
-                        </td>
-
-                        <td className="px-5 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRevisionContract(c);
-                                setRevisionForm({
-                                  pricingModel: latestRev?.pricingModel || "FIXED",
-                                  pricingValue: String(latestRev?.roomDayUnitPrice || 10000),
-                                  effectiveFrom: new Date().toISOString().substring(0, 10),
-                                });
-                                setShowRevisionModal(true);
-                              }}
-                              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                            >
-                              Điều chỉnh giá
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleToggleContractStatus(c)}
-                              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all ${
-                                c.status === "ACTIVE"
-                                  ? "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                                  : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                              }`}
-                            >
-                              {c.status === "ACTIVE" ? "Tạm dừng" : "Kích hoạt"}
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            )}
-            {!listError && <BillingPager page={contractPage} total={contractListQuery.data?.total ?? 0} setPage={setContractPage} />}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* VIEW 4: CẤU HÌNH BIỂU PHÍ NỀN TẢNG LOCALMATE (LOCALMATE PLATFORM PRICING) */}
-      {/* ========================================================================= */}
-      {activeTab === "localmate" && (
-        <div className="space-y-6">
-          {/* Header & KPI Summary */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-teal-200/80 bg-gradient-to-br from-teal-50/60 to-white p-3.5 sm:p-4 shadow-2xs dark:border-teal-900/60 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
-                    Phí VietSage thu
-                  </p>
-                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-teal-900 dark:text-white">
-                    {localMateFeeRate}%
-                  </p>
-                </div>
-                <span className="flex size-9 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs">
-                  <VsIcon name="payments" className="text-lg" />
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Hoa hồng trích từ mỗi booking tour hoàn thành
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/60 to-white p-3.5 sm:p-4 shadow-2xs dark:border-emerald-900/60 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    LocalMate thực nhận
-                  </p>
-                  <p className="mt-1.5 text-lg sm:text-xl font-bold tabular-nums text-emerald-900 dark:text-white">
-                    {100 - localMateFeeRate}%
-                  </p>
-                </div>
-                <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-                  <VsIcon name="handshake" className="text-lg" />
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Thu nhập ròng chuyển về ví Hướng dẫn viên
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Phạm vi áp dụng
-                  </p>
-                  <p className="mt-1.5 text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                    Toàn sàn LocalMate
-                  </p>
-                </div>
-                <span className="flex size-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  <VsIcon name="explore" className="text-lg" />
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Độc lập với Marketplace &amp; SaaS khách sạn
-              </p>
-            </div>
-          </div>
-
-          {/* Form & Simulator Grid */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {/* Left: Configuration Form */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-6">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-400">
-                  <VsIcon name="tune" className="text-xl" />
-                </span>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Điều chỉnh Tỷ lệ Thu phí Platform
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Cập nhật tỷ lệ hoa hồng VietSage thu từ hướng dẫn viên du lịch
-                  </p>
-                </div>
-              </div>
-
-              <form onSubmit={handleSaveLocalMateFee} className="space-y-5">
-                <div className="space-y-2">
-                  <label htmlFor="localmate-fee-input" className="block text-sm font-bold text-slate-900 dark:text-white">
-                    Tỷ lệ hoa hồng VietSage thu (%)
-                  </label>
-                  <div className="flex items-center gap-3">
-                    <div className="relative flex-1">
-                      <input
-                        id="localmate-fee-input"
-                        type="number"
-                        min="0"
-                        max="100"
-                        step="1"
-                        value={localMateFeeInput}
-                        onChange={(e) => setLocalMateFeeInput(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-                        className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-base font-bold text-slate-900 shadow-sm focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                        placeholder="0 - 100"
-                      />
-                      <span className="absolute inset-y-0 right-0 flex items-center pr-4 font-bold text-slate-400">
-                        %
-                      </span>
-                    </div>
-
-                    <div className="flex gap-1.5">
-                      {[10, 15, 20, 25].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setLocalMateFeeInput(preset)}
-                          className={`rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                            localMateFeeInput === preset
-                              ? "bg-teal-700 text-white shadow-sm"
-                              : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          }`}
-                        >
-                          {preset}%
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Range Slider */}
-                <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-semibold text-slate-500">
-                    <span>0% - Miễn phí</span>
-                    <span className="text-teal-700 dark:text-teal-400 font-bold">{localMateFeeInput}%</span>
-                    <span>50% - Đề xuất</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="50"
-                    step="1"
-                    value={Math.min(50, localMateFeeInput)}
-                    onChange={(e) => setLocalMateFeeInput(Number(e.target.value))}
-                    className="w-full accent-teal-600 cursor-pointer h-2 bg-slate-200 rounded-lg dark:bg-slate-700"
-                  />
-                </div>
-
-                <div className="rounded-xl bg-slate-50 p-3.5 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-400 space-y-1 border border-slate-200/60 dark:border-slate-700/60">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-800 dark:text-slate-200">
-                    <VsIcon name="info" className="text-sm text-teal-600" />
-                    <span>Quy tắc áp dụng biểu phí:</span>
-                  </div>
-                  <p>
-                    • Mức phí mặc định toàn hệ thống là <strong>15%</strong>.
-                  </p>
-                  <p>
-                    • Khi lưu thay đổi, mức phí mới sẽ áp dụng ngay cho tất cả booking tour LocalMate mới khởi tạo.
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-slate-500">
-                    Hiện tại đang áp dụng: <strong className="text-teal-700 dark:text-teal-400">{localMateFeeRate}%</strong>
-                  </span>
-                  <button
-                    type="submit"
-                    disabled={isSavingLocalMateFee || !localMatePricingQuery.data || localMateFeeInput === localMateFeeRate}
-                    className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-teal-700/20 hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
-                  >
-                    {isSavingLocalMateFee ? (
-                      <>
-                        <VsIcon name="progress_activity" className="animate-spin text-base" />
-                        <span>Đang lưu...</span>
-                      </>
-                    ) : (
-                      <>
-                        <VsIcon name="check_circle" className="text-base" />
-                        <span>Cập nhật biểu phí LocalMate</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Right: Live Commission Simulator */}
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-6">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400">
-                  <VsIcon name="fact_check" className="text-xl" />
-                </span>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Mô phỏng Phân chia Doanh thu Tour
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Tính toán tức thời dòng tiền theo mức phí đang nhập ({localMateFeeInput}%)
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div>
-                  <label htmlFor="sim-tour-price-input" className="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                    Giá trị booking tour mẫu (đ)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="sim-tour-price-input"
-                      type="number"
-                      step="50000"
-                      min="0"
-                      value={simTourPrice}
-                      onChange={(e) => setSimTourPrice(Math.max(0, Number(e.target.value) || 0))}
-                      className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-base font-bold text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                      placeholder="1,000,000"
-                    />
-                    <span className="absolute inset-y-0 right-0 flex items-center pr-4 font-bold text-slate-400 text-sm">
-                      VND
-                    </span>
-                  </div>
-                </div>
-
-                {/* Visual Ratio Progress Bar */}
-                <div className="space-y-1.5">
-                  <div className="h-4 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 flex">
-                    <div
-                      style={{ width: `${Math.max(0, Math.min(100, 100 - localMateFeeInput))}%` }}
-                      className="bg-emerald-500 transition-all duration-300 flex items-center justify-center text-xs font-extrabold text-white"
-                      title={`LocalMate: ${100 - localMateFeeInput}%`}
-                    >
-                      {100 - localMateFeeInput >= 15 ? `${100 - localMateFeeInput}%` : ""}
-                    </div>
-                    <div
-                      style={{ width: `${Math.max(0, Math.min(100, localMateFeeInput))}%` }}
-                      className="bg-teal-600 transition-all duration-300 flex items-center justify-center text-xs font-extrabold text-white"
-                      title={`VietSage: ${localMateFeeInput}%`}
-                    >
-                      {localMateFeeInput >= 15 ? `${localMateFeeInput}%` : ""}
-                    </div>
-                  </div>
-                  <div className="flex justify-between text-xs font-bold">
-                    <span className="text-emerald-600 dark:text-emerald-400">
-                      ● Hướng dẫn viên ({100 - localMateFeeInput}%)
-                    </span>
-                    <span className="text-teal-700 dark:text-teal-400">
-                      ● VietSage Fee ({localMateFeeInput}%)
-                    </span>
-                  </div>
-                </div>
-
-                {/* Calculation Breakdown Table */}
-                <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 dark:border-slate-800 dark:bg-slate-850/50 p-4 space-y-3">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="text-slate-600 dark:text-slate-400">Khách du lịch thanh toán:</span>
-                    <span className="font-extrabold text-slate-900 dark:text-white">
-                      {simTourPrice.toLocaleString("vi-VN")} VND
-                    </span>
-                  </div>
-                  <div className="border-t border-slate-200/60 dark:border-slate-800 pt-2 flex items-center justify-between text-sm">
-                    <span className="text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
-                      <VsIcon name="handshake" className="text-base" />
-                      HDV LocalMate thực nhận ({100 - localMateFeeInput}%):
-                    </span>
-                    <span className="font-extrabold text-emerald-700 dark:text-emerald-400 text-base">
-                      {Math.round(simTourPrice * (100 - localMateFeeInput) / 100).toLocaleString("vi-VN")} VND
-                    </span>
-                  </div>
-                  <div className="border-t border-slate-200/60 dark:border-slate-800 pt-2 flex items-center justify-between text-sm">
-                    <span className="text-teal-800 dark:text-teal-300 font-semibold flex items-center gap-1.5">
-                      <VsIcon name="payments" className="text-base" />
-                      VietSage Platform thu ({localMateFeeInput}%):
-                    </span>
-                    <span className="font-extrabold text-teal-800 dark:text-teal-300 text-base">
-                      {Math.round(simTourPrice * localMateFeeInput / 100).toLocaleString("vi-VN")} VND
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: ONBOARD CONTRACT (PRO-MAX WITH LIVE SIMULATOR) */}
-      {/* ========================================================================= */}
-      {showCreateModal && (() => {
-        const availableHotels = hotels.filter((h) => !activeHotelIds.has(h.id));
-        const activeHotels = hotels.filter((h) => activeHotelIds.has(h.id));
-        const selectedHotel = hotels.find((h) => h.id === createForm.hotelId);
-        const isSelectedActive = !!createForm.hotelId && activeHotelIds.has(createForm.hotelId);
-
-        const numVal = Number(createForm.pricingValue) || 0;
-        const projectedMonthlyFee =
-          createForm.pricingModel === "FIXED"
-            ? simCheckins * numVal
-            : simMonthlyRevenue * (numVal / 100);
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 sm:p-6 backdrop-blur-sm overflow-y-auto">
-            <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 my-8 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-5 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/50">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/20">
-                    <VsIcon name="handshake" className="text-2xl" />
-                  </span>
+              <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/40 shrink-0">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                        Onboard hợp đồng VietSage SaaS
-                      </h3>
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
-                        Hợp đồng mới
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                      Kích hoạt thỏa thuận dịch vụ &amp; thiết lập biểu phí nền tảng cho khách sạn đối tác
+                    <h3 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
+                      Onboard hợp đồng VietSage SaaS
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 text-pretty">
+                      Thiết lập biểu phí nền tảng và ngày bắt đầu tính phí cho khách sạn đối tác.
                     </p>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  aria-label="Đóng biểu mẫu tạo hợp đồng"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <VsIcon name="close" className="text-xl" />
-                </button>
-              </div>
-
-              <form onSubmit={handleCreateContract} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="onboard-hotel-select"
-                      className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5"
-                    >
-                      <VsIcon name="apartment" className="text-base text-emerald-600 dark:text-emerald-400" />
-                      Khách sạn áp dụng hợp đồng <span className="text-red-500">*</span>
-                    </label>
-                    <span className="text-xs text-slate-500">
-                      {availableHotels.length} khả dụng / {hotels.length} khách sạn
-                    </span>
-                  </div>
-
-                  <select
-                    id="onboard-hotel-select"
-                    required
-                    value={createForm.hotelId}
-                    onChange={(e) => setCreateForm({ ...createForm, hotelId: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value="">-- Chọn khách sạn cần kích hoạt hợp đồng --</option>
-                    {availableHotels.length > 0 && (
-                      <optgroup label="Khách sạn sẵn sàng kích hoạt (Chưa có hợp đồng)">
-                        {availableHotels.map((h) => (
-                          <option key={h.id} value={h.id}>
-                            {h.name} {h.code ? `(${h.code})` : ""}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {activeHotels.length > 0 && (
-                      <optgroup label="Khách sạn đang hoạt động (Đã có hợp đồng)">
-                        {activeHotels.map((h) => (
-                          <option key={h.id} value={h.id} disabled>
-                            {h.name} {h.code ? `(${h.code})` : ""} — [ĐÃ CÓ HỢP ĐỒNG]
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-
-                  {isSelectedActive && (
-                    <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200 flex items-start gap-2.5">
-                      <VsIcon name="warning" className="text-lg text-amber-600 shrink-0 mt-0.5" />
-                      <div>
-                        <p className="font-bold">Khách sạn này đã có hợp đồng đang hoạt động</p>
-                        <p className="mt-0.5 text-amber-800 dark:text-amber-300">
-                          Hệ thống không cho phép tạo hợp đồng mới đè lên. Vui lòng đóng modal và sử dụng tính năng &quot;Chốt kỳ hóa đơn&quot; hoặc &quot;Điều chỉnh biểu phí&quot;.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedHotel && !isSelectedActive && (
-                    <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 p-3 text-xs text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <VsIcon name="check_circle" className="text-base text-emerald-600 dark:text-emerald-400" />
-                        <span>Đối tác: <strong>{selectedHotel.name}</strong> {selectedHotel.code ? `(${selectedHotel.code})` : ""}</span>
-                      </div>
-                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">Sẵn sàng kích hoạt</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-3">
-                  <label className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                    <VsIcon name="loyalty" className="text-base text-emerald-600 dark:text-emerald-400" />
-                    Mô hình tính phí SaaS <span className="text-red-500">*</span>
-                  </label>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setCreateForm({ ...createForm, pricingModel: "FIXED", pricingValue: "10000" })}
-                      className={`relative flex flex-col p-4 text-left rounded-xl border-2 transition-all ${
-                        createForm.pricingModel === "FIXED"
-                          ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 dark:border-emerald-500 shadow-sm"
-                          : "border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/60 hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between w-full mb-1">
-                        <span className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-                          <VsIcon name="pin" className="text-emerald-600 dark:text-emerald-400 text-lg" />
-                          Phí cố định theo lượt
-                        </span>
-                        {createForm.pricingModel === "FIXED" && (
-                          <span className="h-5 w-5 rounded-full bg-emerald-500 flex items-center justify-center text-white">
-                            <VsIcon name="check" className="text-xs" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Thu một mức phí cố định VND cho mỗi lượt phòng lưu trú / check-in thực tế.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setCreateForm({ ...createForm, pricingModel: "PERCENTAGE", pricingValue: "2" })}
-                      className={`relative flex flex-col p-4 text-left rounded-xl border-2 transition-all ${
-                        createForm.pricingModel === "PERCENTAGE"
-                          ? "border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/30 dark:border-emerald-500 shadow-sm"
-                          : "border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-800/60 hover:border-slate-300"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between w-full mb-1">
-                        <span className="flex items-center gap-2 font-bold text-sm text-slate-900 dark:text-white">
-                          <VsIcon name="percent" className="text-emerald-600 dark:text-emerald-400 text-lg" />
-                          Tỷ lệ % doanh thu phòng
-                        </span>
-                        {createForm.pricingModel === "PERCENTAGE" && (
-                          <span className="h-5 w-5 rounded-full bg-emerald-500 flex items-center justify-center text-white">
-                            <VsIcon name="check" className="text-xs" />
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Trích % theo doanh thu phòng khách sạn ghi nhận tại thời điểm lưu trú.
-                      </p>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="onboard-unit-price" className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                      <VsIcon name="payments" className="text-base text-emerald-600 dark:text-emerald-400" />
-                      {createForm.pricingModel === "FIXED" ? "Mức phí mỗi lượt nhận phòng (đ)" : "Tỷ lệ phí trên doanh thu phòng (%)"}{" "}
-                      <span className="text-red-500">*</span>
-                    </label>
-                    <span className="text-xs text-slate-500">Mức đề xuất nhanh</span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {createForm.pricingModel === "FIXED" ? (
-                      <>
-                        {[5000, 10000, 15000, 20000, 30000].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => setCreateForm({ ...createForm, pricingValue: String(preset) })}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                              createForm.pricingValue === String(preset)
-                                ? "bg-emerald-600 text-white shadow-sm"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
-                            }`}
-                          >
-                            {preset.toLocaleString("vi-VN")} đ {preset === 10000 ? "(Chuẩn)" : ""}
-                          </button>
-                        ))}
-                      </>
-                    ) : (
-                      <>
-                        {[1, 1.5, 2, 3, 5].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => setCreateForm({ ...createForm, pricingValue: String(preset) })}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                              createForm.pricingValue === String(preset)
-                                ? "bg-emerald-600 text-white shadow-sm"
-                                : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200"
-                            }`}
-                          >
-                            {preset}% {preset === 2 ? "(Chuẩn)" : ""}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                  </div>
-
-                  <div className="relative">
-                    <input
-                      id="onboard-unit-price"
-                      type="number"
-                      required
-                      min="0"
-                      max={createForm.pricingModel === "PERCENTAGE" ? "100" : undefined}
-                      step={createForm.pricingModel === "PERCENTAGE" ? "0.01" : "1"}
-                      value={createForm.pricingValue}
-                      onChange={(e) => setCreateForm({ ...createForm, pricingValue: e.target.value })}
-                      placeholder={createForm.pricingModel === "FIXED" ? "VD: 10000" : "VD: 2.0"}
-                      className="w-full rounded-xl border border-slate-300 px-4 py-3 pr-28 text-base font-bold text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                    <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 bg-slate-100 dark:bg-slate-700 px-2.5 py-1 rounded-md">
-                        {createForm.pricingModel === "FIXED" ? "VND / lượt" : "% giá phòng"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <details className="group rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-50/70 via-teal-50/40 to-slate-50/60 p-4 dark:border-emerald-500/30 dark:from-emerald-950/30 dark:via-teal-950/20 dark:to-slate-900/40">
-                  <summary className="flex items-center justify-between gap-2 cursor-pointer list-none select-none">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                        <VsIcon name="calculate" className="text-lg" />
-                      </span>
-                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                        Mô phỏng doanh thu VietSage dự kiến
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                      <span>Ước tính theo tháng</span>
-                      <VsIcon name="expand_more" className="text-base text-slate-400 transition-transform group-open:rotate-180" />
-                    </div>
-                  </summary>
-
-                  <div className="mt-3.5 pt-3.5 border-t border-emerald-500/20">
-                    {createForm.pricingModel === "FIXED" ? (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          <span>Lưu lượng check-in giả định:</span>
-                          <span className="text-emerald-700 dark:text-emerald-300 font-extrabold text-sm">
-                            {simCheckins.toLocaleString("vi-VN")} lượt / tháng
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min="50"
-                          max="2000"
-                          step="50"
-                          value={simCheckins}
-                          onChange={(e) => setSimCheckins(Number(e.target.value))}
-                          className="w-full accent-emerald-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg"
-                        />
-                        <div className="flex items-center justify-between pt-2 border-t border-emerald-500/20 text-xs">
-                          <span className="text-slate-600 dark:text-slate-400 font-medium">
-                            Công thức: {simCheckins.toLocaleString("vi-VN")} lượt × {numVal.toLocaleString("vi-VN")} VND
-                          </span>
-                          <span className="font-extrabold text-base text-emerald-700 dark:text-emerald-400">
-                            ≈ {projectedMonthlyFee.toLocaleString("vi-VN")} VND
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          <span>Doanh thu phòng giả định:</span>
-                          <span className="text-emerald-700 dark:text-emerald-300 font-extrabold text-sm">
-                            {simMonthlyRevenue.toLocaleString("vi-VN")} VND / tháng
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min="20000000"
-                          max="1000000000"
-                          step="10000000"
-                          value={simMonthlyRevenue}
-                          onChange={(e) => setSimMonthlyRevenue(Number(e.target.value))}
-                          className="w-full accent-emerald-600 cursor-pointer h-2 bg-slate-200 dark:bg-slate-700 rounded-lg"
-                        />
-                        <div className="flex items-center justify-between pt-2 border-t border-emerald-500/20 text-xs">
-                          <span className="text-slate-600 dark:text-slate-400 font-medium">
-                            Công thức: {simMonthlyRevenue.toLocaleString("vi-VN")} VND × {numVal}%
-                          </span>
-                          <span className="font-extrabold text-base text-emerald-700 dark:text-emerald-400">
-                            ≈ {projectedMonthlyFee.toLocaleString("vi-VN")} VND
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </details>
-
-                <div className="space-y-2">
-                  <label htmlFor="onboard-start-date" className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                    <VsIcon name="calendar_today" className="text-base text-emerald-600 dark:text-emerald-400" />
-                    Ngày bắt đầu tính phí <span className="text-red-500">*</span>
-                  </label>
-                  <ViDateInput
-                    id="onboard-start-date"
-                    ariaLabel="Ngày bắt đầu tính phí"
-                    required
-                    value={createForm.billingStartedAt}
-                    onChange={(next) => setCreateForm({ ...createForm, billingStartedAt: next })}
-                    className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-5 border-t border-slate-200/80 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setShowCreateModal(false)}
-                    className="rounded-xl border border-slate-300 min-h-11 px-5 py-2.5 text-base font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                    aria-label="Đóng biểu mẫu tạo hợp đồng"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
                   >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submittingContract || isSelectedActive}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 min-h-11 px-6 py-2.5 text-base font-bold text-white shadow-lg shadow-emerald-600/20 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 transition-all active:scale-98"
-                  >
-                    {submittingContract ? (
-                      <>
-                        <VsIcon name="progress_activity" className="text-lg animate-spin" />
-                        <span>Đang xử lý...</span>
-                      </>
-                    ) : (
-                      <>
-                        <VsIcon name="add_circle" className="text-lg" />
-                        <span>Khởi tạo hợp đồng</span>
-                      </>
-                    )}
+                    <VsIcon name="close" className="text-xl" />
                   </button>
                 </div>
-              </form>
+
+                <form
+                  onSubmit={handleCreateContract}
+                  className="space-y-5 overflow-y-auto p-6"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="onboard-hotel-select"
+                        className="text-sm font-bold text-slate-900 dark:text-slate-100"
+                      >
+                        Khách sạn áp dụng <span className="text-red-500">*</span>
+                      </label>
+                      <span className="text-xs text-slate-500">
+                        {availableHotels.length} khả dụng / {hotels.length}
+                      </span>
+                    </div>
+
+                    <select
+                      id="onboard-hotel-select"
+                      required
+                      value={createForm.hotelId}
+                      onChange={(e) => setCreateForm({ ...createForm, hotelId: e.target.value })}
+                      className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    >
+                      <option value="">-- Chọn khách sạn cần kích hoạt hợp đồng --</option>
+                      {availableHotels.length > 0 && (
+                        <optgroup label="Chưa có hợp đồng">
+                          {availableHotels.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.name} {h.code ? `(${h.code})` : ""}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {activeHotels.length > 0 && (
+                        <optgroup label="Đã có hợp đồng hoạt động">
+                          {activeHotels.map((h) => (
+                            <option key={h.id} value={h.id} disabled>
+                              {h.name} {h.code ? `(${h.code})` : ""} — Đã có hợp đồng
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+
+                    {isSelectedActive && (
+                      <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200 text-pretty">
+                        Khách sạn này đã có hợp đồng đang hoạt động. Vui lòng chọn khách sạn khác hoặc dùng chức năng Điều chỉnh giá.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Mô hình tính phí SaaS <span className="text-red-500">*</span>
+                    </span>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCreateForm({
+                            ...createForm,
+                            pricingModel: "FIXED",
+                            pricingValue: "10000",
+                          })
+                        }
+                        className={`rounded-xl border-2 p-3.5 text-left transition-colors cursor-pointer ${
+                          createForm.pricingModel === "FIXED"
+                            ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30"
+                            : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                        }`}
+                      >
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Phí cố định theo lượt
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 text-pretty">
+                          Thu cố định theo mỗi lượt check-in.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCreateForm({
+                            ...createForm,
+                            pricingModel: "PERCENTAGE",
+                            pricingValue: "2",
+                          })
+                        }
+                        className={`rounded-xl border-2 p-3.5 text-left transition-colors cursor-pointer ${
+                          createForm.pricingModel === "PERCENTAGE"
+                            ? "border-emerald-500 bg-emerald-50/50 dark:bg-emerald-950/30"
+                            : "border-slate-200 hover:border-slate-300 dark:border-slate-700"
+                        }`}
+                      >
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">
+                          Tỷ lệ % doanh thu phòng
+                        </p>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 text-pretty">
+                          Trích % theo doanh thu lưu trú.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="onboard-unit-price"
+                      className="block text-sm font-bold text-slate-900 dark:text-slate-100"
+                    >
+                      {createForm.pricingModel === "FIXED"
+                        ? "Mức phí mỗi lượt nhận phòng (đ)"
+                        : "Tỷ lệ phí trên doanh thu phòng (%)"}{" "}
+                      <span className="text-red-500">*</span>
+                    </label>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(createForm.pricingModel === "FIXED"
+                        ? [5000, 10000, 15000, 20000, 30000]
+                        : [1, 1.5, 2, 3, 5]
+                      ).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setCreateForm({ ...createForm, pricingValue: String(preset) })
+                          }
+                          className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                            createForm.pricingValue === String(preset)
+                              ? "bg-emerald-600 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {createForm.pricingModel === "FIXED"
+                            ? `${preset.toLocaleString("vi-VN")} đ`
+                            : `${preset}%`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="relative">
+                      <input
+                        id="onboard-unit-price"
+                        type="number"
+                        required
+                        min="0"
+                        max={createForm.pricingModel === "PERCENTAGE" ? "100" : undefined}
+                        step={createForm.pricingModel === "PERCENTAGE" ? "0.01" : "1"}
+                        value={createForm.pricingValue}
+                        onChange={(e) =>
+                          setCreateForm({ ...createForm, pricingValue: e.target.value })
+                        }
+                        className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 pr-24 text-base font-bold text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                      />
+                      <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-bold text-slate-500">
+                        {createForm.pricingModel === "FIXED" ? "VND / lượt" : "% doanh thu"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="onboard-start-date"
+                      className="block text-sm font-bold text-slate-900 dark:text-slate-100"
+                    >
+                      Ngày bắt đầu tính phí <span className="text-red-500">*</span>
+                    </label>
+                    <ViDateInput
+                      id="onboard-start-date"
+                      ariaLabel="Ngày bắt đầu tính phí"
+                      required
+                      value={createForm.billingStartedAt}
+                      onChange={(next) => setCreateForm({ ...createForm, billingStartedAt: next })}
+                      className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateModal(false)}
+                      className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={submittingContract || isSelectedActive}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{submittingContract ? "Đang xử lý..." : "Khởi tạo hợp đồng"}</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
       {/* ========================================================================= */}
-      {/* MODAL: RECORD SETTLEMENT */}
+      {/* MODAL 3: BIỂU PHÍ LOCALMATE (COMPACT CENTERED MODAL max-w-md)             */}
+      {/* ========================================================================= */}
+      {showLocalMateModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cấu hình biểu phí LocalMate"
+        >
+          <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/40 shrink-0">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
+                  Biểu phí LocalMate
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 text-pretty">
+                  Tỷ lệ hoa hồng nền tảng VietSage trích từ mỗi booking tour LocalMate.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setLocalMateFeeInput(null);
+                  setShowLocalMateModal(false);
+                }}
+                aria-label="Đóng biểu phí LocalMate"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <VsIcon name="close" className="text-xl" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveLocalMateFee} className="space-y-5 overflow-y-auto p-6">
+              <div className="space-y-2">
+                <label
+                  htmlFor="localmate-fee-input"
+                  className="block text-sm font-bold text-slate-900 dark:text-white"
+                >
+                  Tỷ lệ VietSage thu (%)
+                </label>
+
+                <div className="relative">
+                  <input
+                    id="localmate-fee-input"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value={localMateFeeInput}
+                    onChange={(e) =>
+                      setLocalMateFeeInput(
+                        Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      )
+                    }
+                    className="min-h-11 w-full rounded-xl border border-slate-300 px-4 pr-10 text-base font-bold text-slate-900 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  />
+                  <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center font-bold text-slate-400">
+                    %
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {[10, 15, 20, 25].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setLocalMateFeeInput(preset)}
+                      className={`min-h-9 rounded-xl px-3 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                        localMateFeeInput === preset
+                          ? "bg-teal-700 text-white"
+                          : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                      }`}
+                    >
+                      {preset}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-3.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                <p className="text-pretty">
+                  Hướng dẫn viên thực nhận:{" "}
+                  <strong className="text-emerald-700 dark:text-emerald-400">
+                    {100 - localMateFeeInput}%
+                  </strong>{" "}
+                  · Mức hiện tại:{" "}
+                  <strong className="text-teal-700 dark:text-teal-400">{localMateFeeRate}%</strong>.
+                  Áp dụng cho booking mới ngay sau khi lưu.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalMateFeeInput(null);
+                    setShowLocalMateModal(false);
+                  }}
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isSavingLocalMateFee ||
+                    !localMatePricingQuery.data ||
+                    localMateFeeInput === localMateFeeRate
+                  }
+                  className="min-h-10 rounded-xl bg-teal-700 px-5 text-sm font-bold text-white shadow-xs hover:bg-teal-600 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+                >
+                  {isSavingLocalMateFee ? "Đang lưu..." : "Lưu biểu phí"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 4: RECORD SETTLEMENT (PRESERVES IDEMPOTENCY KEY PER SESSION)        */}
       {/* ========================================================================= */}
       {showSettlementModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ghi nhận thanh toán hóa đơn"
+        >
+          <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200/80 pb-4 dark:border-slate-800">
               <div>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
                   Ghi nhận thanh toán hóa đơn
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="mt-0.5 text-xs text-slate-500 text-pretty">
                   Dư nợ còn lại:{" "}
-                  <strong className="text-amber-600 font-extrabold">
-                    {Number(selectedPeriod?.outstandingAmount ?? selectedPeriod?.total ?? 0).toLocaleString("vi-VN")} VND
+                  <strong className="font-bold text-amber-600">
+                    {Number(
+                      selectedPeriod?.outstandingAmount ?? selectedPeriod?.total ?? 0,
+                    ).toLocaleString("vi-VN")}{" "}
+                    VND
                   </strong>
                 </p>
               </div>
@@ -2138,27 +2050,31 @@ export function AdminBillingClient({
                 type="button"
                 onClick={closeSettlementModal}
                 aria-label="Đóng biểu mẫu ghi nhận thanh toán"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <VsIcon name="close" className="text-xl" />
               </button>
             </div>
 
-            <form onSubmit={handleRecordSettlement} className="mt-6 space-y-5">
+            <form onSubmit={handleRecordSettlement} className="mt-5 space-y-4 overflow-y-auto">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="settle-amount" className="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="settle-amount"
+                    className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                  >
                     Số tiền thanh toán (đ) <span className="text-red-500">*</span>
                   </label>
                   <button
                     type="button"
                     onClick={() => {
-                      const maxAmount = selectedPeriod?.outstandingAmount ?? selectedPeriod?.total ?? 0;
+                      const maxAmount =
+                        selectedPeriod?.outstandingAmount ?? selectedPeriod?.total ?? 0;
                       setSettlementForm({ ...settlementForm, amount: String(maxAmount) });
                     }}
-                    className="text-xs font-bold text-emerald-600 hover:underline"
+                    className="text-xs font-bold text-emerald-600 hover:underline whitespace-nowrap cursor-pointer"
                   >
-                    Trả hết toàn bộ dư nợ
+                    Trả hết dư nợ
                   </button>
                 </div>
                 <input
@@ -2174,17 +2090,20 @@ export function AdminBillingClient({
                     });
                     if (settlementError) setSettlementError(null);
                   }}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base font-bold text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-base font-bold text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
                 {settlementError && (
-                  <p className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-400">
+                  <p className="mt-1.5 text-xs font-semibold text-red-600 dark:text-red-400 text-pretty">
                     {settlementError}
                   </p>
                 )}
               </div>
 
               <div>
-                <label htmlFor="settle-method" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                <label
+                  htmlFor="settle-method"
+                  className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-200"
+                >
                   Phương thức thanh toán <span className="text-red-500">*</span>
                 </label>
                 <select
@@ -2196,7 +2115,7 @@ export function AdminBillingClient({
                       method: e.target.value,
                     })
                   }
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="BANK_TRANSFER">Chuyển khoản ngân hàng</option>
                   <option value="CASH">Tiền mặt</option>
@@ -2204,17 +2123,17 @@ export function AdminBillingClient({
                 </select>
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-200/80 dark:border-slate-800">
+              <div className="flex justify-end gap-2.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={closeSettlementModal}
-                  className="rounded-xl border border-slate-300 min-h-11 px-5 py-2.5 text-base font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-emerald-600 min-h-11 px-5 py-2.5 text-base font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-500"
+                  className="min-h-10 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs hover:bg-emerald-500 whitespace-nowrap cursor-pointer"
                 >
                   Ghi nhận thanh toán
                 </button>
@@ -2225,104 +2144,38 @@ export function AdminBillingClient({
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: CUSTOM / SINGLE FINALIZE PERIOD */}
-      {/* ========================================================================= */}
-      {showFinalizeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center justify-between border-b border-slate-200/80 pb-4 dark:border-slate-800">
-              <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                Chốt hóa đơn kỳ thanh toán
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowFinalizeModal(false)}
-                aria-label="Đóng biểu mẫu chốt kỳ"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
-              >
-                <VsIcon name="close" className="text-xl" />
-              </button>
-            </div>
-
-            <form onSubmit={handleFinalizePeriod} className="mt-6 space-y-5">
-              <div>
-                <label htmlFor="finalize-period-start" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                  Từ ngày <span className="text-red-500">*</span>
-                </label>
-                <ViDateInput
-                  id="finalize-period-start"
-                  ariaLabel="Từ ngày"
-                  required
-                  value={finalizeForm.periodStart}
-                  onChange={(next) => setFinalizeForm({ ...finalizeForm, periodStart: next })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="finalize-period-end" className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                  Đến ngày <span className="text-red-500">*</span>
-                </label>
-                <ViDateInput
-                  id="finalize-period-end"
-                  ariaLabel="Đến ngày"
-                  required
-                  value={finalizeForm.periodEnd}
-                  onChange={(next) => setFinalizeForm({ ...finalizeForm, periodEnd: next })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-medium text-slate-900 shadow-sm focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-                <p className="mt-1 text-xs text-slate-500">
-                  Hệ thống sẽ chốt các khoản phí check-in phát sinh trong khoảng thời gian này để niêm phong hóa đơn.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-200/80 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setShowFinalizeModal(false)}
-                  className="rounded-xl border border-slate-300 min-h-11 px-5 py-2.5 text-base font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-indigo-600 min-h-11 px-5 py-2.5 text-base font-bold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-500"
-                >
-                  Chốt hóa đơn
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: EDIT PRICE REVISION */}
+      {/* MODAL 5: EDIT PRICE REVISION                                              */}
       {/* ========================================================================= */}
       {showRevisionModal && revisionContract && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Điều chỉnh biểu phí hợp đồng"
+        >
+          <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900">
             <div className="flex items-center justify-between border-b border-slate-200/80 pb-4 dark:border-slate-800">
               <div>
-                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
                   Điều chỉnh biểu phí hợp đồng
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="mt-0.5 text-xs text-slate-500 text-pretty">
                   Khách sạn: <strong>{revisionContract.hotel?.name}</strong>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowRevisionModal(false)}
-                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                aria-label="Đóng biểu mẫu điều chỉnh giá"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <VsIcon name="close" className="text-xl" />
               </button>
             </div>
 
-            <form onSubmit={handleAddRevision} className="mt-6 space-y-5">
+            <form onSubmit={handleAddRevision} className="mt-5 space-y-4 overflow-y-auto">
               <div>
-                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-200">
                   Mô hình tính phí
                 </label>
                 <select
@@ -2333,7 +2186,7 @@ export function AdminBillingClient({
                       pricingModel: e.target.value as "FIXED" | "PERCENTAGE",
                     })
                   }
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 >
                   <option value="FIXED">Cố định theo lượt nhận phòng</option>
                   <option value="PERCENTAGE">Tỷ lệ % doanh thu phòng</option>
@@ -2341,8 +2194,10 @@ export function AdminBillingClient({
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
-                  {revisionForm.pricingModel === "FIXED" ? "Mức phí mới (đ / lượt)" : "Tỷ lệ phí mới (%)"}
+                <label className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                  {revisionForm.pricingModel === "FIXED"
+                    ? "Mức phí mới (đ / lượt)"
+                    : "Tỷ lệ phí mới (%)"}
                 </label>
                 <input
                   type="number"
@@ -2350,13 +2205,15 @@ export function AdminBillingClient({
                   min="0"
                   step={revisionForm.pricingModel === "PERCENTAGE" ? "0.01" : "1"}
                   value={revisionForm.pricingValue}
-                  onChange={(e) => setRevisionForm({ ...revisionForm, pricingValue: e.target.value })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  onChange={(e) =>
+                    setRevisionForm({ ...revisionForm, pricingValue: e.target.value })
+                  }
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 text-base font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-slate-800 dark:text-slate-200 mb-1.5">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-800 dark:text-slate-200">
                   Ngày có hiệu lực
                 </label>
                 <ViDateInput
@@ -2364,22 +2221,22 @@ export function AdminBillingClient({
                   required
                   value={revisionForm.effectiveFrom}
                   onChange={(next) => setRevisionForm({ ...revisionForm, effectiveFrom: next })}
-                  className="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                  className="min-h-11 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-200/80 dark:border-slate-800">
+              <div className="flex justify-end gap-2.5 border-t border-slate-200/80 pt-4 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowRevisionModal(false)}
-                  className="rounded-xl border border-slate-300 min-h-11 px-5 py-2.5 text-base font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300"
+                  className="min-h-10 rounded-xl border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={submittingRevision}
-                  className="rounded-xl bg-emerald-600 min-h-11 px-5 py-2.5 text-base font-bold text-white shadow-md shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50"
+                  className="min-h-10 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
                 >
                   {submittingRevision ? "Đang lưu..." : "Cập nhật biểu phí"}
                 </button>
@@ -2390,7 +2247,7 @@ export function AdminBillingClient({
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: DEBT STATEMENT MODAL */}
+      {/* MODAL 6: DEBT STATEMENT MODAL                                             */}
       {/* ========================================================================= */}
       {statementPeriodId && (
         <DebtStatementModal
@@ -2403,123 +2260,138 @@ export function AdminBillingClient({
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL: DETAIL PERIOD (BOX NGANG STANDARD) */}
+      {/* MODAL 7: DETAIL PERIOD (CENTERED HORIZONTAL MODAL max-w-4xl)              */}
       {/* ========================================================================= */}
       {selectedDetailId && !selectedDetailPeriod && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
-          <div role="dialog" aria-modal="true" aria-label="Chi tiết kỳ cước" className="rounded-xl bg-white p-5 text-slate-900">
-            <p role="status">{periodDetailQuery.isError ? "Không tải được chi tiết kỳ cước." : "Đang tải chi tiết kỳ cước…"}</p>
-            <button type="button" className="mt-2 min-h-11 rounded-lg border px-3" onClick={() => setSelectedDetailId(null)}>Đóng</button>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chi tiết kỳ cước"
+            className="rounded-2xl bg-white p-5 text-slate-900 shadow-2xl dark:bg-slate-900 dark:text-white"
+          >
+            <p role="status" className="text-sm text-pretty">
+              {periodDetailQuery.isError
+                ? "Không tải được chi tiết kỳ cước."
+                : "Đang tải chi tiết kỳ cước..."}
+            </p>
+            <button
+              type="button"
+              className="mt-3 min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-bold whitespace-nowrap cursor-pointer"
+              onClick={() => setSelectedDetailId(null)}
+            >
+              Đóng
+            </button>
           </div>
         </div>
       )}
+
       {selectedDetailPeriod && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 sm:p-6 backdrop-blur-sm overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 sm:p-6 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
+          aria-label="Chi tiết kỳ cước"
         >
-          <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col rounded-2xl bg-white shadow-2xl dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 my-auto overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-200/80 px-6 py-4.5 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-850/50 shrink-0">
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-600/10 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                  <VsIcon name="receipt_long" className="text-2xl" />
-                </span>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                      Chi tiết kỳ cước · {selectedDetailPeriod.contract?.hotel?.name || "Khách sạn đối tác"}
-                    </h3>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
-                        selectedDetailPeriod.paymentState === "PAID"
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                          : selectedDetailPeriod.paymentState === "PARTIALLY_PAID"
-                            ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                      }`}
-                    >
-                      {selectedDetailPeriod.paymentState === "PAID"
-                        ? "Đã thanh toán"
+          <div className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/40 shrink-0">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white text-balance">
+                    Chi tiết kỳ cước ·{" "}
+                    {selectedDetailPeriod.contract?.hotel?.name || "Khách sạn đối tác"}
+                  </h3>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                      selectedDetailPeriod.paymentState === "PAID"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                         : selectedDetailPeriod.paymentState === "PARTIALLY_PAID"
-                          ? "Thanh toán 1 phần"
-                          : "Chưa thanh toán"}
+                          ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+                          : "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                    }`}
+                  >
+                    {selectedDetailPeriod.paymentState === "PAID"
+                      ? "Đã thanh toán"
+                      : selectedDetailPeriod.paymentState === "PARTIALLY_PAID"
+                        ? "Thanh toán 1 phần"
+                        : "Chưa thanh toán"}
+                  </span>
+                  {selectedDetailPeriod.isOverdue && (
+                    <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-800 dark:bg-red-950 dark:text-red-300 whitespace-nowrap">
+                      Quá hạn
                     </span>
-                    {selectedDetailPeriod.isOverdue && (
-                      <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-extrabold text-red-800 dark:bg-red-950 dark:text-red-300 whitespace-nowrap">
-                        Quá hạn
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Kỳ T{new Date(selectedDetailPeriod.periodStart).getMonth() + 1}/{new Date(selectedDetailPeriod.periodStart).getFullYear()} ({new Date(selectedDetailPeriod.periodStart).toLocaleDateString("vi-VN")} → {new Date(selectedDetailPeriod.periodEnd).toLocaleDateString("vi-VN")})
-                  </p>
+                  )}
                 </div>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Kỳ T{new Date(selectedDetailPeriod.periodStart).getMonth() + 1}/
+                  {new Date(selectedDetailPeriod.periodStart).getFullYear()} (
+                  {new Date(selectedDetailPeriod.periodStart).toLocaleDateString("vi-VN")} →{" "}
+                  {new Date(selectedDetailPeriod.periodEnd).toLocaleDateString("vi-VN")})
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDetailId(null)}
                 aria-label="Đóng chi tiết kỳ cước"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 transition-colors"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <VsIcon name="close" className="text-xl" />
               </button>
             </div>
 
-            {/* Modal Body: Centered Horizontal Grid */}
-            <div className="p-6 space-y-5 overflow-y-auto max-h-[calc(92vh-140px)]">
-              {/* Financial Metrics Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="space-y-5 overflow-y-auto p-6">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/40">
-                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">Tổng tiền kỳ cước</span>
-                  <span className="text-xl font-black text-slate-900 dark:text-white mt-1 block font-mono">
+                  <span className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Tổng tiền kỳ cước
+                  </span>
+                  <span className="mt-1 block font-mono text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">
                     {Number(selectedDetailPeriod.total ?? 0).toLocaleString("vi-VN")} đ
                   </span>
                 </div>
                 <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/20">
-                  <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider block">Đã thanh toán</span>
-                  <span className="text-xl font-black text-emerald-700 dark:text-emerald-400 mt-1 block font-mono">
+                  <span className="block text-xs font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+                    Đã thanh toán
+                  </span>
+                  <span className="mt-1 block font-mono text-lg font-extrabold tabular-nums text-emerald-700 dark:text-emerald-400">
                     {Number(selectedDetailPeriod.settledAmount ?? 0).toLocaleString("vi-VN")} đ
                   </span>
                 </div>
                 <div className="rounded-xl border border-amber-300 bg-amber-50/50 p-4 dark:border-amber-700/60 dark:bg-amber-950/20">
-                  <span className="text-xs font-bold text-amber-900 uppercase tracking-wider block">Còn nợ</span>
-                  <span className="text-xl font-black text-amber-600 dark:text-amber-400 mt-1 block font-mono">
-                    {Number(selectedDetailPeriod.outstandingAmount ?? selectedDetailPeriod.total ?? 0).toLocaleString("vi-VN")} đ
+                  <span className="block text-xs font-bold uppercase tracking-wide text-amber-900 dark:text-amber-300">
+                    Còn nợ
+                  </span>
+                  <span className="mt-1 block font-mono text-lg font-extrabold tabular-nums text-amber-700 dark:text-amber-400">
+                    {Number(
+                      selectedDetailPeriod.outstandingAmount ?? selectedDetailPeriod.total ?? 0,
+                    ).toLocaleString("vi-VN")}{" "}
+                    đ
                   </span>
                 </div>
               </div>
 
-              {/* Information Sections Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Hotel & Contract Info */}
-                <div className="rounded-xl border border-slate-200/80 p-4 space-y-3 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
-                    <VsIcon name="apartment" className="text-emerald-600 text-lg" />
-                    <span>Khách sạn &amp; Hợp đồng</span>
-                  </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <h4 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900 dark:border-slate-800 dark:text-white text-balance">
+                    Khách sạn &amp; Hợp đồng
+                  </h4>
                   <dl className="space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="text-slate-500">Khách sạn:</dt>
-                      <dd className="font-bold text-slate-900 dark:text-white">{selectedDetailPeriod.contract?.hotel?.name || "Khách sạn đối tác"}</dd>
+                      <dd className="font-bold text-slate-900 dark:text-white">
+                        {selectedDetailPeriod.contract?.hotel?.name || "Khách sạn đối tác"}
+                      </dd>
                     </div>
                     {selectedDetailPeriod.contract?.hotel?.code && (
-                      <div className="flex justify-between items-center">
+                      <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-500">Mã khách sạn:</dt>
-                        <dd className="font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded">
+                        <dd className="rounded bg-slate-100 px-2 py-0.5 font-mono font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
                           {selectedDetailPeriod.contract.hotel.code}
                         </dd>
                       </div>
                     )}
-                    {selectedDetailPeriod.contractId && (
-                      <div className="flex justify-between items-center">
-                        <dt className="text-slate-500">Mã hợp đồng:</dt>
-                        <dd className="font-mono text-slate-600 dark:text-slate-400">{selectedDetailPeriod.contractId}</dd>
-                      </div>
-                    )}
                     {selectedDetailPeriod.contract?.revisions?.[0] && (
-                      <div className="flex justify-between items-center">
+                      <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-500">Biểu phí áp dụng:</dt>
                         <dd className="font-semibold text-slate-800 dark:text-slate-200">
                           {selectedDetailPeriod.contract.revisions[0].pricingModel === "PERCENTAGE"
@@ -2531,36 +2403,45 @@ export function AdminBillingClient({
                   </dl>
                 </div>
 
-                {/* Billing Cycle & Notices */}
-                <div className="rounded-xl border border-slate-200/80 p-4 space-y-3 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-2">
-                    <VsIcon name="event" className="text-emerald-600 text-lg" />
-                    <span>Kỳ cước &amp; Hạn nợ</span>
-                  </div>
+                <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  <h4 className="border-b border-slate-100 pb-2 text-sm font-bold text-slate-900 dark:border-slate-800 dark:text-white text-balance">
+                    Kỳ cước &amp; Hạn nợ
+                  </h4>
                   <dl className="space-y-2 text-xs">
-                    <div className="flex justify-between items-center">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="text-slate-500">Thời gian kỳ cước:</dt>
                       <dd className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                        {new Date(selectedDetailPeriod.periodStart).toLocaleDateString("vi-VN")} → {new Date(selectedDetailPeriod.periodEnd).toLocaleDateString("vi-VN")}
+                        {new Date(selectedDetailPeriod.periodStart).toLocaleDateString("vi-VN")} →{" "}
+                        {new Date(selectedDetailPeriod.periodEnd).toLocaleDateString("vi-VN")}
                       </dd>
                     </div>
-                    <div className="flex justify-between items-center">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="text-slate-500">Hạn thanh toán:</dt>
-                      <dd className={`font-semibold ${selectedDetailPeriod.isOverdue ? "text-red-600 font-bold" : "text-slate-800 dark:text-slate-200"}`}>
-                        {selectedDetailPeriod.dueAt ? new Date(selectedDetailPeriod.dueAt).toLocaleDateString("vi-VN") : "Chưa đặt"}
+                      <dd
+                        className={`font-semibold ${
+                          selectedDetailPeriod.isOverdue
+                            ? "font-bold text-red-600"
+                            : "text-slate-800 dark:text-slate-200"
+                        }`}
+                      >
+                        {selectedDetailPeriod.dueAt
+                          ? new Date(selectedDetailPeriod.dueAt).toLocaleDateString("vi-VN")
+                          : "Chưa đặt"}
                       </dd>
                     </div>
-                    <div className="flex justify-between items-center">
+                    <div className="flex items-center justify-between gap-2">
                       <dt className="text-slate-500">Số lần đã nhắc nợ:</dt>
                       <dd className="font-bold text-slate-800 dark:text-slate-200">
                         {selectedDetailPeriod.debtNoticeCount ?? 0} lần
                       </dd>
                     </div>
                     {selectedDetailPeriod.debtNoticeSentAt && (
-                      <div className="flex justify-between items-center">
+                      <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-500">Nhắc nợ gần nhất:</dt>
                         <dd className="text-slate-600 dark:text-slate-400">
-                          {new Date(selectedDetailPeriod.debtNoticeSentAt).toLocaleDateString("vi-VN")}
+                          {new Date(selectedDetailPeriod.debtNoticeSentAt).toLocaleDateString(
+                            "vi-VN",
+                          )}
                         </dd>
                       </div>
                     )}
@@ -2569,8 +2450,7 @@ export function AdminBillingClient({
               </div>
             </div>
 
-            {/* Modal Footer / Actions */}
-            <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200/80 px-6 py-4 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-850/50 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200/80 bg-slate-50/50 px-6 py-4 dark:border-slate-800 dark:bg-slate-800/30 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -2578,23 +2458,25 @@ export function AdminBillingClient({
                   setSelectedDetailId(null);
                   setStatementPeriodId(p.id);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 transition-all cursor-pointer"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 whitespace-nowrap cursor-pointer"
               >
                 <VsIcon name="receipt" className="text-sm" />
-                <span>Xem phiếu nợ</span>
+                <span>Xem bảng đối soát</span>
               </button>
 
               {selectedDetailPeriod.paymentState !== "PAID" && (
                 <button
                   type="button"
-                  onClick={() => {
-                    void handleIssueDebtNotice(selectedDetailPeriod.id);
-                  }}
+                  onClick={() => void handleIssueDebtNotice(selectedDetailPeriod.id)}
                   disabled={issuingNoticeId === selectedDetailPeriod.id}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300 transition-all cursor-pointer disabled:opacity-50"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 text-xs font-bold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap cursor-pointer"
                 >
                   <VsIcon name="notifications" className="text-sm" />
-                  <span>{issuingNoticeId === selectedDetailPeriod.id ? "Đang ghi..." : "Ghi nhận nhắc nợ"}</span>
+                  <span>
+                    {issuingNoticeId === selectedDetailPeriod.id
+                      ? "Đang ghi..."
+                      : "Ghi nhận đã nhắc nợ"}
+                  </span>
                 </button>
               )}
 
@@ -2606,17 +2488,17 @@ export function AdminBillingClient({
                     setSelectedDetailId(null);
                     openSettlementModal(p);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-500 transition-all cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 whitespace-nowrap cursor-pointer"
                 >
                   <VsIcon name="payments" className="text-sm" />
-                  <span>Thanh toán</span>
+                  <span>Ghi nhận thanh toán</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setSelectedDetailId(null)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 transition cursor-pointer"
+                className="min-h-10 rounded-xl border border-slate-300 px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer"
               >
                 Đóng
               </button>

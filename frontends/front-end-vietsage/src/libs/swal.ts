@@ -661,30 +661,217 @@ export function formatAlertErrorMessage(raw: string): string {
   return `<p class="text-center text-base sm:text-lg font-normal text-gray-600 leading-relaxed max-w-[56ch] mx-auto text-pretty">${formatTextContent(text)}</p>`;
 }
 
-export function extractErrorMessage(value: unknown): string {
-  if (!value) return "Đã xảy ra lỗi không xác định. Vui lòng thử lại.";
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return isRawServerHtmlString(trimmed)
-      ? "Máy chủ gặp sự cố xử lý yêu cầu hoặc đường dẫn không khả dụng. Vui lòng thử lại sau."
-      : trimmed || "Đã xảy ra lỗi không xác định.";
+const GENERIC_TECHNICAL_ERROR_CODES = new Set([
+  "BAD_REQUEST",
+  "Bad Request",
+  "VALIDATION_ERROR",
+  "UNAUTHORIZED",
+  "Unauthorized",
+  "FORBIDDEN",
+  "Forbidden",
+  "NOT_FOUND",
+  "Not Found",
+  "RECORD_NOT_FOUND",
+  "CONFLICT",
+  "Conflict",
+  "BUSINESS_CONFLICT",
+  "TOO_MANY_REQUESTS",
+  "Too Many Requests",
+  "INTERNAL_SERVER_ERROR",
+  "Internal Server Error",
+  "REQUEST_FAILED",
+  "Request failed",
+  "Backend unavailable",
+  "Access token is required",
+  "Unknown refresh error",
+]);
+
+function mapHttpStatusToVietnamese(status: number): string {
+  if (status === 400 || status === 422) {
+    return "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại.";
   }
-  if (value instanceof Error) {
-    const trimmed = value.message.trim();
-    return isRawServerHtmlString(trimmed)
-      ? "Máy chủ gặp sự cố xử lý yêu cầu hoặc đường dẫn không khả dụng. Vui lòng thử lại sau."
-      : trimmed || "Đã xảy ra lỗi không xác định.";
+  if (status === 401) {
+    return "Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.";
+  }
+  if (status === 403) {
+    return "Bạn không có quyền thực hiện thao tác này.";
+  }
+  if (status === 404) {
+    return "Không tìm thấy dữ liệu hoặc tài nguyên yêu cầu.";
+  }
+  if (status === 408) {
+    return "Kết nối tới máy chủ bị quá thời gian. Vui lòng thử lại.";
+  }
+  if (status === 409) {
+    return "Dữ liệu đang bị xung đột hoặc vừa được cập nhật. Vui lòng tải lại và thử lại.";
+  }
+  if (status === 429) {
+    return "Bạn thao tác quá nhanh. Vui lòng chờ giây lát rồi thử lại.";
+  }
+  return "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.";
+}
+
+export function isTechnicalErrorText(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (isRawServerHtmlString(trimmed)) return true;
+  if (GENERIC_TECHNICAL_ERROR_CODES.has(trimmed)) return true;
+  if (/^[A-Z][A-Z0-9_]{2,}$/.test(trimmed)) return true;
+  if (/^Request failed with status \d+$/i.test(trimmed)) return true;
+  if (/^(Request timed out|Network request failed|Failed to fetch|Load failed|fetch failed|NetworkError)/i.test(trimmed)) {
+    return true;
+  }
+  if (
+    /PRISMA_|Prisma|Record to update not found|Foreign key constraint|Unique constraint|Invalid database request|Database (authentication|initialization|request) failed|A required database field is missing|Request validation failed|^(TypeError|ReferenceError|SyntaxError|RangeError|Error):|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function sanitizeUserFacingErrorMessage(
+  raw: string,
+  status?: number,
+  fallback = "Đã xảy ra lỗi không xác định. Vui lòng thử lại.",
+): string {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return typeof status === "number" && status >= 400 ? mapHttpStatusToVietnamese(status) : fallback;
+  }
+
+  if (isRawServerHtmlString(trimmed)) {
+    return "Máy chủ gặp sự cố xử lý yêu cầu hoặc đường dẫn không khả dụng. Vui lòng thử lại sau.";
+  }
+
+  const statusMatch = /^Request failed with status (\d+)$/i.exec(trimmed);
+  if (statusMatch) {
+    return mapHttpStatusToVietnamese(Number(statusMatch[1]));
+  }
+
+  if (/^(Request timed out|ETIMEDOUT)/i.test(trimmed)) {
+    return "Kết nối tới máy chủ bị quá thời gian. Vui lòng thử lại.";
+  }
+
+  if (/^(Network request failed|Failed to fetch|Load failed|fetch failed|NetworkError|ECONNREFUSED|ENOTFOUND)/i.test(trimmed)) {
+    return "Không thể kết nối đến máy chủ. Vui lòng kiểm tra đường truyền mạng và thử lại.";
+  }
+
+  if (/^(Access token is required|UNAUTHORIZED|Unauthorized|AUTH_SESSION_INVALID|AUTH_REFRESH_EXPIRED|AUTH_REFRESH_INVALID)$/i.test(trimmed)) {
+    return "Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.";
+  }
+
+  if (/^(FORBIDDEN|Forbidden|Permission denied)$/i.test(trimmed)) {
+    return "Bạn không có quyền thực hiện thao tác này.";
+  }
+
+  if (/^(NOT_FOUND|Not Found|RECORD_NOT_FOUND)$/i.test(trimmed)) {
+    return "Không tìm thấy dữ liệu hoặc tài nguyên yêu cầu.";
+  }
+
+  if (/^(CONFLICT|Conflict|BUSINESS_CONFLICT)$/i.test(trimmed)) {
+    return "Dữ liệu đang bị xung đột hoặc vừa được cập nhật. Vui lòng tải lại và thử lại.";
+  }
+
+  if (/^(TOO_MANY_REQUESTS|Too Many Requests)$/i.test(trimmed)) {
+    return "Bạn thao tác quá nhanh. Vui lòng chờ giây lát rồi thử lại.";
+  }
+
+  if (/^(BAD_REQUEST|Bad Request|VALIDATION_ERROR|Request validation failed)$/i.test(trimmed)) {
+    return "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại.";
+  }
+
+  if (isTechnicalErrorText(trimmed)) {
+    return typeof status === "number" && status >= 400
+      ? mapHttpStatusToVietnamese(status)
+      : "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.";
+  }
+
+  return trimmed;
+}
+
+function pickNestedUserMessage(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  if (Array.isArray(value)) {
+    const items = value
+      .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      .map((item) => item.trim())
+      .filter((item) => !isTechnicalErrorText(item));
+    return items.length > 0 ? items.join("; ") : undefined;
+  }
+
+  const rec = value as Record<string, unknown>;
+  const nestedData = rec.data;
+  if (nestedData !== undefined) {
+    const fromData = pickNestedUserMessage(nestedData);
+    if (fromData) return fromData;
+  }
+
+  const nestedError = rec.error;
+  if (nestedError && typeof nestedError === "object") {
+    const fromErrorObj = pickNestedUserMessage(nestedError);
+    if (fromErrorObj) return fromErrorObj;
+  }
+
+  for (const candidate of [rec.detail, rec.message, rec.errorMessage, rec.error]) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      const trimmed = candidate.trim();
+      if (!isTechnicalErrorText(trimmed)) return trimmed;
+    } else if (Array.isArray(candidate)) {
+      const joined = pickNestedUserMessage(candidate);
+      if (joined) return joined;
+    }
+  }
+
+  return undefined;
+}
+
+export function extractErrorMessage(
+  value: unknown,
+  fallback = "Đã xảy ra lỗi không xác định. Vui lòng thử lại.",
+): string {
+  if (!value) return fallback;
+  if (typeof value === "string") {
+    return sanitizeUserFacingErrorMessage(value, undefined, fallback);
   }
   if (typeof value === "object") {
     const rec = value as Record<string, unknown>;
-    if (typeof rec.message === "string" && rec.message.trim()) return rec.message.trim();
-    if (typeof rec.detail === "string" && rec.detail.trim()) return rec.detail.trim();
-    if (typeof rec.error === "string" && rec.error.trim()) return rec.error.trim();
+    const responseObj =
+      rec.response && typeof rec.response === "object"
+        ? (rec.response as Record<string, unknown>)
+        : undefined;
+    const status =
+      typeof rec.status === "number"
+        ? rec.status
+        : typeof responseObj?.status === "number"
+          ? responseObj.status
+          : undefined;
+
+    const nested =
+      pickNestedUserMessage(rec.data) ??
+      pickNestedUserMessage(responseObj?.data) ??
+      pickNestedUserMessage(rec);
+    if (nested) return nested;
+
+    if (value instanceof Error) {
+      return sanitizeUserFacingErrorMessage(value.message, status, fallback);
+    }
+    if (typeof rec.message === "string" && rec.message.trim()) {
+      return sanitizeUserFacingErrorMessage(rec.message, status, fallback);
+    }
+    if (typeof rec.detail === "string" && rec.detail.trim()) {
+      return sanitizeUserFacingErrorMessage(rec.detail, status, fallback);
+    }
+    if (typeof rec.error === "string" && rec.error.trim()) {
+      return sanitizeUserFacingErrorMessage(rec.error, status, fallback);
+    }
+    if (typeof status === "number" && status >= 400) {
+      return mapHttpStatusToVietnamese(status);
+    }
   }
   const raw = String(value).trim();
-  return isRawServerHtmlString(raw)
-    ? "Máy chủ gặp sự cố xử lý yêu cầu hoặc đường dẫn không khả dụng. Vui lòng thử lại sau."
-    : raw || "Đã xảy ra lỗi không xác định.";
+  return sanitizeUserFacingErrorMessage(raw, undefined, fallback);
 }
 
 export function showErrorAlert(title: string, messageOrError?: unknown) {

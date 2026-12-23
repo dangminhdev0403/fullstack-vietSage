@@ -17,6 +17,7 @@ import {
 } from "@/libs/swal";
 import {
   useDirectBookingConfig,
+  useDirectBookingDeposits,
   useDirectBookingOrders,
   useDirectBookingRoomTypes,
   useUpdateDirectBookingConfig,
@@ -26,7 +27,6 @@ import type {
   DirectBookingRoomTypeItem,
 } from "../types/channel-manager.types";
 import { RoomTypeShowcaseModal } from "./room-type-showcase-modal";
-import { SafeMediaImage } from "./safe-media-image";
 
 interface VietSageBookingTabProps {
   hotelId: string;
@@ -66,11 +66,29 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return fallback;
 }
 
+function formatOrderStatus(status: string): string {
+  switch (status) {
+    case "CONFIRMED":
+      return "Đã xác nhận";
+    case "ARRIVAL_READY":
+      return "Sẵn sàng nhận phòng";
+    case "CHECKED_IN":
+      return "Đang lưu trú";
+    case "CHECKED_OUT":
+      return "Đã trả phòng";
+    case "CANCELLED":
+      return "Đã hủy";
+    case "NO_SHOW":
+      return "Không đến";
+    default:
+      return status;
+  }
+}
+
 const roomTypeColumnHelper = createColumnHelper<DirectBookingRoomTypeItem>();
 
 export function VietSageBookingTab({
   hotelId,
-  hotelName,
   roleScope = "owner",
   canManage = true,
   baseRoutePrefix = "/owner/hotels",
@@ -89,6 +107,7 @@ export function VietSageBookingTab({
 
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatus, setOrderStatus] = useState("");
+  const [depositFilter, setDepositFilter] = useState<"ALL" | "PENDING_PAYOUT" | "SETTLED">("ALL");
   const { ordersPage, isLoading: isOrdersLoading } = useDirectBookingOrders({
     hotelId,
     roleScope,
@@ -97,6 +116,15 @@ export function VietSageBookingTab({
       limit: 10,
       q: orderSearch.trim() || undefined,
       status: orderStatus || undefined,
+    },
+  });
+  const { depositsPage, isLoading: isDepositsLoading } = useDirectBookingDeposits({
+    hotelId,
+    roleScope,
+    query: {
+      page: 1,
+      limit: 10,
+      status: depositFilter,
     },
   });
 
@@ -114,6 +142,9 @@ export function VietSageBookingTab({
 
   const isPublished = Boolean(configData?.config.isPublished);
   const autoAssignRoom = Boolean(configData?.config.autoAssignRoom);
+  const paymentMode = configData?.config.paymentMode ?? "PAY_AT_HOTEL";
+  const isDepositMode = paymentMode === "BANK_DEPOSIT";
+  const depositPercent = configData?.config.depositPercent ?? 30;
 
   const handleCopyLink = async () => {
     try {
@@ -136,7 +167,7 @@ export function VietSageBookingTab({
         confirmText: "Tạm ngưng mở bán",
         cancelText: "Giữ nguyên",
       });
-      if (!confirmed) return;
+      if (!confirmed.isConfirmed) return;
     }
 
     try {
@@ -168,7 +199,7 @@ export function VietSageBookingTab({
       confirmText: "Xác nhận",
       cancelText: "Hủy",
     });
-    if (!confirmed) return;
+    if (!confirmed.isConfirmed) return;
 
     try {
       await updateConfig({ autoAssignRoom: nextAutoAssign });
@@ -182,6 +213,36 @@ export function VietSageBookingTab({
       await showErrorAlert(
         extractErrorMessage(err, "Không thể cập nhật chế độ gán phòng."),
       );
+    }
+  };
+
+  const handleTogglePaymentMode = async () => {
+    if (!canManage || !configData) return;
+    const nextMode = isDepositMode ? "PAY_AT_HOTEL" : "BANK_DEPOSIT";
+    if (!isDepositMode && !configData.config.paymentReady) {
+      await showErrorAlert("VietSage chưa cấu hình xong tài khoản thu hộ.");
+      return;
+    }
+    const confirmed = await showConfirmDialog({
+      title: nextMode === "BANK_DEPOSIT" ? "Bật nhận cọc chuyển khoản?" : "Chuyển sang trả tại quầy?",
+      text:
+        nextMode === "BANK_DEPOSIT"
+          ? `VietSage thu hộ ${depositPercent}% tiền phòng. Khách có ${configData.config.holdMinutes} phút để thanh toán trước khi hết hạn giữ phòng.`
+          : "Khách sẽ đặt phòng trước và thanh toán tại quầy khi nhận phòng.",
+      confirmText: "Xác nhận",
+      cancelText: "Hủy",
+    });
+    if (!confirmed.isConfirmed) return;
+    try {
+      await updateConfig({ paymentMode: nextMode });
+      await showSuccessAlert(
+        "Cập nhật thành công",
+        nextMode === "BANK_DEPOSIT"
+          ? "Đã bật hình thức cọc chuyển khoản."
+          : "Đã chuyển sang thanh toán tại quầy.",
+      );
+    } catch (err) {
+      await showErrorAlert(extractErrorMessage(err, "Không thể cập nhật hình thức thanh toán."));
     }
   };
 
@@ -288,6 +349,7 @@ export function VietSageBookingTab({
     [canManage, isSavingRoomType],
   );
 
+  // TanStack Table manages its own memoization.
   const roomTypeTable = useReactTable({
     data: roomTypes,
     columns: roomTypeColumns,
@@ -349,7 +411,13 @@ export function VietSageBookingTab({
                   {isPublished ? "Đang mở bán công khai" : "Chưa mở bán"}
                 </span>
                 <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                  Thanh toán tại quầy (0% cọc)
+                  {isDepositMode
+                    ? configData?.config.paymentReady
+                      ? depositPercent < 100
+                        ? `VietSage thu hộ ${depositPercent}% / 100%`
+                        : "VietSage thu hộ 100%"
+                      : "Chưa sẵn sàng thu hộ"
+                    : "Thanh toán tại quầy"}
                 </span>
               </div>
               <p className="text-sm text-[#69726b] text-pretty">
@@ -414,6 +482,26 @@ export function VietSageBookingTab({
                     name={isPublished ? "toggle_on" : "toggle_off"}
                     className="text-xl"
                   />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSavingConfig}
+                  onClick={handleTogglePaymentMode}
+                  className={`inline-flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                    isDepositMode
+                      ? "border-[#24473d] bg-[#24473d]/10 text-[#24473d] hover:bg-[#24473d]/15"
+                      : "border-[#d8cbb6] bg-white text-[#4a554e] hover:bg-[#fbf8f2]"
+                  }`}
+                >
+                  <span>
+                    {isDepositMode
+                      ? depositPercent < 100
+                        ? `Thu hộ SePay ${depositPercent}% / 100%`
+                        : "Thu hộ SePay 100%"
+                      : "Thanh toán tại quầy"}
+                  </span>
+                  <VsIcon name={isDepositMode ? "account_balance" : "payments"} className="text-base" />
                 </button>
 
                 <button
@@ -578,24 +666,158 @@ export function VietSageBookingTab({
                     className="hover:bg-[#fcfaf7] transition-colors"
                   >
                     <td className="px-4 py-3 font-mono text-xs font-bold text-[#24473d] whitespace-nowrap">
-                      {order.bookingCode}
+                      {order.reservationCode ?? order.bookingCode ?? "—"}
                     </td>
                     <td className="px-4 py-3 font-semibold text-[#17201b]">
-                      {order.guestName}
+                      {order.guestDisplayName ?? order.guestName ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-[#4a554e]">
-                      {order.roomType || "—"}
+                      {order.roomTypeName ?? order.roomType ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
-                      {formatDate(order.checkInDate)} →{" "}
-                      {formatDate(order.checkOutDate)}
+                      {formatDate(order.plannedCheckInAt ?? order.checkInDate)} →{" "}
+                      {formatDate(order.plannedCheckOutAt ?? order.checkOutDate)}
                     </td>
                     <td className="px-4 py-3 font-bold text-[#7d603a] whitespace-nowrap">
                       {formatVnd(order.totalAmount)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className="inline-flex items-center rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
-                        {order.status}
+                        {formatOrderStatus(order.status)}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4b. VietSage SePay Collection & Payout Ledger (Read-only for Hotel Owner) */}
+      <section className="rounded-2xl border border-[#e5dcd0] bg-white p-6 shadow-xs space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h3 className="text-lg font-bold text-[#17201b] text-balance">
+              Sổ theo dõi thu hộ VietSage
+            </h3>
+            <p className="text-sm text-[#69726b] text-pretty">
+              Mọi khoản khách thanh toán trước (30% / 100%) đều về tài khoản SePay của VietSage và được VietSage chuyển trả sau cho khách sạn.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-1">
+              {(
+                [
+                  { value: "ALL", label: "Tất cả" },
+                  { value: "PENDING_PAYOUT", label: "Chờ VietSage chi trả" },
+                  { value: "SETTLED", label: "Đã chi trả" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setDepositFilter(opt.value)}
+                  className={`min-h-9 rounded-lg px-3 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                    depositFilter === opt.value
+                      ? "bg-white text-[#24473d] shadow-xs"
+                      : "text-[#69726b] hover:text-[#17201b]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {roleScope === "owner" ? (
+              <Link
+                href={`/owner/hotels/${hotelId}/billing?tab=deposits`}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-3.5 py-2 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap"
+              >
+                <span>Mở đối soát đầy đủ</span>
+                <VsIcon name="arrow_forward" className="text-sm" />
+              </Link>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-[#e5dcd0] bg-[#fbf8f2] p-3.5">
+            <p className="text-xs font-semibold text-[#69726b]">Tổng VietSage đã thu hộ</p>
+            <p className="mt-1 text-lg font-extrabold text-[#17201b] tabular-nums">
+              {formatVnd(depositsPage?.summary.totalCollected ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3.5">
+            <p className="text-xs font-semibold text-amber-800">
+              Chờ VietSage chi trả ({depositsPage?.summary.pendingCount ?? 0} đơn)
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-amber-700 tabular-nums">
+              {formatVnd(depositsPage?.summary.pendingPayout ?? 0)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+            <p className="text-xs font-semibold text-emerald-800">
+              Đã nhận từ VietSage ({depositsPage?.summary.settledCount ?? 0} đơn)
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-emerald-700 tabular-nums">
+              {formatVnd(depositsPage?.summary.settledAmount ?? 0)}
+            </p>
+          </div>
+        </div>
+
+        {isDepositsLoading ? (
+          <div className="py-6 text-center text-sm text-[#69726b]">
+            Đang tải sổ thu hộ VietSage...
+          </div>
+        ) : (depositsPage?.items.length ?? 0) === 0 ? (
+          <div className="rounded-xl border border-dashed border-[#d8cbb6] bg-[#fbf8f2] p-6 text-center text-sm text-[#69726b]">
+            Chưa có khoản thu hộ SePay nào phù hợp bộ lọc.
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-[#e5dcd0]">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead className="bg-[#fbf8f2] text-xs font-bold uppercase tracking-wider text-[#4a554e]">
+                <tr className="border-b border-[#e5dcd0]">
+                  <th className="px-4 py-3 whitespace-nowrap">Mã đơn</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Ngày Thu</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Mốc</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">VietSage thu hộ</th>
+                  <th className="px-4 py-3 whitespace-nowrap">Trạng thái chi trả</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#efe8dc]">
+                {(depositsPage?.items ?? []).map((item) => (
+                  <tr key={item.code} className="hover:bg-[#fcfaf7] transition-colors">
+                    <td className="px-4 py-3">
+                      <p className="font-mono text-xs font-bold text-[#24473d] whitespace-nowrap">
+                        {item.code}
+                      </p>
+                      {item.guestName ? (
+                        <p className="text-xs text-[#69726b]">{item.guestName}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[#4a554e] whitespace-nowrap">
+                      {formatDate(item.paidAt)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="inline-flex rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap">
+                        {item.depositPercent}%
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-[#7d603a] tabular-nums whitespace-nowrap">
+                      {formatVnd(item.depositAmount)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span
+                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                          item.payoutStatus === "SETTLED"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {item.payoutStatus === "SETTLED"
+                          ? "Đã chi trả"
+                          : "Chờ VietSage chi trả"}
                       </span>
                     </td>
                   </tr>

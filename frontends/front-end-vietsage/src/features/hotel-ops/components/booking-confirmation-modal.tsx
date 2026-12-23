@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import type { Hotel } from "@/features/admin/types/admin-contract";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
-import { showErrorAlert, showSuccessAlert } from "@/libs/swal";
+import { extractErrorMessage, showErrorAlert, showSuccessAlert } from "@/libs/swal";
 import type {
   ConfirmationHotelInfo,
   GroupConfirmationData,
@@ -68,23 +68,6 @@ function formatDateVi(value?: string | Date | null): string {
   }).format(date);
 }
 
-function mapReservationStatus(status?: string): { label: string; className: string } {
-  switch (status) {
-    case "CONFIRMED":
-      return { label: "Đã xác nhận", className: "bg-blue-50 text-blue-800 border-blue-200" };
-    case "ARRIVAL_READY":
-      return { label: "Sẵn sàng đón", className: "bg-indigo-50 text-indigo-800 border-indigo-200" };
-    case "CHECKED_IN":
-      return { label: "Đã nhận phòng", className: "bg-emerald-50 text-emerald-800 border-emerald-200" };
-    case "CANCELLED":
-      return { label: "Đã hủy", className: "bg-rose-50 text-rose-800 border-rose-200" };
-    case "NO_SHOW":
-      return { label: "Vắng mặt", className: "bg-slate-100 text-slate-800 border-slate-300" };
-    default:
-      return { label: "Đặt trước", className: "bg-slate-100 text-slate-700 border-slate-200" };
-  }
-}
-
 function cleanPolicyTime(val?: string | null): string {
   if (!val) return "";
   return val.replace(/\s*\(.*?\)/g, "").trim();
@@ -107,25 +90,27 @@ export function HotelConfirmationTemplateForm({
   hotel?: Readonly<Hotel>;
   variant?: "full" | "modal";
 }) {
-  const isEditable = canManage && !readOnly;
   const queryClient = useQueryClient();
   const templateQueryOptions = staffRoomsResource.queries.confirmationTemplate.options({ hotelId });
-  const { data: templateData, isLoading } = useQuery<HotelConfirmationTemplateConfig | null>({
+  const { data: templateData, isLoading, isError, refetch } = useQuery<HotelConfirmationTemplateConfig | null>({
     ...templateQueryOptions,
   });
 
+  const isEditable = canManage && !readOnly && !isError;
   const upsertMutation = useMutation(
     staffRoomsResource.bind({ hotelId }).mutations.upsertConfirmationTemplate.options(),
   );
 
   const [footerNotes, setFooterNotes] = useState(DEFAULT_FOOTER_NOTE);
+  const [paymentTerms, setPaymentTerms] = useState("");
   const [isInitialized, setIsInitialized] = useState(false);
   const [previewTimestamp] = useState(() => Date.now());
   const [previewMode, setPreviewMode] = useState<"single" | "group">("single");
 
-  if (!isInitialized && !isLoading) {
+  if (!isInitialized && !isLoading && !isError) {
     if (templateData) {
       setFooterNotes(templateData.footerNotes || DEFAULT_FOOTER_NOTE);
+      setPaymentTerms(templateData.paymentTerms ?? "");
       setIsInitialized(true);
     } else {
       setFooterNotes(DEFAULT_FOOTER_NOTE);
@@ -350,7 +335,7 @@ export function HotelConfirmationTemplateForm({
         contactInfo: null,
         checkInPolicy: null,
         checkOutPolicy: null,
-        paymentTerms: null,
+        paymentTerms: paymentTerms.trim() || null,
         footerNotes: footerNotes.trim() || null,
         showLogo: true,
         showPriceBreakdown: true,
@@ -374,6 +359,17 @@ export function HotelConfirmationTemplateForm({
       <div className="flex flex-col items-center justify-center min-h-[300px] gap-3 text-slate-500">
         <div className="h-8 w-8 animate-spin rounded-full border-3 border-blue-900 border-t-transparent" />
         <span className="text-xs font-semibold">Đang tải cấu hình mẫu phiếu...</span>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="space-y-3">
+        <p role="alert" className="text-base text-slate-700">Không tải được mẫu phiếu xác nhận.</p>
+        <button type="button" className="min-h-11 rounded-lg border px-4 text-base" onClick={() => void refetch()}>
+          Tải lại
+        </button>
       </div>
     );
   }
@@ -453,6 +449,26 @@ export function HotelConfirmationTemplateForm({
             </div>
           ) : null}
         </div>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
+        <label htmlFor="booking-payment-terms" className="block text-base font-semibold text-slate-900">
+          Hướng dẫn thanh toán cho khách đặt phòng
+        </label>
+        <p id="booking-payment-terms-help" className="text-sm text-slate-600">
+          Nội dung hiển thị công khai. Nếu nhận cọc chuyển khoản, ghi rõ mức cọc, tài khoản nhận
+          và cách liên hệ khách sạn. Lễ tân đối chiếu tiền vào rồi ghi nhận cọc trên đơn đặt phòng.
+        </p>
+        <textarea
+          id="booking-payment-terms"
+          aria-describedby="booking-payment-terms-help"
+          rows={4}
+          maxLength={1000}
+          disabled={!isEditable}
+          value={paymentTerms}
+          onChange={(event) => setPaymentTerms(event.target.value)}
+          className="w-full rounded-xl border border-slate-300 bg-white p-3 text-base text-slate-900 focus-visible:ring-2 focus-visible:ring-blue-600 disabled:bg-slate-100"
+        />
       </div>
 
       {/* Form Action Controls */}
@@ -1203,7 +1219,7 @@ export function BookingConfirmationModal({
                 Không thể tải phiếu xác nhận
               </h3>
               <p className="text-xs text-slate-500 max-w-md text-pretty">
-                {error instanceof Error ? error.message : "Đã xảy ra sự cố khi tải dữ liệu từ máy chủ."}
+                {extractErrorMessage(error, "Đã xảy ra sự cố khi tải dữ liệu từ máy chủ.")}
               </p>
               <button
                 type="button"

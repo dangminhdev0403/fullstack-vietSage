@@ -38,9 +38,14 @@ test("BillingTabSwitcher composition seam refactoring contract", async (t) => {
       false,
       "OwnerBillingPage must not instantiate OwnerSaasBillingClient directly"
     );
+    assert.equal(
+      pageCode.includes("listFolios"),
+      false,
+      "OwnerBillingPage must not fetch folios on the server"
+    );
   });
 
-  await t.test("BillingTabSwitcher accepts plain serializable props and directly renders child clients", () => {
+  await t.test("BillingTabSwitcher accepts plain serializable props and directly renders 4 flat child clients", () => {
     assert.equal(
       switcherCode.includes("ReactNode"),
       false,
@@ -56,13 +61,26 @@ test("BillingTabSwitcher composition seam refactoring contract", async (t) => {
       false,
       "BillingTabSwitcher must not have saasComponent prop"
     );
-    assert.ok(
+    assert.equal(
       switcherCode.includes("BillingFolioTableClient"),
-      "BillingTabSwitcher must import and render BillingFolioTableClient"
+      false,
+      "BillingTabSwitcher must not import or render BillingFolioTableClient"
+    );
+    assert.ok(
+      switcherCode.includes("OwnerBookingDepositsClient"),
+      "BillingTabSwitcher must import and render OwnerBookingDepositsClient"
     );
     assert.ok(
       switcherCode.includes("OwnerSaasBillingClient"),
       "BillingTabSwitcher must import and render OwnerSaasBillingClient"
+    );
+    assert.ok(
+      switcherCode.includes("BillingReceivablesTableClient"),
+      "BillingTabSwitcher must import and render BillingReceivablesTableClient"
+    );
+    assert.ok(
+      switcherCode.includes("HotelExpensesClient"),
+      "BillingTabSwitcher must import and render HotelExpensesClient"
     );
   });
 });

@@ -34,6 +34,7 @@ export const PUBLIC_PATTERNS = [
   "/api/v1/channel-manager/channex/webhook",
   // Public transport only; StripeWebhookController still requires a valid provider signature.
   "/webhooks/stripe",
+  "/webhooks/sepay",
   // Public transport for Telegram webhook; TelegramWebhookController verifies X-Telegram-Bot-Api-Secret-Token
   "/integrations/telegram/webhook",
 ];

@@ -9,12 +9,18 @@ import { DirectBookingManagementService } from "../application/direct-booking-ma
 import {
   adminDirectBookingOverviewQuerySchema,
   adminPublishHotelBodySchema,
+  cancelHotelPayoutBatchSchema,
+  createHotelPayoutBatchSchema,
   deleteDirectBookingMediaSchema,
   directBookingHotelIdParamSchema,
   directBookingRoomTypeIdParamSchema,
+  listDirectBookingDepositsQuerySchema,
   listDirectBookingOrdersQuerySchema,
+  listHotelPayoutBatchesQuerySchema,
+  payoutBatchIdParamSchema,
   updateDirectBookingConfigSchema,
   updateDirectBookingRoomTypeSchema,
+  updateHotelPayoutAccountSchema,
   uploadDirectBookingMediaSchema,
 } from "../domain/schemas/direct-booking.schema";
 
@@ -130,6 +136,127 @@ export class DirectBookingManagementController {
     const parsedQuery = parseWithZod(listDirectBookingOrdersQuerySchema, query);
     await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
     return this.managementService.listHotelDirectBookings(hotelId, parsedQuery);
+  }
+
+  @Get("hotels/:hotelId/direct-booking/deposits")
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
+  @SuccessMessage("Lấy sổ đối soát đặt phòng thành công")
+  async listHotelDirectBookingDeposits(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Query() query: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsedQuery = parseWithZod(listDirectBookingDepositsQuerySchema, query);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.listHotelDeposits(hotelId, parsedQuery);
+  }
+
+  @Put("hotels/:hotelId/direct-booking/payout-account")
+  @RequirePermission([
+    "hotel.channels.manage",
+    "hotel.billing.manage",
+    "hotel.profile.manage",
+    "platform.hotels.manage",
+  ])
+  @SuccessMessage("Cập nhật tài khoản nhận tiền thành công")
+  async updateHotelPayoutAccount(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsedBody = parseWithZod(updateHotelPayoutAccountSchema, body);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.updateHotelPayoutAccount(hotelId, parsedBody);
+  }
+
+  @Get("hotels/:hotelId/direct-booking/payout-batches")
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
+  @SuccessMessage("Lấy danh sách đợt tất toán thành công")
+  async listHotelPayoutBatches(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Query() query: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsedQuery = parseWithZod(listHotelPayoutBatchesQuerySchema, query);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.listHotelPayoutBatches(hotelId, parsedQuery);
+  }
+
+  @Get("hotels/:hotelId/direct-booking/payout-batches/:batchId")
+  @RequirePermission([
+    "hotel.channels.view",
+    "hotel.reservations.view",
+    "hotel.billing.view",
+    "platform.hotels.view",
+  ])
+  @SuccessMessage("Lấy chi tiết đợt tất toán thành công")
+  async getHotelPayoutBatchDetail(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Param("batchId") batchIdParam: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const batchId = parseWithZod(payoutBatchIdParamSchema, batchIdParam);
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.getHotelPayoutBatchDetail(hotelId, batchId);
+  }
+
+  @Post("hotels/:hotelId/direct-booking/payout-batches")
+  @RequirePermission([
+    "hotel.channels.manage",
+    "hotel.billing.manage",
+    "hotel.profile.manage",
+    "platform.hotels.manage",
+  ])
+  @SuccessMessage("Gửi yêu cầu tất toán thành công")
+  async createHotelPayoutBatch(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const parsedBody = parseWithZod(createHotelPayoutBatchSchema, body ?? {});
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.createHotelPayoutBatch(hotelId, req.user.userId, parsedBody);
+  }
+
+  @Post("hotels/:hotelId/direct-booking/payout-batches/:batchId/cancel")
+  @RequirePermission([
+    "hotel.channels.manage",
+    "hotel.billing.manage",
+    "hotel.profile.manage",
+    "platform.hotels.manage",
+  ])
+  @SuccessMessage("Đã hủy yêu cầu tất toán")
+  async cancelHotelPayoutBatch(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: unknown,
+    @Param("batchId") batchIdParam: unknown,
+    @Body() body: unknown,
+  ) {
+    const hotelId = parseWithZod(directBookingHotelIdParamSchema, hotelIdParam);
+    const batchId = parseWithZod(payoutBatchIdParamSchema, batchIdParam);
+    const parsedBody = parseWithZod(cancelHotelPayoutBatchSchema, body ?? {});
+    await this.hotelAccessService.assertHotelAccess(req.user.userId, req.user.roleId, hotelId);
+    return this.managementService.cancelHotelPayoutBatch(
+      hotelId,
+      batchId,
+      req.user.userId,
+      parsedBody,
+    );
   }
 
   @Get("admin/direct-booking/overview")

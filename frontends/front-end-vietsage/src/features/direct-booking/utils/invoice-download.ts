@@ -1,5 +1,6 @@
 import type { PublicBookingRoomItem, PublicBookingView } from "../types/direct-booking-contract";
-import { formatDateVi, formatVnd, getBookingStatusLabel } from "./formatters";
+import { paymentCopy as copy } from "../i18n/payment";
+import { canIssueVoucher, formatDateVi, formatVnd, getBookingStatusLabel } from "./formatters";
 
 export function resolveBookingRoomItems(booking: PublicBookingView): PublicBookingRoomItem[] {
   if (booking.roomItems && booking.roomItems.length > 0) {
@@ -176,7 +177,7 @@ function buildFallbackHtmlInvoice(booking: PublicBookingView): Blob {
     <div style="background:#f5ebe0;border-radius:12px;padding:14px 18px;margin-bottom:20px;">
       <div style="font-size:12px;color:#524d45;">Mã đặt phòng</div>
       <div style="font-size:22px;font-weight:800;color:#473318;">${escapeHtml(booking.bookingCode)}</div>
-      <div style="font-size:13px;color:#1e4d3a;margin-top:4px;">${escapeHtml(getBookingStatusLabel(booking.status))} • ${escapeHtml(booking.paymentStatusLabel)}</div>
+      <div style="font-size:13px;color:#1e4d3a;margin-top:4px;">${escapeHtml(getBookingStatusLabel(booking.status))} • ${escapeHtml(tpl.paymentTerms ? "Theo hướng dẫn thanh toán" : booking.paymentStatusLabel)}</div>
     </div>
     <p><strong>Khách nhận phòng:</strong> ${escapeHtml(booking.guestName)} — <strong>SĐT:</strong> ${escapeHtml(booking.guestPhone)}</p>
     <p><strong>Lưu trú:</strong> ${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))} (${booking.nights} đêm • ${booking.roomsCount} phòng)</p>
@@ -192,9 +193,11 @@ function buildFallbackHtmlInvoice(booking: PublicBookingView): Blob {
       <tbody>${rowsHtml}</tbody>
     </table>
     <div style="display:flex;justify-content:space-between;align-items:center;background:#e6f4ed;padding:14px 18px;border-radius:12px;">
-      <strong>Tổng cộng thanh toán tại quầy</strong>
+      <strong>Tổng tiền đặt phòng</strong>
       <strong style="font-size:20px;color:#1e4d3a;">${escapeHtml(formatVnd(booking.totalAmount))}</strong>
     </div>
+    ${booking.paymentMode === "BANK_DEPOSIT" ? `<p>${copy.paid} ${formatVnd(booking.paidAmount)} · ${copy.due} ${formatVnd(booking.totalAmount - booking.paidAmount)}</p>` : ""}
+    ${tpl.paymentTerms ? `<p style="white-space:pre-line">${escapeHtml(tpl.paymentTerms)}</p>` : ""}
   </div>
 </body>
 </html>`;
@@ -215,7 +218,7 @@ function triggerFileDownload(blob: Blob, filename: string) {
 }
 
 export async function downloadBookingInvoice(booking: PublicBookingView): Promise<boolean> {
-  if (typeof window === "undefined" || typeof document === "undefined") {
+  if (!canIssueVoucher(booking) || typeof window === "undefined" || typeof document === "undefined") {
     return false;
   }
 
@@ -225,9 +228,6 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     const canvas = document.createElement("canvas");
     const width = 1240;
     const roomItems = resolveBookingRoomItems(booking);
-    const estimatedHeight = Math.max(1520, 1180 + roomItems.length * 115 + booking.nightlyBreakdown.length * 36);
-    canvas.width = width;
-    canvas.height = estimatedHeight;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) {
@@ -237,6 +237,18 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     const fontStack = '"Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif';
     const margin = 72;
     const innerWidth = width - margin * 2;
+    ctx.font = `400 19px ${fontStack}`;
+    const paymentTerms = booking.confirmationTemplate.paymentTerms;
+    const paymentLines = paymentTerms
+      ? `• Thanh toán: ${paymentTerms}`.split(/\r?\n/).flatMap((line) => wrapCanvasLines(ctx, line, innerWidth))
+      : [];
+    if (booking.paymentMode === "BANK_DEPOSIT") {
+      paymentLines.unshift(`${copy.paid} ${formatVnd(booking.paidAmount)} · ${copy.due} ${formatVnd(booking.totalAmount - booking.paidAmount)}`);
+    }
+    const baseHeight = Math.max(1520, 1180 + roomItems.length * 115 + booking.nightlyBreakdown.length * 36);
+    const estimatedHeight = baseHeight + paymentLines.length * 36;
+    canvas.width = width;
+    canvas.height = estimatedHeight;
 
     // Background
     ctx.fillStyle = "#ffffff";
@@ -282,7 +294,9 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     ctx.fillStyle = "#524d45";
     ctx.font = `500 18px ${fontStack}`;
     ctx.fillText(
-      booking.paymentStatusLabel || "Thanh toán tại quầy khi nhận phòng",
+      booking.confirmationTemplate.paymentTerms
+        ? "Theo hướng dẫn thanh toán"
+        : booking.paymentStatusLabel || "Thanh toán tại quầy khi nhận phòng",
       width - margin - 28,
       y + 80,
     );
@@ -406,10 +420,10 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     drawRoundedRect(ctx, margin, y, innerWidth, 114, 18, "#e6f4ed", "#b5dec9", 2);
     ctx.fillStyle = "#0b2e21";
     ctx.font = `700 24px ${fontStack}`;
-    ctx.fillText("TỔNG CỘNG THANH TOÁN TẠI QUẦY", margin + 28, y + 48);
+    ctx.fillText("TỔNG TIỀN ĐẶT PHÒNG", margin + 28, y + 48);
     ctx.fillStyle = "#1e4d3a";
     ctx.font = `500 19px ${fontStack}`;
-    ctx.fillText("Không thu tiền trước trực tuyến (VND)", margin + 28, y + 84);
+    ctx.fillText("Đơn vị tiền tệ VND", margin + 28, y + 84);
 
     ctx.textAlign = "right";
     ctx.font = `800 38px ${fontStack}`;
@@ -432,9 +446,7 @@ export async function downloadBookingInvoice(booking: PublicBookingView): Promis
     if (booking.confirmationTemplate.checkOutPolicy) {
       policyLines.push(`• Trả phòng: ${booking.confirmationTemplate.checkOutPolicy}`);
     }
-    if (booking.confirmationTemplate.paymentTerms) {
-      policyLines.push(`• Thanh toán: ${booking.confirmationTemplate.paymentTerms}`);
-    }
+    policyLines.push(...paymentLines);
     policyLines.push(
       `• Tra cứu nhanh: Quý khách có thể dùng SĐT ${booking.guestPhone} hoặc mã ${booking.bookingCode} tại mục Tra cứu đặt phòng trên VietSage Booking.`,
     );

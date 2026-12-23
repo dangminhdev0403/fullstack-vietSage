@@ -8,6 +8,8 @@ import type {
   AvailabilityUpdateItem,
   BulkUpdatePayload,
   ChannexChannelUpdateInput,
+  DirectBookingDepositsQuery,
+  HotelPayoutBatchesQuery,
   DirectBookingOrdersQuery,
   RestrictionUpdateItem,
   UpdateDirectBookingConfigInput,
@@ -534,5 +536,119 @@ export function useDirectBookingOrders(options: {
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,
+  };
+}
+
+export function useDirectBookingDeposits(options: {
+  hotelId: string | null | undefined;
+  query?: DirectBookingDepositsQuery;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, query: filter = {}, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.directBookingDeposits.options(filter),
+    [boundResource, filter],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  return {
+    depositsPage: query.data ?? null,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+export function useHotelPayoutBatches(options: {
+  hotelId: string | null | undefined;
+  query?: HotelPayoutBatchesQuery;
+  roleScope?: "owner" | "admin";
+  enabled?: boolean;
+}) {
+  const { hotelId, query: filter = {}, roleScope = "owner", enabled = true } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.hotelPayoutBatches.options(filter),
+    [boundResource, filter],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(enabled && hotelId),
+    staleTime: 10_000,
+  });
+
+  const updatePayoutAccountMutation = useMutation(
+    boundResource.mutations.updateHotelPayoutAccount.options(),
+  );
+  const createPayoutBatchMutation = useMutation(
+    boundResource.mutations.createHotelPayoutBatch.options(),
+  );
+  const cancelPayoutBatchMutation = useMutation(
+    boundResource.mutations.cancelHotelPayoutBatch.options(),
+  );
+
+  return {
+    batchesPage: query.data ?? null,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    isError: query.isError,
+    error: query.error,
+    refetch: query.refetch,
+    updatePayoutAccount: updatePayoutAccountMutation.mutateAsync,
+    isUpdatingPayoutAccount: updatePayoutAccountMutation.isPending,
+    createPayoutBatch: createPayoutBatchMutation.mutateAsync,
+    isCreatingPayoutBatch: createPayoutBatchMutation.isPending,
+    cancelPayoutBatch: cancelPayoutBatchMutation.mutateAsync,
+    isCancellingPayoutBatch: cancelPayoutBatchMutation.isPending,
+  };
+}
+
+export function useHotelPayoutBatchDetail(options: {
+  hotelId: string | null | undefined;
+  batchId: string | null | undefined;
+  roleScope?: "owner" | "admin";
+}) {
+  const { hotelId, batchId, roleScope = "owner" } = options;
+
+  const boundResource = useMemo(
+    () => channelManagerResource.bind({ hotelId: hotelId ?? "", roleScope }),
+    [hotelId, roleScope],
+  );
+
+  const queryOptions = useMemo(
+    () => boundResource.queries.hotelPayoutBatchDetail.options({ batchId: batchId ?? "" }),
+    [boundResource, batchId],
+  );
+
+  const query = useQuery({
+    ...queryOptions,
+    enabled: Boolean(hotelId && batchId),
+  });
+
+  return {
+    detail: query.data ?? null,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    error: query.error,
   };
 }

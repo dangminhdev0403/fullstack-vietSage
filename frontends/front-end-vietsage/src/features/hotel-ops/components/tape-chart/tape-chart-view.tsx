@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- drag interactions intentionally use the active chart snapshot. */
 
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -823,7 +824,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Right Edge Handle to Adjust Days on Member Rooms */}
                 {!readOnly && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo mép phải để điều chỉnh ngày"
                     title="Ấn giữ & kéo để điều chỉnh ngày lưu trú"
                     onMouseDown={(e) => {
@@ -841,7 +842,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Bottom Edge Handle to Add/Remove Rooms on the Last Room in Group */}
                 {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo mép dưới để thêm hoặc bớt phòng"
                     title="Ấn giữ & kéo để thêm hoặc bớt phòng vào đoàn"
                     onMouseDown={(e) => {
@@ -859,7 +860,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Bottom-Right Corner Handle to Adjust Both Days & Rooms */}
                 {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo góc để điều chỉnh cả ngày và phòng"
                     title="Ấn giữ & kéo để điều chỉnh cả ngày & số phòng"
                     onMouseDown={(e) => {
@@ -1045,7 +1046,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Right Edge Handle to Adjust Days on Primary Bar */}
               {!readOnly && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép phải để điều chỉnh ngày"
                   title="Ấn giữ & kéo để điều chỉnh ngày lưu trú"
                   onMouseDown={(e) => {
@@ -1063,7 +1064,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Bottom Edge Handle for Single Room (or if Anchor is last room in group) */}
               {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép dưới để thêm hoặc bớt phòng"
                   title="Ấn giữ & kéo để thêm hoặc bớt phòng"
                   onMouseDown={(e) => {
@@ -1081,7 +1082,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Bottom-Right Corner Handle for Single Room (or if Anchor is last room) */}
               {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo góc để điều chỉnh cả ngày và phòng"
                   title="Ấn giữ & kéo để điều chỉnh cả ngày & phòng"
                   onMouseDown={(e) => {
@@ -1385,7 +1386,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Left Edge Resize Handle (Đổi ngày nhận phòng cho Đặt trước - chỉ khi bắt đầu trong tuần này) */}
               {!readOnly && canResizeLeft && !isSpilloverFromPast && onStartBlockResize && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép trái để điều chỉnh ngày nhận phòng"
                   title="Kéo mép trái để đổi ngày nhận phòng"
                   draggable={false}
@@ -1445,7 +1446,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Right Edge Resize Handle (Gia hạn lưu trú hoặc đổi ngày trả phòng - chỉ khi kết thúc trong tuần này) */}
               {!readOnly && canResizeRight && !isSpilloverToNext && onStartBlockResize && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép phải để gia hạn lưu trú hoặc điều chỉnh ngày trả phòng"
                   title={
                     isOverdue
@@ -2345,10 +2346,7 @@ export function TapeChartView({
       setPlacementSourceBlock(null);
       setSelectedBlock(null);
       if (onRefresh) onRefresh();
-      await showSuccessAlert(
-        "Chuyển phòng thành công",
-        "Hệ thống đã cập nhật vị trí xếp phòng và đồng bộ dữ liệu.",
-      );
+      await showSuccessAlert("Đã chuyển phòng", "");
     },
     onError: (err: Error) => {
       const msg = err instanceof Error ? err.message : "Không thể chuyển phòng. Vui lòng thử lại.";

@@ -32,6 +32,7 @@ export const folioListSelect = {
       id: true,
       reservationCode: true,
       guestDisplayName: true,
+      guestPhone: true,
       status: true,
       checkedInAt: true,
       checkedOutAt: true,
@@ -200,7 +201,13 @@ export class BillingRepository {
       ...roomScope,
       status: { not: FolioStatus.VOID },
     };
-    const search = input.q ? ({ contains: input.q, mode: "insensitive" } as const) : undefined;
+    const rawSearchTerm = input.q?.trim();
+    // SePay transfer notes use the compact booking code (for example
+    // VSB261222ABC1), while the reservation itself displays VSB-261222-ABC1.
+    // Search both forms so reception can use either value from the payment proof.
+    const searchTerms = [rawSearchTerm, rawSearchTerm?.replace(/[^a-zA-Z0-9]/g, "")]
+      .filter((term): term is string => Boolean(term))
+      .filter((term, index, terms) => terms.indexOf(term) === index);
     const group = input.groupId
       ? { groupId: input.groupId }
       : input.groupCode
@@ -226,17 +233,32 @@ export class BillingRepository {
         ? { room: { roomNumber: { equals: input.roomNumber, mode: "insensitive" } } }
         : {}),
       ...(group ? { stay: { reservation: group } } : {}),
-      ...(search
+      ...(searchTerms.length > 0
         ? {
-            OR: [
-              { folioNumber: search },
-              { room: { roomNumber: search } },
-              { stay: { guestDisplayName: search } },
-              { stay: { reservationCode: search } },
-              { stay: { reservation: { groupCode: search } } },
-              { stay: { reservation: { group: { groupCode: search } } } },
-              { stay: { reservation: { group: { leadGuestName: search } } } },
-            ],
+            OR: searchTerms.flatMap((term) => {
+              const search = { contains: term, mode: "insensitive" } as const;
+              return [
+                { folioNumber: search },
+                { room: { roomNumber: search } },
+                { stay: { guestDisplayName: search } },
+                { stay: { guestPhone: search } },
+                { stay: { reservationCode: search } },
+                { stay: { reservation: { groupCode: search } } },
+                { stay: { reservation: { group: { groupCode: search } } } },
+                { stay: { reservation: { group: { leadGuestName: search } } } },
+                {
+                  stay: {
+                    reservation: {
+                      bookingPayments: {
+                        some: {
+                          OR: [{ notes: search }, { transactionReference: search }],
+                        },
+                      },
+                    },
+                  },
+                },
+              ];
+            }),
           }
         : {}),
     };

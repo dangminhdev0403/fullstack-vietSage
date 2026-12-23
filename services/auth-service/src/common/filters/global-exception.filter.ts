@@ -76,6 +76,7 @@ interface ErrorResponseBody {
     currentRoom?: GuestRoomErrorMeta;
     targetRoom?: GuestRoomErrorMeta;
     blockedRoomTypes?: BlockedRoomTypeMeta[];
+    bookingCode?: string;
   };
 }
 
@@ -485,6 +486,8 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (!code) return undefined;
 
     const meta: Omit<NonNullable<ErrorResponseBody["data"]>, "detail"> = { code };
+    const bookingCode = typeof body.bookingCode === "string" ? body.bookingCode.trim() : "";
+    if (bookingCode) meta.bookingCode = bookingCode;
     if (code === "GUEST_SESSION_SWITCH_REQUIRED") {
       const currentRoom = this.guestRoomErrorMeta(body.currentRoom);
       const targetRoom = this.guestRoomErrorMeta(body.targetRoom);
