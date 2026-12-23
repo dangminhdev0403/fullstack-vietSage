@@ -117,6 +117,7 @@ export class AriCoreService {
     startDateStr: string,
     endDateStr: string,
     roomTypeFilter?: string,
+    ratePlanCode = "STANDARD",
   ): Promise<InventoryGridResult> {
     const dates = this.generateDateList(startDateStr, endDateStr);
     const startDate = new Date(`${startDateStr}T00:00:00.000Z`);
@@ -198,6 +199,7 @@ export class AriCoreService {
             { roomTypeSnapshot: { not: null } },
           ],
           status: { in: ["CONFIRMED", "ARRIVAL_READY", "CHECKED_IN"] },
+          NOT: { stay: { is: { checkedOutAt: { not: null } } } },
           plannedCheckInAt: { lt: windowEnd },
           plannedCheckOutAt: { gt: windowStart },
         },
@@ -427,6 +429,7 @@ export class AriCoreService {
     const restrictions = await this.prisma.channelDailyRestriction.findMany({
       where: {
         hotelId,
+        ratePlanCode,
         date: {
           gte: startDate,
           lte: endDate,
@@ -483,16 +486,17 @@ export class AriCoreService {
         const blockedRooms = Math.max(av?.blockedRooms ?? 0, liveBlockCount);
         const overrideAvailable = av ? av.overrideAvailable : null;
         const physicalAvailable = Math.max(0, totalRooms - bookedRooms - blockedRooms);
+        // A manual override is the number still for sale when staff set it.
+        const bookingsSinceOverride = Math.max(0, bookedRooms - (av?.bookedRooms ?? 0));
         const availableRooms =
           overrideAvailable !== null
-            ? Math.min(overrideAvailable, physicalAvailable)
+            ? Math.max(0, Math.min(overrideAvailable - bookingsSinceOverride, physicalAvailable))
             : physicalAvailable;
 
-        const resKey = `${roomType}__STANDARD__${d}`;
+        const resKey = `${roomType}__${ratePlanCode}__${d}`;
         const res = restrictionMap.get(resKey);
 
         const rate = res ? Number(res.rate) : stats.basePrice;
-        const ratePlanCode = res ? res.ratePlanCode : "STANDARD";
         const minStayArrival = res ? res.minStayArrival : 1;
         const minStayThrough = res ? res.minStayThrough : 1;
         const maxStay = res ? res.maxStay : 0;
@@ -549,26 +553,49 @@ export class AriCoreService {
     const targetRoomTypes = Array.from(new Set(items.map((i) => i.roomType.trim())));
     await this.readinessService.assertReady(hotelId, targetRoomTypes);
 
+    const overrideDatesByMonth = new Map<string, string[]>();
     for (const item of items) {
+      if (item.overrideAvailable == null) continue;
+      const month = item.date.slice(0, 7);
+      const dates = overrideDatesByMonth.get(month) ?? [];
+      dates.push(item.date);
+      overrideDatesByMonth.set(month, dates);
+    }
+    const inventoryDays = new Map<string, InventoryGridDay>();
+    for (const dates of overrideDatesByMonth.values()) {
+      dates.sort();
+      const grid = await this.getInventoryGrid(hotelId, dates[0], dates[dates.length - 1]);
+      for (const type of grid.roomTypes) {
+        for (const day of type.days) inventoryDays.set(`${type.roomType}__${day.date}`, day);
+      }
+    }
+
+    for (const item of items) {
+      const roomType = item.roomType.trim();
       const date = new Date(`${item.date}T00:00:00.000Z`);
       const override = item.overrideAvailable ?? null;
-      const total = item.totalRooms ?? 0;
-      const booked = item.bookedRooms ?? 0;
+      const live = inventoryDays.get(`${roomType}__${item.date}`);
+      const total = item.totalRooms ?? live?.totalRooms ?? 0;
+      const booked = override !== null ? (live?.bookedRooms ?? 0) : (item.bookedRooms ?? 0);
       const blocked = item.blockedRooms ?? 0;
+      const physicalAvailable = Math.max(
+        0,
+        total - booked - Math.max(blocked, live?.blockedRooms ?? 0),
+      );
       const calculatedAvailable =
-        override !== null ? override : Math.max(0, total - booked - blocked);
+        override === null ? physicalAvailable : Math.min(override, physicalAvailable);
 
       await this.prisma.channelDailyAvailability.upsert({
         where: {
           hotelId_roomType_date: {
             hotelId,
-            roomType: item.roomType,
+            roomType,
             date,
           },
         },
         create: {
           hotelId,
-          roomType: item.roomType,
+          roomType,
           date,
           totalRooms: total,
           bookedRooms: booked,
@@ -578,7 +605,7 @@ export class AriCoreService {
         },
         update: {
           ...(item.totalRooms !== undefined ? { totalRooms: item.totalRooms } : {}),
-          ...(item.bookedRooms !== undefined ? { bookedRooms: item.bookedRooms } : {}),
+          ...(override !== null || item.bookedRooms !== undefined ? { bookedRooms: booked } : {}),
           ...(item.blockedRooms !== undefined ? { blockedRooms: item.blockedRooms } : {}),
           availableRooms: calculatedAvailable,
           ...(item.overrideAvailable !== undefined
@@ -601,25 +628,33 @@ export class AriCoreService {
     hotelId: string,
     items: RestrictionItemDto[],
   ): Promise<{ success: boolean; count: number }> {
-    const targetRoomTypes = Array.from(new Set(items.map((i) => i.roomType.trim())));
-    await this.readinessService.assertReady(hotelId, targetRoomTypes);
+    const typesByRatePlan = new Map<string, Set<string>>();
+    for (const { roomType, ratePlanCode = "STANDARD" } of items) {
+      const roomTypes = typesByRatePlan.get(ratePlanCode) ?? new Set<string>();
+      roomTypes.add(roomType.trim());
+      typesByRatePlan.set(ratePlanCode, roomTypes);
+    }
+    for (const [ratePlanCode, roomTypes] of typesByRatePlan) {
+      await this.readinessService.assertReady(hotelId, [...roomTypes], { ratePlanCode });
+    }
 
     for (const item of items) {
       const date = new Date(`${item.date}T00:00:00.000Z`);
       const ratePlanCode = item.ratePlanCode || "STANDARD";
+      const roomType = item.roomType.trim();
 
       await this.prisma.channelDailyRestriction.upsert({
         where: {
           hotelId_roomType_ratePlanCode_date: {
             hotelId,
-            roomType: item.roomType,
+            roomType,
             ratePlanCode,
             date,
           },
         },
         create: {
           hotelId,
-          roomType: item.roomType,
+          roomType,
           ratePlanCode,
           date,
           rate: item.rate,

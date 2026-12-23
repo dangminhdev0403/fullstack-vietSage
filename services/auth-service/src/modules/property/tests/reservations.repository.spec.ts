@@ -554,6 +554,53 @@ describe("ReservationsRepository transactional lifecycle", () => {
     expect(tx.guestStay.create).not.toHaveBeenCalled();
   });
 
+  it("preserves the previous reservation when a guest tries to check in early on arrival day", async () => {
+    const now = new Date("2026-12-24T00:00:00Z");
+    const plannedCheckInAt = new Date("2026-12-24T07:00:00Z");
+    const tx = {
+      $queryRawUnsafe: jest.fn(),
+      reservation: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: "incoming",
+            roomId: "room-1",
+            status: ReservationStatus.ARRIVAL_READY,
+            plannedCheckInAt,
+            plannedCheckOutAt: new Date("2026-12-26T05:00:00Z"),
+          })
+          .mockResolvedValueOnce({ id: "earlier" }),
+      },
+      room: { findFirst: jest.fn().mockResolvedValue({ id: "room-1" }), updateMany: jest.fn() },
+    };
+    const { repository } = createRepository(tx);
+
+    await expect(
+      repository.checkInReservation({
+        hotelId: "hotel-1",
+        tenantId: "tenant-1",
+        reservationId: "incoming",
+        actorUserId: "actor-1",
+        accessCodeHash: "access-hash",
+        accessCodeExpiresAt: new Date("2026-12-26T05:00:00Z"),
+        generateFolioNumber: jest.fn(),
+        now,
+        timezone: "Asia/Ho_Chi_Minh",
+      }),
+    ).rejects.toThrow("Phòng còn lịch đặt trước");
+    expect(tx.reservation.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { not: "incoming" },
+          roomId: "room-1",
+          plannedCheckInAt: { lt: plannedCheckInAt },
+          plannedCheckOutAt: { gt: now },
+        }),
+      }),
+    );
+    expect(tx.room.updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects check-in when an active stay or blocking folio already owns the room", async () => {
     const reservation = {
       id: "reservation-1",
@@ -994,7 +1041,7 @@ describe("ReservationsRepository transactional lifecycle", () => {
     const tx = {
       $queryRawUnsafe: jest.fn(),
       reservation: {
-        findFirst: jest.fn().mockResolvedValue(reservation),
+        findFirst: jest.fn().mockResolvedValueOnce(reservation).mockResolvedValueOnce(null),
         update: jest
           .fn()
           .mockResolvedValue({ ...reservation, status: ReservationStatus.CHECKED_IN }),

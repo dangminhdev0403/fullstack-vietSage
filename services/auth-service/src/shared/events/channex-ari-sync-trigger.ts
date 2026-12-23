@@ -1,5 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { RequestContext } from "../../common/logging/request-context";
+import { addDaysYmd, todayYmd, toYmd, VIETNAM_TIME_ZONE } from "../../common/time/vietnam-temporal";
 
 export type ChannexAriSyncHandler = (
   hotelId: string,
@@ -27,6 +28,16 @@ export class ChannexAriSyncTrigger {
 
   registerFailureHook(hook: ChannexAriSyncFailureHook): void {
     this.failureHook = hook;
+  }
+
+  triggerCheckoutAvailabilitySync(hotelId: string, plannedCheckOutAt: Date): void {
+    const start = todayYmd(VIETNAM_TIME_ZONE);
+    const lastReservedNight = addDaysYmd(toYmd(plannedCheckOutAt, VIETNAM_TIME_ZONE), -1);
+    this.triggerAvailabilitySync(
+      hotelId,
+      start,
+      lastReservedNight > start ? lastReservedNight : start,
+    );
   }
 
   triggerAvailabilitySync(hotelId: string, startDate: string, endDate: string): void {

@@ -293,6 +293,7 @@ export class ReservationRoomAllocationService {
               hotelId,
               roomId: { in: candidateIds },
               status: { in: ACTIVE_RESERVATION_STATUSES },
+              NOT: { stay: { is: { checkedOutAt: { not: null } } } },
               ...(input.excludedReservationId ? { id: { not: input.excludedReservationId } } : {}),
               plannedCheckInAt: { lt: checkOutAt },
               plannedCheckOutAt: { gt: checkInAt },
