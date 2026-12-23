@@ -14,8 +14,16 @@ import process from "node:process";
 
 const args = process.argv.slice(2);
 const prePush = args.includes("--pre-push");
+const requestedScope = args.includes("--scope")
+  ? args[args.indexOf("--scope") + 1]
+  : "auto";
 const baseIdx = args.indexOf("--base");
 const explicitBase = baseIdx >= 0 ? args[baseIdx + 1] : "";
+
+if (!["auto", "all", "frontend", "backend"].includes(requestedScope)) {
+  console.error("[fast-preflight] --scope must be auto, all, frontend, or backend.");
+  process.exit(2);
+}
 
 if (process.env.SKIP_FAST_PREFLIGHT === "1") {
   console.log("[fast-preflight] Skipped (SKIP_FAST_PREFLIGHT=1).");
@@ -97,6 +105,19 @@ function resolveChangedFiles(root, targetSha) {
   return fallback.ok ? fallback.stdout.split(/\r?\n/).filter(Boolean) : [];
 }
 
+function resolveWorkingTreeFiles(root) {
+  const tracked = runCapture("git", ["diff", "--name-only", "HEAD"], root);
+  const untracked = runCapture(
+    "git",
+    ["ls-files", "--others", "--exclude-standard"],
+    root,
+  );
+  return [tracked.stdout, untracked.stdout]
+    .flatMap((output) => output.split(/\r?\n/))
+    .map((file) => file.trim())
+    .filter(Boolean);
+}
+
 function main() {
   const startedAll = Date.now();
   const root = getRepoRoot();
@@ -112,11 +133,27 @@ function main() {
       changedSet.add(file.replace(/\\/g, "/"));
     }
   }
-  const changed = [...changedSet];
-  if (changed.length === 0) {
+  for (const file of resolveWorkingTreeFiles(root)) {
+    changedSet.add(file.replace(/\\/g, "/"));
+  }
+  const scopeFiles =
+    requestedScope === "frontend"
+      ? ["frontends/front-end-vietsage/__local_scope__.tsx"]
+      : requestedScope === "backend"
+        ? ["services/auth-service/__local_scope__.ts"]
+        : requestedScope === "all"
+          ? [
+              "frontends/front-end-vietsage/__local_scope__.tsx",
+              "services/auth-service/__local_scope__.ts",
+            ]
+          : [];
+  for (const file of scopeFiles) changedSet.add(file);
+
+  if (changedSet.size === 0) {
     console.log("[fast-preflight] No changed files vs base; skipping.");
     process.exit(0);
   }
+  const changed = [...changedSet];
 
   const steps = [];
   const feFiles = changed.filter(

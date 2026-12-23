@@ -611,18 +611,31 @@ export function AdminBookingDepositsTab() {
           >
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Mã ngân hàng
+                Ngân hàng nhận tiền
               </label>
-              <input
-                type="text"
+              <select
                 required
                 value={activePolicyForm.bankCode}
                 onChange={(e) =>
-                  setPolicyDraft({ ...activePolicyForm, bankCode: e.target.value.toUpperCase() })
+                  setPolicyDraft({ ...activePolicyForm, bankCode: e.target.value })
                 }
-                placeholder="VD: ACB, MBBANK, VCB"
-                className="min-h-11 w-full rounded-xl border border-slate-300 px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
+                className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              >
+                <option value="">Chọn ngân hàng...</option>
+                {activePolicyForm.bankCode &&
+                !banks.some(
+                  (bank) => bank.code.toUpperCase() === activePolicyForm.bankCode.toUpperCase(),
+                ) ? (
+                  <option value={activePolicyForm.bankCode}>
+                    {activePolicyForm.bankCode} (đang lưu)
+                  </option>
+                ) : null}
+                {banks.map((bank) => (
+                  <option key={bank.code} value={bank.code}>
+                    {bank.shortName} ({bank.code})
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">

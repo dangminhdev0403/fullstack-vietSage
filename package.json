@@ -8,6 +8,7 @@
     "build:api": "pnpm -C services/auth-service build",
     "lint:front": "pnpm -C frontends/front-end-vietsage lint",
     "lint:api": "pnpm -C services/auth-service lint",
+    "verify:local": "node scripts/fast-preflight.mjs",
     "smoke:front": "pnpm -C frontends/front-end-vietsage smoke:build",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
