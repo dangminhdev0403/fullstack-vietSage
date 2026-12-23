@@ -109,7 +109,14 @@ def verify_sepay_webhooks(label: str, config: str, upstream: str, failures: list
         fail(f"{label} must route /webhooks/sepay for all {expected_hosts} public hosts", failures)
         return
     for block in blocks:
-        if f"proxy_pass {upstream}/webhooks/sepay;" not in block:
+        canonical_proxy = (
+            f"proxy_pass {upstream}/webhooks/sepay;" in block
+            or (
+                f"proxy_pass {upstream};" in block
+                and "rewrite ^/webhooks/sepay/?$ /webhooks/sepay break;" in block
+            )
+        )
+        if not canonical_proxy:
             fail(f"{label} /webhooks/sepay must reach the canonical backend SePay handler", failures)
         if "proxy_set_body" in block or re.search(
             r"proxy_pass_request_(?:body|headers)\s+off\s*;", block
