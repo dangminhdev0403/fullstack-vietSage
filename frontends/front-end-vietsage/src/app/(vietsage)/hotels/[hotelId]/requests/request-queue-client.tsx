@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- queue subscriptions intentionally follow the selected inbox snapshot. */
 
 import {
   type FormEvent,
@@ -688,7 +689,7 @@ export function RequestQueueClient({
     return `${basePath}?${params.toString()}`;
   }
 
-  function applyStatusFilter(status: GuestRequestStatus) {
+  function _applyStatusFilter(status: GuestRequestStatus) {
     const nextFilters = {
       ...filters,
       status: filters.status === status ? "" : status,

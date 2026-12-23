@@ -70,7 +70,7 @@ export type DepartureItem = {
   status: "DUE_TODAY" | "OVERDUE" | "CHECKED_OUT";
 };
 
-function formatVnd(val?: number | string | null): string {
+function _formatVnd(val?: number | string | null): string {
   if (val === null || val === undefined || val === "") return "0 ₫";
   const num = typeof val === "number" ? val : Number(val);
   if (!Number.isFinite(num)) return "0 ₫";
@@ -129,15 +129,15 @@ export function DailyMovementsModal({
   onCheckInGroup,
   onOpenGroupDetail,
   onPrintGroupConfirmation,
-  onCheckOutStay,
-  onExtendStay,
+  _onCheckOutStay,
+  _onExtendStay,
   onOpenRoomDetail,
   onOpenArrivalDetail,
   onPrintActiveStays,
   canCheckInStay = false,
   canCheckOutStay = false,
-  canManageReservations = false,
-  canViewBilling = false,
+  _canManageReservations = false,
+  _canViewBilling = false,
   canCheckoutBilling = false,
 }: DailyMovementsModalProps) {
   const queryClient = useQueryClient();

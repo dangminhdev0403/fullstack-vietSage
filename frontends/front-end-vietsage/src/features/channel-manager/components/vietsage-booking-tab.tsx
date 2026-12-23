@@ -350,7 +350,6 @@ export function VietSageBookingTab({
   );
 
   // TanStack Table manages its own memoization.
-  // eslint-disable-next-line react-hooks/incompatible-library
   const roomTypeTable = useReactTable({
     data: roomTypes,
     columns: roomTypeColumns,

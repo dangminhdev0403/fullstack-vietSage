@@ -24,7 +24,7 @@ import {
 } from "@/features/hotel-ops/utils/active-workflow-guard";
 import { isOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 
-function requestQueuePath(hotelId: string, options?: { urgentPanel?: boolean }) {
+function _requestQueuePath(hotelId: string, options?: { urgentPanel?: boolean }) {
   const path = `/owner/hotels/${hotelId}/requests`;
   return options?.urgentPanel ? `${path}?urgentPanel=1` : path;
 }

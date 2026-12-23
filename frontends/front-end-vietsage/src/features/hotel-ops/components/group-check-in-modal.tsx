@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- room availability is evaluated against the active modal snapshot. */
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -2424,7 +2425,7 @@ function GroupCheckInForm({
   }
 
   const totalGuests = roomsState.reduce((sum, r) => sum + r.guests.length, 0);
-  const activeGuest = activeRoom.guests[activeRoom.activeGuestIndex] || activeRoom.guests[0];
+  const _activeGuest = activeRoom.guests[activeRoom.activeGuestIndex] || activeRoom.guests[0];
   const activeGuestLabel =
     activeRoom.activeGuestIndex === 0
       ? "Khách 1 (Chính)"

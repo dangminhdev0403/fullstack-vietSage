@@ -38,7 +38,7 @@ import {
   runCodexRepair,
   selectAutoFixCandidate,
   verifiedFailure,
-  MAX_REPAIR_ROUNDS,
+  repairRoundLabel,
   parseRepairResult,
   repairJobs,
   verifiedRepairDeployment,
@@ -173,8 +173,8 @@ const BOT_COMMANDS = [
   { command: "audit", description: "Mode Siêu Rà Soát (Antigravity kiểm tra tổng thể)" },
   { command: "fix", description: "Sửa run lỗi gần nhất bằng Antigravity (/fix [id])" },
   { command: "fixcodex", description: "Sửa run lỗi gần nhất bằng Codex (/fixcodex [id])" },
-  { command: "fixdeploy", description: "Sửa đến deploy, tối đa 2 vòng (Antigravity)" },
-  { command: "fixdeploycodex", description: "Sửa đến deploy, tối đa 2 vòng (Codex)" },
+  { command: "fixdeploy", description: "Sửa đến deploy liên tục đến khi thành công (Antigravity)" },
+  { command: "fixdeploycodex", description: "Sửa đến deploy liên tục đến khi thành công (Codex)" },
 ];
 
 const QUICK_MENU_KEYBOARD = {
@@ -1241,13 +1241,13 @@ async function finishRepair(id, version, message) {
     if (result?.status === "ready" && !session.deliveryAuthorized && state.clean && state.ahead &&
         state.branch === session.fixBranch && state.sha === session.verifiedSha) {
       status = "ready";
-      banner = `✅ Local CI đạt trên ${state.sha.slice(0, 12)} · ${session.repairRound}/${MAX_REPAIR_ROUNDS} vòng.`;
+      banner = `✅ Local CI đạt trên ${state.sha.slice(0, 12)} · vòng ${repairRoundLabel(session.repairRound)}.`;
     } else if (result?.status === "resolved" && state.clean && !state.ahead) {
       status = "resolved";
       banner = "✅ Nhánh đích đã xử lý sự cố, không cần bản sửa mới.";
-    } else if (result?.status === "exhausted" && session.repairRound >= MAX_REPAIR_ROUNDS) {
-      status = "exhausted";
-      banner = "⛔ Đã hết 2 vòng sửa tự động; giữ nguyên worktree để kiểm tra.";
+    } else if (result?.status === "exhausted") {
+      status = "blocked";
+      banner = "⚠️ Tác vụ chưa deploy thành công; tiếp tục vòng sửa kế tiếp hoặc xử lý blocker bên ngoài.";
     } else if (result?.status === "deployed" && session.deliveryAuthorized &&
         state.clean && state.sha === session.verifiedSha && state.branch === session.fixBranch &&
         /^[a-f0-9]{40}$/.test(result.sha || "") && /^\d+$/.test(String(result.runId)) &&
@@ -1423,23 +1423,19 @@ async function processRepairAction(session, action, userId) {
     return;
   }
   if (action === "continue") {
-    if (session.automatic && session.repairRound >= MAX_REPAIR_ROUNDS) {
-      throw new Error("Đã hết 2 vòng sửa cho sự cố này. Không tự reset ngân sách.");
-    }
     const running = changeRepair(session, "running", { verifiedSha: null });
     await sendRepairCard(running, "⏳ Đang tiếp tục sửa trên worktree hiện tại.").catch(() => {});
     await startRepairAgent(running);
     return;
   }
   if (action === "deliver") {
-    if (!session.automatic || session.deliveryAuthorized ||
-        (session.repairRound >= MAX_REPAIR_ROUNDS && session.status !== "ready")) {
-      throw new Error("Không còn vòng sửa hoặc phiên không hỗ trợ tự động deploy.");
+    if (!session.automatic || session.deliveryAuthorized) {
+      throw new Error("Phiên không hỗ trợ tự động deploy hoặc đã được cấp quyền.");
     }
     const running = changeRepair(session, "running", {
       deliveryAuthorized: true, authorizedBy: userId, authorizedAt: new Date().toISOString(),
     });
-    await sendRepairCard(running, "⏳ Đã nhận quyền push nhánh sửa → PR → deploy production theo bảo vệ GitHub, trong ngân sách 2 vòng hiện tại.");
+    await sendRepairCard(running, "⏳ Đã nhận quyền push nhánh sửa → PR → deploy production theo bảo vệ GitHub; sẽ tiếp tục đến khi deploy thành công hoặc gặp blocker bên ngoài.");
     await startRepairAgent(running);
     return;
   }
@@ -1630,8 +1626,8 @@ async function dispatchRepair({ runId, kind, runner, requestedBy, threadId, auto
     await sendRepairCard(session, autoFix
       ? `🤖 Auto-Fix (lần 1/${MAX_AUTO_FIX_ATTEMPTS}) — Đang tự động sửa trong worktree riêng.`
       : deliveryAuthorized
-      ? "⏳ Đang sửa → CI → PR → deploy production, tối đa 2 vòng; giữ bảo vệ GitHub."
-      : "⏳ Đang sửa → commit cục bộ → CI local, tối đa 2 vòng; không push/deploy.").catch(() => {});
+      ? "⏳ Đang sửa → CI → PR → deploy production liên tục đến khi thành công; giữ bảo vệ GitHub."
+      : "⏳ Đang sửa → commit cục bộ → CI local; không push/deploy.").catch(() => {});
     await startRepairAgent(session);
   } catch (error) {
     recentTriggers.delete(key);
@@ -1662,11 +1658,11 @@ if (["--repair-round", "--repair-check", "--repair-state"].includes(args[0])) {
         return;
       }
       if (mode === "--repair-round") {
-        if (!Number.isInteger(session.repairRound) || session.repairRound < 0 || session.repairRound >= MAX_REPAIR_ROUNDS) {
-          throw new Error("Đã hết 2 vòng sửa cho sự cố này. Dừng và báo cáo; không tạo phiên mới.");
+        if (!Number.isInteger(session.repairRound) || session.repairRound < 0) {
+          throw new Error("Trạng thái vòng sửa không hợp lệ; dừng để bảo toàn phiên hiện tại.");
         }
         saveRepair({ ...session, repairRound: session.repairRound + 1, verifiedSha: null });
-        console.log(`Repair round ${session.repairRound + 1}/${MAX_REPAIR_ROUNDS}`);
+        console.log(`Repair round ${session.repairRound + 1}/∞`);
         return;
       }
       if (!(session.repairRound > 0) || session.checkedRound === session.repairRound) {

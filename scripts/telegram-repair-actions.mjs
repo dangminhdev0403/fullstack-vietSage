@@ -10,11 +10,13 @@ export function repairActions(session, repo) {
   if (session.automatic) {
     if (session.status === "running") {
       rows.push([button("⏸ Dừng sau bước hiện tại", "pause")]);
-    } else if (["blocked", "exhausted", "deployed", "resolved"].includes(session.status)) {
+    } else if (["blocked", "exhausted"].includes(session.status)) {
+      rows.push([button("▶️ Tiếp tục vòng sửa", "continue"), { text: "🔁 Xem runs CI/CD", callback_data: "ops:runs" }]);
+    } else if (["deployed", "resolved"].includes(session.status)) {
       rows.push([{ text: "🔁 Xem runs CI/CD", callback_data: "ops:runs" }]);
     } else if (session.status === "ready" && !session.deliveryAuthorized) {
-      rows.push([button("🚀 Sửa đến deploy (ngân sách 2 vòng)", "deliver")]);
-    } else if (session.status === "paused" && session.repairRound < 2) {
+      rows.push([button("🚀 Sửa đến deploy liên tục đến khi thành công", "deliver")]);
+    } else if (session.status === "paused") {
       rows.push([button("▶️ Tiếp tục", "continue")]);
     }
     rows.push([button("📄 Xem thay đổi", "diff"), logButton]);

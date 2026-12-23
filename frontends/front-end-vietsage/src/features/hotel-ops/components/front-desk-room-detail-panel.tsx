@@ -936,7 +936,7 @@ export function FrontDeskRoomDetailPanel({
   }, [stay, reservation]);
 
   // Open in-place Checkout Settlement Modal instead of cross-tab navigation
-  function handleGoToCheckout() {
+  function _handleGoToCheckout() {
     if (!canViewBilling || (!canCheckoutBilling && !canCheckOutStay)) return;
     setIsCheckoutSettlementOpen(true);
   }

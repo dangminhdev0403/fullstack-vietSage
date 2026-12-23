@@ -174,7 +174,7 @@ export function PriorityRoomsControlSection({
   onPrimaryAction,
   onCancelReservation,
 }: PriorityRoomsControlSectionProps) {
-  const permissions = useMemo(
+  const _permissions = useMemo(
     () => ({ canCheckInStay, canManageRooms, canManageReservations }),
     [canCheckInStay, canManageRooms, canManageReservations],
   );

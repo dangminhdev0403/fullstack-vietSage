@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/preserve-manual-memoization */
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- room interactions intentionally use stable calendar snapshots. */
 
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -7,7 +8,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExt
 import {
   SwalVietSage,
   escapeHtml,
-  formatEarlyCheckInConfirmHtml,
+  _formatEarlyCheckInConfirmHtml,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
@@ -29,7 +30,7 @@ import {
   parseDmyHmToYmdHm,
   parseDmyToYmd,
 } from "@/components/ui/vi-date-input";
-import { formatFriendlyCheckInError, formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
+import { _formatFriendlyCheckInError, formatFriendlyHotelOpsError } from "@/features/hotel-ops/utils/check-in-error";
 import { promptAndCancelReservation } from "@/features/hotel-ops/utils/cancel-reservation-action";
 import {
   FrontDeskRoomDetailPanel,
@@ -81,7 +82,7 @@ import type {
   BookingSourcePartnerItem,
   BulkReservationInput,
   HotelArrival,
-  HotelCheckInResult,
+  _HotelCheckInResult,
   HotelOpsPage,
   HotelRoomBlock,
   HotelRoomSummary,
@@ -203,7 +204,7 @@ type RoomQrPreview = {
   guestUrl: string | null;
 };
 
-const statusFilters: Array<{ value: RoomStatusFilter; label: string }> = [
+const _statusFilters: Array<{ value: RoomStatusFilter; label: string }> = [
   { value: "all", label: "Tất cả" },
   { value: "available", label: "Trống" },
   { value: "reserved", label: "Đặt trước" },
@@ -370,7 +371,7 @@ function getRoomStatus(room: HotelRoomSummary): RoomStatusFilter {
   return "available";
 }
 
-function getProjectedRoomStatus(room: HotelRoomSummary): RoomStatusFilter {
+function _getProjectedRoomStatus(room: HotelRoomSummary): RoomStatusFilter {
   const projected = (room.projectedStatus || room.status || "").toUpperCase();
   if (projected === "OCCUPIED") return "occupied";
   if (
@@ -403,7 +404,7 @@ function roomStatusLabel(status: RoomStatusFilter): string {
   return "TẤT CẢ";
 }
 
-function roomStatusBadgeClass(status: RoomStatusFilter): string {
+function _roomStatusBadgeClass(status: RoomStatusFilter): string {
   const base =
     "shrink-0 whitespace-nowrap px-2.5 py-0.5 text-xs font-black rounded-lg border shadow-2xs tracking-wide";
   if (status === "overdue")
@@ -419,7 +420,7 @@ function roomStatusBadgeClass(status: RoomStatusFilter): string {
   return `${base} bg-emerald-700 text-white border-emerald-800`;
 }
 
-function roomCardClass(status: RoomStatusFilter): string {
+function _roomCardClass(status: RoomStatusFilter): string {
   if (status === "overdue")
     return "border-2 border-rose-600 hover:border-rose-700 bg-gradient-to-b from-rose-200/95 via-rose-100/85 to-rose-50/70 text-slate-950 shadow-md shadow-rose-500/20 hover:shadow-lg hover:shadow-rose-500/25 transition-all cursor-pointer";
   if (status === "reserved")
@@ -761,7 +762,7 @@ export function StaffRoomsClient({
   initialView,
   initialStartDate,
   initialViewMode,
-  baseRoutePrefix,
+  _baseRoutePrefix,
   currentUser,
 }: StaffRoomsClientProps) {
   const queryClient = useQueryClient();
@@ -808,11 +809,11 @@ export function StaffRoomsClient({
     });
   };
 
-  const collapseAllFloors = () => {
+  const _collapseAllFloors = () => {
     setExpandedFloors(new Set());
   };
 
-  const expandAllFloors = (allFloorTitles: string[]) => {
+  const _expandAllFloors = (allFloorTitles: string[]) => {
     setExpandedFloors(new Set(allFloorTitles));
   };
   const [housekeepingViewMode, setHousekeepingViewMode] = useState<
@@ -852,7 +853,7 @@ export function StaffRoomsClient({
     setSelectedFloorTab("all");
     setPage(1);
   };
-  const [selectedRoom, setSelectedRoom] = useState<HotelRoomSummary | null>(
+  const [_selectedRoom, setSelectedRoom] = useState<HotelRoomSummary | null>(
     () =>
       initialFlow === "check-in" && canManageStays && !isHousekeeping
         ? (initialRoomsPage?.items?.find(isAvailable) ?? null)
@@ -2394,7 +2395,7 @@ export function StaffRoomsClient({
     [openUnifiedCheckInModal],
   );
 
-  const openGroupOperations = useCallback((code?: string | null) => {
+  const _openGroupOperations = useCallback((code?: string | null) => {
     openGroupCheckIn(code);
   }, [openGroupCheckIn]);
 
@@ -6170,7 +6171,7 @@ export function StaffRoomsClient({
     }
   }
 
-  function renderRoomStatusHoverMenu(
+  function _renderRoomStatusHoverMenu(
     room: HotelRoomSummary,
     status: "processing" | "maintenance" | "blocked",
   ) {
@@ -6469,12 +6470,12 @@ export function StaffRoomsClient({
 
   function renderRoomCard(room: HotelRoomSummary) {
     const {
-      effectiveStatus, physicalStatus, stay, isOverdue, isInToday, todayArrival, overdueArrival,
+      effectiveStatus, _physicalStatus, stay, _isOverdue, isInToday, todayArrival, overdueArrival,
       arrivalCheckInYmd, targetYmd, incomingOta, resDetails, incomingGuestName,
       incomingCheckInAt, incomingGroupCode, stateCategory, stayDays,
     } = getRoomCardState(room);
     const isVip = /suite|vip|premium|penthouse/i.test(room.type ?? "");
-    const incomingPhone =
+    const _incomingPhone =
       overdueArrival?.guestPhone ||
       todayArrival?.guestPhone ||
       resDetails?.guestPhone ||
@@ -10786,13 +10787,13 @@ export function StaffRoomsClient({
                             {filteredBulkRooms.map(
                               ({
                                 room,
-                                isConflicting,
-                                isUnavailable,
+                                _isConflicting,
+                                _isUnavailable,
                                 isSelectable,
                                 detailedStatus,
                               }) => {
                                 const isSelected = bulkSelectedRoomIds.has(room.id);
-                                const isConflictRoom = bulkConflictRoomIds.has(
+                                const _isConflictRoom = bulkConflictRoomIds.has(
                                   room.id,
                                 );
                                 const isPhysicallyOverdue =

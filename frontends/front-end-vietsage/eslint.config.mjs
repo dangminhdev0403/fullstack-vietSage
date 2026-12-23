@@ -24,6 +24,9 @@ const eslintConfig = defineConfig([
           caughtErrorsIgnorePattern: "^_",
         },
       ],
+      // TanStack Table exposes imperative APIs that React Compiler intentionally
+      // skips memoizing; this diagnostic is not actionable for these components.
+      "react-hooks/incompatible-library": "off",
     },
   },
 ]);

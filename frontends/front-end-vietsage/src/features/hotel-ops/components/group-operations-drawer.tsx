@@ -16,7 +16,7 @@ import type {
 import { invalidateHotelRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 import { formatFriendlyCheckInError } from "@/features/hotel-ops/utils/check-in-error";
 import {
-  escapeHtml,
+  _escapeHtml,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
@@ -287,7 +287,7 @@ function formatDateRange(from?: string | null, to?: string | null): string {
   return `${d1} → ${d2}`;
 }
 
-function calculateNights(from?: string | null, to?: string | null): number {
+function _calculateNights(from?: string | null, to?: string | null): number {
   if (!from || !to) return 1;
   const d1 = new Date(from).getTime();
   const d2 = new Date(to).getTime();
@@ -354,7 +354,7 @@ export function GroupOperationsDrawer({
   // Group Check-in verification modal & API delegate
   const [isGroupCheckInOpen, setIsGroupCheckInOpen] = useState<boolean>(false);
   const [checkInTargetRooms, setCheckInTargetRooms] = useState<GroupRoomItem[]>([]);
-  const executeCheckInReservation = staffRoomsRepository.checkInReservation;
+  const _executeCheckInReservation = staffRoomsRepository.checkInReservation;
 
   // Room Assignment sub-modal state
   const [assigningItem, setAssigningItem] = useState<GroupRoomItem | null>(null);
