@@ -655,6 +655,7 @@ export class ChannexBookingIngestionService {
       }
       const ariResult = await this.channexAriSyncService.pushAri(hotelId, {
         availabilityOnly: true,
+        mappedRoomTypesOnly: true,
         ...(apiKey ? { apiKey } : {}),
       });
       if (!ariResult.success) {

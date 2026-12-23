@@ -36,6 +36,7 @@ import {
 import { PrismaService } from "../../../prisma/prisma.service";
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import {
+  ChannexAriSyncTrigger,
   GUEST_REQUEST_EVENT_PUBLISHER,
   NOOP_GUEST_REQUEST_EVENT_PUBLISHER,
   type GuestRequestEventPublisher,
@@ -187,9 +188,25 @@ export class BillingService {
     @Optional()
     @Inject(GUEST_REQUEST_EVENT_PUBLISHER)
     eventPublisher?: GuestRequestEventPublisher,
+    @Optional() private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {
     this.eventPublisher = eventPublisher ?? NOOP_GUEST_REQUEST_EVENT_PUBLISHER;
     this.stayConversationCloser = this.eventPublisher;
+  }
+
+  private async syncCheckoutAvailability(hotelId: string, stayId: string): Promise<void> {
+    if (!this.channexAriSyncTrigger) return;
+    try {
+      const stay = await this.prisma.guestStay.findFirst({
+        where: { id: stayId, hotelId, checkedOutAt: { not: null } },
+        select: { plannedCheckOutAt: true },
+      });
+      if (stay) {
+        this.channexAriSyncTrigger.triggerCheckoutAvailabilitySync(hotelId, stay.plannedCheckOutAt);
+      }
+    } catch (error) {
+      this.logger.warn({ event: "CHECKOUT_AVAILABILITY_LOOKUP_FAILED", hotelId, stayId, error });
+    }
   }
 
   private async emitRoomStatusUpdatedAfterCheckout(hotelId: string, roomId?: string | null) {
@@ -1539,6 +1556,7 @@ export class BillingService {
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
     if (issuedInvoice.status === InvoiceStatus.PAID) {
+      await this.syncCheckoutAvailability(hotelId, issuedInvoice.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(
         hotelId,
         (issuedInvoice as { stay?: { roomId?: string | null } }).stay?.roomId,
@@ -1831,6 +1849,7 @@ export class BillingService {
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
     if (result.roomId) {
+      await this.syncCheckoutAvailability(hotelId, result.invoice.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(hotelId, result.roomId);
     }
     return {
@@ -2810,6 +2829,7 @@ export class BillingService {
 
     if (result.conversation) {
       this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+      await this.syncCheckoutAvailability(hotelId, result.conversation.stayId);
       await this.emitRoomStatusUpdatedAfterCheckout(hotelId, result.conversation.roomId);
       this.eventPublisher?.publishConversationClosed?.(result.conversation);
     }
@@ -3254,6 +3274,10 @@ export class BillingService {
       if ("conversation" in result) {
         if (result.conversation) {
           this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+          await this.syncCheckoutAvailability(
+            result.conversation.hotelId,
+            result.conversation.stayId,
+          );
           await this.emitRoomStatusUpdatedAfterCheckout(
             result.conversation.hotelId,
             result.conversation.roomId,
@@ -5325,6 +5349,7 @@ export class BillingService {
     );
 
     this.emitCheckoutHousekeepingTasks(createdHousekeepingTasks);
+    await this.syncCheckoutAvailability(hotelId, stayId);
     try {
       const transferredStay = await this.prisma.guestStay.findFirst({
         where: { id: stayId, hotelId },

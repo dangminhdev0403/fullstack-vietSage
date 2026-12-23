@@ -153,7 +153,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     };
 
     const allocationService: any = { allocateRoom: jest.fn() };
-    const channexSync: any = { pushAri: jest.fn().mockResolvedValue({ success: true }) };
+    const channexSync: any = { triggerAvailabilitySync: jest.fn() };
 
     const service = new DirectBookingPublicService(
       prisma,
@@ -180,6 +180,7 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     expect(result.data.totalAmount).toBe(2_700_000);
     expect(result.data.paymentStatusLabel).toBe("Thanh toán tại quầy khi nhận phòng");
     expect(result.data.lookupToken).toBeTruthy();
+    expect(channexSync.triggerAvailabilitySync).toHaveBeenCalled();
     expect(createdPayloads[0].roomId).toBeNull();
     expect(createdPayloads[0].bookingChannel).toBe("VIETSAGE_BOOKING");
     expect(createdPayloads[0].chargeLines.create).toHaveLength(2);

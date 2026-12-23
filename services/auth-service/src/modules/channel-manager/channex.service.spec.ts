@@ -1198,6 +1198,7 @@ describe("Channex Channel Manager Integration Suite", () => {
       );
       expect(mockAriSyncService.pushAri).toHaveBeenCalledWith("hotel_1", {
         availabilityOnly: true,
+        mappedRoomTypesOnly: true,
       });
       expect(mockApiClient.ackBookingRevision).toHaveBeenCalledWith("rev_cancel_101", undefined);
     });
@@ -1249,6 +1250,7 @@ describe("Channex Channel Manager Integration Suite", () => {
       expect(mockPrisma.reservation.updateMany).toHaveBeenCalled();
       expect(mockAriSyncService.pushAri).toHaveBeenCalledWith("hotel_1", {
         availabilityOnly: true,
+        mappedRoomTypesOnly: true,
       });
       expect(mockApiClient.ackBookingRevision).not.toHaveBeenCalled();
     });
@@ -1349,6 +1351,7 @@ describe("Channex Channel Manager Integration Suite", () => {
       expect(drainRes.details[0].error).toContain("Channex ARI push network failure");
       expect(mockAriSyncService.pushAri).toHaveBeenCalledWith("hotel_1", {
         availabilityOnly: true,
+        mappedRoomTypesOnly: true,
       });
       expect(mockApiClient.ackBookingRevision).not.toHaveBeenCalled();
     });

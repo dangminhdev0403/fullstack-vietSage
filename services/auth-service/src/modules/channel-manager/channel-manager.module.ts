@@ -100,12 +100,13 @@ export class ChannelManagerModule implements OnModuleInit {
     roomType?: string,
   ): Promise<void> {
     try {
-      await this.channexAriSyncService.pushAri(hotelId, {
+      const result = await this.channexAriSyncService.pushAri(hotelId, {
         availabilityOnly: true,
         startDate,
         endDate,
         ...(roomType ? { roomType } : {}),
       });
+      if (!result.success) throw new Error("Channex ARI availability sync verification failed");
     } catch (error) {
       if (error instanceof ConflictException) {
         const response = error.getResponse();
