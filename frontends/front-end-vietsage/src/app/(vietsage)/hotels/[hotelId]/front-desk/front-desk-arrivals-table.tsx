@@ -10,10 +10,13 @@ import {
 
 import { FrontDeskArrivalDetailPanel } from "@/features/hotel-ops/components/front-desk-arrival-detail-panel";
 import type { HotelArrival } from "@/features/hotel-ops/types/hotel-ops-contract";
-import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
+import {
+  BookingReferenceCode,
+  getRecordedChannelCode,
+} from "@/features/hotel-ops/components/booking-reference-codes";
 import { getArrivalStatusDisplay } from "@/features/hotel-ops/utils/hotel-ops-display";
 import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
-import type { PriorityRoomAlertItem } from "@/features/hotel-ops/utils/priority-room-alerts";
+import { describeScheduleRange, type PriorityRoomAlertItem } from "@/features/hotel-ops/utils/priority-room-alerts";
 import { toVietnamYmd } from "@/libs/vietnam-temporal";
 
 export type FrontDeskArrivalsTableProps = {
@@ -68,7 +71,7 @@ function buildArrivalPriorityItems(arrivals: HotelArrival[], todayYmd: string): 
       code: arrival.reservationCode,
       groupCode: arrival.groupCode ?? null,
       sourceLabel: null,
-      scheduleText: schedule,
+      scheduleText: describeScheduleRange(arrival.plannedCheckInAt, arrival.plannedCheckOutAt),
       sortTimestamp: checkInMs,
       reservationId: arrival.id,
       room: null,
@@ -149,6 +152,24 @@ export function FrontDeskArrivalsTable({
   const columns = useMemo<ColumnDef<HotelArrival>[]>(
     () => [
       {
+        id: "reservationCode",
+        header: "Mã đặt phòng",
+        meta: {
+          headerClassName: "px-2 py-3 sm:px-4",
+          cellClassName: "px-2 py-3 sm:px-4 align-middle",
+        } satisfies ArrivalColumnMeta,
+        cell: ({ row }) => {
+          const arrival = row.original;
+          return (
+            <BookingReferenceCode
+              reservationCode={arrival.reservationCode}
+              channelCode={getRecordedChannelCode(arrival.externalBookingCode, arrival.groupCode)}
+              bookingChannel={arrival.bookingChannel}
+            />
+          );
+        },
+      },
+      {
         id: "guestDisplayName",
         header: "Khách hàng",
         meta: {
@@ -159,22 +180,14 @@ export function FrontDeskArrivalsTable({
           const arrival = row.original;
           return (
             <div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    lastFocusedTriggerRef.current = event.currentTarget;
-                    setSelectedArrival(arrival);
-                  }}>
-                  {arrival.guestDisplayName}
-                </button>
-                <BookingSourceBadge
-                  bookingChannel={arrival.bookingChannel}
-                  sourceCategory={arrival.sourceCategory}
-                  groupCode={arrival.groupCode}
-                  reservationCode={arrival.reservationCode}
-                />
-              </div>
+              <button type="button" className="min-h-11 text-left text-base font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700 [overflow-wrap:anywhere]"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  lastFocusedTriggerRef.current = event.currentTarget;
+                  setSelectedArrival(arrival);
+                }}>
+                {arrival.guestDisplayName}
+              </button>
               <span className="block text-sm text-slate-600 sm:hidden">{formatDateTime(arrival.plannedCheckInAt)}</span>
             </div>
           );

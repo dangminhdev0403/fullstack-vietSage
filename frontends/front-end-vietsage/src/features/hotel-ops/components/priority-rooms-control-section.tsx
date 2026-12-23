@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { BookingReferenceCode, getRecordedChannelCode } from "./booking-reference-codes";
 import type {
   PriorityRoomAlertItem,
   PriorityRoomBucket,
@@ -66,6 +67,44 @@ export type PriorityRoomsControlSectionProps = {
   onPrimaryAction: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
   onCancelReservation?: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
 };
+
+function getPriorityBookingReferences(item: PriorityRoomAlertItem) {
+  const { arrival, fallbackReservation, otaBooking } = item;
+  return {
+    bookingChannel: arrival?.bookingChannel || otaBooking?.otaName,
+    reservationCode:
+      arrival?.reservationCode ||
+      fallbackReservation?.reservationCode ||
+      (otaBooking ? (item.reservationId ? otaBooking.reservationCode : null) : item.code),
+    channelCode:
+      otaBooking?.otaReservationCode?.trim() ||
+      getRecordedChannelCode(
+        arrival?.externalBookingCode || fallbackReservation?.externalBookingCode,
+        item.groupCode,
+      ),
+  };
+}
+
+function PriorityBookingIdentity({
+  item,
+  onInspectItem,
+}: {
+  item: PriorityRoomAlertItem;
+  onInspectItem: PriorityRoomsControlSectionProps["onInspectItem"];
+}) {
+  return (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.stopPropagation();
+        onInspectItem(item, event.currentTarget);
+      }}
+      className="min-h-11 max-w-full rounded text-left text-base font-semibold text-primary hover:underline focus-visible:outline-2 [overflow-wrap:anywhere]"
+    >
+      {item.guestName || item.roomNumber || "Chi tiết"}
+    </button>
+  );
+}
 
 function getPrimaryActionButtonClass(item: PriorityRoomAlertItem): string {
   switch (item?.bucket) {
@@ -253,10 +292,13 @@ export function PriorityRoomsControlSection({
     const q = searchQuery.trim().toLowerCase();
     if (!q) return byBucket;
     return byBucket.filter((item) => {
+      const { reservationCode, channelCode } = getPriorityBookingReferences(item);
       const haystacks = [
         item.guestName,
         item.guestPhone,
         item.code,
+        reservationCode,
+        channelCode,
         item.groupCode,
         item.roomNumber,
       ];
@@ -363,14 +405,14 @@ export function PriorityRoomsControlSection({
       id: "due" as const,
       label: "Đặt trước đến ngày",
       count: counts.due,
-      badgeClass: counts.due > 0 ? "bg-purple-700 text-white" : "bg-slate-200 text-slate-600",
+      badgeClass: counts.due > 0 ? "bg-purple-700 text-white" : "border border-slate-300 bg-white text-slate-800",
       activeClass: "border-purple-600 bg-purple-50 text-purple-800 ring-2 ring-purple-500/15 shadow-2xs",
     },
     {
       id: "upcoming" as const,
       label: "Sắp đến 7 ngày",
       count: counts.upcoming,
-      badgeClass: counts.upcoming > 0 ? "bg-sky-700 text-white" : "bg-slate-200 text-slate-600",
+      badgeClass: counts.upcoming > 0 ? "bg-sky-700 text-white" : "border border-slate-300 bg-white text-slate-800",
       activeClass: "border-sky-600 bg-sky-50 text-sky-800 ring-2 ring-sky-500/15 shadow-2xs",
     },
   ];
@@ -551,11 +593,12 @@ export function PriorityRoomsControlSection({
             <table className="w-full border-collapse text-left">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/70 text-xs font-bold uppercase tracking-wide text-slate-600">
-                  <th className="w-[16%] min-w-[130px] px-4 py-3 whitespace-nowrap">Phòng</th>
-                  <th className="w-[22%] min-w-[160px] px-4 py-3 whitespace-nowrap">Khách hàng</th>
-                  <th className="w-[18%] min-w-[150px] px-4 py-3 whitespace-nowrap">Trạng thái</th>
-                  <th className="w-[22%] min-w-[170px] px-4 py-3 whitespace-nowrap">Lịch lưu trú</th>
-                  <th className="w-[22%] min-w-[190px] px-4 py-3 text-right whitespace-nowrap">Thao tác</th>
+                  <th className="whitespace-nowrap px-3 py-3">Mã đặt phòng</th>
+                  <th className="whitespace-nowrap px-3 py-3">Phòng</th>
+                  <th className="whitespace-nowrap px-3 py-3">Khách hàng</th>
+                  <th className="whitespace-nowrap px-3 py-3">Trạng thái</th>
+                  <th className="whitespace-nowrap px-3 py-3">Lịch lưu trú</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -568,6 +611,7 @@ export function PriorityRoomsControlSection({
                       tabIndex={0}
                       onClick={(event) => onInspectItem(item, event.currentTarget)}
                       onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
                           onInspectItem(item, event.currentTarget);
@@ -575,43 +619,21 @@ export function PriorityRoomsControlSection({
                       }}
                       className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
                     >
-                      <td className="px-4 py-3 align-middle">
-                        <div className="flex flex-col gap-0.5">
-                          <span
-                            className={`inline-flex w-fit items-center rounded-lg border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
-                              item.roomNumber
-                                ? "border-slate-300 bg-slate-50 text-slate-900"
-                                : "border-amber-300 bg-amber-50 text-amber-900"
-                            }`}
-                          >
-                            {item.roomNumber ? `P.${item.roomNumber}` : "Chưa gán phòng"}
-                          </span>
-                          {item.roomTypeName ? (
-                            <span className="text-xs text-slate-500 truncate max-w-[180px] text-pretty">
-                              {item.roomTypeName}
-                            </span>
-                          ) : null}
-                        </div>
+                      <td className="px-3 py-1 align-middle">
+                        <BookingReferenceCode {...getPriorityBookingReferences(item)} />
                       </td>
 
-                      <td className="px-4 py-3 align-middle">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button type="button" onClick={(event) => { event.stopPropagation(); onInspectItem(item, event.currentTarget); }} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
-                            {item.guestName || item.roomNumber || "Chi tiết"}
-                          </button>
-                          {item.groupCode ? (
-                            <span className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 whitespace-nowrap">
-                              Đoàn khách
-                            </span>
-                          ) : item.sourceLabel ? (
-                            <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 whitespace-nowrap">
-                              {item.sourceLabel}
-                            </span>
-                          ) : null}
-                        </div>
+                      <td className="px-3 py-1 align-middle">
+                        <span className="whitespace-nowrap text-sm font-semibold text-slate-800">
+                          {item.roomNumber ? `P.${item.roomNumber}` : "Chưa gán phòng"}
+                        </span>
                       </td>
 
-                      <td className="px-4 py-3 align-middle">
+                      <td className="px-3 py-1 align-middle">
+                        <PriorityBookingIdentity item={item} onInspectItem={onInspectItem} />
+                      </td>
+
+                      <td className="px-3 py-1 align-middle">
                         <span
                           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
                         >
@@ -620,13 +642,13 @@ export function PriorityRoomsControlSection({
                         </span>
                       </td>
 
-                      <td className="px-4 py-3 align-middle">
-                        <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
-                          {item.scheduleText}
+                      <td className="px-3 py-1 align-middle">
+                        <span className="whitespace-nowrap text-sm text-slate-700">
+                          {item.scheduleText || "—"}
                         </span>
                       </td>
 
-                      <td className="px-4 py-3 align-middle text-right">
+                      <td className="px-3 py-1 align-middle text-right">
                         <div
                           className="inline-flex items-center justify-end gap-2"
                           onClick={(e) => e.stopPropagation()}
@@ -656,8 +678,8 @@ export function PriorityRoomsControlSection({
                   onClick={() => onInspectItem(item, null)}
                   className="space-y-2 px-4 py-3 transition-colors hover:bg-slate-50/80 cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span
                         className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
                           item.roomNumber
@@ -674,31 +696,14 @@ export function PriorityRoomsControlSection({
                         <span>{item.badgeLabel}</span>
                       </span>
                     </div>
-                    <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-                      {item.scheduleText}
-                    </span>
+                    {item.scheduleText ? (
+                      <span className="whitespace-nowrap text-sm text-slate-700">{item.scheduleText}</span>
+                    ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-xs font-bold text-slate-900 truncate">
-                        {item.guestName}
-                      </span>
-                      {item.groupCode ? (
-                        <span className="inline-flex items-center rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 whitespace-nowrap">
-                          Đoàn khách
-                        </span>
-                      ) : item.sourceLabel ? (
-                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 whitespace-nowrap">
-                          {item.sourceLabel}
-                        </span>
-                      ) : null}
-                    </div>
-                    {item.roomTypeName ? (
-                      <span className="text-xs text-slate-500 truncate max-w-[140px] text-right">
-                        {item.roomTypeName}
-                      </span>
-                    ) : null}
+                  <div className="flex items-start justify-between gap-2">
+                    <PriorityBookingIdentity item={item} onInspectItem={onInspectItem} />
+                    <BookingReferenceCode {...getPriorityBookingReferences(item)} />
                   </div>
 
                   <div
