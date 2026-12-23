@@ -1212,6 +1212,8 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
   });
 
   it("routes a late SePay transfer to review without confirming an expired hold", async () => {
+    const previousSepayEnv = process.env.SEPAY_ENV;
+    process.env.SEPAY_ENV = "sandbox";
     const eventCreate = jest.fn().mockResolvedValue({});
     const expiredHold = {
       code: "VSB-261223-LATE",
@@ -1250,15 +1252,19 @@ describe("DirectBookingPublicService & DirectBookingManagementService", () => {
     });
 
     expect(confirmed).toBe(false);
-    expect(eventCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          code: "VSB-261223-LATE",
-          reference: "FT-LATE-1",
-          success: false,
+    try {
+      expect(eventCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            code: "VSB-261223-LATE",
+            reference: "FT-LATE-1",
+            success: false,
+          }),
         }),
-      }),
-    );
+      );
+    } finally {
+      process.env.SEPAY_ENV = previousSepayEnv;
+    }
   });
 
   it("createReservation idempotent replay on PAID hold returns materialized reservation instead of CANCELLED", async () => {
