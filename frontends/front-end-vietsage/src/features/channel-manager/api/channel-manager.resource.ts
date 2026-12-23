@@ -40,6 +40,16 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  DirectBookingDepositsQuery,
+  DirectBookingDepositsPage,
+  HotelPayoutAccountInfo,
+  UpdateHotelPayoutAccountInput,
+  HotelPayoutBatchesQuery,
+  HotelPayoutBatchesPage,
+  HotelPayoutBatchDetailResponse,
+  CreateHotelPayoutBatchInput,
+  CancelHotelPayoutBatchInput,
+  HotelPayoutBatchItem,
   UploadDirectBookingMediaInput,
   UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
@@ -164,6 +174,68 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         channelManagerRepository.getDirectBookingOrders(
           scope.hotelId,
           input,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    directBookingDeposits: defineQuery({
+      inputKey: (input: DirectBookingDepositsQuery) => [
+        input.page ?? 1,
+        input.limit ?? 10,
+        input.status ?? "ALL",
+        input.month ?? "",
+        input.q ?? "",
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        DirectBookingDepositsQuery
+      >): Promise<DirectBookingDepositsPage> =>
+        channelManagerRepository.getDirectBookingDeposits(
+          scope.hotelId,
+          input,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    hotelPayoutBatches: defineQuery({
+      inputKey: (input: HotelPayoutBatchesQuery) => [
+        input.page ?? 1,
+        input.limit ?? 20,
+        input.status ?? "ALL",
+        input.month ?? "",
+      ],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        HotelPayoutBatchesQuery
+      >): Promise<HotelPayoutBatchesPage> =>
+        channelManagerRepository.listHotelPayoutBatches(
+          scope.hotelId,
+          input,
+          scope.roleScope,
+          signal,
+        ),
+    }),
+    hotelPayoutBatchDetail: defineQuery({
+      inputKey: (input: { batchId: string }) => [input.batchId],
+      queryFn: ({
+        scope,
+        input,
+        signal,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        { batchId: string }
+      >): Promise<HotelPayoutBatchDetailResponse> =>
+        channelManagerRepository.getHotelPayoutBatchDetail(
+          scope.hotelId,
+          input.batchId,
           scope.roleScope,
           signal,
         ),
@@ -626,6 +698,63 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
           variables.url,
           scope.roleScope,
         ),
+    }),
+    updateHotelPayoutAccount: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        UpdateHotelPayoutAccountInput
+      >): Promise<{ payoutAccount: HotelPayoutAccountInfo }> =>
+        channelManagerRepository.updateHotelPayoutAccount(
+          scope.hotelId,
+          variables,
+          scope.roleScope,
+        ),
+      invalidates: [
+        { type: "query", operation: "directBookingConfig" },
+        { type: "query", operation: "directBookingDeposits" },
+        { type: "query", operation: "hotelPayoutBatches" },
+      ],
+    }),
+    createHotelPayoutBatch: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        CreateHotelPayoutBatchInput
+      >): Promise<{ batch: HotelPayoutBatchItem }> =>
+        channelManagerRepository.createHotelPayoutBatch(
+          scope.hotelId,
+          variables,
+          scope.roleScope,
+        ),
+      invalidates: [
+        { type: "query", operation: "directBookingConfig" },
+        { type: "query", operation: "directBookingDeposits" },
+        { type: "query", operation: "hotelPayoutBatches" },
+      ],
+    }),
+    cancelHotelPayoutBatch: defineMutation({
+      mutationFn: ({
+        scope,
+        variables,
+      }: ResourceMutationContext<
+        ChannelManagerScope,
+        CancelHotelPayoutBatchInput
+      >): Promise<{ cancelled: boolean; batchId: string; batchCode: string }> =>
+        channelManagerRepository.cancelHotelPayoutBatch(
+          scope.hotelId,
+          variables,
+          scope.roleScope,
+        ),
+      invalidates: [
+        { type: "query", operation: "directBookingDeposits" },
+        { type: "query", operation: "hotelPayoutBatches" },
+        { type: "query", operation: "hotelPayoutBatchDetail" },
+      ],
     }),
   },
 });

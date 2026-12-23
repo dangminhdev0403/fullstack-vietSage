@@ -3,12 +3,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { HttpError } from "@/core/http/http-error";
-import { showConfirmDialog } from "@/libs/swal";
+import { extractErrorMessage, showConfirmDialog } from "@/libs/swal";
 import {
   getCameraDestination,
   getChangedCameraAssignments,
+  getDoorwayLabel,
+  getJournalFilterQuery,
   getSyncedCameras,
+  isDoorway,
   type CameraDestination,
+  type CameraJournalFilter,
 } from "../camera-mapping";
 import { getCameraPeriodWindow, normalizeCameraTimeZone, type CameraPeriod } from "../camera-period";
 import { useCameraIntegration } from "../hooks/use-camera-integration";
@@ -18,7 +22,6 @@ import { CameraTelegramModal } from "./camera-telegram-modal";
 import type {
   CameraConnectionStatus,
   CameraEventRow,
-  CameraOccupancyStatus,
   CameraStats,
   ConfiguredCamera,
 } from "../types/camera-contract";
@@ -41,6 +44,8 @@ const EMPTY_STATS: CameraStats = {
   appearanceTotal: 0,
   checkedInCount: 0,
   notCheckedInCount: 0,
+  vacantEntryCount: 0,
+  roomEstimates: [],
   areaCount: 0,
   totalEvents: 0,
   camerasCount: 0,
@@ -98,8 +103,7 @@ function getErrorStatus(error: unknown): number | null {
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message) return error.message;
-  return fallback;
+  return extractErrorMessage(error, fallback);
 }
 
 const cameraStatusLabels = {
@@ -121,9 +125,7 @@ export function CameraIntegrationTab({
 }) {
   const [period, setPeriod] = useState<CameraPeriod>("today");
   const [dayReference, setDayReference] = useState(Date.now);
-  const [filterOccupancy, setFilterOccupancy] = useState<
-    "ALL" | CameraOccupancyStatus
-  >("ALL");
+  const [journalFilter, setJournalFilter] = useState<CameraJournalFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [journalSearch, setJournalSearch] = useState("");
   const [eventPage, setEventPage] = useState(1);
@@ -135,8 +137,8 @@ export function CameraIntegrationTab({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  function selectOccupancy(value: "ALL" | CameraOccupancyStatus) {
-    setFilterOccupancy(value);
+  function selectJournalFilter(value: CameraJournalFilter) {
+    setJournalFilter(value);
     setEventPage(1);
   }
   const [showConfigModal, setShowConfigModal] = useState(false);
@@ -201,14 +203,25 @@ export function CameraIntegrationTab({
       page: eventPage,
       limit: 20,
       q: journalSearch,
-      eventOccupancy: filterOccupancy === "ALL" ? undefined : filterOccupancy,
+      ...getJournalFilterQuery(journalFilter),
     },
     loadRooms: showConfigModal && canManage,
     pollCameras: showConfigModal && canManage,
   });
 
   const stats = summary?.stats ?? EMPTY_STATS;
+  const journalFilters: { value: CameraJournalFilter; label: string; count: number }[] = [
+    { value: "ALL", label: "Tất cả", count: stats.totalEvents },
+    { value: "VACANT_ENTRY", label: "Cần kiểm tra", count: stats.vacantEntryCount },
+    { value: "NOT_CHECKED_IN", label: "Chưa check-in", count: stats.notCheckedInCount },
+    { value: "CHECKED_IN", label: "Phòng có khách", count: stats.checkedInCount },
+    { value: "AREA", label: "Khu vực chung", count: stats.areaCount },
+  ];
   const events = summary?.events ?? EMPTY_EVENTS;
+  const currentDetailEvent = selectedDetailEvent && (
+    events.find((item) => item.id === selectedDetailEvent.id) ??
+    { ...selectedDetailEvent, vacantEntry: false }
+  );
   const pageCount = Math.max(1, Math.ceil((summary?.total ?? 0) / (summary?.limit ?? 20)));
   useEffect(() => {
     if (summary && !isUpdatingJournal && eventPage > pageCount) {
@@ -247,13 +260,13 @@ export function CameraIntegrationTab({
     }
     if (stats.onlineCamerasCount === 0) {
       return {
-        label: `0/${stats.camerasCount} camera hoạt động`,
+        label: `0/${stats.camerasCount} điểm hoạt động`,
         color: "bg-amber-50 text-amber-800 border-amber-200",
         dotColor: "bg-amber-500",
       };
     }
     return {
-      label: `${stats.onlineCamerasCount}/${stats.camerasCount} camera hoạt động`,
+      label: `${stats.onlineCamerasCount}/${stats.camerasCount} điểm hoạt động`,
       color: "bg-emerald-50 text-emerald-800 border-emerald-200",
       dotColor: "bg-emerald-500",
     };
@@ -262,6 +275,7 @@ export function CameraIntegrationTab({
   const errorStatus = isError ? getErrorStatus(error) : null;
 
   const activeCameras = useMemo(() => getSyncedCameras(cameras), [cameras]);
+  const hasDoorways = activeCameras.some((camera) => isDoorway(camera.code));
   const sortedRooms = useMemo(() => (
     [...rooms].sort((a, b) => a.roomNumber.localeCompare(b.roomNumber, "vi", { numeric: true }))
   ), [rooms]);
@@ -272,7 +286,7 @@ export function CameraIntegrationTab({
     const roomLabel = destination.startsWith("ROOM:")
       ? roomNumbers.get(destination.slice(5)) ?? camera.room?.roomNumber
       : destination === "AREA" ? "Khu vực chung" : "";
-    return !normalizedModalSearch || [camera.name, roomLabel].some((label) =>
+    return !normalizedModalSearch || [camera.name, roomLabel, getDoorwayLabel(camera.code)].some((label) =>
       label?.toLocaleLowerCase("vi").includes(normalizedModalSearch),
     );
   });
@@ -297,7 +311,7 @@ export function CameraIntegrationTab({
         role="status"
         className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-medium text-slate-600 shadow-xs"
       >
-        Đang tải dữ liệu lượt ra vào từ camera...
+        Đang tải lượt qua vùng từ camera...
       </div>
     );
   }
@@ -340,7 +354,7 @@ export function CameraIntegrationTab({
         <div
           className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100/90 p-1"
           role="group"
-          aria-label="Khoảng thời gian thống kê lượt ra vào"
+          aria-label="Khoảng thời gian thống kê lượt qua vùng"
         >
           {PERIOD_OPTIONS.map((option) => {
             const active = period === option.value;
@@ -380,10 +394,10 @@ export function CameraIntegrationTab({
               <button
                 type="button"
                 onClick={() => setShowTelegramModal(true)}
-                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:border-slate-300 cursor-pointer whitespace-nowrap"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-base font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:border-slate-300 cursor-pointer whitespace-nowrap"
               >
                 <VsIcon name="notifications" className="h-4 w-4 text-slate-600" />
-                <span>Telegram ảnh</span>
+                <span>Cảnh báo Telegram</span>
               </button>
               <button
                 type="button"
@@ -392,7 +406,7 @@ export function CameraIntegrationTab({
                   setSaved(false);
                   setShowConfigModal(true);
                 }}
-                className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-emerald-50/90 px-3.5 text-sm font-bold text-[#003B2A] shadow-2xs transition hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-800/20 bg-emerald-50/90 px-3.5 text-base font-bold text-[#003B2A] shadow-2xs transition hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
               >
                 <VsIcon name="settings" className="h-4 w-4" />
                 <span>Gán phòng</span>
@@ -406,32 +420,24 @@ export function CameraIntegrationTab({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Tổng lượt */}
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs">
-          <span className="block text-xs font-semibold uppercase tracking-wider text-slate-500">
-            Tổng lượt vào/ra
+          <span className="block text-sm font-semibold text-slate-700">
+            Tổng lượt ghi nhận
           </span>
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-2xl font-bold tabular-nums leading-none text-slate-900">
               {stats.totalEvents}
             </span>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 whitespace-nowrap">
-                1 lần/ngày
-              </span>
-            </div>
           </div>
         </div>
 
-        {/* Card 2: Lượt phòng chưa check-in */}
-        <div className="rounded-xl border border-rose-200 bg-rose-50/40 px-4 py-3 shadow-2xs">
-          <span className="block text-xs font-semibold uppercase tracking-wider text-rose-700">
-            Phòng chưa check-in
+        <div className={`rounded-xl border px-4 py-3 shadow-2xs ${stats.vacantEntryCount > 0
+          ? "border-rose-200 bg-rose-50/40 text-rose-900"
+          : "border-slate-200 bg-white text-slate-700"}`}>
+          <span className="block text-sm font-semibold">Lượt vào cần kiểm tra</span>
+          <span className="mt-1.5 block text-2xl font-bold tabular-nums leading-none">
+            {stats.vacantEntryCount}
           </span>
-          <div className="mt-1.5 flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold tabular-nums leading-none text-rose-900">
-              {stats.notCheckedInCount}
-            </span>
-            <span className="text-xs font-medium text-rose-700">lượt</span>
-          </div>
+          <p className="mt-1.5 text-pretty text-sm">Chỉ tính phòng vẫn ở trạng thái Trống từ lúc có người vào.</p>
         </div>
 
         {/* Card 3: Lượt phòng có khách */}
@@ -495,29 +501,17 @@ export function CameraIntegrationTab({
           ) : null}
           {disconnectStation.error ? (
             <p role="alert" className="mt-2 text-base text-rose-800">
-              {disconnectStation.error.message}
+              {extractErrorMessage(disconnectStation.error, "Không thể ngắt kết nối trạm.")}
             </p>
           ) : null}
         </div>
       </div>
 
-      {/* Active Workstation Cameras Strip / Cards */}
       {activeCameras.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 text-balance">
-                Camera trạm lễ tân ({activeCameras.length})
-              </h3>
-              <p className="text-xs text-slate-500 text-pretty">
-                Xem video trực tiếp thời gian thực P2P giữa trạm và trình duyệt
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-800 whitespace-nowrap">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span>WebRTC Direct</span>
-            </span>
-          </div>
+          <h3 className="text-base font-bold text-slate-900 text-balance">
+            Điểm giám sát ({activeCameras.length})
+          </h3>
 
           <div className="mt-3 flex flex-wrap gap-2.5">
             {activeCameras.map((cam) => {
@@ -534,9 +528,9 @@ export function CameraIntegrationTab({
                   key={cam.id}
                   className="inline-flex w-full sm:w-auto max-w-full items-center justify-between gap-3.5 rounded-xl border border-slate-200/80 bg-slate-50/50 px-3 py-2 hover:border-slate-300 transition"
                 >
-                  <div className="min-w-0 max-w-[200px]">
+                  <div className="min-w-0 max-w-xs">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-bold text-slate-900">
+                      <span className="break-words text-base font-bold text-slate-900">
                         {cam.name}
                       </span>
                       {isOnline ? (
@@ -548,7 +542,8 @@ export function CameraIntegrationTab({
                         />
                       )}
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-slate-600">
+                      {isDoorway(cam.code) && <span>{getDoorwayLabel(cam.code)} ·</span>}
                       <span className="truncate text-slate-700 font-medium">{destLabel}</span>
                     </div>
                   </div>
@@ -558,9 +553,10 @@ export function CameraIntegrationTab({
                       type="button"
                       disabled={!isOnline}
                       onClick={() => setSelectedLiveCamera(cam)}
-                      className="inline-flex min-h-9 shrink-0 items-center justify-center rounded-xl bg-[#003B2A] px-3.5 py-1.5 text-sm font-semibold text-white shadow-2xs hover:bg-[#002b1f] transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-label={`Xem trực tiếp ${cam.name}`}
+                      className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#003B2A] px-3.5 py-1.5 text-base font-semibold text-white shadow-2xs hover:bg-[#002b1f] transition cursor-pointer whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Xem Trực Tiếp
+                      Xem trực tiếp
                     </button>
                   )}
                 </div>
@@ -575,59 +571,26 @@ export function CameraIntegrationTab({
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h3 className="text-base font-bold text-slate-900 text-balance">
-              Nhật ký lượt vào/ra {activePeriodMeta.suffix}
+              Nhật ký lượt qua vùng {activePeriodMeta.suffix}
             </h3>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={filterOccupancy === "ALL"}
-              onClick={() => selectOccupancy("ALL")}
-              className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
-                filterOccupancy === "ALL"
-                  ? "bg-[#123d2a] text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              Tất cả ({stats.totalEvents})
-            </button>
-            <button
-              type="button"
-              aria-pressed={filterOccupancy === "NOT_CHECKED_IN"}
-              onClick={() => selectOccupancy("NOT_CHECKED_IN")}
-              className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
-                filterOccupancy === "NOT_CHECKED_IN"
-                  ? "bg-rose-700 text-white"
-                  : "bg-rose-50 text-rose-800 hover:bg-rose-100"
-              }`}
-            >
-              Phòng chưa check-in ({stats.notCheckedInCount})
-            </button>
-            <button
-              type="button"
-              aria-pressed={filterOccupancy === "CHECKED_IN"}
-              onClick={() => selectOccupancy("CHECKED_IN")}
-              className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
-                filterOccupancy === "CHECKED_IN"
-                  ? "bg-[#123d2a] text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              Phòng có khách ({stats.checkedInCount})
-            </button>
-            <button
-              type="button"
-              aria-pressed={filterOccupancy === "AREA"}
-              onClick={() => selectOccupancy("AREA")}
-              className={`min-h-9 rounded-xl px-3.5 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap ${
-                filterOccupancy === "AREA"
-                  ? "bg-[#123d2a] text-white"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              Khu vực chung ({stats.areaCount})
-            </button>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {journalFilters.map(({ value, label, count }) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={journalFilter === value}
+                onClick={() => selectJournalFilter(value)}
+                className={`min-h-11 rounded-xl px-3 py-1.5 text-base font-semibold transition cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                  journalFilter === value
+                    ? "bg-[#123d2a] text-white"
+                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                }`}
+              >
+                {label} ({count})
+              </button>
+            ))}
 
             <div className="relative min-w-[200px] sm:w-64">
               <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
@@ -647,19 +610,19 @@ export function CameraIntegrationTab({
                   type="button"
                   onClick={() => setSearchQuery("")}
                   className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 focus:outline-none"
-                  aria-label="Xóa tìm kiếm lượt ra vào"
+                  aria-label="Xóa tìm kiếm lượt qua vùng"
                 >
                   <VsIcon name="close" className="h-4 w-4" />
                 </button>
               ) : null}
             </div>
 
-            {searchQuery || filterOccupancy !== "ALL" ? (
+            {searchQuery || journalFilter !== "ALL" ? (
               <button
                 type="button"
                 onClick={() => {
                   setSearchQuery("");
-                  selectOccupancy("ALL");
+                  selectJournalFilter("ALL");
                 }}
                 className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/80 px-3 text-sm font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -685,15 +648,17 @@ export function CameraIntegrationTab({
                 <td colSpan={4} className="py-9 text-center text-sm text-slate-600" role="status">
                   {isUpdatingJournal
                     ? "Đang tải sự kiện…"
-                    : journalSearch || filterOccupancy !== "ALL"
-                      ? "Không tìm thấy sự kiện phù hợp."
-                      : `Chưa có sự kiện ${activePeriodMeta.suffix}.`}
+                    : journalFilter === "VACANT_ENTRY" && !journalSearch
+                      ? "Không có lượt vào phòng trống cần kiểm tra."
+                      : journalSearch || journalFilter !== "ALL"
+                        ? "Không tìm thấy sự kiện phù hợp."
+                        : `Chưa có sự kiện ${activePeriodMeta.suffix}.`}
                 </td>
               </tr>
             ) : events.map((item) => {
               const location = item.roomNumber ? `Phòng ${item.roomNumber}` : "Khu vực chung";
               const eventTime = formatEventTime(item.occurredAt, period !== "today", timeZone);
-              const direction = { IN: "Vào", OUT: "Ra", APPEARANCE: "Xuất hiện", UNKNOWN: "Chưa rõ" }[item.direction];
+              const direction = { IN: isDoorway(item.cameraId) ? "Ghi nhận vào phòng" : "Vào", OUT: "Ra", APPEARANCE: "Xuất hiện", UNKNOWN: "Chưa rõ" }[item.direction];
               const occupancy = {
                 NOT_CHECKED_IN: "Chưa check-in",
                 CHECKED_IN: "Đang lưu trú",
@@ -714,8 +679,8 @@ export function CameraIntegrationTab({
                     </button>
                   </td>
                   <td className="px-2 py-2 tabular-nums sm:px-5">{direction} ({item.delta})</td>
-                  <td className={`px-2 py-2 sm:px-5 ${item.occupancyAtEvent === "NOT_CHECKED_IN" ? "font-semibold text-rose-800" : "text-slate-700"}`}>
-                    {occupancy}
+                  <td className={`px-2 py-2 sm:px-5 ${item.vacantEntry ? "font-semibold text-rose-800" : "text-slate-700"}`}>
+                    {item.vacantEntry ? "Phòng trống · Cần kiểm tra" : occupancy}
                   </td>
                 </tr>
               );
@@ -760,7 +725,7 @@ export function CameraIntegrationTab({
           <div className="flex max-h-[90dvh] flex-col">
             <header className="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6">
               <h3 id={configTitleId} className="text-lg font-semibold text-balance">
-                Gán phòng cho camera
+                Gán phòng cho {hasDoorways ? "từng điểm giám sát" : "camera"}
               </h3>
               <button
                 type="button"
@@ -799,19 +764,26 @@ export function CameraIntegrationTab({
               ) : activeCameras.length === 0 ? (
                 !cameraLoadError && (
                   <p className="py-4 text-sm text-slate-600">
-                    {stats.workstationBound ? "Chưa đồng bộ camera." : "Chưa kết nối trạm."} Kiểm tra app Trạm lễ tân.
+                    {stats.workstationBound
+                      ? "Trong ứng dụng Trạm lễ tân, thêm camera hành lang và khoanh vùng từng cửa phòng."
+                      : "Kết nối Trạm lễ tân với khách sạn để đồng bộ camera và các vùng cửa."}
                   </p>
                 )
               ) : (
                 <>
+                  {hasDoorways && (
+                    <p className="text-pretty text-base text-slate-700">
+                      Đối chiếu mã vùng trên hình camera trong Trạm lễ tân, rồi chọn phòng cho từng vùng. Mỗi camera có thể theo dõi nhiều phòng.
+                    </p>
+                  )}
                   {activeCameras.length > 5 && (
                     <input
                       type="search"
-                      aria-label="Tìm camera hoặc phòng"
+                      aria-label="Tìm camera, cửa hoặc phòng"
                       value={modalSearchQuery}
                       onChange={(event) => setModalSearchQuery(event.target.value)}
-                      placeholder="Tìm camera hoặc phòng"
-                      className="min-h-10 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-base"
+                      placeholder="Tìm camera, cửa hoặc phòng"
+                      className="min-h-11 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-base"
                     />
                   )}
                   {displayedCameras.length === 0 ? (
@@ -822,7 +794,7 @@ export function CameraIntegrationTab({
                         aria-hidden="true"
                         className={`hidden gap-3 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-600 sm:grid ${CAMERA_MAPPING_COLUMNS}`}
                       >
-                        <span>Camera</span>
+                        <span>{hasDoorways ? "Camera · Cửa" : "Camera"}</span>
                         <span>Phòng hoặc khu vực</span>
                         <span>Trạng thái</span>
                         {LIVE_CAMERA_ENABLED && <span className="text-right">Trực tiếp</span>}
@@ -832,12 +804,16 @@ export function CameraIntegrationTab({
                           const destination = pendingEdits[camera.id] ?? getCameraDestination(camera);
                           const selectedRoomId = destination.startsWith("ROOM:") ? destination.slice(5) : null;
                           const status = camera.connectionStatus ? cameraStatusLabels[camera.connectionStatus] : null;
+                          const doorway = isDoorway(camera.code);
 
                           return (
                             <li key={camera.id} className={`grid items-center gap-2 px-3 py-3 sm:gap-3 ${CAMERA_MAPPING_COLUMNS}`}>
-                              <span className="break-words text-base font-medium">{camera.name}</span>
+                              <div className="min-w-0">
+                                <span className="break-words text-base font-medium">{camera.name}</span>
+                                {doorway && <span className="mt-1 block text-sm text-slate-600">{getDoorwayLabel(camera.code)}</span>}
+                              </div>
                               <select
-                                aria-label={`Phòng hoặc khu vực cho ${camera.name}`}
+                                aria-label={`${doorway ? "Phòng" : "Phòng hoặc khu vực"} cho ${camera.name}`}
                                 value={destination}
                                 disabled={isAssigning || cameraLoadError}
                                 onChange={(event) => {
@@ -846,10 +822,10 @@ export function CameraIntegrationTab({
                                   const value = event.target.value as CameraDestination;
                                   setPendingEdits((edits) => ({ ...edits, [camera.id]: value }));
                                 }}
-                                className="min-h-10 min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-base disabled:opacity-60"
+                                className="min-h-11 min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60"
                               >
                                 <option value="UNASSIGNED">Chưa gán</option>
-                                <option value="AREA">Khu vực chung</option>
+                                {(!doorway || camera.assignment === "AREA") && <option value="AREA">Khu vực chung</option>}
                                 {sortedRooms.map((room) => (
                                   <option key={room.id} value={`ROOM:${room.id}`}>{room.roomNumber}</option>
                                 ))}
@@ -923,12 +899,12 @@ export function CameraIntegrationTab({
         />
       )}
 
-      {selectedDetailEvent && (
+      {currentDetailEvent && (
         <CameraEventDetailModal
-          key={`${hotelId}:${selectedDetailEvent.eventId}`}
+          key={`${hotelId}:${currentDetailEvent.eventId}`}
           hotelId={hotelId}
-          event={selectedDetailEvent}
-          isOpen={Boolean(selectedDetailEvent)}
+          event={currentDetailEvent}
+          isOpen
           onClose={() => setSelectedDetailEvent(null)}
           timeZone={timeZone}
         />

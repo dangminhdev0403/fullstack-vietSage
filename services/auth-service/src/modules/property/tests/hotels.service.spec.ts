@@ -262,6 +262,8 @@ function createRepository(overrides: Record<string, jest.Mock> = {}) {
     releaseRoomBlock: jest.fn().mockImplementation(async (_hotelId, roomId, blockId) => ({
       id: blockId,
       roomId,
+      startAt: new Date("2026-12-06T07:00:00.000Z"),
+      endAt: new Date("2026-12-06T09:00:00.000Z"),
       releasedAt: new Date("2026-12-06T08:00:00.000Z"),
     })),
     ...overrides,

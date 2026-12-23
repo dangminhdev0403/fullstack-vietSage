@@ -23,8 +23,10 @@ import {
   collectRevenueEntrySchema,
   createRevenueEntrySchema,
   deferRevenueDebtSchema,
+  editRevenueBookCellSchema,
   revenueBookQuerySchema,
   revenueEntryIdSchema,
+  toggleFrontdeskRevenueEditSchema,
   updateRevenueEntrySchema,
   updateRevenueNoteSchema,
   voidRevenueEntrySchema,
@@ -120,6 +122,9 @@ const bookResponse = successEnvelopeSchema(
       "serviceCategories",
       "rooms",
       "canManage",
+      "canOwnerEdit",
+      "canToggleFrontdeskEdit",
+      "allowFrontdeskEdit",
       "canImportExcel",
     ],
     properties: {
@@ -130,6 +135,9 @@ const bookResponse = successEnvelopeSchema(
       from: { type: "string", format: "date" },
       to: { type: "string", format: "date" },
       canManage: { type: "boolean" },
+      canOwnerEdit: { type: "boolean" },
+      canToggleFrontdeskEdit: { type: "boolean" },
+      allowFrontdeskEdit: { type: "boolean" },
       canImportExcel: { type: "boolean" },
       serviceCategories: {
         type: "array",
@@ -428,6 +436,70 @@ export class HotelRevenueBookController {
       parseWithZod(hotelIdParamSchema, hotelId),
       parseWithZod(revenueEntryIdSchema, entryId),
       parseWithZod(voidRevenueEntrySchema, body),
+    );
+  }
+
+  @Patch("frontdesk-edit-permission")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã cập nhật quyền sửa sổ doanh thu của lễ tân")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["allowFrontdeskEdit"],
+      properties: {
+        allowFrontdeskEdit: { type: "boolean" },
+      },
+    },
+  })
+  toggleFrontdeskEditPermission(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.toggleFrontdeskEditPermission(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(toggleFrontdeskRevenueEditSchema, body),
+    );
+  }
+
+  @Patch("inline-cell")
+  @RequirePermission("hotel.billing.manage")
+  @SuccessMessage("Đã cập nhật ô sổ doanh thu")
+  @ApiBody({
+    schema: {
+      type: "object",
+      required: ["accountKey", "field", "amount"],
+      properties: {
+        accountKey: { type: "string", maxLength: 160 },
+        field: {
+          type: "string",
+          enum: [
+            "ROOM_REVENUE",
+            "OTHER_REVENUE",
+            "PAYMENT_CASH",
+            "PAYMENT_BANK_TRANSFER",
+            "PAYMENT_OTHER",
+          ],
+        },
+        amount: { type: "number", minimum: 0 },
+        date: { type: "string", format: "date" },
+        paymentId: { type: "string", nullable: true },
+        collectionId: { type: "string", nullable: true },
+      },
+    },
+  })
+  editInlineCell(
+    @Req() request: RevenueRequest,
+    @Param("hotelId") hotelId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.editInlineCell(
+      request.user.userId,
+      request.user.roleId,
+      parseWithZod(hotelIdParamSchema, hotelId),
+      parseWithZod(editRevenueBookCellSchema, body),
     );
   }
 

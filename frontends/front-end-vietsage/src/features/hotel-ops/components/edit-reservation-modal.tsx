@@ -985,8 +985,8 @@ export function EditReservationModal({
         await handleExpressCheckIn({ skipCleaningPrompt: true });
       } else {
         await showSuccessAlert(
-          "Phòng đã sẵn sàng!",
-          `Đã xác nhận Phòng ${selectedRoomNumber} dọn sạch và sẵn sàng đón khách.`,
+          "Phòng đã sẵn sàng",
+          `Phòng ${selectedRoomNumber}`,
         );
       }
     } catch (err) {

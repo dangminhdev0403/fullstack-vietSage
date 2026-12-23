@@ -19,7 +19,7 @@ export function StorefrontFooter() {
               <span className="text-base font-bold text-on-surface">VietSage Booking</span>
             </div>
             <p className="text-sm text-on-surface-variant text-pretty leading-relaxed max-w-sm">
-              Kênh đặt phòng trực tuyến chính thức từ hệ thống khách sạn đối tác VietSage. Xác nhận tức thì, giữ phòng minh bạch và thanh toán tại quầy khi nhận phòng.
+              Kênh đặt phòng trực tuyến chính thức từ hệ thống khách sạn đối tác VietSage. Xem hướng dẫn thanh toán của từng khách sạn khi đặt phòng.
             </p>
           </div>
 
@@ -49,10 +49,10 @@ export function StorefrontFooter() {
             <div className="rounded-2xl border border-outline-variant bg-surface p-4 space-y-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-tertiary">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
-                <span>Không cần đặt cọc trực tuyến</span>
+                <span>Thanh toán theo chính sách khách sạn</span>
               </div>
               <p className="text-xs text-on-surface-variant text-pretty leading-relaxed">
-                Giá phòng hiển thị theo từng đêm từ hệ thống khách sạn, thanh toán trực tiếp tại quầy lễ tân khi nhận phòng.
+                Giá phòng tính theo đêm. Hình thức thanh toán tùy theo chính sách của khách sạn.
               </p>
             </div>
           </div>

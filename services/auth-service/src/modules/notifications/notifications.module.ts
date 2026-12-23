@@ -6,11 +6,12 @@ import { HotelNotificationRoutesController } from "./api/hotel-notification-rout
 
 import { HotelNotificationRoutesService } from "./application/hotel-notification-routes.service";
 import { TelegramNotificationService } from "./application/telegram-notification.service";
+import { ZaloNotificationService } from "./application/zalo-notification.service";
 
 @Module({
   imports: [PrismaModule, GuestRequestEventsModule, PropertyModule],
   controllers: [HotelNotificationRoutesController],
-  providers: [TelegramNotificationService, HotelNotificationRoutesService],
-  exports: [TelegramNotificationService],
+  providers: [TelegramNotificationService, ZaloNotificationService, HotelNotificationRoutesService],
+  exports: [TelegramNotificationService, ZaloNotificationService],
 })
 export class NotificationsModule {}

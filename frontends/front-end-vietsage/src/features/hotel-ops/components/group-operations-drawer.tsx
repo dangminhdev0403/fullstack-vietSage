@@ -738,8 +738,8 @@ export function GroupOperationsDrawer({
 
     if (failCount === 0) {
       await showSuccessAlert(
-        "Hoàn tất trả phòng hàng loạt",
-        `Đã trả phòng thành công cho ${successCount} phòng thuộc đoàn #${activeGroupCode}.`,
+        "Đã trả phòng đoàn",
+        `${successCount} phòng · Đoàn #${activeGroupCode}`,
       );
     } else {
       await showWarningAlert(
@@ -799,8 +799,8 @@ export function GroupOperationsDrawer({
       });
 
       await showSuccessAlert(
-        "Trả phòng thành công",
-        `Đã hoàn tất trả phòng cho ${roomLabel}. Phòng đã chuyển sang trạng thái chờ dọn dẹp.`,
+        "Đã trả phòng",
+        `${roomLabel} đang chờ dọn.`,
       );
 
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
@@ -839,8 +839,8 @@ export function GroupOperationsDrawer({
       });
 
       await showSuccessAlert(
-        "Gán phòng thành công",
-        `Đã gán ${roomName} cho khách ${assigningItem.guestDisplayName}.`,
+        "Đã gán phòng",
+        `${roomName} · ${assigningItem.guestDisplayName}`,
       );
 
       await invalidateHotelRealtimeQueries(queryClient, hotelId);

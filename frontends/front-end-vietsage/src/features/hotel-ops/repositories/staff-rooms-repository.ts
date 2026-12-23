@@ -294,6 +294,7 @@ export const staffRoomsRepository = {
   async confirmCheckoutPayment(hotelId: string, invoiceId: string, input: {
     method?: "CASH" | "BANK_TRANSFER" | "MANUAL";
     amount?: number;
+    changeAmount?: number;
     splits?: PaymentSplitPayloadItem[];
     note: string;
     clientRequestId: string;
@@ -370,6 +371,8 @@ export const staffRoomsRepository = {
       guestDisplayName?: string;
       guestPhone?: string;
       nightlyRateSnapshot?: number;
+      roomId?: string;
+      previousRoomStatus?: "PROCESSING" | "AVAILABLE";
       expectedUpdatedAt?: string | null;
     },
     signal?: AbortSignal,

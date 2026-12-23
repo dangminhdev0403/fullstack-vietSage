@@ -13,6 +13,7 @@ export interface RevenueBookCollection {
   reference: string | null;
   splitGroupId?: string | null;
   isRefund?: boolean;
+  changeAmount?: number;
 }
 export interface RevenueBookEntry {
   id: string;
@@ -94,5 +95,8 @@ export interface RevenueBook {
   serviceCategories: RevenueBookServiceCategory[];
   rooms: Array<{ id: string; number: string }>;
   canManage: boolean;
+  canOwnerEdit: boolean;
+  canToggleFrontdeskEdit: boolean;
+  allowFrontdeskEdit: boolean;
   canImportExcel: boolean;
 }

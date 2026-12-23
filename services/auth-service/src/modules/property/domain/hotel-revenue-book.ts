@@ -32,6 +32,7 @@ export type MoneyEvent = {
   reference?: string | null;
   splitGroupId?: string | null;
   isRefund?: boolean;
+  changeAmount?: number;
 };
 export type BookAccount = Pick<
   RevenueBookEntry,
@@ -243,6 +244,9 @@ export function projectBookAccount(
         reference: collection.reference ?? null,
         ...(collection.splitGroupId ? { splitGroupId: collection.splitGroupId } : {}),
         ...(collection.isRefund ? { isRefund: true } : {}),
+        ...(collection.changeAmount && collection.changeAmount > 0
+          ? { changeAmount: collection.changeAmount }
+          : {}),
       })),
   };
 }

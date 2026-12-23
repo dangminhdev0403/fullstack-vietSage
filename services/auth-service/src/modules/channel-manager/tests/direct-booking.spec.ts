@@ -615,5 +615,21 @@ describe("Channel Manager Direct Booking & Auto Room Allocation Module", () => {
       expect(statusRes.data.confirmed).toBe(false);
       expect(statusRes.data.status).toBe("NOT_FOUND");
     });
+
+    it("chặn createHold với ROOM_NOT_AVAILABLE khi các phòng bị khóa theo ngày tương lai (RoomBlock)", async () => {
+      mockPrisma.roomBlock = {
+        findMany: jest.fn().mockResolvedValue([{ roomId: "room_301" }, { roomId: "room_302" }]),
+      };
+
+      await expect(
+        directBookingController.createHold({
+          hotel_id: hotelId,
+          room_type_id: roomTypeId,
+          check_in_date: "2027-01-15",
+          check_out_date: "2027-01-17",
+          rooms_count: 1,
+        }),
+      ).rejects.toThrow(new ConflictException("ROOM_NOT_AVAILABLE"));
+    });
   });
 });

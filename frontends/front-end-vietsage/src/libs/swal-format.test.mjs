@@ -115,3 +115,42 @@ test("extractErrorMessage handles strings, Error objects, and structured payload
   assert.equal(extractErrorMessage({ detail: "Chi tiết lỗi" }), "Chi tiết lỗi");
   assert.equal(extractErrorMessage(null), "Đã xảy ra lỗi không xác định. Vui lòng thử lại.");
 });
+
+test("extractErrorMessage overrides internal backend, Prisma, and raw HTTP strings with Vietnamese", () => {
+  assert.equal(
+    extractErrorMessage(new Error("Request failed with status 500")),
+    "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",
+  );
+  assert.equal(
+    extractErrorMessage(new Error("Request failed with status 401")),
+    "Phiên đăng nhập đã hết hạn hoặc chưa được xác thực. Vui lòng đăng nhập lại.",
+  );
+  assert.equal(
+    extractErrorMessage(new Error("Request timed out")),
+    "Kết nối tới máy chủ bị quá thời gian. Vui lòng thử lại.",
+  );
+  assert.equal(
+    extractErrorMessage(new Error("Network request failed")),
+    "Không thể kết nối đến máy chủ. Vui lòng kiểm tra đường truyền mạng và thử lại.",
+  );
+  assert.equal(
+    extractErrorMessage({
+      status: 500,
+      message: "Request failed with status 500",
+      data: { message: "PRISMA_UNIQUE_CONSTRAINT_VIOLATION" },
+    }),
+    "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",
+  );
+  assert.equal(
+    extractErrorMessage({
+      status: 400,
+      message: "Request failed with status 400",
+      data: { message: "BAD_REQUEST", detail: "Phòng này đã có khách đặt trong khoảng thời gian chọn." },
+    }),
+    "Phòng này đã có khách đặt trong khoảng thời gian chọn.",
+  );
+  assert.equal(
+    extractErrorMessage(new Error("TypeError: Cannot read properties of undefined")),
+    "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau.",
+  );
+});

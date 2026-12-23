@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- room availability is evaluated against the active modal snapshot. */
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,7 +48,9 @@ import {
   showErrorAlert,
   showSuccessAlert,
   showWarningAlert,
+  extractErrorRequestId,
 } from "@/libs/swal";
+import { formatSupportLookupCode } from "@/core/http/request-id";
 
 const TECHNICAL_ERROR_PATTERN =
   /(\b[45]\d\d\b|internal server|failed to fetch|network|timeout|prisma|zod|invalid_|expected |undefined|null|stack|exception|\bat [\w.]+ \()/i;
@@ -233,6 +236,7 @@ export type GroupGuestItem = {
 };
 
 const HOURLY_QUICK_PRESETS = [2, 3, 4] as const;
+const NIGHTLY_QUICK_PRESETS = [1, 2, 3] as const;
 
 function formatHourlyPriceInput(raw: string): string {
   const digits = raw.replace(/\D/g, "");
@@ -253,6 +257,35 @@ function parseHourlyPriceInput(raw?: string): number | null {
 function computeHourlyCheckOutIso(hours: number): string {
   const safeHours = Math.max(1, Math.min(72, Math.round(hours || 2)));
   return new Date(Date.now() + safeHours * 60 * 60 * 1000).toISOString();
+}
+
+function computeNightlyCheckOutIso(nights: number, plannedCheckInAt?: string): string {
+  const safeNights = Math.max(1, Math.min(90, Math.round(nights || 1)));
+  const checkInYmd = (plannedCheckInAt ? toVietnamYmd(plannedCheckInAt) : "") || toVietnamYmd(new Date().toISOString()) || "";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(checkInYmd);
+  if (!match) {
+    return new Date(Date.now() + safeNights * 24 * 60 * 60 * 1000).toISOString();
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const target = new Date(Date.UTC(year, month - 1, day + safeNights));
+  const yyyy = target.getUTCFullYear();
+  const mm = String(target.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(target.getUTCDate()).padStart(2, "0");
+  return parseHotelDatetimeToIso(`${yyyy}-${mm}-${dd}T12:00`) || target.toISOString();
+}
+
+function computeNightsBetween(plannedCheckInAt?: string, plannedCheckOutAt?: string): number | null {
+  const inYmd = (plannedCheckInAt ? toVietnamYmd(plannedCheckInAt) : "") || toVietnamYmd(new Date().toISOString()) || "";
+  const outYmd = (plannedCheckOutAt ? toVietnamYmd(plannedCheckOutAt) : "") || "";
+  const inMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inYmd);
+  const outMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(outYmd);
+  if (!inMatch || !outMatch) return null;
+  const inUtc = Date.UTC(Number(inMatch[1]), Number(inMatch[2]) - 1, Number(inMatch[3]));
+  const outUtc = Date.UTC(Number(outMatch[1]), Number(outMatch[2]) - 1, Number(outMatch[3]));
+  const diffDays = Math.round((outUtc - inUtc) / (24 * 60 * 60 * 1000));
+  return diffDays >= 1 ? diffDays : null;
 }
 
 export type GroupRoomCheckInState = {
@@ -2123,7 +2156,9 @@ function GroupCheckInForm({
           setCompletedIds((previous) => new Set([...previous, room.reservationId]));
         } catch (err: unknown) {
           failCount++;
-          const friendlyMsg = resolveFrontDeskCheckInReason(err);
+          const reason = resolveFrontDeskCheckInReason(err);
+          const lookupCode = formatSupportLookupCode(extractErrorRequestId(err));
+          const friendlyMsg = lookupCode ? `${reason} (${lookupCode})` : reason;
           failedRooms.push({ reservationId: room.reservationId, reason: friendlyMsg });
 
           newResults[room.reservationId] = {
@@ -2882,8 +2917,8 @@ function GroupCheckInForm({
 
               <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                 {/* SĐT khách */}
-                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
-                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">SĐT:</span>
+                <div className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-sm">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-sm whitespace-nowrap">SĐT:</span>
                   <input
                     type="tel"
                     placeholder="09xx..."
@@ -2902,13 +2937,13 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className="w-28 sm:w-32 bg-transparent text-xs font-semibold text-slate-900 outline-none"
+                    className="w-32 sm:w-36 bg-transparent text-sm font-semibold tabular-nums text-slate-900 outline-none"
                   />
                 </div>
 
                 {/* Hạn trả phòng */}
-                <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
-                  <span className="font-bold text-slate-600 uppercase tracking-wider text-xs whitespace-nowrap">Hạn trả:</span>
+                <div className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-sm">
+                  <span className="font-bold text-slate-600 uppercase tracking-wider text-sm whitespace-nowrap">Hạn trả:</span>
                   <ViDateTimeInput
                     ariaLabel="Hạn trả phòng"
                     value={toVietnamDatetimeLocal(activeRoom.plannedCheckOutAt)}
@@ -2924,7 +2959,7 @@ function GroupCheckInForm({
                         return next;
                       });
                     }}
-                    className="bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
+                    className="bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
                   />
                 </div>
 
@@ -2993,6 +3028,76 @@ function GroupCheckInForm({
                 )}
               </div>
             </div>
+
+            {/* NIGHTLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
+            {activeRoom.billingMode !== "HOURLY" && (() => {
+              const currentNights = computeNightsBetween(
+                activeRoom.plannedCheckInAt,
+                activeRoom.plannedCheckOutAt,
+              );
+              return (
+                <div className="flex flex-wrap items-center justify-start gap-2 border-t border-slate-100 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-600 whitespace-nowrap">Số đêm:</span>
+                    {NIGHTLY_QUICK_PRESETS.map((preset) => {
+                      const isSelected = currentNights === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            const nextOut = computeNightlyCheckOutIso(preset, activeRoom.plannedCheckInAt);
+                            setRoomsState((prev) => {
+                              const next = [...prev];
+                              next[activeRoomIndex] = {
+                                ...next[activeRoomIndex],
+                                plannedCheckOutAt: nextOut,
+                                nightlyCheckOutAtBackup: nextOut,
+                              };
+                              return next;
+                            });
+                          }}
+                          className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-sm font-bold tabular-nums transition cursor-pointer whitespace-nowrap ${
+                            isSelected
+                              ? "border-blue-600 bg-blue-600 text-white shadow-2xs"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          {preset} đêm
+                        </button>
+                      );
+                    })}
+                    <div className="flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-sm">
+                      <input
+                        type="number"
+                        min={1}
+                        max={90}
+                        inputMode="numeric"
+                        aria-label="Số đêm tùy chỉnh"
+                        value={currentNights ?? ""}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === "") return;
+                          const parsed = Math.max(1, Math.min(90, Number.parseInt(raw, 10) || 1));
+                          const nextOut = computeNightlyCheckOutIso(parsed, activeRoom.plannedCheckInAt);
+                          setRoomsState((prev) => {
+                            const next = [...prev];
+                            next[activeRoomIndex] = {
+                              ...next[activeRoomIndex],
+                              plannedCheckOutAt: nextOut,
+                              nightlyCheckOutAtBackup: nextOut,
+                            };
+                            return next;
+                          });
+                        }}
+                        className="w-10 bg-transparent text-center text-sm font-bold text-slate-900 tabular-nums outline-none"
+                      />
+                      <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">đêm</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* HOURLY QUICK CONTROLS (INLINE, ZERO CLUTTER) */}
             {activeRoom.reservationId.startsWith("walkin-") && activeRoom.billingMode === "HOURLY" && (

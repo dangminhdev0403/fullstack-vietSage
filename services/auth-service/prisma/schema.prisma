@@ -160,6 +160,8 @@ enum KbttCatalogKind {
 }
 
 enum ReservationStatus {
+  PAYMENT_PENDING
+  PAYMENT_EXPIRED
   CONFIRMED
   ARRIVAL_READY
   CHECKED_IN
@@ -761,6 +763,9 @@ model AuditLog {
 }
 
 model Hotel {
+  directBookingHolds         DirectBookingHold[]
+  directBookingPayoutBatches DirectBookingPayoutBatch[]
+  resetBackups                  HotelResetBackup[]
   id                            String                        @id @default(cuid())
   tenantId                      String                        @unique
   name                          String                        @db.VarChar(160)
@@ -1334,6 +1339,8 @@ model Reservation {
   lookupTokenHash     String?           @db.VarChar(128)
   idempotencyKey      String?           @unique @db.VarChar(120)
   status              ReservationStatus @default(CONFIRMED)
+  paymentExpiresAt    DateTime?
+  @@index([hotelId, status, paymentExpiresAt])
   plannedCheckInAt    DateTime
   plannedCheckOutAt   DateTime
   baseNightlyRateSnapshot Decimal?          @db.Decimal(12, 2)
@@ -3823,6 +3830,7 @@ model HotelInventoryTransaction {
 
 enum DirectBookingPaymentMode {
   PAY_AT_HOTEL
+  BANK_DEPOSIT
   ONLINE_FULL
 }
 
@@ -3832,11 +3840,283 @@ model HotelDirectBookingConfig {
   slug            String                   @unique @db.VarChar(120)
   thumbnailUrl    String?                  @db.VarChar(500)
   galleryImages   Json?
-  autoAssignRoom  Boolean                  @default(false)
-  paymentMode     DirectBookingPaymentMode @default(PAY_AT_HOTEL)
-  createdAt       DateTime                 @default(now())
+  autoAssignRoom      Boolean                  @default(false)
+  paymentMode         DirectBookingPaymentMode @default(PAY_AT_HOTEL)
+  payoutBankCode      String?                  @db.VarChar(32)
+  payoutAccountNumber String?                  @db.VarChar(40)
+  payoutAccountName   String?                  @db.VarChar(120)
+  createdAt           DateTime                 @default(now())
   updatedAt       DateTime                 @updatedAt
   hotel           Hotel                    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
   @@index([isPublished])
+}
+
+model OpsIncidentCluster {
+  id                     String    @id @default(cuid())
+  fingerprint            String    @unique @db.VarChar(128)
+  status                 String    @default("OPEN") @db.VarChar(24)
+  severity               String    @db.VarChar(8)
+  classification         String    @db.VarChar(48)
+  flowKey                String    @db.VarChar(80)
+  action                 String    @db.VarChar(80)
+  routeTemplate          String    @db.VarChar(200)
+  errorCode              String    @db.VarChar(80)
+  httpStatus             Int?
+  releaseSha             String    @db.VarChar(64)
+  roleCode               String    @default("UNKNOWN") @db.VarChar(64)
+  primaryHotelId         String?   @db.VarChar(64)
+  affectedHotelIds       Json
+  sampleRequestId        String    @db.VarChar(128)
+  occurrenceCount        Int       @default(1)
+  windowStartedAt        DateTime  @default(now())
+  firstSeenAt            DateTime  @default(now())
+  lastSeenAt             DateTime  @default(now())
+  snapshotJson           Json?
+  telegramChatId         String?   @db.VarChar(64)
+  telegramMessageId      String?   @db.VarChar(64)
+  lastAlertedAt          DateTime?
+  alertedCount           Int       @default(0)
+  alertDeliveryState     String    @default("PENDING") @db.VarChar(24)
+  alertRevision          Int       @default(1)
+  alertDeliveredRevision Int       @default(0)
+  alertAttemptCount      Int       @default(0)
+  alertNextRetryAt       DateTime?
+  alertClaimedAt         DateTime?
+  alertClaimToken        String?   @db.VarChar(64)
+  alertLastError         String?   @db.VarChar(160)
+  mutedUntil             DateTime?
+  expiresAt              DateTime
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([status, lastSeenAt])
+  @@index([flowKey, releaseSha, roleCode], map: "OpsIncidentCluster_slice_idx")
+  @@index([alertDeliveryState, alertNextRetryAt], map: "OpsIncidentCluster_delivery_idx")
+  @@index([expiresAt])
+}
+
+model OpsTelemetryRollup {
+  id               String   @id @default(cuid())
+  bucketStart      DateTime
+  releaseSha       String   @db.VarChar(64)
+  flowKey          String   @db.VarChar(80)
+  roleCode         String   @default("UNKNOWN") @db.VarChar(64)
+  hotelId          String   @db.VarChar(64)
+  successCount     Int      @default(0)
+  failureCount     Int      @default(0)
+  expected4xxCount Int      @default(0)
+  server5xxCount   Int      @default(0)
+  expiresAt        DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([bucketStart, releaseSha, flowKey, roleCode, hotelId], map: "OpsTelemetryRollup_slice_bucket_key")
+  @@index([releaseSha, flowKey, roleCode, bucketStart], map: "OpsTelemetryRollup_slice_lookup_idx")
+  @@index([expiresAt])
+}
+
+model OpsNginxIngressReceipt {
+  id        String   @id @db.VarChar(32)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model VietRadarBatch {
+  id              String          @id @default(cuid())
+  release         String          @unique
+  jobId           String          @unique
+  sourceCount     Int
+  newCount        Int             @default(0)
+  deliveryState   String          @default("PREVIEW")
+  destinationHash String?
+  messageId       String?
+  lastError       String?
+  attempts        Int             @default(0)
+  dueAt           DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  leads           VietRadarLead[]
+
+  @@index([deliveryState, dueAt])
+}
+
+model VietRadarLead {
+  id                 String              @id @default(cuid())
+  batchId            String
+  batch              VietRadarBatch      @relation(fields: [batchId], references: [id])
+  overtureId         String              @unique
+  market             String
+  hotelName          String
+  address            String?
+  phone              String?
+  website            String?
+  firstSeen          DateTime            @db.Date
+  roomCount          Int?
+  roomCountSourceUrl String?
+  status             String              @default("NEW")
+  assigneeId         String?
+  assigneeName       String?
+  notes              String?
+  nextFollowUpAt     DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  activities         VietRadarActivity[]
+
+  @@index([firstSeen, id])
+  @@index([batchId, firstSeen, id])
+  @@index([status, firstSeen, id])
+  @@index([market, firstSeen, id])
+}
+
+model VietRadarActivity {
+  id             String        @id @default(cuid())
+  leadId         String
+  lead           VietRadarLead @relation(fields: [leadId], references: [id])
+  actorId        String
+  action         String
+  status         String
+  notes          String?
+  nextFollowUpAt DateTime?
+  createdAt      DateTime      @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+model HotelResetBackup {
+  id           String                @id
+  hotelId      String
+  tenantId     String
+  createdBy    String
+  createdAt    DateTime              @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime              @db.Timestamptz(3)
+  restoredAt   DateTime?             @db.Timestamptz(3)
+  restoredBy   String?
+  rowCount     Int                   @default(0)
+  hotel        Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  rows         HotelResetBackupRow[]
+
+  @@index([hotelId, createdAt])
+  @@index([expiresAt])
+}
+
+model HotelResetBackupRow {
+  backupId  String
+  tableName String
+  rowId     String
+  data      Json
+  backup    HotelResetBackup @relation(fields: [backupId], references: [id], onDelete: Cascade)
+
+  @@id([backupId, tableName, rowId])
+}
+
+model DirectBookingPolicy {
+  id String @id
+  depositPercent Int @default(30)
+  holdMinutes Int @default(15)
+  bankCode String
+  accountNumber String
+  accountName String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model DirectBookingHold {
+  code String @id
+  hotelId String
+  hotel Hotel @relation(fields:[hotelId], references:[id], onDelete: Restrict)
+  environment String
+  status String @default("PENDING")
+  idempotencyKey String @unique
+  lookupTokenHash String
+  guestPhone String
+  guestEmail String?
+  checkInAt DateTime
+  checkOutAt DateTime
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  totalAmount Int
+  depositAmount Int
+  depositPercent Int
+  bankCode String
+  accountNumber String
+  accountName String
+  snapshot Json
+  rooms DirectBookingHoldRoom[]
+  paidAt DateTime?
+  eventId String? @unique
+  reference String?
+  settledAt     DateTime?
+  settledBy     String?
+  settlementRef String?
+  payoutBatchId String?
+  payoutBatch   DirectBookingPayoutBatch? @relation(fields: [payoutBatchId], references: [id], onDelete: SetNull)
+  @@unique([environment, settlementRef])
+  @@index([hotelId,status,expiresAt])
+  @@index([environment,status,settledAt,hotelId])
+  @@index([environment,hotelId,status,settledAt,payoutBatchId,paidAt])
+  @@index([payoutBatchId])
+  @@index([status,expiresAt])
+  @@index([guestPhone,status])
+  @@index([guestEmail,status])
+}
+
+enum DirectBookingPayoutBatchStatus {
+  REQUESTED
+  PAID
+  CANCELLED
+}
+
+model DirectBookingPayoutBatch {
+  id                  String                         @id @default(cuid())
+  code                String                         @unique @db.VarChar(48)
+  hotelId             String
+  hotel               Hotel                          @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  environment         String                         @db.VarChar(24)
+  status              DirectBookingPayoutBatchStatus @default(REQUESTED)
+  source              String                         @default("HOTEL_REQUEST") @db.VarChar(24)
+  periodMonth         String?                        @db.VarChar(7)
+  totalAmount         Int
+  holdCount           Int
+  payoutBankCode      String?                        @db.VarChar(32)
+  payoutAccountNumber String?                        @db.VarChar(40)
+  payoutAccountName   String?                        @db.VarChar(120)
+  requestedBy         String?                        @db.VarChar(80)
+  requestedAt         DateTime                       @default(now())
+  paidAt              DateTime?
+  paidBy              String?                        @db.VarChar(80)
+  note                String?                        @db.VarChar(500)
+  cancelledAt         DateTime?
+  cancelledBy         String?                        @db.VarChar(80)
+  cancelReason        String?                        @db.VarChar(500)
+  createdAt           DateTime                       @default(now())
+  updatedAt           DateTime                       @updatedAt
+  holds               DirectBookingHold[]
+
+  @@index([environment, status, requestedAt])
+  @@index([environment, hotelId, status, requestedAt])
+  @@index([environment, status, paidAt])
+}
+
+model DirectBookingHoldRoom {
+  id String @id @default(cuid())
+  holdCode String
+  hold DirectBookingHold @relation(fields:[holdCode],references:[code],onDelete:Cascade)
+  roomTypeId String
+  roomId String?
+  @@index([holdCode])
+  @@index([roomTypeId])
+  @@index([roomId])
+}
+
+model SePayEvent {
+  id String @id
+  environment String
+  code String?
+  amount Decimal @db.Decimal(16,0)
+  reference String?
+  success Boolean
+  createdAt DateTime @default(now())
+  @@index([environment,success,createdAt])
 }

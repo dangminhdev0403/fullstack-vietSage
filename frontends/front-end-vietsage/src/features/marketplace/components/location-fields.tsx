@@ -53,7 +53,7 @@ export function LocationFields({
   const updateUrl = (googleMapsUrl: string) => {
     const parsed = parseGoogleMapsCoordinates(googleMapsUrl);
     if (parsed) {
-      toast.success("Đã phân tích tọa độ từ Google Maps URL!");
+      toast.success("Đã lấy tọa độ từ Google Maps");
       onChange({
         ...value,
         googleMapsUrl,
@@ -84,7 +84,7 @@ export function LocationFields({
 
     const handleSuccess = (coords: GeolocationCoordinates) => {
       setIsLocatingInternal(false);
-      toast.success("Đã quét vị trí GPS thành công!");
+      toast.success("Đã quét vị trí GPS");
       onChange({
         ...value,
         latitude: String(coords.latitude),

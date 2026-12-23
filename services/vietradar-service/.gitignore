@@ -1,0 +1,4 @@
+!src/catalog.sql
+!migrations/001-radar.sql
+node_modules/
+.env*

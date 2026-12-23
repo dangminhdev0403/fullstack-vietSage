@@ -157,7 +157,7 @@ export function HotelHeroMediaCard({
     } catch (error) {
       await showErrorAlert(
         "Không thể tải ảnh lên",
-        error instanceof Error ? error.message : "Vui lòng thử lại sau.",
+        error instanceof Error ? error : "Vui lòng thử lại sau.",
       );
     }
   };
@@ -170,7 +170,7 @@ export function HotelHeroMediaCard({
     } catch (error) {
       await showErrorAlert(
         "Không thể cập nhật ảnh đại diện",
-        error instanceof Error ? error.message : "Vui lòng thử lại sau.",
+        error instanceof Error ? error : "Vui lòng thử lại sau.",
       );
     }
   };
@@ -185,7 +185,7 @@ export function HotelHeroMediaCard({
     } catch (error) {
       await showErrorAlert(
         "Không thể xóa ảnh",
-        error instanceof Error ? error.message : "Vui lòng thử lại sau.",
+        error instanceof Error ? error : "Vui lòng thử lại sau.",
       );
     }
   };

@@ -4,6 +4,7 @@ import type { Request } from "express";
 import { loadAppConfig } from "../../common/config/env.config";
 import { publicMatcher } from "../../common/config/routes.config";
 import { AppLogger } from "../../common/logging/app-logger.service";
+import { RequestContext } from "../../common/logging/request-context";
 import { AuthorizationService } from "../../modules/identity/identity-public";
 import { REQUIRED_ACTIVE_ROLE_KEY } from "../decorators/require-active-role.decorator";
 import { REQUIRED_PERMISSION_KEY } from "../decorators/require-permission.decorator";
@@ -52,12 +53,14 @@ export class AuthorizationGuard implements CanActivate {
     const userId = request.user?.userId;
     const roleId = request.user?.roleId;
     if (!userId || !roleId) {
+      const reason = userId ? "active_role_missing" : "unauthenticated";
+      RequestContext.update({ authzDecisionReason: reason });
       this.logger.warn("Authorization failed because no authenticated user was attached", {
         module: "authz",
         service: "AuthorizationGuard",
         operation: "canActivate",
         event: "AUTHORIZATION_FAILURE",
-        reason: userId ? "active_role_missing" : "unauthenticated",
+        reason,
         method: request.method,
         path: request.path,
       });
@@ -71,6 +74,7 @@ export class AuthorizationGuard implements CanActivate {
         )
       : undefined;
     if (!permissionKey) {
+      RequestContext.update({ authzDecisionReason: "business_permission_metadata_missing" });
       this.logger.warn("Authorization failed because business permission metadata is missing", {
         module: "authz",
         service: "AuthorizationGuard",
@@ -109,6 +113,7 @@ export class AuthorizationGuard implements CanActivate {
     }
 
     if (!permissionAllowed) {
+      RequestContext.update({ authzDecisionReason: "insufficient_business_permission" });
       this.logger.warn(
         "Authorization failed because the user lacks the required business permission",
         {
@@ -139,6 +144,7 @@ export class AuthorizationGuard implements CanActivate {
 
     const activeRoleCode = await this.authorizationService.getActiveRoleCode(userId, roleId);
     if (!activeRoleCode) {
+      RequestContext.update({ authzDecisionReason: "active_role_not_found" });
       this.logger.warn("Authorization failed because the active role could not be resolved", {
         module: "authz",
         service: "AuthorizationGuard",
@@ -153,11 +159,14 @@ export class AuthorizationGuard implements CanActivate {
       throw new ForbiddenException("You do not have permission to access this resource");
     }
 
+    RequestContext.update({ roleCode: activeRoleCode });
+
     const allowedRoleCodes = Array.isArray(requiredActiveRole)
       ? requiredActiveRole
       : [requiredActiveRole];
 
     if (!allowedRoleCodes.includes(activeRoleCode)) {
+      RequestContext.update({ authzDecisionReason: "mismatched_active_role" });
       this.logger.warn(
         "Authorization failed because the active role does not match the required role",
         {

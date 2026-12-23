@@ -35,8 +35,10 @@ import type {
   CollectRevenueEntry,
   CreateRevenueEntry,
   DeferRevenueDebt,
+  EditRevenueBookCell,
   RevenueBookCategory,
   RevenueBookQuery,
+  ToggleFrontdeskRevenueEdit,
   UpdateRevenueEntry,
   UpdateRevenueNote,
   VoidRevenueEntry,
@@ -50,6 +52,16 @@ function jsonText(value: Prisma.JsonValue | null, key: string): string | null {
     typeof value[key] === "string"
     ? value[key]
     : null;
+}
+function jsonNumber(value: Prisma.JsonValue | null, key: string): number {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
+  const raw = value[key];
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  if (typeof raw === "string") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return 0;
 }
 function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -129,6 +141,7 @@ export class HotelRevenueBookService {
             persistedNotes,
             serviceCategories,
             debtCarryovers,
+            settledVietSageHolds,
           ] = await Promise.all([
             tx.folio.findMany({
               where: {
@@ -252,6 +265,8 @@ export class HotelRevenueBookService {
             tx.bookingPayment.findMany({
               where: {
                 hotelId,
+                // Admin-held funds reduce the guest balance but are not hotel cash receipts.
+                NOT: { destinationAccount: { equals: "VIETSAGE_COLLECT", not: null } },
                 receivedAt: { lt: end },
                 status: { in: ["COMPLETED", "ALLOCATED", "REFUNDED"] },
                 ...(roomIds === null ? {} : { reservation: { roomId: { in: roomIds } } }),
@@ -309,6 +324,28 @@ export class HotelRevenueBookService {
               where: { hotelId, ...roomFilter },
               select: { accountKey: true, sourceMonth: true, targetMonth: true, amount: true },
             }),
+            typeof (tx as { directBookingHold?: { findMany?: unknown } }).directBookingHold
+              ?.findMany === "function"
+              ? tx.directBookingHold.findMany({
+                  where: {
+                    hotelId,
+                    status: "PAID",
+                    settledAt: instantWindow,
+                    ...(roomIds === null ? {} : { rooms: { some: { roomId: { in: roomIds } } } }),
+                  },
+                  select: {
+                    code: true,
+                    depositPercent: true,
+                    depositAmount: true,
+                    settledAt: true,
+                    settlementRef: true,
+                    snapshot: true,
+                    rooms: { select: { roomId: true }, take: 1 },
+                  },
+                  orderBy: [{ settledAt: "asc" }, { code: "asc" }],
+                  take: 10001,
+                })
+              : Promise.resolve([]),
           ]);
           assertBookLimit(folios.length);
           assertBookLimit(deposits.length);
@@ -322,6 +359,7 @@ export class HotelRevenueBookService {
             persistedNotes,
             serviceCategories,
             debtCarryovers,
+            settledVietSageHolds,
           };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -424,6 +462,7 @@ export class HotelRevenueBookService {
           if (jsonText(payment.metadataJson, "source") === "booking_deposit") continue;
           if (!payment.confirmedAt) continue;
           const paymentSplitGroupId = jsonText(payment.metadataJson, "splitGroupId");
+          const paymentChangeAmount = jsonNumber(payment.metadataJson, "changeAmount");
           if (payment.paidAmount.gt(0)) {
             collections.push({
               id: payment.id,
@@ -434,6 +473,7 @@ export class HotelRevenueBookService {
               ...(paymentSplitGroupId
                 ? { splitGroupId: `folio:${folio.id}:${paymentSplitGroupId}` }
                 : {}),
+              ...(paymentChangeAmount > 0 ? { changeAmount: paymentChangeAmount } : {}),
             });
           }
           if (payment.refundedAmount.gt(0)) {
@@ -633,6 +673,43 @@ export class HotelRevenueBookService {
           ),
         });
       }
+      for (const hold of data.settledVietSageHolds) {
+        if (!hold.settledAt) continue;
+        const snap = (hold.snapshot ?? {}) as { guestName?: string };
+        const accountId = `vietsage-settlement:${hold.code}`;
+        const guestSuffix = snap.guestName ? ` · ${snap.guestName}` : "";
+        accounts.push({
+          id: accountId,
+          source: "DEPOSIT",
+          date: toYmd(hold.settledAt, timeZone),
+          roomId: hold.rooms[0]?.roomId ?? null,
+          roomNumber: null,
+          documentNumber: hold.settlementRef ?? hold.code,
+          description: `VietSage tất toán thu hộ ${hold.depositPercent}% (${hold.code}${guestSuffix})`,
+          category: null,
+          amount: null,
+          notes: `Tự động ghi nhận từ tất toán SePay VietSage · Mã GD: ${hold.settlementRef ?? "—"} (Khóa chỉnh sửa)`,
+          declarationStatus: null,
+          version: null,
+          voidedAt: null,
+          charges: [],
+          collections: [
+            {
+              id: accountId,
+              date: hold.settledAt,
+              amount: new Prisma.Decimal(hold.depositAmount),
+              method: "BANK_TRANSFER",
+              reference: hold.settlementRef,
+            },
+          ],
+          adjustments: [
+            {
+              date: hold.settledAt,
+              amount: new Prisma.Decimal(hold.depositAmount),
+            },
+          ],
+        });
+      }
       for (const entry of data.manual) {
         const businessDate = entry.date.toISOString().slice(0, 10);
         const category = entry.category as RevenueBookCategory;
@@ -741,6 +818,9 @@ export class HotelRevenueBookService {
         .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
       assertBookLimit(rawEntries.length);
       const entries = filterRevenueBookEntries(rawEntries, query);
+      const allowFrontdeskEdit = await this.isFrontdeskEditAllowed(hotelId);
+      const isOwner = this.isOwnerActor(actor);
+      const canManage = this.canManageBook(actor);
       return {
         hotelId,
         hotelName: scope.hotel.name,
@@ -752,15 +832,132 @@ export class HotelRevenueBookService {
         summary: totalRevenueBook(entries),
         serviceCategories: data.serviceCategories,
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
-        canManage: actor.isSuperAdmin || actor.permissions?.has("hotel.billing.manage") === true,
-        canImportExcel:
-          actor.isSuperAdmin === true ||
-          actor.isTenantOwner === true ||
-          actor.permissions?.has("hotel.billing.manage") === true,
+        canManage,
+        canOwnerEdit: isOwner || (canManage && allowFrontdeskEdit),
+        canToggleFrontdeskEdit: isOwner,
+        allowFrontdeskEdit,
+        canImportExcel: isOwner,
       };
     } catch (error) {
       return this.storageError(error);
     }
+  }
+
+  private extractAllowFrontdeskEdit(brandSettings: unknown): boolean {
+    if (!brandSettings || typeof brandSettings !== "object" || Array.isArray(brandSettings)) {
+      return false;
+    }
+    return (brandSettings as Record<string, unknown>).allowFrontdeskRevenueBookEdit === true;
+  }
+
+  private async isFrontdeskEditAllowed(hotelId: string): Promise<boolean> {
+    const hotelModel = (
+      this.prisma as unknown as {
+        hotel?: {
+          findUnique?: (args: {
+            where: { id: string };
+            select: { brandSettings: true };
+          }) => Promise<{ brandSettings: unknown } | null>;
+        };
+      }
+    ).hotel;
+    if (!hotelModel?.findUnique) return false;
+    const record = await hotelModel.findUnique({
+      where: { id: hotelId },
+      select: { brandSettings: true },
+    });
+    return this.extractAllowFrontdeskEdit(record?.brandSettings);
+  }
+
+  private isOwnerActor(actor: { isSuperAdmin?: boolean; isTenantOwner?: boolean }): boolean {
+    return actor.isSuperAdmin === true || actor.isTenantOwner === true;
+  }
+
+  private canManageBook(actor: {
+    isSuperAdmin?: boolean;
+    isTenantOwner?: boolean;
+    permissions?: Set<string>;
+  }): boolean {
+    return (
+      actor.isSuperAdmin === true ||
+      actor.isTenantOwner === true ||
+      actor.permissions?.has("hotel.billing.manage") === true
+    );
+  }
+
+  private async assertCanOwnerEditBook(userId: string, roleId: string, hotelId: string) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const actor = await this.access.loadActorContext(userId, roleId);
+    if (this.isOwnerActor(actor)) {
+      return { scope, actor };
+    }
+    if (this.canManageBook(actor) && (await this.isFrontdeskEditAllowed(hotelId))) {
+      return { scope, actor };
+    }
+    throw new ForbiddenException("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+  }
+
+  async toggleFrontdeskEditPermission(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: ToggleFrontdeskRevenueEdit,
+  ) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const actor = await this.access.loadActorContext(userId, roleId);
+    if (!this.isOwnerActor(actor)) {
+      throw new ForbiddenException(
+        "Chỉ chủ khách sạn mới được thay đổi quyền sửa sổ doanh thu của lễ tân.",
+      );
+    }
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const hotel = await tx.hotel.findUnique({
+          where: { id: hotelId },
+          select: { id: true, tenantId: true, brandSettings: true },
+        });
+        if (!hotel) throw new NotFoundException("Không tìm thấy khách sạn.");
+        const currentSettings =
+          hotel.brandSettings &&
+          typeof hotel.brandSettings === "object" &&
+          !Array.isArray(hotel.brandSettings)
+            ? { ...(hotel.brandSettings as Record<string, unknown>) }
+            : {};
+        const before = currentSettings.allowFrontdeskRevenueBookEdit === true;
+        const nextSettings: Prisma.InputJsonObject = {
+          ...(currentSettings as Prisma.InputJsonObject),
+          allowFrontdeskRevenueBookEdit: input.allowFrontdeskEdit,
+        };
+        await tx.hotel.update({
+          where: { id: hotelId },
+          data: { brandSettings: nextSettings },
+        });
+        await this.audit(
+          tx,
+          userId,
+          scope.hotel.tenantId,
+          hotelId,
+          "HOTEL_REVENUE_BOOK_FRONTDESK_EDIT_TOGGLED",
+          {
+            hotelId,
+            before,
+            after: input.allowFrontdeskEdit,
+          },
+        );
+        return { allowFrontdeskEdit: input.allowFrontdeskEdit };
+      });
+    } catch (error) {
+      return this.storageError(error);
+    }
+  }
+
+  private async assertCanManageBook(userId: string, roleId: string, hotelId: string) {
+    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const actor = await this.access.loadActorContext(userId, roleId);
+    if (!this.canManageBook(actor)) {
+      throw new ForbiddenException("Không có quyền quản lý sổ doanh thu.");
+    }
+    return { scope, actor };
   }
 
   private async room(scope: HotelRoomScope, roomId?: string | null) {
@@ -811,7 +1008,7 @@ export class HotelRevenueBookService {
       );
   }
   async create(userId: string, roleId: string, hotelId: string, input: CreateRevenueEntry) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanOwnerEditBook(userId, roleId, hotelId);
     const roomNumberSnapshot = await this.room(scope, input.roomId);
     const requestHash = fingerprint(input);
     if (input.collection) this.collectionTime(input.collection.receivedAt);
@@ -914,7 +1111,7 @@ export class HotelRevenueBookService {
     id: string,
     input: UpdateRevenueEntry,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanOwnerEditBook(userId, roleId, hotelId);
     const roomNumberSnapshot = await this.room(scope, input.roomId);
     try {
       return await this.prisma.$transaction(
@@ -979,7 +1176,7 @@ export class HotelRevenueBookService {
     id: string,
     input: CollectRevenueEntry,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const receivedAt = this.collectionTime(input.receivedAt);
     const requestHash = fingerprint({ entryId: id, ...input });
     const legs = normalizeRevenueCollectionLegs(input);
@@ -1074,7 +1271,7 @@ export class HotelRevenueBookService {
     }
   }
   async void(userId: string, roleId: string, hotelId: string, id: string, input: VoidRevenueEntry) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanOwnerEditBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1103,11 +1300,12 @@ export class HotelRevenueBookService {
   }
 
   async updateNote(userId: string, roleId: string, hotelId: string, input: UpdateRevenueNote) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
-    const actor = await this.access.loadActorContext(userId, roleId);
-    if (!actor.isSuperAdmin && !actor.permissions?.has("hotel.billing.manage")) {
-      throw new ForbiddenException("Không có quyền quản lý sổ doanh thu");
+    if (input.accountKey.startsWith("vietsage-settlement:")) {
+      throw new ForbiddenException(
+        "Khoản tất toán thu hộ VietSage là dữ liệu đối soát hệ thống, không thể chỉnh sửa.",
+      );
     }
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const cleanNote = input.notes?.trim() || "";
     try {
       return await this.prisma.$transaction(
@@ -1256,7 +1454,7 @@ export class HotelRevenueBookService {
   }
 
   async deferDebt(userId: string, roleId: string, hotelId: string, input: DeferRevenueDebt) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1344,7 +1542,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: CancelDeferRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -1440,7 +1638,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: BulkDeferRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const sourceMonth = input.to.slice(0, 7);
     const [year, month] = sourceMonth.split("-").map(Number);
@@ -1498,7 +1696,7 @@ export class HotelRevenueBookService {
     hotelId: string,
     input: BulkSettleRevenueDebt,
   ) {
-    const scope = await this.access.resolveRoomScope(userId, roleId, hotelId);
+    const { scope } = await this.assertCanManageBook(userId, roleId, hotelId);
     const debts = await this.openDebts(userId, roleId, hotelId, input);
     const manual = debts.filter((debt) => debt.source === "MANUAL");
     const skipped = debts
@@ -1576,6 +1774,507 @@ export class HotelRevenueBookService {
           return { settledCount, totalAmount: total.toNumber(), skipped };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 },
+      );
+    } catch (error) {
+      return this.storageError(error);
+    }
+  }
+
+  async editInlineCell(
+    userId: string,
+    roleId: string,
+    hotelId: string,
+    input: EditRevenueBookCell,
+  ) {
+    if (input.accountKey.startsWith("vietsage-settlement:")) {
+      throw new ForbiddenException(
+        "Khoản tất toán thu hộ VietSage là dữ liệu đối soát hệ thống, không thể chỉnh sửa.",
+      );
+    }
+    const { scope } = await this.assertCanOwnerEditBook(userId, roleId, hotelId);
+    const timeZone = resolveTimeZone(scope.hotel.timezone);
+    const targetAmount = new Prisma.Decimal(input.amount);
+    const now = new Date();
+
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          if (input.accountKey.startsWith("folio:")) {
+            const folioId = input.accountKey.slice("folio:".length);
+            const folio = await tx.folio.findFirst({
+              where: { id: folioId, hotelId },
+              include: {
+                room: { select: { roomNumber: true } },
+                items: { where: { voidedAt: null }, orderBy: { postedAt: "asc" } },
+                invoices: { where: { voidedAt: null }, orderBy: { issuedAt: "desc" }, take: 1 },
+                payments: {
+                  where: { status: { in: ["SUCCEEDED", "REFUNDED"] } },
+                  include: { transactions: { orderBy: { createdAt: "desc" }, take: 1 } },
+                  orderBy: { confirmedAt: "asc" },
+                },
+              },
+            });
+            if (!folio) throw new NotFoundException("Không tìm thấy hồ sơ thanh toán (Folio)");
+            this.access.assertRoomAccess(scope, folio.roomId);
+
+            const latestInvoice = folio.invoices[0] ?? null;
+
+            if (input.field === "ROOM_REVENUE" || input.field === "OTHER_REVENUE") {
+              const isRoom = input.field === "ROOM_REVENUE";
+              const matchingItems = folio.items.filter((item) =>
+                isRoom
+                  ? item.itemType === "ROOM_CHARGE"
+                  : item.itemType !== "ROOM_CHARGE" && !item.serviceItemId,
+              );
+              const beforeTotal = matchingItems.reduce(
+                (sum, item) => sum.add(item.totalSnapshot),
+                new Prisma.Decimal(0),
+              );
+
+              if (matchingItems.length > 0) {
+                const primary = matchingItems[0];
+                const extras = matchingItems.slice(1);
+                if (extras.length > 0) {
+                  await tx.folioItem.updateMany({
+                    where: { id: { in: extras.map((item) => item.id) } },
+                    data: {
+                      voidedAt: now,
+                      voidedByUserId: userId,
+                      voidReason: "Chủ khách sạn chỉnh sửa trực tiếp trên sổ doanh thu",
+                    },
+                  });
+                }
+                let qty = primary.quantity > 0 ? primary.quantity : 1;
+                let unitPrice = targetAmount.div(qty).toDecimalPlaces(2);
+                if (!unitPrice.mul(qty).equals(targetAmount)) {
+                  qty = 1;
+                  unitPrice = targetAmount;
+                }
+                const billingSnapshot =
+                  primary.billingSourceSnapshot &&
+                  typeof primary.billingSourceSnapshot === "object" &&
+                  !Array.isArray(primary.billingSourceSnapshot)
+                    ? {
+                        ...(primary.billingSourceSnapshot as Record<string, unknown>),
+                        ...(isRoom ? { nightlyRate: unitPrice.toString() } : {}),
+                      }
+                    : undefined;
+                await tx.folioItem.update({
+                  where: { id: primary.id },
+                  data: {
+                    quantity: qty,
+                    unitPriceSnapshot: unitPrice,
+                    subtotalSnapshot: targetAmount,
+                    totalSnapshot: targetAmount,
+                    taxAmountSnapshot: new Prisma.Decimal(0),
+                    discountAmountSnapshot: new Prisma.Decimal(0),
+                    ...(billingSnapshot !== undefined
+                      ? { billingSourceSnapshot: billingSnapshot }
+                      : {}),
+                  },
+                });
+                if (isRoom && folio.stayId && qty > 0) {
+                  await tx.guestStay.update({
+                    where: { id: folio.stayId },
+                    data: { nightlyRateSnapshot: unitPrice },
+                  });
+                }
+              } else if (targetAmount.gt(0)) {
+                await tx.folioItem.create({
+                  data: {
+                    hotelId,
+                    folioId: folio.id,
+                    stayId: folio.stayId,
+                    roomId: folio.roomId,
+                    itemType: isRoom ? "ROOM_CHARGE" : "MANUAL_CHARGE",
+                    sourceType: "MANUAL",
+                    codeSnapshot: isRoom ? (folio.room?.roomNumber ?? "ROOM") : "OTHER",
+                    nameSnapshot: isRoom
+                      ? `Tiền phòng - ${folio.room?.roomNumber ?? ""}`.trim()
+                      : "Dịch vụ khác (Chủ KS điều chỉnh)",
+                    quantity: 1,
+                    unitPriceSnapshot: targetAmount,
+                    taxRateSnapshot: new Prisma.Decimal(0),
+                    taxAmountSnapshot: new Prisma.Decimal(0),
+                    discountAmountSnapshot: new Prisma.Decimal(0),
+                    subtotalSnapshot: targetAmount,
+                    totalSnapshot: targetAmount,
+                    currency: folio.currency,
+                    billingSourceSnapshot: {
+                      source: "revenue_book_owner_edit",
+                      roomNumber: folio.room?.roomNumber ?? null,
+                    },
+                    postedAt: folio.closedAt ?? folio.openedAt,
+                    postedByUserId: userId,
+                  },
+                });
+              }
+
+              const activeItems = await tx.folioItem.findMany({
+                where: { folioId: folio.id, voidedAt: null },
+                select: {
+                  subtotalSnapshot: true,
+                  taxAmountSnapshot: true,
+                  discountAmountSnapshot: true,
+                  totalSnapshot: true,
+                },
+              });
+              const subtotalAmount = activeItems.reduce(
+                (sum, item) => sum.add(item.subtotalSnapshot),
+                new Prisma.Decimal(0),
+              );
+              const taxAmount = activeItems.reduce(
+                (sum, item) => sum.add(item.taxAmountSnapshot),
+                new Prisma.Decimal(0),
+              );
+              const discountAmount = activeItems.reduce(
+                (sum, item) => sum.add(item.discountAmountSnapshot),
+                new Prisma.Decimal(0),
+              );
+              const totalAmount = activeItems.reduce(
+                (sum, item) => sum.add(item.totalSnapshot),
+                new Prisma.Decimal(0),
+              );
+              await tx.folio.update({
+                where: { id: folio.id },
+                data: { subtotalAmount, taxAmount, discountAmount, totalAmount },
+              });
+
+              if (latestInvoice) {
+                const paidAmount = latestInvoice.paidAmount;
+                const balanceAmount = Prisma.Decimal.max(
+                  new Prisma.Decimal(0),
+                  totalAmount.sub(paidAmount),
+                );
+                const nextStatus = paidAmount.gte(totalAmount) ? "PAID" : "ISSUED";
+                const snap =
+                  latestInvoice.invoiceSnapshotJson &&
+                  typeof latestInvoice.invoiceSnapshotJson === "object" &&
+                  !Array.isArray(latestInvoice.invoiceSnapshotJson)
+                    ? {
+                        ...(latestInvoice.invoiceSnapshotJson as Record<string, unknown>),
+                        totals: {
+                          subtotalAmount: subtotalAmount.toString(),
+                          taxAmount: taxAmount.toString(),
+                          discountAmount: discountAmount.toString(),
+                          totalAmount: totalAmount.toString(),
+                        },
+                      }
+                    : undefined;
+                await tx.invoice.update({
+                  where: { id: latestInvoice.id },
+                  data: {
+                    subtotalAmount,
+                    taxAmount,
+                    discountAmount,
+                    totalAmount,
+                    balanceAmount,
+                    status: nextStatus,
+                    ...(snap !== undefined ? { invoiceSnapshotJson: snap } : {}),
+                  },
+                });
+              }
+
+              await this.audit(
+                tx,
+                userId,
+                scope.hotel.tenantId,
+                folio.id,
+                "HOTEL_REVENUE_BOOK_CELL_EDITED",
+                {
+                  hotelId,
+                  accountKey: input.accountKey,
+                  field: input.field,
+                  beforeAmount: beforeTotal.toNumber(),
+                  afterAmount: targetAmount.toNumber(),
+                },
+              );
+              return { accountKey: input.accountKey, field: input.field, amount: input.amount };
+            }
+
+            // Payment cell edits on FOLIO
+            const targetMethod =
+              input.field === "PAYMENT_CASH"
+                ? ("CASH" as const)
+                : input.field === "PAYMENT_BANK_TRANSFER"
+                  ? ("BANK_TRANSFER" as const)
+                  : ("MANUAL" as const);
+            const matchesMethod = (method: string) =>
+              input.field === "PAYMENT_CASH"
+                ? method === "CASH"
+                : input.field === "PAYMENT_BANK_TRANSFER"
+                  ? method === "BANK_TRANSFER"
+                  : method !== "CASH" && method !== "BANK_TRANSFER";
+
+            const succeededPayments = folio.payments.filter(
+              (payment) => payment.status === "SUCCEEDED" && matchesMethod(payment.method),
+            );
+            const prioritized =
+              input.paymentId && succeededPayments.some((p) => p.id === input.paymentId)
+                ? succeededPayments.filter((p) => p.id === input.paymentId)
+                : succeededPayments;
+            const beforeTotal = prioritized.reduce(
+              (sum, payment) => sum.add(payment.paidAmount),
+              new Prisma.Decimal(0),
+            );
+
+            if (targetAmount.eq(0)) {
+              if (prioritized.length > 0) {
+                await tx.payment.updateMany({
+                  where: { id: { in: prioritized.map((p) => p.id) } },
+                  data: { status: "CANCELLED" },
+                });
+              }
+            } else if (prioritized.length > 0) {
+              const primary = prioritized[0];
+              const extras = prioritized.slice(1);
+              if (extras.length > 0) {
+                await tx.payment.updateMany({
+                  where: { id: { in: extras.map((p) => p.id) } },
+                  data: { status: "CANCELLED" },
+                });
+              }
+              await tx.payment.update({
+                where: { id: primary.id },
+                data: { amount: targetAmount, paidAmount: targetAmount },
+              });
+              const latestTx = primary.transactions[0];
+              if (latestTx) {
+                const rawPayload =
+                  latestTx.rawPayloadJson &&
+                  typeof latestTx.rawPayloadJson === "object" &&
+                  !Array.isArray(latestTx.rawPayloadJson)
+                    ? {
+                        ...(latestTx.rawPayloadJson as Record<string, unknown>),
+                        amount: targetAmount.toString(),
+                        method: primary.method,
+                      }
+                    : { amount: targetAmount.toString(), method: primary.method };
+                await tx.paymentTransaction.update({
+                  where: { id: latestTx.id },
+                  data: {
+                    amount: targetAmount,
+                    rawPayloadJson: rawPayload,
+                  },
+                });
+              }
+            } else {
+              const confirmedAt = input.date
+                ? startOfPlainDate(input.date, timeZone)
+                : (folio.closedAt ?? now);
+              const paymentNumber = `ADJ_${Date.now().toString(36).toUpperCase()}_${Math.random()
+                .toString(36)
+                .slice(2, 6)
+                .toUpperCase()}`;
+              const created = await tx.payment.create({
+                data: {
+                  hotelId,
+                  folioId: folio.id,
+                  stayId: folio.stayId,
+                  invoiceId: latestInvoice?.id ?? null,
+                  paymentNumber,
+                  status: "SUCCEEDED",
+                  provider: "MANUAL",
+                  method: targetMethod,
+                  currency: folio.currency,
+                  amount: targetAmount,
+                  paidAmount: targetAmount,
+                  refundedAmount: new Prisma.Decimal(0),
+                  createdByUserId: userId,
+                  confirmedAt,
+                  metadataJson: {
+                    source: "revenue_book_owner_edit",
+                    note: "Chủ khách sạn chỉnh sửa trực tiếp trên sổ doanh thu",
+                  },
+                },
+              });
+              await tx.paymentTransaction.create({
+                data: {
+                  hotelId,
+                  paymentId: created.id,
+                  invoiceId: latestInvoice?.id ?? null,
+                  provider: "MANUAL",
+                  providerEventId: `owner-edit:${created.id}`,
+                  providerTransactionId: `owner-edit:${paymentNumber}`,
+                  eventType: "payment.succeeded",
+                  status: "SUCCEEDED",
+                  amount: targetAmount,
+                  currency: folio.currency,
+                  signatureVerified: true,
+                  processedAt: confirmedAt,
+                  rawPayloadJson: {
+                    source: "revenue_book_owner_edit",
+                    method: targetMethod,
+                    amount: targetAmount.toString(),
+                  },
+                },
+              });
+            }
+
+            if (latestInvoice) {
+              const remainingPayments = await tx.payment.findMany({
+                where: { folioId: folio.id, status: { in: ["SUCCEEDED", "REFUNDED"] } },
+                select: { paidAmount: true, refundedAmount: true },
+              });
+              const totalPaid = remainingPayments.reduce(
+                (sum, p) => sum.add(p.paidAmount).sub(p.refundedAmount),
+                new Prisma.Decimal(0),
+              );
+              const balanceAmount = Prisma.Decimal.max(
+                new Prisma.Decimal(0),
+                latestInvoice.totalAmount.sub(totalPaid),
+              );
+              const nextStatus = totalPaid.gte(latestInvoice.totalAmount) ? "PAID" : "ISSUED";
+              await tx.invoice.update({
+                where: { id: latestInvoice.id },
+                data: {
+                  paidAmount: totalPaid,
+                  balanceAmount,
+                  status: nextStatus,
+                  paidAt: nextStatus === "PAID" ? (latestInvoice.paidAt ?? now) : null,
+                },
+              });
+            }
+
+            await this.audit(
+              tx,
+              userId,
+              scope.hotel.tenantId,
+              folio.id,
+              "HOTEL_REVENUE_BOOK_CELL_EDITED",
+              {
+                hotelId,
+                accountKey: input.accountKey,
+                field: input.field,
+                beforeAmount: beforeTotal.toNumber(),
+                afterAmount: targetAmount.toNumber(),
+              },
+            );
+            return { accountKey: input.accountKey, field: input.field, amount: input.amount };
+          }
+
+          if (input.accountKey.includes(":")) {
+            throw new BadRequestException(
+              "Dòng chứng từ này không hỗ trợ chỉnh sửa trực tiếp số tiền.",
+            );
+          }
+
+          // MANUAL entry (HotelRevenueEntry)
+          const entry = await this.lockedEntry(tx, scope, input.accountKey);
+          if (entry.voidedAt) {
+            throw new BadRequestException("Khoản phát sinh đã hủy không thể chỉnh sửa.");
+          }
+
+          if (input.field === "ROOM_REVENUE" || input.field === "OTHER_REVENUE") {
+            if (targetAmount.lte(0)) {
+              throw new BadRequestException(
+                "Số tiền khoản phát sinh phải lớn hơn 0. Nếu muốn hủy, vui lòng dùng thao tác Hủy khoản.",
+              );
+            }
+            const beforeAmount = entry.amount.toNumber();
+            await tx.hotelRevenueEntry.update({
+              where: { id: entry.id },
+              data: { amount: targetAmount, version: { increment: 1 } },
+            });
+            await this.audit(
+              tx,
+              userId,
+              scope.hotel.tenantId,
+              entry.id,
+              "HOTEL_REVENUE_BOOK_CELL_EDITED",
+              {
+                hotelId,
+                accountKey: input.accountKey,
+                field: input.field,
+                beforeAmount,
+                afterAmount: targetAmount.toNumber(),
+              },
+            );
+            return { accountKey: input.accountKey, field: input.field, amount: input.amount };
+          }
+
+          const collectionMethod =
+            input.field === "PAYMENT_CASH"
+              ? ("CASH" as const)
+              : input.field === "PAYMENT_BANK_TRANSFER"
+                ? ("BANK_TRANSFER" as const)
+                : ("OTHER" as const);
+          const matchingCollections = entry.collections.filter(
+            (item) => item.method === collectionMethod,
+          );
+          const prioritized =
+            input.collectionId && matchingCollections.some((c) => c.id === input.collectionId)
+              ? matchingCollections.filter((c) => c.id === input.collectionId)
+              : matchingCollections;
+          const beforeTotal = prioritized.reduce(
+            (sum, c) => sum.add(c.amount),
+            new Prisma.Decimal(0),
+          );
+
+          if (targetAmount.eq(0)) {
+            if (prioritized.length > 0) {
+              await tx.hotelRevenueCollection.deleteMany({
+                where: { id: { in: prioritized.map((c) => c.id) } },
+              });
+            }
+          } else if (prioritized.length > 0) {
+            const primary = prioritized[0];
+            const extras = prioritized.slice(1);
+            if (extras.length > 0) {
+              await tx.hotelRevenueCollection.deleteMany({
+                where: { id: { in: extras.map((c) => c.id) } },
+              });
+            }
+            await tx.hotelRevenueCollection.update({
+              where: { id: primary.id },
+              data: { amount: targetAmount },
+            });
+          } else {
+            const receivedAt = input.date
+              ? startOfPlainDate(input.date, timeZone)
+              : startOfPlainDate(entry.date.toISOString().slice(0, 10), timeZone);
+            const idempotencyKey = `owner-inline:${entry.id}:${collectionMethod}:${Date.now()}`;
+            await tx.hotelRevenueCollection.create({
+              data: {
+                hotelId,
+                entryId: entry.id,
+                amount: targetAmount,
+                method: collectionMethod,
+                receivedAt,
+                reference: null,
+                destinationAccount: null,
+                idempotencyKey,
+                requestHash: fingerprint({
+                  entryId: entry.id,
+                  method: collectionMethod,
+                  amount: targetAmount.toString(),
+                }),
+                createdByUserId: userId,
+              },
+            });
+          }
+
+          await tx.hotelRevenueEntry.update({
+            where: { id: entry.id },
+            data: { version: { increment: 1 } },
+          });
+          await this.audit(
+            tx,
+            userId,
+            scope.hotel.tenantId,
+            entry.id,
+            "HOTEL_REVENUE_BOOK_CELL_EDITED",
+            {
+              hotelId,
+              accountKey: input.accountKey,
+              field: input.field,
+              beforeAmount: beforeTotal.toNumber(),
+              afterAmount: targetAmount.toNumber(),
+            },
+          );
+          return { accountKey: input.accountKey, field: input.field, amount: input.amount };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
     } catch (error) {
       return this.storageError(error);

@@ -23,14 +23,22 @@ export function guestHttpErrorResponse(error: HttpError) {
     headers.set("Retry-After", retryAfter);
   }
   return NextResponse.json(
-    error.data ?? { status: error.status, message: error.message },
+    error.data ?? {
+      status: error.status,
+      message: error.message,
+      data: { detail: "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại sau." },
+    },
     { status: error.status || 500, headers },
   );
 }
 
 export function guestUnknownErrorResponse() {
   return NextResponse.json(
-    { status: 500, message: "INTERNAL_SERVER_ERROR" },
+    {
+      status: 500,
+      message: "INTERNAL_SERVER_ERROR",
+      data: { detail: "Hệ thống đang gặp sự cố tạm thời. Vui lòng thử lại sau." },
+    },
     { status: 500 },
   );
 }

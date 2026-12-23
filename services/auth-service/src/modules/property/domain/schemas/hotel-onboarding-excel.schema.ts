@@ -44,10 +44,24 @@ export const onboardingRoomRowSchema = z.object({
   maxOccupancy: z.number().int().min(1).max(50).nullable().default(null),
 });
 
+export const onboardingBookingRowSchema = z.object({
+  rowNumber: z.number().int().positive(),
+  roomNumber: z.string().trim().max(80),
+  guestDisplayName: z.string().trim().max(120),
+  guestPhone: z.string().trim().max(40),
+  checkIn: z.string().trim().max(40),
+  checkOut: z.string().trim().max(40),
+  guestCount: z.number().int().min(1).max(50).nullable(),
+  nightlyRate: z.number().min(0).max(1_000_000_000).nullable(),
+  notes: z.string().trim().max(500),
+});
+export type OnboardingBookingRow = z.infer<typeof onboardingBookingRowSchema>;
+
 export const onboardingEditablePayloadSchema = z.object({
   hotel: onboardingHotelInfoSchema,
   accounts: z.array(onboardingAccountRowSchema).max(50),
   roomRows: z.array(onboardingRoomRowSchema).max(500),
+  bookingRows: z.array(onboardingBookingRowSchema).max(500).optional(),
 });
 
 export type OnboardingHotelInfo = z.infer<typeof onboardingHotelInfoSchema>;
@@ -141,6 +155,7 @@ export interface OnboardingSkippedRoomRow {
 }
 
 export interface OnboardingExcelCommitResponse {
+  createdBookingCount: number;
   tenant: {
     id: string;
     code: string;

@@ -236,6 +236,12 @@ export function VsDashboardSidebar({
                             const isSubActive =
                               isActive &&
                               isSubNavItemActive(subItem, item.href, activePath, subItems);
+                            const subBadgeConfig =
+                              resolveSidebarBadge(badgeByKey?.[`${item.key}.${subItem.key}`]) ??
+                              resolveSidebarBadge(badgeByKey?.[subItem.key]);
+                            const subBadge = subBadgeConfig?.count ?? 0;
+                            const subBadgeDisplay =
+                              subBadge > 99 ? "99+" : String(subBadge);
                             return (
                               <Link
                                 key={subItem.key}
@@ -255,7 +261,12 @@ export function VsDashboardSidebar({
                                     }`}
                                   />
                                 ) : null}
-                                <span className="truncate">{subItem.label}</span>
+                                <span className="min-w-0 flex-1 truncate">{subItem.label}</span>
+                                {subBadge > 0 ? (
+                                  <span className="rounded-full bg-[#e8b363] px-2 py-0.5 text-xs font-bold text-[#17201b] whitespace-nowrap">
+                                    {subBadgeDisplay}
+                                  </span>
+                                ) : null}
                               </Link>
                             );
                           })}
@@ -371,6 +382,13 @@ export function VsDashboardSidebar({
                           const isSubActive =
                             isActive &&
                             isSubNavItemActive(subItem, item.href, activePath, subItems);
+                          const subBadgeConfig =
+                            resolveSidebarBadge(badgeByKey?.[`${item.key}.${subItem.key}`]) ??
+                            resolveSidebarBadge(badgeByKey?.[subItem.key]);
+                          const subBadge = subBadgeConfig?.count ?? 0;
+                          const subBadgeDisplay =
+                            subBadge > 99 ? "99+" : String(subBadge);
+                          const isSubAttention = subBadgeConfig?.tone === "attention";
                           return (
                             <Link
                               key={subItem.key}
@@ -396,7 +414,18 @@ export function VsDashboardSidebar({
                               <span className="min-w-0 flex-1 truncate whitespace-nowrap">
                                 {subItem.label}
                               </span>
-                              {isSubActive ? (
+                              {subBadge > 0 ? (
+                                <span
+                                  className={`flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-bold whitespace-nowrap ${
+                                    isSubAttention
+                                      ? "bg-[#d93829] text-white"
+                                      : "bg-[#e8b363] text-[#17201b]"
+                                  }`}
+                                  aria-label={`${subItem.label}, ${subBadge} ${subBadgeConfig?.ariaSuffix ?? "đang chờ"}`}
+                                >
+                                  {subBadgeDisplay}
+                                </span>
+                              ) : isSubActive ? (
                                 <span className="h-2 w-2 shrink-0 rounded-full bg-[#e8b363]" />
                               ) : null}
                             </Link>

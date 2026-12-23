@@ -5,11 +5,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { DebtStatementModal } from "@/app/(vietsage)/_components/debt-statement-modal";
 import { useOwnerSaasBilling } from "@/features/billing/hooks/use-owner-saas-billing";
-import type {
-  OwnerAnalyticsData,
-  PeriodItem,
-  RoomUsageRow,
-} from "@/features/billing/repositories/owner-saas-billing-repository";
 
 const MONTH_PARAM = /^\d{4}-\d{2}$/;
 
@@ -35,6 +30,7 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
   const month = MONTH_PARAM.test(monthParam) ? monthParam : currentMonthKey();
 
   const [roomQuery, setRoomQuery] = useState("");
+  const [isRoomModalOpen, setIsRoomModalOpen] = useState(false);
   const [statementPeriodId, setStatementPeriodId] = useState<string | null>(
     null,
   );
@@ -115,7 +111,6 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
     );
   }
 
-  const hotelName = data.contract?.hotel?.name || "Khách sạn";
   const periodsList = data.periodsPage?.items || data.periods || [];
   const pTotalItems = data.periodsPage?.total ?? periodsList.length;
   const pLimit = data.periodsPage?.limit ?? 10;
@@ -131,59 +126,48 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
       0,
   );
   const totalSettled = Number(data.debtSummary?.totalSettledAmount ?? 0);
-  const _unpaidCount = Number(
-    data.debtSummary?.unpaidPeriodCount ?? reminder?.unpaidPeriodCount ?? 0,
-  );
-
-  const kpiCards = [
-    {
-      key: "stays",
-      label: "Lượt lưu trú thực tế",
-      value: String(data.usageCount ?? 0),
-      unit: "lượt",
-      icon: "qr_code_scanner",
-      accent: "text-blue-600 dark:text-blue-400",
-      chip: "bg-blue-100/80 text-blue-700 dark:bg-blue-950/80 dark:text-blue-400",
-      border: "border-blue-200/70 dark:border-blue-900/40",
-      chipText: "Theo dữ liệu check-in",
-    },
-    {
-      key: "days",
-      label: "Lượt check-in tính phí",
-      value: String(data.billableDaysCount ?? 0),
-      unit: "lượt",
-      icon: "hotel",
-      accent: "text-slate-900 dark:text-white",
-      chip: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-      border: "border-slate-200/80 dark:border-slate-800",
-      chipText: "Phát sinh trong tháng",
-    },
-    {
-      key: "fee",
-      label: "Phí VietSage SaaS tháng này",
-      value: formatVnd(data.estimatedFee),
-      unit: "VND",
-      icon: "payments",
-      accent: "text-emerald-600 dark:text-emerald-400",
-      chip: "bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-400",
-      border: "border-emerald-200/70 dark:border-emerald-900/40",
-      chipText: totalSettled > 0 ? `Đã thanh toán: ${formatVnd(totalSettled)} VND` : undefined,
-    },
-    {
-      key: "periods",
-      label: "Kỳ hóa đơn đã chốt",
-      value: String(pTotalItems),
-      unit: "kỳ",
-      icon: "fact_check",
-      accent: "text-indigo-600 dark:text-indigo-400",
-      chip: "bg-indigo-100/80 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-400",
-      border: "border-indigo-200/70 dark:border-indigo-900/40",
-      chipText: totalDebt > 0 ? `Còn nợ: ${formatVnd(totalDebt)} VND` : "Đã tất toán công nợ",
-    },
-  ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {/* Compact Top Info Bar */}
+      <div className="rounded-2xl border border-[#e4c497] bg-[#fbf8f2] p-4 sm:p-5 dark:border-emerald-900/40 dark:bg-slate-900">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-2">
+            <h2 className="text-lg font-bold text-[#17201b] text-balance dark:text-white">
+              Đối soát Phí VietSage SaaS
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-xs font-bold text-white shadow-2xs whitespace-nowrap">
+                <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                Hợp đồng đang hoạt động
+              </span>
+              <span className="inline-flex items-center rounded-full border border-[#d8cbb6] bg-white px-3 py-1 text-xs font-bold text-[#24473d] tabular-nums whitespace-nowrap dark:border-slate-700 dark:bg-slate-800 dark:text-emerald-300">
+                Đơn giá hợp đồng: {formatVnd(data.unitPrice)} VND / lượt
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsRoomModalOpen(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#24473d] px-4 text-sm font-bold text-white shadow-2xs transition hover:bg-[#1b362e] whitespace-nowrap cursor-pointer dark:bg-emerald-700 dark:hover:bg-emerald-600"
+            >
+              <VsIcon name="meeting_room" className="text-base" />
+              <span>Đối chiếu theo phòng</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#d8cbb6] bg-white px-4 text-sm font-bold text-[#24473d] transition hover:bg-[#f5ebe0] whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <VsIcon name="refresh" className="text-base" />
+              <span>Làm mới</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       {hasOverdue && (
         <div className="rounded-xl border border-red-200 bg-red-50/90 p-3.5 sm:p-4 shadow-xs dark:border-red-900/50 dark:bg-red-950/40">
           <div className="flex items-start gap-3">
@@ -238,298 +222,106 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
         </div>
       )}
 
-      {/* Contract summary */}
-      <section className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:p-5 shadow-xs dark:border-emerald-900/40 dark:bg-emerald-950/20">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-xs">
-                <span className="h-1.5 w-1.5 rounded-full bg-white"></span>
-                Hợp đồng đang hoạt động
-              </span>
-              <span className="rounded-md bg-slate-900/5 px-2 py-0.5 text-xs font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
-                Mã HĐ:{" "}
-                {data.contract?.id
-                  ? `${data.contract.id.slice(0, 12)}...`
-                  : "ĐÃ KÍCH HOẠT"}
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 text-balance dark:text-white">
-              Hợp đồng phí VietSage SaaS — {hotelName}
-            </h2>
-            <p className="max-w-2xl text-xs sm:text-sm text-slate-600 text-pretty dark:text-slate-300">
-              Mỗi lượt check-in thành công phát sinh tối đa một khoản phí theo đơn giá hợp đồng.
-            </p>
-          </div>
-          <div className="shrink-0 rounded-xl border border-emerald-200/70 bg-white p-3.5 shadow-xs lg:text-right dark:border-emerald-900/50 dark:bg-slate-900">
-            <div className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Đơn giá hợp đồng
-            </div>
-            <div className="mt-0.5 text-lg sm:text-xl font-extrabold tabular-nums tracking-tight text-emerald-700 dark:text-emerald-400">
-              {formatVnd(data.unitPrice)}
-            </div>
-            <div className="text-xs font-medium text-slate-500">
-              VND / lượt check-in
-            </div>
-          </div>
+      {/* 3 Streamlined KPI Cards */}
+      <div className="grid gap-3.5 sm:grid-cols-3">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Phí VietSage SaaS tháng này
+          </p>
+          <p className="mt-1.5 text-xl font-extrabold text-slate-900 tabular-nums dark:text-white">
+            {formatVnd(data.estimatedFee)} VND
+          </p>
+          <p className="mt-1 text-xs text-slate-500 text-pretty dark:text-slate-400">
+            {data.billableDaysCount ?? 0} lượt tính phí · {data.usageCount ?? 0} lượt lưu trú
+          </p>
         </div>
-      </section>
 
-      {/* Readonly KPIs Strip grouped above tables */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {kpiCards.map((card) => (
-          <div
-            key={card.key}
-            className={`rounded-xl border ${card.border} bg-white p-3.5 sm:p-4 shadow-2xs transition-shadow duration-150 hover:shadow-xs dark:bg-slate-900`}
+        <div
+          className={`rounded-2xl border p-4 shadow-2xs ${
+            hasOverdue
+              ? "border-red-200 bg-red-50/70 dark:border-red-900/50 dark:bg-red-950/30"
+              : "border-amber-200 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/30"
+          }`}
+        >
+          <p
+            className={`text-xs font-bold uppercase tracking-wider ${
+              hasOverdue
+                ? "text-red-800 dark:text-red-300"
+                : "text-amber-800 dark:text-amber-300"
+            }`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 truncate">
-                {card.label}
-              </span>
-              <div
-                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${card.chip}`}
-              >
-                <VsIcon name={card.icon} className="text-base" />
-              </div>
-            </div>
-            <div className="mt-1.5 flex items-baseline gap-1.5">
-              <span
-                className={`text-lg sm:text-xl font-extrabold tabular-nums tracking-tight ${card.accent}`}
-              >
-                {card.value}
-              </span>
-              <span className="text-xs font-semibold text-slate-500">
-                {card.unit}
-              </span>
-            </div>
-            {card.chipText ? (
-              <p className="mt-1 text-xs font-medium text-slate-500 dark:text-slate-400 truncate text-pretty">
-                {card.chipText}
-              </p>
-            ) : null}
-          </div>
-        ))}
-      </section>
-
-      {/* Monthly room table */}
-      <section className="space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div className="space-y-1">
-            <h3 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Thống kê phòng theo tháng
-            </h3>
-            <p className="text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-              Lượt tính phí là số lượt check-in thành công phát sinh trong tháng
-              đã chọn.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Search room */}
-            <div className="relative flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 shadow-xs transition-all focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 sm:py-2.5 dark:border-slate-800 dark:bg-slate-900">
-              <VsIcon name="search" className="mr-2 text-base text-slate-400" />
-              <input
-                type="text"
-                value={roomQuery}
-                onChange={(e) => setRoomQuery(e.target.value)}
-                placeholder="Tìm số phòng..."
-                aria-label="Tìm phòng"
-                className="w-40 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400 sm:w-56 md:w-64 dark:text-white"
-              />
-              {roomQuery && (
-                <button
-                  type="button"
-                  onClick={() => setRoomQuery("")}
-                  aria-label="Xóa từ khóa tìm phòng"
-                  className="ml-1.5 text-sm font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            {/* Month Picker */}
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/90 px-4 py-2 text-sm font-bold text-emerald-800 shadow-xs transition-all hover:bg-emerald-100/80 sm:py-2.5 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <VsIcon
-                name="calendar_month"
-                className="text-base text-emerald-600 dark:text-emerald-400"
-              />
-              <span className="sr-only">Tháng đối soát</span>
-              <input
-                type="month"
-                value={month}
-                max={currentMonthKey()}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (MONTH_PARAM.test(next))
-                    updateQueryParams({ month: next, periodPage: "1" });
-                }}
-                className="cursor-pointer bg-transparent text-sm font-bold text-emerald-800 outline-none dark:text-emerald-300"
-              />
-            </label>
-          </div>
+            Còn phải trả
+          </p>
+          <p
+            className={`mt-1.5 text-xl font-extrabold tabular-nums ${
+              hasOverdue
+                ? "text-red-700 dark:text-red-400"
+                : "text-amber-700 dark:text-amber-400"
+            }`}
+          >
+            {formatVnd(totalDebt)} VND
+          </p>
+          <p
+            className={`mt-1 text-xs text-pretty ${
+              hasOverdue
+                ? "text-red-800 dark:text-red-300"
+                : "text-amber-800 dark:text-amber-300"
+            }`}
+          >
+            {pTotalItems} kỳ hóa đơn đã chốt
+          </p>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-base">
-              <colgroup>
-                <col className="w-[30%]" />
-                <col className="w-[15%]" />
-                <col className="w-[15%]" />
-                <col className="w-[20%]" />
-                <col className="w-[20%]" />
-              </colgroup>
-              <thead className="border-b border-slate-200/80 bg-slate-50/90 text-sm sm:text-sm font-extrabold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300">
-                <tr>
-                  <th scope="col" className="px-5 py-4 whitespace-nowrap">
-                    Phòng
-                  </th>
-                  <th scope="col" className="px-5 py-4 text-center whitespace-nowrap">
-                    Lượt lưu trú
-                  </th>
-                  <th scope="col" className="px-5 py-4 text-center whitespace-nowrap">
-                    Lượt tính phí
-                  </th>
-                  <th scope="col" className="px-5 py-4 text-right whitespace-nowrap">
-                    Phí VietSage SaaS
-                  </th>
-                  <th scope="col" className="px-5 py-4 text-center whitespace-nowrap">
-                    Trạng thái
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredRoomRows.map((item) => {
-                  const carriedOver =
-                    item.usageCount === 0 && item.billableDaysCount > 0;
-                  const isBillable = item.billableDaysCount > 0;
-
-                  return (
-                    <tr
-                      key={item.roomNumber}
-                      className="transition-colors hover:bg-emerald-50/40 dark:hover:bg-slate-800/50"
-                    >
-                      <td className="px-5 py-4">
-                        <span className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-1.5 text-sm sm:text-base font-bold text-emerald-800 dark:bg-slate-800 dark:text-slate-200">
-                          <VsIcon
-                            name="meeting_room"
-                            className="text-lg text-emerald-600"
-                          />
-                          Phòng {item.roomNumber}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-center text-base sm:text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                        {item.usageCount}
-                      </td>
-                      <td className="px-5 py-4 text-center text-base sm:text-lg font-bold tabular-nums text-slate-900 dark:text-white">
-                        {item.billableDaysCount}
-                      </td>
-                      <td className="px-5 py-4 text-right text-base sm:text-lg font-extrabold tabular-nums text-slate-900 dark:text-white">
-                        <span title="Phí tương ứng">
-                          {formatVnd(item.billedAmount)}
-                        </span>{" "}
-                        <span className="text-sm sm:text-sm font-semibold text-slate-400">
-                          {item.currency || "VND"}
-                        </span>
-                      </td>
-                      <td className="px-5 py-4 text-center">
-                        <div className="flex items-center justify-center">
-                          {carriedOver ? (
-                            <span
-                              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan-200/80 bg-cyan-50 px-3.5 py-1 text-sm sm:text-sm font-bold text-cyan-800 dark:border-cyan-900/60 dark:bg-cyan-950/60 dark:text-cyan-300"
-                              title="Khách nhận phòng từ tháng trước và tiếp tục lưu trú trong tháng này"
-                            >
-                              <span className="h-2 w-2 rounded-full bg-cyan-600" />
-                              Dữ liệu phí lịch sử
-                            </span>
-                          ) : isBillable ? (
-                            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200/80 bg-emerald-50 px-3.5 py-1 text-sm sm:text-sm font-bold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300">
-                              <span className="h-2 w-2 rounded-full bg-emerald-600" />
-                              Có phát sinh phí
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-slate-100 px-3.5 py-1 text-sm sm:text-sm font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                              Chưa phát sinh
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              {filteredRoomRows.length > 0 && (
-                <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 text-base font-extrabold text-slate-900 dark:border-slate-800 dark:bg-slate-800/80 dark:text-white">
-                  <tr>
-                    <td className="px-5 py-4 text-sm sm:text-sm font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                      Tổng tháng {month}
-                    </td>
-                    <td className="px-5 py-4 text-center text-base sm:text-lg tabular-nums">
-                      {data.usageCount ?? 0}
-                    </td>
-                    <td className="px-5 py-4 text-center text-base sm:text-lg tabular-nums">
-                      {data.billableDaysCount ?? 0}
-                    </td>
-                    <td className="px-5 py-4 text-right text-base sm:text-lg tabular-nums">
-                      {formatVnd(data.estimatedFee)}{" "}
-                      <span className="text-sm sm:text-sm font-semibold text-slate-400">
-                        VND
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-center" />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-
-          {filteredRoomRows.length === 0 && (
-            <div className="p-10 text-center text-sm font-medium text-slate-500">
-              {roomRows.length === 0
-                ? "Chưa có phòng nào phát sinh lượt lưu trú hoặc phí trong tháng này."
-                : `Không tìm thấy phòng phù hợp với từ khóa “${roomQuery}”`}
-            </div>
-          )}
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-2xs dark:border-emerald-900/50 dark:bg-emerald-950/30">
+          <p className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+            Đã thanh toán
+          </p>
+          <p className="mt-1.5 text-xl font-extrabold text-emerald-700 tabular-nums dark:text-emerald-400">
+            {formatVnd(totalSettled)} VND
+          </p>
+          <p className="mt-1 text-xs text-emerald-800 text-pretty dark:text-emerald-300">
+            Đã đối soát với VietSage
+          </p>
         </div>
-      </section>
+      </div>
 
-      {/* Finalized periods (immutable) */}
-      {periodsList.length > 0 && (
-        <section className="space-y-3">
-          <h3 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white">
+      {/* Main Table: Finalized SaaS Billing Periods */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+          <h3 className="text-base font-bold text-slate-900 text-balance dark:text-white">
             Lịch sử Hóa đơn VietSage SaaS đã chốt
           </h3>
+          <span className="text-xs font-semibold text-slate-500 whitespace-nowrap dark:text-slate-400">
+            {pTotalItems} kỳ
+          </span>
+        </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        {periodsList.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500 text-pretty dark:text-slate-400">
+            Chưa có kỳ hóa đơn VietSage SaaS nào được chốt.
+          </div>
+        ) : (
+          <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-base text-slate-600 dark:text-slate-300">
-                <colgroup>
-                  <col className="w-[24%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[14%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[16%]" />
-                  <col className="w-[14%]" />
-                </colgroup>
-                <thead className="border-b border-slate-200/80 bg-slate-50/90 text-sm sm:text-sm font-extrabold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300">
+              <table className="w-full min-w-[640px] border-collapse text-left text-sm text-slate-600 dark:text-slate-300">
+                <thead className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wide text-slate-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-300">
                   <tr>
-                    <th scope="col" className="px-5 py-4">
+                    <th scope="col" className="px-4 py-3 whitespace-nowrap">
                       Chu kỳ chốt sổ
                     </th>
-                    <th scope="col" className="px-5 py-4 text-center">
+                    <th scope="col" className="px-4 py-3 text-center whitespace-nowrap">
                       Trạng thái thanh toán
                     </th>
-                    <th scope="col" className="px-5 py-4 text-right">
+                    <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
                       Hạn thanh toán
                     </th>
-                    <th scope="col" className="px-5 py-4 text-right">
+                    <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
                       Tổng tiền
                     </th>
-                    <th scope="col" className="px-5 py-4 text-right">
+                    <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
                       Còn phải trả
                     </th>
-                    <th scope="col" className="px-5 py-4 text-right">
+                    <th scope="col" className="px-4 py-3 text-right whitespace-nowrap">
                       Đối soát
                     </th>
                   </tr>
@@ -539,19 +331,27 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
                     const isFullyPaid =
                       p.paymentState === "PAID" ||
                       (p.outstandingAmount ?? 0) <= 0;
+                    const settledAmount = Number(p.settledAmount ?? 0);
+
                     return (
                       <tr
                         key={p.id}
-                        className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
+                        onClick={() => setStatementPeriodId(p.id)}
+                        className="cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/50"
                       >
-                        <td className="px-5 py-4 text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                        <td className="px-4 py-3.5 font-bold text-slate-900 whitespace-nowrap dark:text-white">
                           {new Date(p.periodStart).toLocaleDateString("vi-VN")}{" "}
                           — {new Date(p.periodEnd).toLocaleDateString("vi-VN")}
                         </td>
-                        <td className="px-5 py-4 text-center">
-                          <div className="flex flex-wrap items-center justify-center gap-2">
+                        <td className="px-4 py-3.5 text-center">
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
                             <span
-                              className={`inline-flex rounded-full px-3.5 py-1 text-sm sm:text-sm font-bold ${
+                              title={
+                                settledAmount > 0
+                                  ? `Đã thanh toán ${formatVnd(settledAmount)} VND`
+                                  : undefined
+                              }
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
                                 p.paymentState === "PAID"
                                   ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                                   : p.paymentState === "PARTIALLY_PAID"
@@ -566,42 +366,45 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
                                   : "Chưa thanh toán"}
                             </span>
                             {p.isOverdue && (
-                              <span className="inline-flex rounded-full bg-red-100 px-3 py-1 text-sm sm:text-sm font-extrabold text-red-800 dark:bg-red-950 dark:text-red-300">
+                              <span className="inline-flex rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-extrabold text-red-800 whitespace-nowrap dark:bg-red-950 dark:text-red-300">
                                 Quá hạn
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="px-5 py-4 text-right text-sm sm:text-base font-semibold text-slate-700 dark:text-slate-300">
+                        <td className="px-4 py-3.5 text-right text-xs font-semibold text-slate-700 whitespace-nowrap dark:text-slate-300">
                           {p.dueAt
                             ? new Date(p.dueAt).toLocaleDateString("vi-VN")
                             : "Hàng tháng"}
                         </td>
-                        <td className="px-5 py-4 text-right text-slate-900 dark:text-white">
-                          <div className="text-base sm:text-lg font-extrabold tabular-nums">
-                            {formatVnd(p.total)}{" "}
-                            <span className="text-xs font-semibold text-slate-400">
-                              VND
+                        <td className="px-4 py-3.5 text-right font-extrabold text-slate-900 tabular-nums whitespace-nowrap dark:text-white">
+                          {formatVnd(p.total)}{" "}
+                          <span className="text-xs font-semibold text-slate-400">
+                            VND
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 text-right font-extrabold tabular-nums whitespace-nowrap text-amber-600 dark:text-amber-400">
+                          {!isFullyPaid && p.outstandingAmount !== undefined ? (
+                            <>
+                              {formatVnd(p.outstandingAmount)}{" "}
+                              <span className="text-xs font-semibold text-slate-400">
+                                VND
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                              0 VND
                             </span>
-                          </div>
+                          )}
                         </td>
-                        <td className="px-5 py-4 text-right text-slate-900 dark:text-white">
-                          <div className="text-base sm:text-lg font-extrabold tabular-nums text-amber-600 dark:text-amber-400">
-                            {!isFullyPaid && p.outstandingAmount !== undefined ? (
-                              <>
-                                {formatVnd(p.outstandingAmount)}{" "}
-                                <span className="text-xs font-semibold text-slate-400">VND</span>
-                              </>
-                            ) : (
-                              <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">0 VND</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-5 py-4 text-right">
+                        <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setStatementPeriodId(p.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm sm:text-sm font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setStatementPeriodId(p.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                           >
                             <VsIcon
                               name="receipt_long"
@@ -617,7 +420,7 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
               </table>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-slate-50/50 px-5 py-4 text-sm sm:text-base font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/50 px-4 py-3 text-sm font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
               <div>
                 Trang{" "}
                 <span className="font-bold text-slate-900 dark:text-white">
@@ -636,7 +439,7 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
                   onClick={() =>
                     updateQueryParams({ periodPage: String(periodPage - 1) })
                   }
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm sm:text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   Trang trước
                 </button>
@@ -646,14 +449,214 @@ export function OwnerSaasBillingClient({ hotelId }: { hotelId: string }) {
                   onClick={() =>
                     updateQueryParams({ periodPage: String(periodPage + 1) })
                   }
-                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm sm:text-sm font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-200"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50 whitespace-nowrap cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 >
                   Trang sau
                 </button>
               </div>
             </div>
+          </>
+        )}
+      </section>
+
+      {/* Centered Horizontal Modal: Monthly Room Usage Breakdown */}
+      {isRoomModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          onClick={() => setIsRoomModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="room-usage-modal-title"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:border dark:border-slate-800 dark:bg-slate-900"
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <div className="space-y-1">
+                <h3
+                  id="room-usage-modal-title"
+                  className="text-lg font-extrabold tracking-tight text-slate-900 text-balance dark:text-white"
+                >
+                  Thống kê phòng theo tháng
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 text-pretty dark:text-slate-400">
+                  Lượt tính phí là số lượt check-in thành công phát sinh trong tháng đã chọn.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRoomModalOpen(false)}
+                aria-label="Đóng cửa sổ đối chiếu theo phòng"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap cursor-pointer dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                <VsIcon name="close" className="text-lg" />
+              </button>
+            </div>
+
+            {/* Modal Filters */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <div className="relative flex items-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 shadow-2xs transition-all focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-900">
+                <VsIcon name="search" className="mr-2 text-base text-slate-400" />
+                <input
+                  type="text"
+                  value={roomQuery}
+                  onChange={(e) => setRoomQuery(e.target.value)}
+                  placeholder="Tìm số phòng..."
+                  aria-label="Tìm phòng"
+                  className="w-44 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400 sm:w-64 dark:text-white"
+                />
+                {roomQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setRoomQuery("")}
+                    aria-label="Xóa từ khóa tìm phòng"
+                    className="ml-1.5 text-sm font-bold text-slate-400 hover:text-slate-600 whitespace-nowrap cursor-pointer dark:hover:text-slate-200"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/90 px-4 py-2 text-sm font-bold text-emerald-800 shadow-2xs transition-all hover:bg-emerald-100/80 whitespace-nowrap dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <VsIcon
+                  name="calendar_month"
+                  className="text-base text-emerald-600 dark:text-emerald-400"
+                />
+                <span className="sr-only">Tháng đối soát</span>
+                <input
+                  type="month"
+                  value={month}
+                  max={currentMonthKey()}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    if (MONTH_PARAM.test(next))
+                      updateQueryParams({ month: next, periodPage: "1" });
+                  }}
+                  className="cursor-pointer bg-transparent text-sm font-bold text-emerald-800 outline-none dark:text-emerald-300"
+                />
+              </label>
+            </div>
+
+            {/* Modal Table Body */}
+            <div className="flex-1 overflow-y-auto">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="sticky top-0 border-b border-slate-200 bg-slate-50 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
+                    <tr>
+                      <th scope="col" className="px-5 py-3.5 whitespace-nowrap">
+                        Phòng
+                      </th>
+                      <th scope="col" className="px-5 py-3.5 text-center whitespace-nowrap">
+                        Lượt lưu trú
+                      </th>
+                      <th scope="col" className="px-5 py-3.5 text-center whitespace-nowrap">
+                        Lượt tính phí
+                      </th>
+                      <th scope="col" className="px-5 py-3.5 text-right whitespace-nowrap">
+                        Phí VietSage SaaS
+                      </th>
+                      <th scope="col" className="px-5 py-3.5 text-center whitespace-nowrap">
+                        Trạng thái
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRoomRows.map((item) => {
+                      const carriedOver =
+                        item.usageCount === 0 && item.billableDaysCount > 0;
+                      const isBillable = item.billableDaysCount > 0;
+
+                      return (
+                        <tr
+                          key={item.roomNumber}
+                          className="transition-colors hover:bg-emerald-50/40 dark:hover:bg-slate-800/50"
+                        >
+                          <td className="px-5 py-3.5">
+                            <span className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1 text-sm font-bold text-emerald-800 whitespace-nowrap dark:bg-slate-800 dark:text-slate-200">
+                              <VsIcon
+                                name="meeting_room"
+                                className="text-base text-emerald-600"
+                              />
+                              Phòng {item.roomNumber}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-center font-bold tabular-nums text-slate-900 dark:text-white">
+                            {item.usageCount}
+                          </td>
+                          <td className="px-5 py-3.5 text-center font-bold tabular-nums text-slate-900 dark:text-white">
+                            {item.billableDaysCount}
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-extrabold tabular-nums text-slate-900 whitespace-nowrap dark:text-white">
+                            <span title="Phí tương ứng">
+                              {formatVnd(item.billedAmount)}
+                            </span>{" "}
+                            <span className="text-xs font-semibold text-slate-400">
+                              {item.currency || "VND"}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-center">
+                            <div className="flex items-center justify-center">
+                              {carriedOver ? (
+                                <span
+                                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan-200/80 bg-cyan-50 px-3 py-1 text-xs font-bold text-cyan-800 dark:border-cyan-900/60 dark:bg-cyan-950/60 dark:text-cyan-300"
+                                  title="Khách nhận phòng từ tháng trước và tiếp tục lưu trú trong tháng này"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-600" />
+                                  Dữ liệu phí lịch sử
+                                </span>
+                              ) : isBillable ? (
+                                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-emerald-200/80 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+                                  Có phát sinh phí
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center whitespace-nowrap rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                                  Chưa phát sinh
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  {filteredRoomRows.length > 0 && (
+                    <tfoot className="border-t-2 border-slate-200 bg-slate-50/90 text-sm font-extrabold text-slate-900 dark:border-slate-800 dark:bg-slate-800/80 dark:text-white">
+                      <tr>
+                        <td className="px-5 py-3.5 text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                          Tổng tháng {month}
+                        </td>
+                        <td className="px-5 py-3.5 text-center tabular-nums">
+                          {data.usageCount ?? 0}
+                        </td>
+                        <td className="px-5 py-3.5 text-center tabular-nums">
+                          {data.billableDaysCount ?? 0}
+                        </td>
+                        <td className="px-5 py-3.5 text-right tabular-nums whitespace-nowrap">
+                          {formatVnd(data.estimatedFee)}{" "}
+                          <span className="text-xs font-semibold text-slate-400">
+                            VND
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-center" />
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+
+              {filteredRoomRows.length === 0 && (
+                <div className="p-10 text-center text-sm font-medium text-slate-500 text-pretty">
+                  {roomRows.length === 0
+                    ? "Chưa có phòng nào phát sinh lượt lưu trú hoặc phí trong tháng này."
+                    : `Không tìm thấy phòng phù hợp với từ khóa “${roomQuery}”`}
+                </div>
+              )}
+            </div>
           </div>
-        </section>
+        </div>
       )}
 
       {statementPeriodId && (

@@ -103,60 +103,30 @@ export class CameraService {
     const hotelId = workstation.hotelId;
     await this.assertFeatureEnabled(hotelId);
 
-    const cameraCache = new Map<string, ReturnType<CameraRepository["findHotelCameraByCode"]>>();
-
-    const processedEvents = await Promise.all(
-      input.events.map(async (item) => {
-        const occurredAt = new Date(item.occurredAt);
-
-        let direction: CameraDirection = CameraDirection.UNKNOWN;
-        if (item.direction === "IN") direction = CameraDirection.IN;
-        else if (item.direction === "OUT") direction = CameraDirection.OUT;
-        else if (item.direction === "APPEARANCE" || item.type?.toLowerCase() === "appearance") {
-          direction = CameraDirection.APPEARANCE;
-        }
-
-        const cameraKey = JSON.stringify([item.cameraId, occurredAt.getTime()]);
-        let cameraLookup = cameraCache.get(cameraKey);
-        if (!cameraLookup) {
-          cameraLookup = this.repository.findHotelCameraByCode(hotelId, item.cameraId, occurredAt);
-          cameraCache.set(cameraKey, cameraLookup);
-        }
-        const camera = await cameraLookup;
-
-        let occupancyAtEvent: CameraOccupancyStatus = CameraOccupancyStatus.AREA;
-        let roomId: string | null = null;
-        let guestStayId: string | null = null;
-
-        if (camera?.roomId) {
-          roomId = camera.roomId;
-          const activeStay = await this.repository.findActiveGuestStay(
-            hotelId,
-            camera.roomId,
-            occurredAt,
-          );
-          if (activeStay) {
-            occupancyAtEvent = CameraOccupancyStatus.CHECKED_IN;
-            guestStayId = activeStay.id;
-          } else {
-            // Tự đếm kể cả phòng trống / chưa check-in
-            occupancyAtEvent = CameraOccupancyStatus.NOT_CHECKED_IN;
-          }
-        }
-
-        return {
-          eventId: item.eventId,
-          cameraId: item.cameraId,
-          hotelCameraId: camera?.id ?? null,
-          occurredAt,
-          direction,
-          delta: item.delta ?? 1,
-          occupancyAtEvent,
-          roomId,
-          guestStayId,
-        };
-      }),
-    );
+    const contexts = await this.repository.findEventContexts(hotelId, input.events);
+    const processedEvents = input.events.map((item, index) => {
+      const { hotelCameraId, roomId, guestStayId } = contexts[index];
+      const direction =
+        item.direction === "UNKNOWN" && item.type?.toLowerCase() === "appearance"
+          ? CameraDirection.APPEARANCE
+          : item.direction;
+      const occupancyAtEvent = guestStayId
+        ? CameraOccupancyStatus.CHECKED_IN
+        : roomId
+          ? CameraOccupancyStatus.NOT_CHECKED_IN
+          : CameraOccupancyStatus.AREA;
+      return {
+        eventId: item.eventId,
+        cameraId: item.cameraId,
+        hotelCameraId,
+        occurredAt: new Date(item.occurredAt),
+        direction,
+        delta: item.delta,
+        occupancyAtEvent,
+        roomId,
+        guestStayId,
+      };
+    });
 
     const result = await this.repository.ingestEvents(hotelId, processedEvents);
     return {
@@ -203,6 +173,7 @@ export class CameraService {
       page: query.page,
       q: query.q,
       eventOccupancy: query.eventOccupancy,
+      vacantEntryOnly: query.vacantEntryOnly,
     });
   }
 
@@ -498,8 +469,8 @@ export class CameraService {
         if (exp <= nowMs) this.sentPhotoCache.delete(entryKey);
       }
       if (this.sentPhotoCache.size >= SENT_PHOTO_CACHE_MAX) {
-        const firstKey = this.sentPhotoCache.keys().next().value;
-        if (firstKey) this.sentPhotoCache.delete(firstKey);
+        const first = this.sentPhotoCache.keys().next();
+        if (!first.done) this.sentPhotoCache.delete(first.value);
       }
     }
     this.sentPhotoCache.set(key, nowMs + SENT_PHOTO_CACHE_TTL_MS);
@@ -529,31 +500,21 @@ export class CameraService {
     try {
       const ctx = await this.repository.findPhotoDeliveryContext(
         hotelId,
+        workstation.id,
         input.cameraId,
         input.eventId,
       );
-      const directionLabel =
-        input.direction === "IN"
-          ? "Đi vào"
-          : input.direction === "OUT"
-            ? "Đi ra"
-            : input.direction === "APPEARANCE"
-              ? "Phát hiện người"
-              : "Sự kiện camera";
-      const occupancyLabel =
-        ctx.occupancyAtEvent === CameraOccupancyStatus.CHECKED_IN
-          ? "Phòng đang có khách"
-          : ctx.occupancyAtEvent === CameraOccupancyStatus.NOT_CHECKED_IN
-            ? "Phòng chưa check-in"
-            : ctx.occupancyAtEvent === CameraOccupancyStatus.AREA
-              ? "Khu vực chung"
-              : null;
-      const locationLabel = ctx.roomNumber
-        ? /^phòng\s+/i.test(ctx.roomNumber.trim())
-          ? ctx.roomNumber.trim()
-          : `Phòng ${ctx.roomNumber.trim()}`
-        : "Khu vực chung";
-      const occurredAtText = new Date(input.occurredAt).toLocaleString("vi-VN", {
+      if (
+        !ctx ||
+        ctx.occurredAt.getTime() !== Date.parse(input.occurredAt) ||
+        input.direction !== "IN"
+      ) {
+        return { success: true, delivered: false, reason: "NOT_VACANT_ENTRY" as const };
+      }
+      const locationLabel = /^phòng\s+/i.test(ctx.roomNumber.trim())
+        ? ctx.roomNumber.trim()
+        : `Phòng ${ctx.roomNumber.trim()}`;
+      const occurredAtText = ctx.occurredAt.toLocaleString("vi-VN", {
         timeZone: ctx.timeZone,
         hour: "2-digit",
         minute: "2-digit",
@@ -569,8 +530,8 @@ export class CameraService {
         hotelName: ctx.hotelName,
         cameraName: ctx.cameraName,
         locationLabel,
-        directionLabel,
-        occupancyLabel,
+        directionLabel: "Đi vào",
+        occupancyLabel: "Phòng trống · Cần kiểm tra",
         occurredAtText,
         eventId: input.eventId,
         jpegBytes,

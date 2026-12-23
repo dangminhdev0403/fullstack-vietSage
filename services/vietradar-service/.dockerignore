@@ -1,0 +1,11 @@
+*
+!package*.json
+!src/
+!src/**
+!migrations/
+!migrations/**
+!requirements.txt
+!scripts/
+scripts/*
+!scripts/overture*.py
+!scripts/check-bots.mjs

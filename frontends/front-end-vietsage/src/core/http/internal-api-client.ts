@@ -4,6 +4,11 @@ import { unwrapApiEnvelope, type ApiEnvelope } from "@/core/http/api-envelope";
 import { HttpError } from "@/core/http/http-error";
 import { type HttpMethod } from "@/core/http/http-client";
 import {
+  REQUEST_ID_HEADER,
+  readRequestIdFromHeaders,
+  resolveRequestId,
+} from "@/core/http/request-id";
+import {
   dispatchAuthLogoutRequired,
   refreshInternalSession,
 } from "@/core/http/internal-session-refresh";
@@ -13,6 +18,7 @@ type InternalApiRequestOptions<TBody = unknown> = {
   body?: TBody;
   headers?: Record<string, string | undefined>;
   signal?: AbortSignal;
+  requestId?: string;
 };
 
 async function parseResponseBody(response: Response): Promise<unknown> {
@@ -45,6 +51,7 @@ function clampInternalApiPathLimit(path: string): string {
 
 function createRequestInit<TBody>(
   options: InternalApiRequestOptions<TBody>,
+  requestId: string,
 ): RequestInit {
   const headers = new Headers();
 
@@ -53,6 +60,8 @@ function createRequestInit<TBody>(
       headers.set(key, value);
     }
   }
+
+  headers.set(REQUEST_ID_HEADER, requestId);
 
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
@@ -111,6 +120,7 @@ function readInternalApiErrorMessage(payload: unknown, status: number): string {
       return text;
     }
   }
+  if (status === 413) return "Tệp tải lên vượt quá giới hạn dung lượng cho phép.";
   if (status === 409) return "Thông tin đối tác hoặc danh mục đã tồn tại trên hệ thống (Lỗi trùng lặp).";
   if (status === 400) return "Thông tin nhập chưa đúng hoặc không hợp lệ.";
   if (status === 403) return "Bạn không có quyền thực hiện thao tác này.";
@@ -122,10 +132,12 @@ function readInternalApiErrorMessage(payload: unknown, status: number): string {
 async function fetchInternalApi<TData, TBody>(
   path: string,
   options: InternalApiRequestOptions<TBody>,
+  requestId: string,
 ): Promise<ApiEnvelope<TData>> {
   const safePath = clampInternalApiPathLimit(path);
-  const response = await fetch(safePath, createRequestInit(options));
+  const response = await fetch(safePath, createRequestInit(options, requestId));
   const payload = await parseResponseBody(response);
+  const responseRequestId = readRequestIdFromHeaders(response.headers) ?? requestId;
 
   if (!response.ok) {
     const message = readInternalApiErrorMessage(payload, response.status);
@@ -135,6 +147,7 @@ async function fetchInternalApi<TData, TBody>(
       requestUrl: safePath,
       data: payload,
       headers: response.headers,
+      requestId: responseRequestId,
     });
   }
 
@@ -155,9 +168,11 @@ export async function requestInternalApiEnvelope<TData, TBody = unknown>(
   options: InternalApiRequestOptions<TBody>,
 ): Promise<ApiEnvelope<TData>> {
   assertInternalApiPath(path);
+  const requestId =
+    readRequestIdFromHeaders({ [REQUEST_ID_HEADER]: options.requestId }) ?? resolveRequestId(options.headers);
 
   try {
-    return await fetchInternalApi<TData, TBody>(path, options);
+    return await fetchInternalApi<TData, TBody>(path, options, requestId);
   } catch (error) {
     if (!(error instanceof HttpError) || error.status !== 401 || path === "/api/auth/refresh-session") {
       throw error;
@@ -165,7 +180,7 @@ export async function requestInternalApiEnvelope<TData, TBody = unknown>(
 
     try {
       await refreshInternalSession();
-      return await fetchInternalApi<TData, TBody>(path, options);
+      return await fetchInternalApi<TData, TBody>(path, options, requestId);
     } catch (retryError) {
       if (retryError instanceof HttpError && retryError.status === 401) {
         dispatchAuthLogoutRequired("internal_api_retry_401", globalThis.location.pathname);
@@ -178,6 +193,7 @@ export async function requestInternalApiEnvelope<TData, TBody = unknown>(
         status: 401,
         requestUrl: path,
         data: retryError instanceof HttpError ? retryError.data : error.data,
+        requestId: error.requestId ?? requestId,
       });
     }
   }

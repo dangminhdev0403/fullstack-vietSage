@@ -26,6 +26,8 @@ const updateSchema = z
       .nonnegative("Giá phòng không được là số âm")
       .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
       .optional(),
+    roomId: z.string().trim().min(1, "Mã phòng đích không hợp lệ").max(64).optional(),
+    previousRoomStatus: z.enum(["PROCESSING", "AVAILABLE"]).optional(),
     expectedUpdatedAt: z.string().trim().min(1).optional(),
   })
   .strict();
@@ -41,7 +43,12 @@ export async function PATCH(request: Request, context: Params) {
       hotelOpsService.updateStay(hotelId, stayId, parsed.data, accessToken),
     );
     if (data instanceof Response) return data;
-    return successResponse(data, 200, "Đã gia hạn lượt lưu trú thành công");
+    const message = parsed.data.roomId
+      ? "Đã đổi phòng cho khách thành công"
+      : parsed.data.plannedCheckOutAt
+        ? "Đã gia hạn lượt lưu trú thành công"
+        : "Đã cập nhật lượt lưu trú thành công";
+    return successResponse(data, 200, message);
   } catch (error) {
     return error instanceof HttpError ? hotelOpsHttpErrorResponse(error) : unknownServerErrorResponse();
   }

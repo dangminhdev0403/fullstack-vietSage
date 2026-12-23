@@ -5,6 +5,7 @@ import {
   VIETNAM_TIME_ZONE,
   addDaysYmd,
   listYmdRange,
+  plainDateAtTime,
   startOfPlainDate,
   toYmd,
 } from "../../../common/time/vietnam-temporal";
@@ -173,7 +174,21 @@ export class AriCoreService {
     const todayStr = toYmd(new Date(), VIETNAM_TIME_ZONE);
     const tomorrowStr = addDaysYmd(todayStr, 1);
 
-    const [reservations, guestStays, roomBlocks] = await Promise.all([
+    const [holds, reservations, guestStays, roomBlocks] = await Promise.all([
+      this.prisma.directBookingHold?.findMany({
+        where: {
+          hotelId,
+          status: "PENDING",
+          expiresAt: { gt: new Date() },
+          checkInAt: { lt: windowEnd },
+          checkOutAt: { gt: windowStart },
+        },
+        select: {
+          checkInAt: true,
+          checkOutAt: true,
+          rooms: { select: { roomId: true, roomTypeId: true } },
+        },
+      }) ?? [],
       this.prisma.reservation.findMany({
         where: {
           hotelId,
@@ -239,13 +254,46 @@ export class AriCoreService {
         : Promise.resolve([]),
     ]);
     const bookedByRoomTypeAndDate = new Map<string, number>();
+    const bookedRoomIdsByRoomTypeAndDate = new Map<string, Set<string>>();
     const blockedByRoomTypeAndDate = new Map<string, number>();
+    const blockedRoomIdsByRoomTypeAndDate = new Map<string, Set<string>>();
     const occupiedRoomIdsOnToday = new Set<string>();
+    const markAssignedRoomBooked = (key: string, roomId: string | null | undefined) => {
+      if (!roomId) return;
+      let set = bookedRoomIdsByRoomTypeAndDate.get(key);
+      if (!set) {
+        set = new Set<string>();
+        bookedRoomIdsByRoomTypeAndDate.set(key, set);
+      }
+      set.add(roomId);
+    };
+    const nightBoundsByDate = new Map<string, { start: Date; end: Date }>();
+    for (const date of dates) {
+      nightBoundsByDate.set(date, {
+        start: plainDateAtTime(date, "14:00:00", VIETNAM_TIME_ZONE),
+        end: plainDateAtTime(addDaysYmd(date, 1), "12:00:00", VIETNAM_TIME_ZONE),
+      });
+    }
     const reservationById = new Map<
       string,
       { arrivalDate: string; departureDate: string; roomType: string }
     >();
     const vietnamDate = (value: Date): string => toYmd(value, VIETNAM_TIME_ZONE);
+    // Temporary inventory only. No guest details are exposed to the hotel.
+    for (const hold of holds) {
+      const from = vietnamDate(hold.checkInAt),
+        until = vietnamDate(hold.checkOutAt);
+      for (const room of hold.rooms) {
+        const type = roomTypeNameById.get(room.roomTypeId);
+        if (!type) continue;
+        for (const date of dates) {
+          if (date < from || date >= until) continue;
+          const key = `${type}__${date}`;
+          bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          markAssignedRoomBooked(key, room.roomId);
+        }
+      }
+    }
     for (const reservation of reservations) {
       const roomType =
         (reservation.roomId ? roomTypeByRoomId.get(reservation.roomId) : undefined) ??
@@ -265,6 +313,7 @@ export class AriCoreService {
         if (date >= arrivalDate && date < departureDate) {
           const key = `${roomType}__${date}`;
           bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          markAssignedRoomBooked(key, reservation.roomId);
         }
       }
     }
@@ -298,6 +347,7 @@ export class AriCoreService {
             if (date >= linked.departureDate && date < tomorrowStr) {
               const key = `${roomType}__${date}`;
               bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+              markAssignedRoomBooked(key, stay.roomId);
             }
           }
         }
@@ -308,6 +358,7 @@ export class AriCoreService {
         if (date >= arrivalDate && date < effectiveDepartureDate) {
           const key = `${roomType}__${date}`;
           bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          markAssignedRoomBooked(key, stay.roomId);
         }
       }
     }
@@ -323,18 +374,32 @@ export class AriCoreService {
           if (!roomType) continue;
           const key = `${roomType}__${todayStr}`;
           bookedByRoomTypeAndDate.set(key, (bookedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          markAssignedRoomBooked(key, roomId);
         }
       }
     }
     for (const block of roomBlocks as Array<{ roomId: string; startAt: Date; endAt: Date }>) {
       const roomType = roomTypeByRoomId.get(block.roomId);
       if (!roomType) continue;
-      const startYmd = vietnamDate(block.startAt);
-      const endYmd = vietnamDate(block.endAt);
+      const blockStart = new Date(block.startAt);
+      const blockEnd = new Date(block.endAt);
       for (const date of dates) {
-        if (date >= startYmd && date < endYmd) {
+        const night = nightBoundsByDate.get(date);
+        if (!night) continue;
+        if (blockStart < night.end && blockEnd > night.start) {
           const key = `${roomType}__${date}`;
-          blockedByRoomTypeAndDate.set(key, (blockedByRoomTypeAndDate.get(key) ?? 0) + 1);
+          if (bookedRoomIdsByRoomTypeAndDate.get(key)?.has(block.roomId)) {
+            continue;
+          }
+          let blockedSet = blockedRoomIdsByRoomTypeAndDate.get(key);
+          if (!blockedSet) {
+            blockedSet = new Set<string>();
+            blockedRoomIdsByRoomTypeAndDate.set(key, blockedSet);
+          }
+          if (!blockedSet.has(block.roomId)) {
+            blockedSet.add(block.roomId);
+            blockedByRoomTypeAndDate.set(key, blockedSet.size);
+          }
         }
       }
     }

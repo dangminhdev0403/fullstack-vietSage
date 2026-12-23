@@ -4,6 +4,9 @@ import { PublicRouteMatcher } from "./public-route.matcher";
 export const PUBLIC_PATTERNS = [
   "/health",
   "/health/ready",
+  // The internal BFF collector verifies its own service credential.
+  "/internal/ops/telemetry/bff",
+  "/internal/ops/telemetry/nginx",
   "/auth/login",
   "/auth/refresh",
   "/auth/scanner/account/login",
@@ -31,6 +34,7 @@ export const PUBLIC_PATTERNS = [
   "/api/v1/channel-manager/channex/webhook",
   // Public transport only; StripeWebhookController still requires a valid provider signature.
   "/webhooks/stripe",
+  "/webhooks/sepay",
   // Public transport for Telegram webhook; TelegramWebhookController verifies X-Telegram-Bot-Api-Secret-Token
   "/integrations/telegram/webhook",
 ];

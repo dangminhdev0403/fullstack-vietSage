@@ -5,6 +5,12 @@ import { HttpError } from "@/core/http/http-error";
 import { toLogSafeResponsePayload } from "@/core/http/http-log-redactor";
 import type { HttpMethod, HttpQuery } from "@/core/http/http-client";
 import { isPublicApiPath } from "@/core/http/public-api-paths";
+import {
+  REQUEST_ID_HEADER,
+  readRequestIdFromHeaders,
+  resolveRequestId,
+  sanitizeRouteTemplate,
+} from "@/core/http/request-id";
 import { HTTP_HEADER_TENANT_ID } from "@/core/http/tenant-scope";
 import { runtimeConsole } from "@/core/logging/runtime-console";
 
@@ -20,6 +26,7 @@ export type HttpServerRequestConfig = {
   isPublic?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number | false;
+  requestId?: string;
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -47,6 +54,7 @@ function logApiResponse(params: {
   durationMs: number;
   responseBody: unknown;
   message?: string;
+  requestId?: string;
 }): void {
   const isServerError = params.status >= 500 || params.status === 0;
   const level = params.ok ? "info" : isServerError ? "error" : "warn";
@@ -60,13 +68,14 @@ function logApiResponse(params: {
     // Keep raw url if not a valid full URL
   }
 
+  const production = process.env.NODE_ENV === "production";
   const metadata = {
     method: params.method,
-    url: pathname,
+    url: production ? sanitizeRouteTemplate(pathname) : pathname,
     status: params.status,
     ok: params.ok,
     durationMs: params.durationMs,
-    message: params.message ?? extractApiResponseMessage(params.responseBody),
+    requestId: params.requestId,
   };
 
   const log = params.ok
@@ -75,7 +84,7 @@ function logApiResponse(params: {
       ? runtimeConsole.error
       : runtimeConsole.warn;
 
-  if (process.env.NODE_ENV === "production") {
+  if (production) {
     if (!params.ok) {
       log(HTTP_RESPONSE_LOG_PREFIX, metadata);
     }
@@ -84,6 +93,7 @@ function logApiResponse(params: {
 
   log(HTTP_RESPONSE_LOG_PREFIX, {
     ...metadata,
+    message: params.message ?? extractApiResponseMessage(params.responseBody),
     response: toLogSafeResponsePayload(pathname, params.responseBody),
   });
 }
@@ -211,6 +221,10 @@ export async function request<TResponse, TBody = unknown>(
     signals.length > 1 ? AbortSignal.any(signals) : signals[0];
   const headers = toHeaders(options.headers);
   const requestStartedAt = Date.now();
+  const requestId =
+    (options.requestId ? resolveRequestId({ [REQUEST_ID_HEADER]: options.requestId }) : null) ??
+    resolveRequestId(headers);
+  headers.set(REQUEST_ID_HEADER, requestId);
 
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
@@ -235,6 +249,8 @@ export async function request<TResponse, TBody = unknown>(
       signal: requestSignal,
     });
 
+    const responseRequestId = readRequestIdFromHeaders(first.response.headers) ?? requestId;
+
     logApiResponse({
       method,
       requestUrl: url.toString(),
@@ -242,6 +258,7 @@ export async function request<TResponse, TBody = unknown>(
       ok: first.response.ok,
       durationMs: Date.now() - requestStartedAt,
       responseBody: first.body,
+      requestId: responseRequestId,
     });
 
     if (first.response.ok) {
@@ -253,6 +270,8 @@ export async function request<TResponse, TBody = unknown>(
       status: first.response.status,
       requestUrl: url.toString(),
       data: first.body,
+      headers: first.response.headers,
+      requestId: responseRequestId,
     });
   } catch (error) {
     if (error instanceof HttpError) {
@@ -268,12 +287,14 @@ export async function request<TResponse, TBody = unknown>(
         durationMs: Date.now() - requestStartedAt,
         responseBody: null,
         message: "Request timed out",
+        requestId,
       });
       throw new HttpError({
         message: "Request timed out",
         status: 408,
         requestUrl: url.toString(),
         data: null,
+        requestId,
       });
     }
 
@@ -285,12 +306,14 @@ export async function request<TResponse, TBody = unknown>(
       durationMs: Date.now() - requestStartedAt,
       responseBody: null,
       message: "Network request failed",
+      requestId,
     });
     throw new HttpError({
       message: "Network request failed",
       status: 0,
       requestUrl: url.toString(),
       data: null,
+      requestId,
     });
   } finally {
     timeout?.clear();

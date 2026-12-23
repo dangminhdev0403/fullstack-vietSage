@@ -16,8 +16,8 @@ const EXTERNAL_ORDER_TOAST_COPY: Record<
   { acknowledged: string; voucherIssued: (code: string) => string }
 > = {
   vi: {
-    acknowledged: "Khách sạn đã tiếp nhận đơn dịch vụ của bạn!",
-    voucherIssued: (code) => `Khách sạn đã phát hành Mã phiếu dịch vụ${code ? `: ${code}` : ""}!`,
+    acknowledged: "Khách sạn đã tiếp nhận đơn",
+    voucherIssued: (code) => `Đã cấp mã phiếu${code ? `: ${code}` : ""}`,
   },
   en: {
     acknowledged: "The hotel has acknowledged your service order!",

@@ -7,6 +7,7 @@ import type { CanonicalHotelFeatureKey } from "../../hotel-features/hotel-featur
 export type WorkspacePersona =
   | "platform_admin"
   | "platform_finance"
+  | "platform_sales"
   | "localmate_manager"
   | "owner"
   | "manager"

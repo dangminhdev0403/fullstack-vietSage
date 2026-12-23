@@ -1,0 +1,10 @@
+services:
+  radar:
+    env_file:
+      - ../../secrets/docker/vietradar.env
+      - ../../secrets/docker/radar-local.env
+    environment:
+      VIETRADAR_SYNC_ENABLED: "false"
+      VIETRADAR_TELEGRAM_ENABLED: "false"
+      VIETRADAR_ZALO_ENABLED: "${RADAR_TRIAL_ZALO:-false}"
+      RADAR_CUTOVER: confirmed

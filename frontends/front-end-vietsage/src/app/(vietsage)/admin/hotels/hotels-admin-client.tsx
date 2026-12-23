@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AdminDirectoryPager } from "../_components/admin-directory-pager";
 import { type FormEvent, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import {
+  SwalVietSage,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
@@ -12,6 +13,8 @@ import {
 } from "@/libs/swal";
 import { z } from "zod";
 
+import { useHotelReset } from "@/features/admin/hooks/use-hotel-reset";
+import type { HotelResetBackup } from "@/features/admin/types/admin-contract";
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { runtimeConsole } from "@/core/logging/runtime-console";
@@ -39,6 +42,7 @@ type HotelsAdminClientProps = {
   limit: number;
   search: string;
   canManageFeatures?: boolean;
+  canResetHotel?: boolean;
 };
 
 type TenantOption = {
@@ -209,13 +213,17 @@ async function confirmHotelSave(mode: FormMode, hotelName: string, tenantName: s
   return result.isConfirmed;
 }
 
-export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, page, limit, search, canManageFeatures = false }: HotelsAdminClientProps) {
+const formatBackupTime = (value: string) =>
+  new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+
+export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, page, limit, search, canManageFeatures = false, canResetHotel = false }: HotelsAdminClientProps) {
   const router = useRouter();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
   const [activeTab, setActiveTab] = useState<HotelDialogTab>("basic");
   const [editingHotel, setEditingHotel] = useState<Hotel | null>(null);
   const [form, setForm] = useState(emptyHotelForm);
+  const { backups, execute, isPending } = useHotelReset(canResetHotel ? editingHotel?.id : undefined);
   const [isSaving, setIsSaving] = useState(false);
   const [loadingHotelId, setLoadingHotelId] = useState<string | null>(null);
   const [excelImportState, setExcelImportState] = useState<{
@@ -285,6 +293,49 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
     setActiveTab("basic");
     setEditingHotel(null);
     setForm(emptyHotelForm);
+  }
+
+  async function handleOperationalReset(
+    input: { action: "reset" } | { action: "restore" | "delete"; backup: HotelResetBackup },
+  ) {
+    if (!canResetHotel || !editingHotel || isSaving) return;
+    const hotelLabel = `${editingHotel.name} (${editingHotel.code || editingHotel.id})`;
+    const messages = {
+      reset: ["Đặt lại dữ liệu vận hành?", "Sao lưu và đặt lại", "Đã sao lưu và đặt lại dữ liệu"],
+      restore: ["Khôi phục dữ liệu vận hành?", "Khôi phục", "Đã khôi phục dữ liệu"],
+      delete: ["Xóa vĩnh viễn bản sao?", "Xóa vĩnh viễn", "Đã xóa bản sao"],
+    };
+    const [title, confirmButtonText, success] = messages[input.action];
+    const text = input.action === "reset"
+      ? `Hệ thống sẽ sao lưu dữ liệu của ${hotelLabel} trong 30 ngày trước khi xóa đặt phòng, lưu trú, hóa đơn, sổ sách, giao dịch kho, đơn dịch vụ, khai báo và lịch sử vận hành. Tất cả phòng sẽ chuyển về trống. Nếu sao lưu thất bại, hệ thống sẽ dừng đặt lại.`
+      : `Bản sao của ${hotelLabel} lúc ${formatBackupTime(input.backup.createdAt)}. ` +
+        (input.action === "delete"
+          ? "Bản sao sẽ bị xóa ngay và không thể khôi phục. Dữ liệu hiện tại của khách sạn vẫn được giữ nguyên."
+          : "Hệ thống sẽ khôi phục dữ liệu và trạng thái phòng trước lần đặt lại. Nếu có xung đột với dữ liệu mới, hệ thống sẽ dừng khôi phục.");
+
+    const confirmed = await SwalVietSage.fire({
+      icon: "warning",
+      title,
+      text,
+      showCancelButton: true,
+      confirmButtonText,
+      cancelButtonText: "Hủy",
+      reverseButtons: false,
+      focusCancel: true,
+    });
+    if (!confirmed.isConfirmed) return;
+
+    setIsSaving(true);
+    try {
+      await execute(input.action === "reset" ? input : { action: input.action, backupId: input.backup.id });
+      router.refresh();
+      await showSuccessAlert(success, editingHotel.name);
+    } catch (error) {
+      void backups.refetch();
+      await showErrorAlert(error instanceof HttpError ? toApiErrorMessage(error.data) : "Vui lòng kiểm tra lại danh sách bản sao trước khi thử lại.");
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -800,6 +851,64 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                     </div>
                   ) : null}
                 </form>
+                {canResetHotel && formMode === "edit" && editingHotel ? (
+                  <section className="mt-6 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
+                    <h3 className="text-base font-semibold">Dữ liệu vận hành</h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">
+                      Mỗi lần đặt lại sẽ tạo một bản sao tự xóa sau 30 ngày. Chỉ khôi phục khi chưa có dữ liệu vận hành mới và các phòng vẫn trống.
+                    </p>
+                    {isPending && <p role="status">Đang xử lý dữ liệu vận hành…</p>}
+                    {backups.isLoading ? (
+                      <p role="status">Đang tải bản sao…</p>
+                    ) : backups.isError ? (
+                      <button type="button" className="min-h-11 underline" onClick={() => void backups.refetch()}>
+                        Không tải được bản sao. Thử lại
+                      </button>
+                    ) : backups.data?.length ? (
+                      <ul className="divide-y divide-slate-200 dark:divide-slate-700">
+                        {backups.data.map((backup) => (
+                          <li key={backup.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                            <div>
+                              <p className="font-medium">{formatBackupTime(backup.createdAt)} · {backup.rowCount.toLocaleString("vi-VN")} bản ghi</p>
+                              <p className="text-sm">Tự xóa lúc {formatBackupTime(backup.expiresAt)}</p>
+                              {backup.restoredAt && <p className="text-sm">Đã khôi phục lúc {formatBackupTime(backup.restoredAt)}</p>}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {backup.canRestore && !backup.restoredAt && (
+                                <button
+                                  type="button"
+                                  disabled={isSaving || backups.isFetching}
+                                  onClick={() => handleOperationalReset({ action: "restore", backup })}
+                                  className="min-h-11 rounded-xl border px-3 text-base font-semibold disabled:opacity-50"
+                                >
+                                  Khôi phục
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isSaving || backups.isFetching}
+                                onClick={() => handleOperationalReset({ action: "delete", backup })}
+                                className="min-h-11 rounded-xl px-3 text-base font-semibold text-red-700 hover:underline disabled:opacity-50 dark:text-red-300"
+                              >
+                                Xóa vĩnh viễn
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-sm">Chưa có bản sao.</p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => handleOperationalReset({ action: "reset" })}
+                      className="min-h-11 rounded-xl border border-red-300 px-4 text-base font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950"
+                    >
+                      Đặt lại dữ liệu vận hành
+                    </button>
+                  </section>
+                ) : null}
               </div>
 
               {showFeaturesTab && editingHotel ? (
@@ -933,7 +1042,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                     disabled={isSaving || (formMode === "create" && !hasTenantOptions)}
                     className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-xl bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white shadow-md shadow-emerald-600/20 transition-colors hover:bg-emerald-500 active:scale-98 disabled:opacity-50"
                   >
-                    {isSaving ? "Đang lưu..." : "Lưu thay đổi"}
+                    {isSaving && !isPending ? "Đang lưu..." : "Lưu thay đổi"}
                   </button>
                 </div>
               )}

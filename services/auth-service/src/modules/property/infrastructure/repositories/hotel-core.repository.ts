@@ -1,3 +1,10 @@
+import { Cron } from "@nestjs/schedule";
+import {
+  listBackups,
+  resetTransaction,
+  restoreBackup,
+  saveResetBackup,
+} from "./hotel-reset-backup";
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import {
   HotelStatus,
@@ -200,9 +207,38 @@ export class HotelCoreRepository {
     });
   }
 
+  listResetBackups(hotelId: string) {
+    return listBackups(this.prisma, hotelId);
+  }
+
+  async restoreResetBackup(hotelId: string, id: string, actorUserId: string) {
+    const rooms = await this.prisma.$transaction(
+      (tx) => restoreBackup(tx, hotelId, id, actorUserId),
+      resetTransaction,
+    );
+    await this.emitResetRooms(
+      hotelId,
+      rooms.map((room) => ({ id: room.id, status: RoomStatus.AVAILABLE })),
+    );
+    return { id };
+  }
+
+  async deleteResetBackup(hotelId: string, id: string, _actorUserId: string) {
+    const deleted = await this.prisma.$executeRaw`
+      DELETE FROM "HotelResetBackup" b USING "Hotel" h
+      WHERE b.id = ${id} AND b."hotelId" = ${hotelId} AND h.id = b."hotelId" AND h."tenantId" = b."tenantId"`;
+    if (!deleted) throw new NotFoundException("Không tìm thấy bản sao.");
+    return { id };
+  }
+
+  @Cron("0 * * * * *", { waitForCompletion: true })
+  async purgeExpiredResetBackups() {
+    await this.prisma.$executeRaw`DELETE FROM "HotelResetBackup" WHERE "expiresAt" <= now()`;
+  }
+
   async resetHotelOperationalData(
     hotelId: string,
-    options: { unlimited?: boolean; tenantIds?: string[] } = {},
+    options: { actorUserId?: string; unlimited?: boolean; tenantIds?: string[] } = {},
   ): Promise<{ operationalResetCount: number; remainingResets: number }> {
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Hotel" WHERE id = ${hotelId} FOR UPDATE`;
@@ -224,6 +260,9 @@ export class HotelCoreRepository {
         typeof currentSettings.operationalResetCount === "number"
           ? currentSettings.operationalResetCount
           : 0;
+
+      await tx.$queryRaw`SELECT id FROM "Room" WHERE "hotelId" = ${hotelId} FOR UPDATE`;
+      await saveResetBackup(tx, hotelId, options.actorUserId ?? "system");
 
       // 1. Delete Marketplace Revenue, Settlements, Vouchers, Carts, Conversations, and Orders
       await tx.marketplaceRevenueEntry.deleteMany({ where: { hotelId } });
@@ -330,7 +369,6 @@ export class HotelCoreRepository {
       // 13. Reset all Rooms to AVAILABLE status (keeping rooms, room types, and QR codes intact!)
       // BẢO TOÀN NGUYÊN VẸN: Không xoá phòng, không xoá hạng phòng, không xoá QR Code, không đổi cấu hình phòng!
       // BẢO TOÀN NGUYÊN VẸN: Tuyệt đối không xoá tài khoản nhân viên, không xoá cấu hình phân công nhân viên!
-      await tx.$queryRaw`SELECT id FROM "Room" WHERE "hotelId" = ${hotelId} FOR UPDATE`;
       const changedRooms = await tx.room.findMany({
         where: { hotelId, status: { not: RoomStatus.AVAILABLE } },
         select: { id: true, status: true },
@@ -359,16 +397,27 @@ export class HotelCoreRepository {
         remainingResets: 999,
         changedRooms,
       };
-    });
+    }, resetTransaction);
 
+    await this.emitResetRooms(hotelId, result.changedRooms);
+    return {
+      operationalResetCount: result.operationalResetCount,
+      remainingResets: result.remainingResets,
+    };
+  }
+
+  private async emitResetRooms(
+    hotelId: string,
+    changedRooms: { id: string; status: RoomStatus }[],
+  ) {
     // A notification failure must not turn a committed reset into a failed response.
-    if (result.changedRooms.length) {
+    if (changedRooms.length) {
       try {
         const rooms = await this.prisma.room.findMany({
-          where: { hotelId, id: { in: result.changedRooms.map((room) => room.id) } },
+          where: { hotelId, id: { in: changedRooms.map((room) => room.id) } },
           select: { id: true, roomNumber: true, status: true, updatedAt: true },
         });
-        const previousStatuses = new Map(result.changedRooms.map((room) => [room.id, room.status]));
+        const previousStatuses = new Map(changedRooms.map((room) => [room.id, room.status]));
         for (const room of rooms) {
           try {
             RequestRealtimeEmitter.emitRoomStatusUpdated({
@@ -377,7 +426,10 @@ export class HotelCoreRepository {
               roomNumber: room.roomNumber,
               status: room.status,
               previousStatus:
-                room.status === RoomStatus.AVAILABLE ? previousStatuses.get(room.id) : undefined,
+                room.status === RoomStatus.AVAILABLE ||
+                previousStatuses.get(room.id) === RoomStatus.AVAILABLE
+                  ? previousStatuses.get(room.id)
+                  : undefined,
               updatedAt: room.updatedAt,
             });
           } catch (error) {
@@ -388,10 +440,6 @@ export class HotelCoreRepository {
         this.logger.warn(`[HotelCoreRepository] Reset room status read failed: ${error}`);
       }
     }
-    return {
-      operationalResetCount: result.operationalResetCount,
-      remainingResets: result.remainingResets,
-    };
   }
 
   async findHotelFeatureEntitlements(hotelId: string) {

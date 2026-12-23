@@ -814,6 +814,28 @@ export const updateHotelBodySchema = {
   minProperties: 1,
 };
 
+export const resetBackupResultSchema = {
+  type: "object",
+  properties: { id: { type: "string", format: "uuid" } },
+  required: ["id"],
+};
+
+export const resetBackupListSchema = {
+  type: "array",
+  items: {
+    type: "object",
+    properties: {
+      ...resetBackupResultSchema.properties,
+      createdAt: { type: "string", format: "date-time" },
+      expiresAt: { type: "string", format: "date-time" },
+      restoredAt: { type: "string", format: "date-time", nullable: true },
+      canRestore: { type: "boolean" },
+      rowCount: { type: "integer", minimum: 0 },
+    },
+    required: ["id", "createdAt", "expiresAt", "restoredAt", "canRestore", "rowCount"],
+  },
+};
+
 export const hotelDataSchema = {
   type: "object",
   properties: {

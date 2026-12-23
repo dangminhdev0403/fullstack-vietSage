@@ -210,9 +210,62 @@ jobs:
           chmod 600 "$HOME/.ssh/deploy_key"
 
           if [ -n "${VPS_SSH_KNOWN_HOSTS:-}" ]; then
-            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
           else
-            ssh-keyscan -p "$PORT" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts"
+            KEYSCAN_TMP="$(mktemp "$RUNNER_TEMP/vps-known-hosts.XXXXXX")"
+            KEYSCAN_ERR="$(mktemp "$RUNNER_TEMP/vps-keyscan-err.XXXXXX")"
+            MAX_KEYSCAN_ATTEMPTS=3
+            KEYSCAN_OK="false"
+            SCAN_EXIT=1
+
+            has_valid_host_key() {
+              grep -Eq '^[^#[:space:]]+[[:space:]]+(ssh-|ecdsa-|sk-)[^[:space:]]+[[:space:]]+[A-Za-z0-9+/=]+' "$1"
+            }
+
+            for attempt in $(seq 1 "$MAX_KEYSCAN_ATTEMPTS"); do
+              : > "$KEYSCAN_TMP"
+              : > "$KEYSCAN_ERR"
+              set +e
+              for key_type in ed25519 ecdsa rsa; do
+                : > "$KEYSCAN_TMP"
+                ssh-keyscan -T 10 -t "$key_type" -p "$PORT" -H "$VPS_HOST" > "$KEYSCAN_TMP" 2>> "$KEYSCAN_ERR"
+                SCAN_EXIT=$?
+                if has_valid_host_key "$KEYSCAN_TMP"; then
+                  cp "$KEYSCAN_TMP" "$HOME/.ssh/known_hosts"
+                  KEYSCAN_OK="true"
+                  break
+                fi
+              done
+              set -e
+
+              if [ "$KEYSCAN_OK" = "true" ]; then
+                break
+              fi
+
+              if [ "$attempt" -lt "$MAX_KEYSCAN_ATTEMPTS" ]; then
+                RETRY_DELAY=$((attempt * 2))
+                echo "[WARN] ssh-keyscan attempt ${attempt}/${MAX_KEYSCAN_ATTEMPTS} returned no host keys (exit ${SCAN_EXIT}); retrying in ${RETRY_DELAY}s..." >&2
+                sleep "$RETRY_DELAY"
+              fi
+            done
+
+            if [ "$KEYSCAN_OK" != "true" ]; then
+              echo "[ERROR] Failed to retrieve VPS SSH host keys via ssh-keyscan after ${MAX_KEYSCAN_ATTEMPTS} attempts (last exit ${SCAN_EXIT})." >&2
+              if [ -s "$KEYSCAN_ERR" ]; then
+                while IFS= read -r line || [ -n "$line" ]; do
+                  printf '%s\n' "${line//"$VPS_HOST"/[VPS_HOST]}" >&2
+                done < "$KEYSCAN_ERR"
+              fi
+              echo "[ERROR] Check VPS SSH reachability/rate-limits or configure the VPS_SSH_KNOWN_HOSTS secret." >&2
+              rm -f "$KEYSCAN_TMP" "$KEYSCAN_ERR"
+              {
+                echo "deploy_result=FAILED_PRECHECK"
+                echo "failed_step=ssh-keyscan"
+              } >> "$GITHUB_OUTPUT"
+              exit 1
+            fi
+
+            rm -f "$KEYSCAN_TMP" "$KEYSCAN_ERR"
           fi
           chmod 644 "$HOME/.ssh/known_hosts"
 
@@ -223,6 +276,8 @@ jobs:
               -p "$PORT" \
               -o BatchMode=yes \
               -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 \
+              -o ConnectionAttempts=3 \
               -o ServerAliveInterval=30 \
               -o ServerAliveCountMax=10 \
               "${VPS_USER}@${VPS_HOST}" \
@@ -292,6 +347,9 @@ jobs:
 
           DEPLOY_RESULT="$(extract_marker DEPLOY_RESULT)"
           FAILED_STEP="$(extract_marker FAILED_STEP)"
+          if [ "$SSH_EXIT" -eq 255 ] && [ -z "$FAILED_STEP" ]; then
+            FAILED_STEP="ssh-connect"
+          fi
           PREV_COMMIT="$(extract_marker PREV_COMMIT)"
           TARGET_COMMIT="$(extract_marker TARGET_COMMIT)"
           BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"
@@ -349,6 +407,8 @@ jobs:
           context: ./services/auth-service
           file: ./services/auth-service/Dockerfile
           push: true
+          build-args: |
+            RELEASE_SHA=${{ steps.vps_precheck.outputs.target_sha }}
           tags: |
             ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:${{ steps.vps_precheck.outputs.target_sha }}
             ${{ steps.meta.outputs.image_registry }}/vietsage-auth-service:prod
@@ -445,6 +505,8 @@ jobs:
                 -p "$PORT" \
                 -o BatchMode=yes \
                 -o StrictHostKeyChecking=yes \
+                -o ConnectTimeout=20 \
+                -o ConnectionAttempts=3 \
                 -o ServerAliveInterval=30 \
                 -o ServerAliveCountMax=10 \
                 "${VPS_USER}@${VPS_HOST}" \
@@ -478,6 +540,8 @@ jobs:
               -p "$PORT" \
               -o BatchMode=yes \
               -o StrictHostKeyChecking=yes \
+              -o ConnectTimeout=20 \
+              -o ConnectionAttempts=3 \
               -o ServerAliveInterval=30 \
               -o ServerAliveCountMax=20 \
               "${VPS_USER}@${VPS_HOST}" \
@@ -525,6 +589,9 @@ jobs:
 
           DEPLOY_RESULT="$(extract_marker DEPLOY_RESULT)"
           FAILED_STEP="$(extract_marker FAILED_STEP)"
+          if [ "$SSH_EXIT" -eq 255 ] && [ -z "$FAILED_STEP" ]; then
+            FAILED_STEP="ssh-connect"
+          fi
           PREV_COMMIT="$(extract_marker PREV_COMMIT)"
           TARGET_COMMIT="$(extract_marker TARGET_COMMIT)"
           BUILT_SERVICES="$(extract_marker BUILT_SERVICES)"

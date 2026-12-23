@@ -25,6 +25,7 @@ interface ApiErrorPayload {
   data?: {
     detail?: string | string[];
     code?: string;
+    bookingCode?: string;
     field?: string;
   };
 }
@@ -33,13 +34,15 @@ export class DirectBookingApiError extends Error {
   status: number;
   code?: string;
   detail?: string | string[];
+  bookingCode?: string;
 
-  constructor(message: string, status: number, code?: string, detail?: string | string[]) {
+  constructor(message: string, status: number, code?: string, detail?: string | string[], bookingCode?: string) {
     super(message);
     this.name = "DirectBookingApiError";
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.bookingCode = bookingCode;
   }
 }
 
@@ -57,6 +60,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const errPayload = payload as ApiErrorPayload | null;
     const code = errPayload?.data?.code ?? errPayload?.message;
+    const bookingCode = errPayload?.data?.bookingCode;
     const detail = errPayload?.data?.detail;
     const msg =
       typeof detail === "string"
@@ -64,7 +68,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
         : Array.isArray(detail) && detail.length > 0
           ? String(detail[0])
           : code || "Không thể kết nối máy chủ đặt phòng.";
-    throw new DirectBookingApiError(msg, response.status, code, detail);
+    throw new DirectBookingApiError(msg, response.status, code, detail, bookingCode);
   }
 
   if (payload && typeof payload === "object" && "data" in payload) {
@@ -121,7 +125,6 @@ interface RawPublicHotelDetailResponse extends Omit<PublicHotelDetailResponse, "
     hotlinePhone?: string | null;
     cancellationPolicy?: string | null;
     autoAssignRoom?: boolean;
-    maxRoomsPerBooking?: number;
   };
 }
 
@@ -186,7 +189,6 @@ export const directBookingRepository = {
         autoAssignRoom: Boolean(rawHotel.autoAssignRoom),
       },
       roomTypes: Array.isArray(raw?.roomTypes) ? raw.roomTypes : [],
-      maxRoomsPerBooking: raw?.maxRoomsPerBooking ?? rawHotel?.maxRoomsPerBooking ?? 3,
     };
   },
 

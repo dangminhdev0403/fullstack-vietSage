@@ -3,16 +3,15 @@
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
-import type { BillingPage, FolioListItem } from "@/features/billing/types/billing-contract";
-import { BillingFolioTableClient } from "./billing-folio-table-client";
 import { BillingReceivablesTableClient } from "./billing-receivables-table-client";
 import { HotelExpensesClient } from "./hotel-expenses-client";
+import { OwnerBookingDepositsClient } from "./owner-booking-deposits-client";
 import { OwnerSaasBillingClient } from "./owner-saas-billing-client";
 
-type BillingTab = "folios" | "receivables" | "expenses" | "saas";
-type BillingGroupId = "folios-receivables" | "expenses-saas";
+type BillingTab = "deposits" | "saas" | "receivables" | "expenses";
+type BillingGroupId = "vietsage" | "internal";
 
-type BillingSubTabOption = {
+type BillingTabOption = {
   id: BillingTab;
   label: string;
   icon: string;
@@ -23,60 +22,58 @@ type BillingGroupOption = {
   label: string;
   icon: string;
   defaultTab: BillingTab;
-  subTabs: readonly BillingSubTabOption[];
+  subTabs: readonly BillingTabOption[];
 };
 
 const BILLING_GROUPS: readonly BillingGroupOption[] = [
   {
-    id: "folios-receivables",
-    label: "Hóa đơn & Công nợ",
-    icon: "receipt_long",
-    defaultTab: "folios",
+    id: "vietsage",
+    label: "Đối soát VietSage",
+    icon: "account_balance",
+    defaultTab: "deposits",
     subTabs: [
-      { id: "folios", label: "Hóa đơn lưu trú", icon: "receipt_long" },
-      { id: "receivables", label: "Sổ công nợ phải thu", icon: "account_balance_wallet" },
+      { id: "deposits", label: "Đối soát đặt phòng", icon: "account_balance" },
+      { id: "saas", label: "Phí VietSage SaaS", icon: "analytics" },
     ],
   },
   {
-    id: "expenses-saas",
-    label: "Chi phí & Phí SaaS",
-    icon: "payments",
-    defaultTab: "expenses",
+    id: "internal",
+    label: "Công nợ & Chi phí",
+    icon: "account_balance_wallet",
+    defaultTab: "receivables",
     subTabs: [
+      { id: "receivables", label: "Công nợ phải thu", icon: "account_balance_wallet" },
       { id: "expenses", label: "Chi phí vận hành", icon: "payments" },
-      { id: "saas", label: "Đối soát Phí VietSage SaaS", icon: "analytics" },
     ],
   },
 ];
 
 type BillingTabSwitcherProps = {
   hotelId: string;
-  foliosPage: BillingPage<FolioListItem>;
 };
 
 function resolveBillingTab(raw: string | null | undefined): BillingTab {
   const normalized = raw?.trim().toLowerCase();
-  if (
-    normalized === "receivables" ||
-    normalized === "expenses" ||
-    normalized === "saas" ||
-    normalized === "folios"
-  ) {
-    return normalized as BillingTab;
+  if (normalized === "folios" || normalized === "receivables") {
+    return "receivables";
   }
-  return "folios";
+  if (
+    normalized === "deposits" ||
+    normalized === "saas" ||
+    normalized === "expenses"
+  ) {
+    return normalized;
+  }
+  return "deposits";
 }
 
 function resolveBillingGroup(tab: BillingTab): BillingGroupOption {
-  let groupId: BillingGroupId = "folios-receivables";
-  if (tab === "expenses" || tab === "saas") groupId = "expenses-saas";
+  const groupId: BillingGroupId =
+    tab === "receivables" || tab === "expenses" ? "internal" : "vietsage";
   return BILLING_GROUPS.find((group) => group.id === groupId) ?? BILLING_GROUPS[0];
 }
 
-export function BillingTabSwitcher({
-  hotelId,
-  foliosPage,
-}: BillingTabSwitcherProps) {
+export function BillingTabSwitcher({ hotelId }: BillingTabSwitcherProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -97,13 +94,13 @@ export function BillingTabSwitcher({
   };
 
   const activeGroup = resolveBillingGroup(activeTab);
-  const activeSubTabLabel =
-    activeGroup.subTabs.find((subTab) => subTab.id === activeTab)?.label ?? activeGroup.label;
+  const activeTabLabel =
+    activeGroup.subTabs.find((tab) => tab.id === activeTab)?.label ?? activeGroup.label;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        {/* Tier 1 (Mobile only): Primary group navigation mirroring desktop sidebar */}
+    <div className="space-y-5">
+      <div className="space-y-2.5">
+        {/* Mobile-only group navigation mirroring the 2 compact desktop sidebar items */}
         <div
           role="tablist"
           aria-label="Nhóm tài chính"
@@ -135,53 +132,51 @@ export function BillingTabSwitcher({
           })}
         </div>
 
-        {/* Tier 2 (Desktop & Mobile): Segmented sub-view switcher for active group */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div
-            role="tablist"
-            aria-label={activeGroup.label}
-            className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl bg-[#ece7dc]/80 p-1.5 dark:bg-slate-800/80"
-          >
-            {activeGroup.subTabs.map((subTab) => {
-              const isSubActive = activeTab === subTab.id;
-              return (
-                <button
-                  key={subTab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSubActive}
-                  onClick={() => handleSelectTab(subTab.id)}
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25483f] ${
+        {/* Compact 2-tab switcher for the active group */}
+        <div
+          role="tablist"
+          aria-label={activeGroup.label}
+          className="inline-flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl bg-[#ece7dc]/80 p-1.5 dark:bg-slate-800/80"
+        >
+          {activeGroup.subTabs.map((subTab) => {
+            const isSubActive = activeTab === subTab.id;
+            return (
+              <button
+                key={subTab.id}
+                type="button"
+                role="tab"
+                aria-selected={isSubActive}
+                onClick={() => handleSelectTab(subTab.id)}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold whitespace-nowrap cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25483f] ${
+                  isSubActive
+                    ? "bg-white text-[#25483f] shadow-xs dark:bg-slate-900 dark:text-emerald-400"
+                    : "text-slate-700 hover:bg-white/60 hover:text-[#17201b] dark:text-slate-300 dark:hover:bg-slate-700/60 dark:hover:text-white"
+                }`}
+              >
+                <VsIcon
+                  name={subTab.icon}
+                  className={`text-lg shrink-0 ${
                     isSubActive
-                      ? "bg-white text-[#25483f] shadow-xs dark:bg-slate-900 dark:text-emerald-400"
-                      : "text-slate-700 hover:bg-white/60 hover:text-[#17201b] dark:text-slate-300 dark:hover:bg-slate-700/60 dark:hover:text-white"
+                      ? "text-[#25483f] dark:text-emerald-400"
+                      : "text-slate-500 dark:text-slate-400"
                   }`}
-                >
-                  <VsIcon
-                    name={subTab.icon}
-                    className={`text-lg shrink-0 ${
-                      isSubActive
-                        ? "text-[#25483f] dark:text-emerald-400"
-                        : "text-slate-500 dark:text-slate-400"
-                    }`}
-                  />
-                  <span>{subTab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+                />
+                <span>{subTab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <div role="tabpanel" aria-label={activeSubTabLabel}>
-        {activeTab === "folios" ? (
-          <BillingFolioTableClient hotelId={hotelId} foliosPage={foliosPage} />
+      <div role="tabpanel" aria-label={activeTabLabel}>
+        {activeTab === "deposits" ? (
+          <OwnerBookingDepositsClient hotelId={hotelId} />
+        ) : activeTab === "saas" ? (
+          <OwnerSaasBillingClient hotelId={hotelId} />
         ) : activeTab === "receivables" ? (
           <BillingReceivablesTableClient hotelId={hotelId} />
-        ) : activeTab === "expenses" ? (
-          <HotelExpensesClient hotelId={hotelId} />
         ) : (
-          <OwnerSaasBillingClient hotelId={hotelId} />
+          <HotelExpensesClient hotelId={hotelId} />
         )}
       </div>
     </div>

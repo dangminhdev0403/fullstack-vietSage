@@ -15,6 +15,7 @@ import {
   RoomStatus,
 } from "@prisma/client";
 import {
+  addDaysYmd,
   getDayBounds,
   plainDateAtTime,
   resolveTimeZone,
@@ -28,6 +29,7 @@ import {
 } from "../../../common/security/token-hash.util";
 import { AppLogger } from "../../../common/logging/app-logger.service";
 import {
+  ChannexAriSyncTrigger,
   GUEST_REQUEST_EVENT_PUBLISHER,
   NOOP_GUEST_REQUEST_EVENT_PUBLISHER,
   STAY_CHECK_IN_EVENT_PUBLISHER,
@@ -112,8 +114,22 @@ export class HotelRoomsService {
     @Optional()
     @Inject(STAY_CHECK_IN_EVENT_PUBLISHER)
     private readonly stayCheckInPublisher?: StayCheckInEventPublisher,
+    @Optional()
+    private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
   ) {
     this.eventPublisher = eventPublisher ?? NOOP_GUEST_REQUEST_EVENT_PUBLISHER;
+  }
+
+  private triggerBlockAvailabilitySync(
+    hotelId: string,
+    startAt: Date,
+    endAt: Date,
+    timezone: string,
+  ): void {
+    const startDate = toYmd(startAt, timezone);
+    const rawEndDate = toYmd(endAt, timezone);
+    const endDate = rawEndDate > startDate ? addDaysYmd(rawEndDate, -1) : startDate;
+    this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, startDate, endDate);
   }
 
   private async emitRoomStatusUpdated(input: {
@@ -703,6 +719,7 @@ export class HotelRoomsService {
       guestCount: number | null;
       plannedCheckInAt: Date | null;
       plannedCheckOutAt: Date | null;
+      createdAt?: Date | null;
       blockerCode: string | null;
     };
 
@@ -730,7 +747,8 @@ export class HotelRoomsService {
 
     if (canViewReservationContext) {
       for (const res of inputs.reservations) {
-        const isOverdue = res.plannedCheckInAt.getTime() < todayStart.getTime();
+        const timeoutBase = res.createdAt ?? res.plannedCheckInAt;
+        const isOverdue = timeoutBase.getTime() + 12 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(res.roomId, res.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;
@@ -759,12 +777,14 @@ export class HotelRoomsService {
           guestCount: res.guestCount ?? null,
           plannedCheckInAt: res.plannedCheckInAt,
           plannedCheckOutAt: res.plannedCheckOutAt,
+          createdAt: res.createdAt ?? null,
           blockerCode,
         });
       }
 
       for (const stay of inputs.reservedStays) {
-        const isOverdue = stay.plannedCheckInAt.getTime() < todayStart.getTime();
+        const timeoutBase = stay.createdAt ?? stay.plannedCheckInAt;
+        const isOverdue = timeoutBase.getTime() + 12 * 60 * 60 * 1000 < now.getTime();
         const blockerCode = getArrivalBlockerCode(stay.roomId, stay.room?.status);
         if (blockerCode) summary.turnaroundConflicts += 1;
         if (isOverdue) summary.overdueArrivals += 1;
@@ -793,6 +813,7 @@ export class HotelRoomsService {
           guestCount: null,
           plannedCheckInAt: stay.plannedCheckInAt,
           plannedCheckOutAt: stay.plannedCheckOutAt,
+          createdAt: stay.createdAt ?? null,
           blockerCode,
         });
       }
@@ -1063,6 +1084,17 @@ export class HotelRoomsService {
       room,
     });
 
+    if (
+      NON_SELLABLE_ROOM_STATUSES.includes(currentRoom.status) !==
+      NON_SELLABLE_ROOM_STATUSES.includes(room.status)
+    ) {
+      const timezone = resolveTimeZone(
+        (hotel as { timezone?: string | null } | undefined)?.timezone,
+      );
+      const today = todayYmd(timezone);
+      this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, today, addDaysYmd(today, 30));
+    }
+
     return this.toRoomData(room);
   }
 
@@ -1178,6 +1210,8 @@ export class HotelRoomsService {
       roomId,
     });
 
+    this.triggerBlockAvailabilitySync(hotelId, created.startAt, created.endAt, timezone);
+
     return this.toRoomBlockData(created, timezone);
   }
 
@@ -1188,11 +1222,9 @@ export class HotelRoomsService {
     roomId: string,
     blockId: string,
   ) {
-    if (this.hotelAccessService.assertRoomAccess) {
-      await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId);
-    } else {
-      await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
-    }
+    const hotel = this.hotelAccessService.assertRoomAccess
+      ? await this.hotelAccessService.assertRoomAccess(actorUserId, activeRoleId, hotelId, roomId)
+      : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
     await this.assertRoomInHotel(hotelId, roomId);
 
     const released = await this.hotelRoomsRepository.releaseRoomBlock(
@@ -1216,6 +1248,9 @@ export class HotelRoomsService {
       hotelId,
       roomId,
     });
+
+    const timezone = resolveTimeZone((hotel as { timezone?: string | null } | undefined)?.timezone);
+    this.triggerBlockAvailabilitySync(hotelId, released.startAt, released.endAt, timezone);
 
     return {
       id: released.id,
@@ -1433,6 +1468,19 @@ export class HotelRoomsService {
         )
       : await this.hotelAccessService.assertHotelAccess(actorUserId, activeRoleId, hotelId);
 
+    const isRoomMove = Boolean(dto.roomId && dto.roomId !== stay.roomId);
+    if (isRoomMove && dto.roomId && this.hotelAccessService.assertRoomAccess) {
+      await this.hotelAccessService.assertRoomAccess(
+        actorUserId,
+        activeRoleId,
+        hotelId,
+        dto.roomId,
+      );
+    }
+
+    const effectiveRoomIdForCheck =
+      dto.roomId && dto.roomId !== stay.roomId ? dto.roomId : stay.roomId;
+
     if (dto.plannedCheckOutAt && dto.plannedCheckOutAt <= stay.plannedCheckInAt) {
       throw new BadRequestException("Thời gian check-out mới phải sau thời gian check-in");
     }
@@ -1440,7 +1488,7 @@ export class HotelRoomsService {
     if (dto.plannedCheckOutAt && dto.plannedCheckOutAt > stay.plannedCheckOutAt) {
       const nextReservation = await this.hotelRoomsRepository.findNextReservationInRoom(
         hotelId,
-        stay.roomId,
+        effectiveRoomIdForCheck,
         stay.plannedCheckInAt,
         dto.plannedCheckOutAt,
       );
@@ -1468,11 +1516,24 @@ export class HotelRoomsService {
       });
     }
 
-    await this.emitRoomStatusUpdated({
-      hotelId,
-      roomId: stay.roomId,
-      previousStatus: RoomStatus.OCCUPIED,
-    });
+    if (isRoomMove && dto.roomId) {
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: stay.roomId,
+        previousStatus: RoomStatus.OCCUPIED,
+      });
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: dto.roomId,
+        previousStatus: RoomStatus.AVAILABLE,
+      });
+    } else {
+      await this.emitRoomStatusUpdated({
+        hotelId,
+        roomId: stay.roomId,
+        previousStatus: RoomStatus.OCCUPIED,
+      });
+    }
 
     return this.toStayData(updated);
   }

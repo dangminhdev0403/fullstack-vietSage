@@ -8,7 +8,6 @@ import {
   AuthSessionStatus,
   CameraDirection,
   CameraOccupancyStatus,
-  GuestStayStatus,
   Prisma,
   UserStatus,
 } from "@prisma/client";
@@ -25,6 +24,50 @@ const CAMERA_HEARTBEAT_MAX_AGE_MS = 75_000;
 const WORKSTATION_HEARTBEAT_MAX_AGE_MS = 60_000;
 export const PHOTO_CONTEXT_TTL_MS = 300_000;
 const roomSummary = { id: true, roomNumber: true, code: true } as const;
+const doorwayCode = /^door_[0-9a-f]{32}$/;
+
+// An active alert requires continuous evidence of vacancy from entry through delivery.
+// Room has no status history, so a later room update invalidates that evidence.
+function vacantEntry(timeZone: string, now: Date) {
+  const { end } = getDayBounds(toYmd(now, timeZone), timeZone);
+  return Prisma.sql`
+    e.direction = 'IN' AND e."occupancyAtEvent" = 'NOT_CHECKED_IN'
+    AND r.status = 'AVAILABLE' AND r."updatedAt" <= e."occurredAt"
+    AND e."occurredAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+    AND NOT EXISTS (
+      SELECT 1 FROM "RoomBlock" b
+      WHERE b."roomId" = r.id AND b."hotelId" = r."hotelId"
+        AND b."startAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+        AND b."endAt" > e."occurredAt"
+        AND (b."releasedAt" IS NULL OR b."releasedAt" > GREATEST(e."occurredAt", b."startAt"))
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM "HousekeepingTask" t
+      WHERE t."roomId" = r.id AND t."hotelId" = r."hotelId"
+        AND (t.status NOT IN ('COMPLETED', 'CANCELLED')
+          OR COALESCE(t."completedAt", t."updatedAt") > e."occurredAt")
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM "Reservation" booking
+      WHERE booking."hotelId" = r."hotelId" AND booking."roomId" = r.id
+        AND booking.status IN ('CONFIRMED', 'ARRIVAL_READY')
+        AND booking."plannedCheckInAt" < ${end} AND booking."plannedCheckOutAt" > e."occurredAt"
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM "GuestStay" pending
+      WHERE pending."hotelId" = r."hotelId" AND pending."roomId" = r.id AND pending.status = 'RESERVED'
+        AND pending."plannedCheckInAt" < ${end} AND pending."plannedCheckOutAt" > e."occurredAt"
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM "GuestStay" s
+      WHERE s."roomId" = r.id AND s."hotelId" = r."hotelId"
+        AND s.status IN ('CHECKED_IN', 'ACTIVE', 'CHECKOUT_PENDING', 'CHECKED_OUT')
+        AND s."checkedInAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+        AND (s."checkedOutAt" > e."occurredAt"
+          OR (s."checkedOutAt" IS NULL AND s.status <> 'CHECKED_OUT'))
+    )
+  `;
+}
 
 type CameraJournalRow = {
   inTotal: bigint;
@@ -32,6 +75,8 @@ type CameraJournalRow = {
   appearanceTotal: bigint;
   checkedInCount: bigint;
   notCheckedInCount: bigint;
+  vacantEntryCount: bigint;
+  roomEstimates: Array<{ roomNumber: string; estimatedPeople: number }>;
   areaCount: bigint;
   latestEventAt: Date | null;
   total: bigint;
@@ -44,6 +89,7 @@ type CameraJournalRow = {
     direction: CameraDirection;
     delta: number;
     occupancyAtEvent: CameraOccupancyStatus;
+    vacantEntry: boolean;
     roomNumber: string | null;
     guestName: string | null;
     reservationCode: string | null;
@@ -182,38 +228,36 @@ export class CameraRepository {
       : cameraAtEvent;
   }
 
-  async findActiveGuestStay(hotelId: string, roomId: string, occurredAt: Date) {
-    return this.prisma.guestStay.findFirst({
-      where: {
-        hotelId,
-        roomId,
-        checkedInAt: { lte: occurredAt },
-        OR: [
-          {
-            checkedOutAt: { gt: occurredAt },
-            status: {
-              in: [
-                GuestStayStatus.CHECKED_IN,
-                GuestStayStatus.ACTIVE,
-                GuestStayStatus.CHECKOUT_PENDING,
-                GuestStayStatus.CHECKED_OUT,
-              ],
-            },
-          },
-          {
-            checkedOutAt: null,
-            status: {
-              in: [
-                GuestStayStatus.CHECKED_IN,
-                GuestStayStatus.ACTIVE,
-                GuestStayStatus.CHECKOUT_PENDING,
-              ],
-            },
-          },
-        ],
-      },
-      select: { id: true, reservationCode: true, guestDisplayName: true },
-    });
+  async findEventContexts(hotelId: string, events: { cameraId: string; occurredAt: string }[]) {
+    // Resolve all positions in one snapshot, including explicit unassignments and late arrivals.
+    const rows = events.map(
+      ({ cameraId, occurredAt }, index) =>
+        Prisma.sql`(${index}::int, ${cameraId}::text, ${new Date(occurredAt)}::timestamp)`,
+    );
+    return this.prisma.$queryRaw<
+      Array<{ hotelCameraId: string | null; roomId: string | null; guestStayId: string | null }>
+    >(Prisma.sql`
+      WITH arrivals(seq, code, at_time) AS (VALUES ${Prisma.join(rows)})
+      SELECT c.id AS "hotelCameraId", r.id AS "roomId", stay.id AS "guestStayId"
+      FROM arrivals a
+      LEFT JOIN "HotelCamera" c ON c."hotelId" = ${hotelId} AND c.code = a.code
+      LEFT JOIN LATERAL (
+        SELECT m."roomId", m."effectiveAt" FROM "HotelCameraRoomAssignment" m
+        WHERE m."hotelCameraId" = c.id AND m."effectiveAt" <= a.at_time
+        ORDER BY m."effectiveAt" DESC LIMIT 1
+      ) assignment ON true
+      LEFT JOIN "Room" r ON r."hotelId" = c."hotelId"
+        AND r.id = CASE WHEN assignment."effectiveAt" IS NULL THEN c."roomId" ELSE assignment."roomId" END
+      LEFT JOIN LATERAL (
+        SELECT s.id FROM "GuestStay" s
+        WHERE s."hotelId" = c."hotelId" AND s."roomId" = r.id
+          AND s.status IN ('CHECKED_IN', 'ACTIVE', 'CHECKOUT_PENDING', 'CHECKED_OUT')
+          AND s."checkedInAt" <= a.at_time
+          AND (s."checkedOutAt" > a.at_time OR (s."checkedOutAt" IS NULL AND s.status <> 'CHECKED_OUT'))
+        ORDER BY s."checkedInAt" DESC, s.id LIMIT 1
+      ) stay ON true
+      ORDER BY a.seq
+    `);
   }
 
   async roomBelongsToHotel(hotelId: string, roomId: string): Promise<boolean> {
@@ -259,7 +303,7 @@ export class CameraRepository {
       }
       const timeZone = await this.getHotelTimeZone(tx, hotelId);
 
-      // Keep only the earliest event per (room or area camera, hotel local calendar day)
+      // Daily uniqueness applies only to legacy cameras. Doorways use (hotelId, eventId).
       const chronological = [...events].sort(
         (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime(),
       );
@@ -269,7 +313,12 @@ export class CameraRepository {
       const roomIds = new Set<string>();
       const areaCameraIds = new Set<string>();
 
+      const doorEvents: typeof events = [];
       for (const event of chronological) {
+        if (doorwayCode.test(event.cameraId)) {
+          doorEvents.push(event);
+          continue;
+        }
         const localDate = toYmd(event.occurredAt, timeZone);
         const key = `${getDailyCameraScopeKey(event.roomId, event.cameraId)}|${localDate}`;
         if (batchSeenKeys.has(key)) continue;
@@ -308,6 +357,7 @@ export class CameraRepository {
             select: { roomId: true, cameraId: true, occurredAt: true },
           });
           for (const existing of existingEvents) {
+            if (doorwayCode.test(existing.cameraId)) continue;
             existingKeys.add(
               getDailyCameraDedupKey(
                 existing.roomId,
@@ -327,6 +377,7 @@ export class CameraRepository {
           ),
       );
 
+      toInsert.push(...doorEvents);
       if (toInsert.length === 0) {
         return { ingested: 0, total: events.length };
       }
@@ -440,10 +491,11 @@ export class CameraRepository {
       const timeZone = await this.getHotelTimeZone(tx, workstation.hotelId);
       const localDate = toYmd(receivedAt, timeZone);
       const { start: dayStart, end: dayEnd } = getDayBounds(localDate, timeZone);
+      const legacyCameras = syncedCameras.filter((cam) => !doorwayCode.test(cam.code));
       const syncedRoomIds = [
-        ...new Set(syncedCameras.flatMap((cam) => (cam.room?.id ? [cam.room.id] : []))),
+        ...new Set(legacyCameras.flatMap((cam) => (cam.room?.id ? [cam.room.id] : []))),
       ];
-      const syncedAreaCodes = syncedCameras.filter((cam) => !cam.room).map((cam) => cam.code);
+      const syncedAreaCodes = legacyCameras.filter((cam) => !cam.room).map((cam) => cam.code);
       const todayScopeFilters: Prisma.CameraEventWhereInput[] = [
         ...(syncedRoomIds.length > 0 ? [{ roomId: { in: syncedRoomIds } }] : []),
         ...(syncedAreaCodes.length > 0
@@ -462,7 +514,9 @@ export class CameraRepository {
             })
           : [];
       const recordedScopesToday = new Set(
-        existingToday.map((item) => getDailyCameraScopeKey(item.roomId, item.cameraId)),
+        existingToday
+          .filter((item) => !doorwayCode.test(item.cameraId))
+          .map((item) => getDailyCameraScopeKey(item.roomId, item.cameraId)),
       );
 
       const expiresAt = new Date(receivedAt.getTime() + PHOTO_CONTEXT_TTL_MS).toISOString();
@@ -478,9 +532,9 @@ export class CameraRepository {
           room: cam.room && roomDisplayName ? { id: cam.room.id, name: roomDisplayName } : null,
           expiresAt,
           localDate,
-          recordedToday: recordedScopesToday.has(
-            getDailyCameraScopeKey(cam.room?.id ?? null, cam.code),
-          ),
+          recordedToday:
+            !doorwayCode.test(cam.code) &&
+            recordedScopesToday.has(getDailyCameraScopeKey(cam.room?.id ?? null, cam.code)),
         };
       });
 
@@ -514,35 +568,34 @@ export class CameraRepository {
     });
   }
 
-  async findPhotoDeliveryContext(hotelId: string, cameraCode: string, eventId: string) {
-    const [hotel, camera, existingEvent] = await Promise.all([
-      this.prisma.hotel.findUnique({
-        where: { id: hotelId },
-        select: { name: true, timezone: true },
-      }),
-      this.prisma.hotelCamera.findUnique({
-        where: { hotelId_code: { hotelId, code: cameraCode } },
-        select: {
-          name: true,
-          room: { select: { roomNumber: true } },
-        },
-      }),
-      this.prisma.cameraEvent.findFirst({
-        where: { hotelId, eventId },
-        select: {
-          occupancyAtEvent: true,
-          room: { select: { roomNumber: true } },
-        },
-      }),
-    ]);
-
-    return {
-      hotelName: hotel?.name ?? hotelId,
-      timeZone: resolveTimeZone(hotel?.timezone),
-      cameraName: camera?.name ?? cameraCode,
-      roomNumber: existingEvent?.room?.roomNumber ?? camera?.room?.roomNumber ?? null,
-      occupancyAtEvent: existingEvent?.occupancyAtEvent ?? null,
-    };
+  async findPhotoDeliveryContext(
+    hotelId: string,
+    workstationId: string,
+    cameraCode: string,
+    eventId: string,
+  ) {
+    const hotel = await this.prisma.hotel.findUnique({
+      where: { id: hotelId },
+      select: { name: true, timezone: true },
+    });
+    if (!hotel) return null;
+    const timeZone = resolveTimeZone(hotel.timezone);
+    const [event] = await this.prisma.$queryRaw<
+      Array<{
+        cameraName: string;
+        roomNumber: string;
+        occurredAt: Date;
+      }>
+    >(Prisma.sql`
+      SELECT c.name AS "cameraName", r."roomNumber", e."occurredAt"
+      FROM "CameraEvent" e
+      JOIN "Room" r ON r.id = e."roomId" AND r."hotelId" = e."hotelId"
+      JOIN "HotelCamera" c ON c.id = e."hotelCameraId" AND c."hotelId" = e."hotelId"
+        AND c.code = e."cameraId" AND c."roomId" = r.id AND c."cameraWorkstationId" = ${workstationId}
+      WHERE e."hotelId" = ${hotelId} AND e."eventId" = ${eventId} AND e."cameraId" = ${cameraCode}
+        AND ${vacantEntry(timeZone, new Date())}
+    `);
+    return event ? { ...event, hotelName: hotel.name, timeZone } : null;
   }
 
   async findActiveWorkstationById(hotelId: string, workstationId: string, now = new Date()) {
@@ -759,6 +812,7 @@ export class CameraRepository {
       roomId?: string;
       occupancyAtEvent?: CameraOccupancyStatus;
       eventOccupancy?: CameraOccupancyStatus;
+      vacantEntryOnly?: boolean;
       q?: string;
       page?: number;
       limit?: number;
@@ -776,11 +830,12 @@ export class CameraRepository {
       this.findLatestWorkstation(hotelId, now),
     ]);
 
-    // Keep the first accepted event per room or area camera on each hotel-local day.
+    // Legacy daily counts and individual door crossings share the same journal.
     const [journal] = await this.prisma.$queryRaw<CameraJournalRow[]>(Prisma.sql`
       WITH scoped AS (
         SELECT e.id, e."eventId", e."cameraId", e."hotelCameraId", e."roomId", e."guestStayId",
                e."occurredAt", e.direction, e.delta, e."occupancyAtEvent",
+               e."cameraId" ~ ${doorwayCode.source} AS doorway,
                ((e."occurredAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone})::date AS "localDay",
                CASE WHEN e."roomId" IS NULL THEN e."cameraId" END AS "areaCameraId"
         FROM "CameraEvent" e
@@ -790,11 +845,15 @@ export class CameraRepository {
           ${query.roomId ? Prisma.sql`AND e."roomId" = ${query.roomId}` : Prisma.empty}
           ${query.occupancyAtEvent ? Prisma.sql`AND e."occupancyAtEvent" = ${query.occupancyAtEvent}::"CameraOccupancyStatus"` : Prisma.empty}
       ), canonical AS (
-        SELECT DISTINCT ON ("localDay", "roomId", "areaCameraId") *
+        SELECT DISTINCT ON ("localDay", "roomId", "areaCameraId", CASE WHEN doorway THEN id END) *
         FROM scoped
-        ORDER BY "localDay", "roomId", "areaCameraId", "occurredAt", id
+        ORDER BY "localDay", "roomId", "areaCameraId", CASE WHEN doorway THEN id END, "occurredAt", id
+      ), journal AS (
+        SELECT e.*, COALESCE((${vacantEntry(timeZone, now)}), false) AS "vacantEntry"
+        FROM canonical e
+        LEFT JOIN "Room" r ON r.id = e."roomId" AND r."hotelId" = ${hotelId}
       ), filtered AS (
-        SELECT e.* FROM canonical e
+        SELECT e.* FROM journal e
         ${
           query.q
             ? Prisma.sql`
@@ -805,6 +864,7 @@ export class CameraRepository {
             : Prisma.empty
         }
         WHERE TRUE
+          ${query.vacantEntryOnly ? Prisma.sql`AND e."vacantEntry"` : Prisma.empty}
           ${query.eventOccupancy ? Prisma.sql`AND e."occupancyAtEvent" = ${query.eventOccupancy}::"CameraOccupancyStatus"` : Prisma.empty}
           ${
             query.q
@@ -829,13 +889,15 @@ export class CameraRepository {
         COALESCE(SUM(delta) FILTER (WHERE "occupancyAtEvent" = 'CHECKED_IN'), 0) AS "checkedInCount",
         COALESCE(SUM(delta) FILTER (WHERE "occupancyAtEvent" = 'NOT_CHECKED_IN'), 0) AS "notCheckedInCount",
         COALESCE(SUM(delta) FILTER (WHERE "occupancyAtEvent" = 'AREA'), 0) AS "areaCount",
+        COALESCE(SUM(delta) FILTER (WHERE "vacantEntry"), 0) AS "vacantEntryCount",
+        '[]'::jsonb AS "roomEstimates",
         MAX("occurredAt") AS "latestEventAt",
         (SELECT COUNT(*) FROM filtered) AS total,
         COALESCE((
           SELECT jsonb_agg(to_jsonb(item) ORDER BY item."occurredAt" DESC, item.id DESC)
           FROM (
             SELECT p.id, p."eventId", p."cameraId", COALESCE(c.name, p."cameraId") AS "cameraName",
-                   p."occurredAt" AT TIME ZONE 'UTC' AS "occurredAt", p.direction, p.delta, p."occupancyAtEvent",
+                   p."occurredAt" AT TIME ZONE 'UTC' AS "occurredAt", p.direction, p.delta, p."occupancyAtEvent", p."vacantEntry",
                    r."roomNumber", s."guestDisplayName" AS "guestName", s."reservationCode"
             FROM page_rows p
             LEFT JOIN "Room" r ON r.id = p."roomId"
@@ -843,7 +905,7 @@ export class CameraRepository {
             LEFT JOIN "GuestStay" s ON s.id = p."guestStayId"
           ) item
         ), '[]'::jsonb) AS events
-      FROM canonical
+      FROM journal
     `);
 
     const checkedInCount = Number(journal.checkedInCount);
@@ -865,6 +927,8 @@ export class CameraRepository {
         appearanceTotal: Number(journal.appearanceTotal),
         checkedInCount,
         notCheckedInCount,
+        vacantEntryCount: Number(journal.vacantEntryCount),
+        roomEstimates: journal.roomEstimates,
         areaCount,
         totalEvents: checkedInCount + notCheckedInCount + areaCount,
         camerasCount: cameras.length,

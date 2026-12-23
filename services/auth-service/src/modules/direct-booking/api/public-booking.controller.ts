@@ -8,11 +8,12 @@ import {
   Param,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
-import type { Response } from "express";
+import type { Request, Response } from "express";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import { DirectBookingPublicService } from "../application/direct-booking-public.service";
@@ -31,13 +32,17 @@ import {
 import {
   DirectBookingRateLimit,
   DirectBookingRateLimitGuard,
+  PUBLIC_RESERVATION_RATE_LIMIT,
 } from "./direct-booking-rate-limit.guard";
 
 @ApiTags("public-booking")
 @Controller("api/v1/public/booking")
 @UseGuards(DirectBookingRateLimitGuard)
 export class PublicBookingController {
-  constructor(private readonly publicService: DirectBookingPublicService) {}
+  constructor(
+    private readonly publicService: DirectBookingPublicService,
+    private readonly rateLimit: DirectBookingRateLimitGuard,
+  ) {}
 
   @Get("hotels")
   @DirectBookingRateLimit({ key: "public-hotels", limit: 60, ttlSeconds: 60 })
@@ -107,26 +112,30 @@ export class PublicBookingController {
   }
 
   @Post("reservations")
-  @DirectBookingRateLimit({ key: "public-create-reservation", limit: 10, ttlSeconds: 900 })
-  @SuccessMessage("Đặt phòng trực tiếp thành công")
+  @DirectBookingRateLimit(PUBLIC_RESERVATION_RATE_LIMIT)
+  @SuccessMessage("Đã tiếp nhận yêu cầu đặt phòng")
   async createReservation(
     @Body() body: unknown,
     @Headers("idempotency-key") idempotencyKeyHeader: string | undefined,
     @Headers("x-idempotency-key") xIdempotencyKeyHeader: string | undefined,
+    @Req() request: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     const parsed = parseWithZod(publicCreateReservationBodySchema, body);
-    const result = await this.publicService.createReservation(
+    const idempotencyKey = idempotencyKeyHeader ?? xIdempotencyKeyHeader;
+    this.rateLimit.assertReservationContactLimit(
+      request,
       parsed,
-      idempotencyKeyHeader ?? xIdempotencyKeyHeader,
+      idempotencyKey?.trim() || parsed.idempotencyKey,
     );
+    const result = await this.publicService.createReservation(parsed, idempotencyKey);
     res.status(result.isIdempotentReplay ? HttpStatus.OK : HttpStatus.CREATED);
     return result.data;
   }
 
   @Post("lookup")
   @HttpCode(HttpStatus.OK)
-  @DirectBookingRateLimit({ key: "public-lookup", limit: 30, ttlSeconds: 60 })
+  @DirectBookingRateLimit({ key: "public-lookup", limit: 90, ttlSeconds: 60 })
   @SuccessMessage("Tra cứu đặt phòng thành công")
   async lookup(
     @Body() body: unknown,

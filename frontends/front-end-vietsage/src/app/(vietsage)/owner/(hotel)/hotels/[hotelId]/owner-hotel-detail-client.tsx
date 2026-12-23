@@ -1,16 +1,17 @@
 "use client";
 
 import { type FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { SwalVietSage } from "@/libs/swal";
-import { setOperationalResetActive } from "@/features/request-realtime/operational-reset-silence";
 
 import { HttpError } from "@/core/http/http-error";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import type { Hotel } from "@/features/admin/types/admin-contract";
+import { useVietQrBanks } from "@/features/billing/hooks/use-vietqr-banks";
 import { HotelHeroMediaCard } from "@/features/channel-manager/components/hotel-hero-media-card";
-import { useDirectBookingConfig } from "@/features/channel-manager/hooks/use-channel-manager";
+import {
+  useDirectBookingConfig,
+  useHotelPayoutBatches,
+} from "@/features/channel-manager/hooks/use-channel-manager";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
 
 type OwnerHotelDetailClientProps = {
@@ -53,7 +54,6 @@ const inputClass =
 const labelClass = "block text-xs sm:text-sm font-semibold text-[#3d4942] mb-1.5";
 
 export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
-  const router = useRouter();
   const [form, setForm] = useState<FormState>({
     name: hotel.name,
     hotlinePhone: hotel.hotlinePhone ?? "",
@@ -67,19 +67,40 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
     hotelId: hotel.id,
     roleScope: "owner",
   });
+  const { updatePayoutAccount, isUpdatingPayoutAccount } = useHotelPayoutBatches({
+    hotelId: hotel.id,
+    roleScope: "owner",
+    enabled: false,
+  });
+  const { banks, getBankShortName } = useVietQrBanks();
+
+  const savedPayoutBankCode = bookingConfigData?.config.payoutBankCode ?? "";
+  const savedPayoutAccountNumber = bookingConfigData?.config.payoutAccountNumber ?? "";
+  const savedPayoutAccountName = bookingConfigData?.config.payoutAccountName ?? "";
+  const [payoutDraft, setPayoutDraft] = useState<{
+    bankCode: string;
+    accountNumber: string;
+    accountName: string;
+  } | null>(null);
+
+  const activePayout = payoutDraft ?? {
+    bankCode: savedPayoutBankCode,
+    accountNumber: savedPayoutAccountNumber,
+    accountName: savedPayoutAccountName,
+  };
+  const isPayoutConfigured = Boolean(
+    savedPayoutBankCode && savedPayoutAccountNumber && savedPayoutAccountName,
+  );
+  const hasPayoutDraftChanges =
+    payoutDraft !== null &&
+    (payoutDraft.bankCode.trim().toUpperCase() !== savedPayoutBankCode ||
+      payoutDraft.accountNumber.trim() !== savedPayoutAccountNumber ||
+      payoutDraft.accountName.trim().toUpperCase() !== savedPayoutAccountName);
+
   const hotelAvatarUrl =
     bookingConfigData?.config.thumbnailUrl?.trim() ||
     bookingConfigData?.config.galleryImages?.find((u) => typeof u === "string" && u.trim())?.trim() ||
     null;
-
-  const [operationalResetCount, setOperationalResetCount] = useState<number>(() => {
-    const bs =
-      hotel.brandSettings && typeof hotel.brandSettings === "object"
-        ? (hotel.brandSettings as Record<string, unknown>)
-        : null;
-    return typeof bs?.operationalResetCount === "number" ? bs.operationalResetCount : 0;
-  });
-  const [isResetting, setIsResetting] = useState(false);
 
   function handleReset() {
     setForm({
@@ -89,91 +110,46 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       area: hotel.area ?? "",
     });
     setLocation(locationFromHotel(hotel));
+    setPayoutDraft(null);
   }
 
-  async function handleOperationalReset() {
-    const confirmed = await SwalVietSage.fire({
-      icon: "warning",
-      title: "Khởi động lại dữ liệu vận hành?",
-      html: `
-        <div class="text-left text-sm space-y-2">
-          <p>Hệ thống sẽ thực hiện các thao tác sau:</p>
-          <ul class="list-disc pl-5 space-y-1 text-slate-700">
-            <li><strong>Đưa toàn bộ tính toán về 0</strong>: xoá hoá đơn, folio, thanh toán, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</li>
-            <li><strong>Xoá dữ liệu lưu trú & đặt phòng</strong>: đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, tin nhắn, yêu cầu và công việc buồng phòng.</li>
-            <li><strong>Xoá đơn hàng marketplace</strong>, giỏ hàng, voucher dịch vụ và đối soát liên kết.</li>
-            <li><strong>Xoá lượt khai báo BCA/KBTT</strong>, nhật ký đồng bộ, sự kiện camera và sự cố khẩn cấp.</li>
-            <li><strong>Đưa toàn bộ trạng thái phòng về Trống</strong> và gỡ khoá phòng tạm thời.</li>
-            <li class="text-emerald-800 font-semibold"><strong>Bảo toàn toàn bộ cấu hình</strong>: kết nối BCA, kho phòng & mã QR, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc & camera đã ghép nối, nhân sự.</li>
-          </ul>
-          <p class="mt-3 font-semibold text-amber-800 bg-amber-50 p-2 rounded-lg border border-amber-200">
-            ⚠️ Lưu ý: Thao tác này sẽ làm mới toàn bộ dữ liệu kiểm thử về trạng thái sạch ban đầu và không thể hoàn tác!
-          </p>
-        </div>
-      `,
-      showCancelButton: true,
-      confirmButtonText: "Đồng ý khởi động lại",
-      cancelButtonText: "Hủy bỏ",
-      reverseButtons: false,
-    });
-
-    if (!confirmed.isConfirmed) return;
-
-    try {
-      setIsResetting(true);
-      setOperationalResetActive(hotel.id, true);
-      toast.dismiss();
-
-      void SwalVietSage.fire({
-        title: "Đang khởi động lại dữ liệu...",
-        text: "Hệ thống đang xóa dữ liệu vận hành và đưa trạng thái phòng về TRỐNG.",
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        showConfirmButton: false,
-        didOpen: () => SwalVietSage.showLoading(),
-      });
-
-      const res = await requestInternalApiEnvelope<{
-        hotelId: string;
-        operationalResetCount: number;
-        remainingResets: number;
-        message: string;
-      }>(`/api/owner/hotels/${encodeURIComponent(hotel.id)}/operational-reset`, {
-        method: "POST",
-      });
-
-      const nextCount = res.data.operationalResetCount;
-      setOperationalResetCount(nextCount);
-
-      toast.dismiss();
-
+  async function savePayoutAccountOnly() {
+    const bankCode = activePayout.bankCode.trim().toUpperCase();
+    const accountNumber = activePayout.accountNumber.trim();
+    const accountName = activePayout.accountName.trim().toUpperCase();
+    if (!bankCode || !accountNumber || accountName.length < 2) {
       await SwalVietSage.fire({
-        icon: "success",
-        title: "Khởi động lại thành công",
-        text: res.data.message || "Dữ liệu vận hành đã được làm mới về trạng thái ban đầu.",
+        icon: "warning",
+        title: "Thiếu thông tin tài khoản",
+        text: "Vui lòng chọn ngân hàng, nhập số tài khoản và tên chủ tài khoản.",
         showConfirmButton: true,
         confirmButtonText: "OK",
       });
-
-      router.refresh();
+      return;
+    }
+    try {
+      await updatePayoutAccount({ bankCode, accountNumber, accountName });
+      setPayoutDraft(null);
+      await SwalVietSage.fire({
+        icon: "success",
+        title: "Đã lưu tài khoản nhận tiền",
+        text: `Đã cập nhật ${getBankShortName(bankCode)} · ${accountNumber} để tạo mã VietQR khi tất toán.`,
+        showConfirmButton: true,
+        confirmButtonText: "OK",
+      });
     } catch (error) {
-      toast.dismiss();
       await SwalVietSage.fire({
         icon: "error",
-        title: "Không thể khởi động lại",
+        title: "Không thể lưu tài khoản nhận tiền",
         text:
           error instanceof HttpError
             ? toApiErrorMessage(error.data)
             : error instanceof Error
-            ? error.message
-            : "Vui lòng thử lại.",
+              ? error.message
+              : "Vui lòng kiểm tra lại thông tin tài khoản.",
         showConfirmButton: true,
         confirmButtonText: "OK",
       });
-    } finally {
-      setIsResetting(false);
-      setOperationalResetActive(hotel.id, false);
-      toast.dismiss();
     }
   }
 
@@ -227,6 +203,20 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
           locationSource: location.locationSource ?? null,
         },
       });
+
+      if (
+        hasPayoutDraftChanges &&
+        activePayout.bankCode.trim() &&
+        activePayout.accountNumber.trim() &&
+        activePayout.accountName.trim().length >= 2
+      ) {
+        await updatePayoutAccount({
+          bankCode: activePayout.bankCode.trim().toUpperCase(),
+          accountNumber: activePayout.accountNumber.trim(),
+          accountName: activePayout.accountName.trim().toUpperCase(),
+        });
+        setPayoutDraft(null);
+      }
 
       await SwalVietSage.fire({
         icon: "success",
@@ -328,8 +318,108 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
               className={inputClass}
             />
             <p className="mt-1.5 text-xs text-[#5a6760] text-pretty">
-              Hiển thị trên kênh đặt phòng VietSage Booking để khách liên hệ trực tiếp.
+              Hiển thị trên kênh đặt phòng trực tuyến để khách liên hệ trực tiếp.
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Payout Bank Account Card (VietQR) */}
+      <div className="rounded-2xl border border-[#e5ddcd] bg-[#fffcf7] p-7 shadow-[0_4px_20px_rgba(23,32,27,0.04)] space-y-6">
+        <div className="flex flex-col gap-3 border-b border-[#eae3d5] pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-extrabold text-[#17201b] text-balance">
+                Tài khoản ngân hàng nhận tất toán
+              </h2>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${
+                  isPayoutConfigured
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-amber-200 bg-amber-50 text-amber-800"
+                }`}
+              >
+                {isPayoutConfigured ? "Sẵn sàng nhận VietQR" : "Chưa cấu hình"}
+              </span>
+            </div>
+            <p className="mt-1 text-sm font-medium text-[#5a6760] text-pretty">
+              Dùng để tạo mã VietQR tự động khi Quản trị nền tảng chi trả tiền đặt phòng cho khách sạn theo đợt.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={isUpdatingPayoutAccount}
+            onClick={() => void savePayoutAccountOnly()}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap cursor-pointer"
+          >
+            <span>{isUpdatingPayoutAccount ? "Đang lưu..." : "Lưu tài khoản nhận tiền"}</span>
+          </button>
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-3">
+          <div>
+            <label htmlFor="hotel-payout-bank" className={labelClass}>
+              Ngân hàng nhận tiền
+            </label>
+            <select
+              id="hotel-payout-bank"
+              value={activePayout.bankCode}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  bankCode: event.target.value,
+                })
+              }
+              className={inputClass}
+            >
+              <option value="">Chọn ngân hàng...</option>
+              {banks.map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.shortName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="hotel-payout-account-number" className={labelClass}>
+              Số tài khoản
+            </label>
+            <input
+              id="hotel-payout-account-number"
+              type="text"
+              maxLength={32}
+              value={activePayout.accountNumber}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  accountNumber: event.target.value,
+                })
+              }
+              placeholder="Ví dụ: 190368686868"
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="hotel-payout-account-name" className={labelClass}>
+              Tên chủ tài khoản
+            </label>
+            <input
+              id="hotel-payout-account-name"
+              type="text"
+              maxLength={120}
+              value={activePayout.accountName}
+              onChange={(event) =>
+                setPayoutDraft({
+                  ...activePayout,
+                  accountName: event.target.value.toUpperCase(),
+                })
+              }
+              placeholder="Ví dụ: CONG TY GRAND SAIGON"
+              className={`${inputClass} uppercase`}
+            />
           </div>
         </div>
       </div>
@@ -386,92 +476,15 @@ export function OwnerHotelDetailClient({ hotel }: OwnerHotelDetailClientProps) {
       {/* Hotel Hero Images (3 Representative Photos) */}
       <HotelHeroMediaCard hotelId={hotel.id} roleScope="owner" />
 
-      {/* Operational Reset Card (Khởi động lại dữ liệu vận hành) */}
-      <div className="rounded-2xl border border-amber-300/80 bg-gradient-to-br from-amber-50/80 to-orange-50/60 p-5 sm:p-7 shadow-sm space-y-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between border-b border-amber-200/80 pb-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-bold text-amber-950 flex items-center gap-2">
-                <span>⚡</span> Khởi động lại dữ liệu vận hành
-              </h2>
-            </div>
-            <p className="mt-1 text-sm text-amber-900/80 text-pretty">
-              Làm mới toàn bộ dữ liệu kiểm thử về trạng thái sạch ban đầu để chuẩn bị đón khách hoặc nghiệm thu hệ thống.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            disabled={isResetting || isSaving}
-            onClick={handleOperationalReset}
-            className="shrink-0 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-amber-600 px-5 text-sm font-bold text-white shadow-sm transition-all hover:bg-amber-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap"
-          >
-            {isResetting ? (
-              <>
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                <span>Đang xử lý...</span>
-              </>
-            ) : (
-              <>
-                <span>🔄</span>
-                <span>Khởi động lại</span>
-              </>
-            )}
-          </button>
-        </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 text-xs sm:text-sm text-amber-950/80">
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🗑️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Đưa hoá đơn, Folio & Sổ sách về 0</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá toàn bộ hoá đơn, folio, tiền cọc, công nợ, sổ doanh thu, sổ chi phí và phiếu/tồn đầu kỳ sổ xuất nhập kho.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">👥</span>
-              <div>
-                <p className="font-semibold text-slate-800">Xoá đặt phòng, lưu trú & yêu cầu</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá sạch đặt phòng lẻ/đoàn, lượt lưu trú, phiên khách truy cập, buồng phòng và tin nhắn/yêu cầu phục vụ.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🚪</span>
-              <div>
-                <p className="font-semibold text-slate-800">Đưa toàn bộ phòng về TRỐNG</p>
-                <p className="text-xs text-slate-600 text-pretty">Chuyển toàn bộ phòng về sẵn sàng đón khách và gỡ các khoá phòng tạm thời.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🛍️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Xoá đơn Marketplace & Khai báo phát sinh</p>
-                <p className="text-xs text-slate-600 text-pretty">Xoá đơn dịch vụ, giỏ hàng, voucher, lượt khai báo BCA/KBTT, sự kiện camera và sự cố khẩn cấp thử nghiệm.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">⚙️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Bảo toàn kết nối, Mapping & Thiết bị</p>
-                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên cấu hình BCA, mapping BookingVietSage/kênh bán, danh mục hàng kho, trạm sinh trắc học và camera đã ghép nối.</p>
-              </div>
-            </div>
-            <div className="flex items-start gap-2.5 rounded-xl bg-white/70 p-3 border border-amber-200/60">
-              <span className="text-base">🛡️</span>
-              <div>
-                <p className="font-semibold text-slate-800">Bảo toàn kho phòng, QR & Nhân sự</p>
-                <p className="text-xs text-slate-600 text-pretty">Giữ nguyên danh mục hạng phòng, phòng, mã QR Code, tài khoản và phân công nhân viên.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-      {/* Submit Action Bar */}
-      <div className="flex justify-end pt-2">
+      {/* Submit Action Bar (sticky so owner can save from any scroll position) */}
+      <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e5ddcd] bg-[#fffcf7]/95 px-4 py-3 sm:px-6 shadow-[0_10px_30px_rgba(23,32,27,0.12)] backdrop-blur-md">
+        <p className="text-xs sm:text-sm font-medium text-[#5a6760] text-pretty">
+          Thay đổi thông tin cơ bản, tài khoản nhận tiền và vị trí sẽ được lưu cùng lúc.
+        </p>
         <button
           type="submit"
           disabled={isSaving}
-          className="flex h-13 min-w-[240px] items-center justify-center gap-2.5 rounded-xl bg-[var(--primary)] px-8 text-base font-semibold text-white shadow-sm transition-all hover:bg-[var(--primary-container)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="ml-auto flex h-12 min-w-[220px] items-center justify-center gap-2.5 rounded-xl bg-emerald-600 px-6 text-base font-semibold text-white shadow-sm shadow-emerald-600/20 transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap cursor-pointer"
         >
           {isSaving ? (
             <>

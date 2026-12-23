@@ -20,6 +20,7 @@ import {
   Waves,
   X,
 } from "lucide-react";
+import { paymentCopy as copy } from "../i18n/payment";
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { SafeMediaImage } from "./safe-media-image";
@@ -33,6 +34,7 @@ import { useBookingStore } from "../store/booking-store";
 import { guestBookingFormSchema } from "../schemas/direct-booking.schema";
 import {
   calculateNights,
+  canIssueVoucher,
   formatDateVi,
   formatHotelLocation,
   formatVnd,
@@ -40,7 +42,9 @@ import {
 } from "../utils/formatters";
 import { downloadBookingInvoice, resolveBookingRoomItems } from "../utils/invoice-download";
 import { extractErrorMessage, showErrorAlert, SwalVietSage } from "../utils/booking-swal";
+import { DirectBookingApiError } from "../repositories/direct-booking-repository";
 import type { PublicRoomTypeItem } from "../types/direct-booking-contract";
+import { FormattedDescription } from "@/components/formatted-description";
 
 interface HotelDetailClientProps {
   slug: string;
@@ -101,6 +105,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
   const [websiteHoneypot, setWebsiteHoneypot] = useState("");
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [selectedDepositPercent, setSelectedDepositPercent] = useState<number | null>(null);
 
   const today = getTodayYmd();
 
@@ -111,7 +116,6 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
     guests,
   });
 
-  const maxRooms = data?.maxRoomsPerBooking ?? 3;
   const roomTypes = useMemo(() => data?.roomTypes ?? [], [data?.roomTypes]);
 
   const { availableRoomTypes, unavailableRoomTypes } = useMemo(() => {
@@ -130,20 +134,17 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
   // Clamp quantities strictly to live inventory and booking cap
   const clampedQuantities = useMemo(() => {
     const next: Record<string, number> = {};
-    let runningTotal = 0;
     for (const rt of availableRoomTypes) {
       const requested = roomQuantities[rt.id] ?? 0;
       if (requested <= 0) continue;
       const stockLimit = getSelectableInventory(rt);
-      const remainingQuota = Math.max(0, maxRooms - runningTotal);
-      const validQty = Math.min(requested, stockLimit, remainingQuota);
+      const validQty = Math.min(requested, stockLimit);
       if (validQty > 0) {
         next[rt.id] = validQty;
-        runningTotal += validQty;
       }
     }
     return next;
-  }, [availableRoomTypes, roomQuantities, maxRooms]);
+  }, [availableRoomTypes, roomQuantities]);
 
   const selectedItems = useMemo(
     () =>
@@ -170,6 +171,21 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
     [selectedItems],
   );
 
+  const depositOptions = useMemo(() => {
+    const fromApi = data?.depositOptions;
+    if (Array.isArray(fromApi) && fromApi.length > 0) return fromApi;
+    if (data?.paymentMode !== "BANK_DEPOSIT") return [];
+    const base = data?.depositPercent ?? 30;
+    return base >= 100 ? [100] : [base, 100];
+  }, [data?.depositOptions, data?.depositPercent, data?.paymentMode]);
+
+  const activeDepositPercent = useMemo(() => {
+    if (selectedDepositPercent !== null && depositOptions.includes(selectedDepositPercent)) {
+      return selectedDepositPercent;
+    }
+    return depositOptions[0] ?? data?.depositPercent ?? 30;
+  }, [selectedDepositPercent, depositOptions, data?.depositPercent]);
+
   const quoteInput = useMemo(() => {
     if (selectedItems.length === 0 || !checkInDate || !checkOutDate || checkOutDate <= checkInDate) {
       return null;
@@ -182,8 +198,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       })),
       checkInDate,
       checkOutDate,
+      ...(data?.paymentMode === "BANK_DEPOSIT" ? { depositPercent: activeDepositPercent } : {}),
     };
-  }, [slug, selectedItems, checkInDate, checkOutDate]);
+  }, [slug, selectedItems, checkInDate, checkOutDate, data?.paymentMode, activeDepositPercent]);
 
   const quoteQuery = usePublicQuote(quoteInput);
   const createBookingMutation = useCreateDirectBooking();
@@ -196,8 +213,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
     setRoomQuantities((prev) => {
       const current = clampedQuantities[rt.id] ?? 0;
-      const otherTotal = totalSelectedRooms - current;
-      const maxAllowedForType = Math.min(stockLimit, Math.max(0, maxRooms - otherTotal));
+      const maxAllowedForType = stockLimit;
       const nextVal = Math.max(0, Math.min(maxAllowedForType, current + delta));
       const nextMap = { ...prev };
       if (nextVal <= 0) {
@@ -251,7 +267,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedItems.length === 0) return;
+    const quote = quoteQuery.data;
+    if (selectedItems.length === 0 || !quote || cannotSubmit) return;
 
     const parsed = guestBookingFormSchema.safeParse({
       guestName,
@@ -283,6 +300,10 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         guestCount: guests,
         idempotencyKey: idempotencyKey || createIdempotencyKey(),
         website: websiteHoneypot,
+        ...(quote.paymentMode === "BANK_DEPOSIT" ? { depositPercent: quote.depositPercent } : {}),
+        expectedPaymentMode: quote.paymentMode,
+        expectedDepositAmount: quote.depositAmount,
+        expectedTotalAmount: quote.totalAmount,
       });
 
       setLastConfirmation(booking);
@@ -290,7 +311,17 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       setRoomQuantities({});
       setIdempotencyKey("");
 
-      const invoiceDownloaded = await downloadBookingInvoice(booking);
+      const code = encodeURIComponent(booking.bookingCode);
+      const lookupToken = booking.lookupToken?.trim();
+      const paymentRoute = lookupToken
+        ? `/booking/payment?code=${code}&token=${encodeURIComponent(lookupToken)}`
+        : `/booking/payment?code=${code}`;
+      if (!canIssueVoucher(booking)) {
+        router.push(paymentRoute);
+        return;
+      }
+
+      const invoiceDownloaded = booking.paymentMode === "PAY_AT_HOTEL" && await downloadBookingInvoice(booking);
       const roomSummaryHtml = resolveBookingRoomItems(booking)
         .map((item) => `${item.roomsCount} × ${escapeHtml(item.roomTypeName)}`)
         .join(", ");
@@ -299,12 +330,15 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         icon: "success",
         title: "Đặt phòng thành công!",
         html: `
-          <div class="text-left space-y-2 text-sm">
-            <p><strong>Mã đặt phòng:</strong> <span style="color:#7d603a;font-weight:700">${escapeHtml(booking.bookingCode)}</span></p>
-            <p><strong>Khách nhận phòng:</strong> ${escapeHtml(booking.guestName)} — ${escapeHtml(booking.guestPhone)}</p>
-            <p><strong>Phòng đã đặt:</strong> ${roomSummaryHtml}</p>
-            <p><strong>Lưu trú:</strong> ${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))} (${booking.nights} đêm)</p>
-            <p><strong>Tổng thanh toán tại quầy:</strong> <span style="color:#1e4d3a;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+          <div style="text-align:left;font-size:14px;color:#343b36">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;padding:12px 0;border-bottom:1px solid #e8e0d5">
+              <p style="margin:0"><strong>Mã đặt phòng</strong><br><span style="color:#7d603a;font-weight:700">${escapeHtml(booking.bookingCode)}</span></p>
+              <p style="margin:0"><strong>Tổng tiền</strong><br><span style="color:#1e603f;font-weight:700">${escapeHtml(formatVnd(booking.totalAmount))}</span></p>
+              <p style="margin:0"><strong>Khách nhận phòng</strong><br>${escapeHtml(booking.guestName)}</p>
+              <p style="margin:0"><strong>Lưu trú</strong><br>${escapeHtml(formatDateVi(booking.checkInDate))} → ${escapeHtml(formatDateVi(booking.checkOutDate))}</p>
+            </div>
+            <p style="margin:12px 0 6px"><strong>Phòng</strong> · ${roomSummaryHtml}</p>
+            ${booking.confirmationTemplate.paymentTerms ? `<p style="white-space:pre-line">${escapeHtml(booking.confirmationTemplate.paymentTerms)}</p>` : ""}
             <p class="pt-1 text-xs text-[#524d45]">${
               invoiceDownloaded
                 ? "Hóa đơn xác nhận đặt phòng đã được tự động tải về máy của bạn."
@@ -316,14 +350,20 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
         confirmButtonText: "Xem phiếu xác nhận",
       });
 
-      const tokenParam = booking.lookupToken
-        ? `&token=${encodeURIComponent(booking.lookupToken)}`
-        : "";
-      router.push(
-        `/booking/confirmation?code=${encodeURIComponent(booking.bookingCode)}${tokenParam}`,
-      );
+      const confirmationRoute = lookupToken
+        ? `/booking/confirmation?code=${code}&token=${encodeURIComponent(lookupToken)}`
+        : `/booking/confirmation?code=${code}`;
+      router.push(confirmationRoute);
     } catch (err) {
-      await showErrorAlert(err, "Đặt phòng chưa thành công");
+      const result = await showErrorAlert(err, "Đặt phòng chưa thành công");
+      if (
+        result.isConfirmed &&
+        err instanceof DirectBookingApiError &&
+        err.code === "ACTIVE_PAYMENT_HOLD_EXISTS" &&
+        err.bookingCode
+      ) {
+        router.push(`/booking/payment?code=${encodeURIComponent(err.bookingCode)}`);
+      }
     }
   };
 
@@ -365,6 +405,10 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
   }
 
   const { hotel, confirmationTemplate } = data;
+  const terms = quoteQuery.data ?? data;
+  const isBankDeposit = terms.paymentMode === "BANK_DEPOSIT";
+  const cannotSubmit = createBookingMutation.isPending || !quoteQuery.data || quoteQuery.isFetching ||
+    Boolean(quoteQuery.error) || (isBankDeposit && !terms.paymentReady);
   const hotelGallery = Array.from(
     new Set(
       [hotel.thumbnailUrl, ...(hotel.galleryImages ?? [])]
@@ -401,9 +445,16 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container whitespace-nowrap">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Thanh toán tại quầy khi nhận phòng</span>
+                  <span>
+                    {isBankDeposit
+                      ? depositOptions.length > 1
+                        ? `${copy.amount} ${depositOptions.join("% / ")}%`
+                        : `${copy.amount} ${terms.depositPercent}%`
+                      : "Thanh toán tại quầy khi nhận phòng"}
+                  </span>
                 </span>
               </div>
+
               <h1 className="text-2xl sm:text-4xl font-extrabold text-on-surface text-balance">
                 {hotel.displayName}
               </h1>
@@ -482,9 +533,6 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 <h2 className="text-xl font-bold text-on-surface text-balance">
                   Danh sách hạng phòng ({roomTypes.length} hạng • {availableRoomTypes.length} còn phòng)
                 </h2>
-                <span className="text-xs font-medium text-on-surface-variant whitespace-nowrap">
-                  Tối đa {maxRooms} phòng / đơn đặt
-                </span>
               </div>
 
               {availableRoomTypes.length === 0 ? (
@@ -501,7 +549,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               {availableRoomTypes.map((rt) => {
                 const qty = clampedQuantities[rt.id] ?? 0;
                 const stockLimit = getSelectableInventory(rt);
-                const canIncrement = qty < stockLimit && totalSelectedRooms < maxRooms;
+                const canIncrement = qty < stockLimit;
                 const roomImages = Array.isArray(rt.images) ? rt.images.filter(Boolean) : [];
                 const activeImgIdx = Math.min(
                   roomImageIndexById[rt.id] ?? 0,
@@ -599,9 +647,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                           </div>
 
                           {rt.description ? (
-                            <p className="text-sm text-on-surface-variant text-pretty line-clamp-2">
-                              {rt.description}
-                            </p>
+                            <FormattedDescription text={rt.description} />
                           ) : null}
 
                           {rt.amenities?.length > 0 ? (
@@ -657,7 +703,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
                               <button
                                 type="button"
-                                disabled={qty === 0 && totalSelectedRooms >= maxRooms}
+                                disabled={qty === 0 && stockLimit <= 0}
                                 onClick={() =>
                                   qty > 0
                                     ? updateRoomQuantity(rt, -qty)
@@ -676,10 +722,6 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             {qty >= stockLimit ? (
                               <span className="text-xs font-medium text-amber-700 whitespace-nowrap">
                                 Đã chọn hết tồn kho hạng này
-                              </span>
-                            ) : totalSelectedRooms >= maxRooms ? (
-                              <span className="text-xs font-medium text-on-surface-variant whitespace-nowrap">
-                                Đã đạt tối đa {maxRooms} phòng/đơn
                               </span>
                             ) : null}
                           </div>
@@ -846,7 +888,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                         quotedItem?.subtotalAmount ??
                         (roomType.nightlyPriceFrom ?? roomType.basePrice) * Math.max(1, nights) * roomsCount;
                       const stockLimit = getSelectableInventory(roomType);
-                      const canIncrement = roomsCount < stockLimit && totalSelectedRooms < maxRooms;
+                      const canIncrement = roomsCount < stockLimit;
                       return (
                         <div key={roomType.id} className="flex items-center justify-between gap-3 py-2.5">
                           <div className="min-w-0 flex-1">
@@ -907,9 +949,8 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                   <div className="rounded-xl bg-primary-container/70 p-4 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-semibold text-on-primary-container">
-                        Tổng thanh toán tại quầy
+                        Tổng tiền đặt phòng
                       </p>
-                      <p className="text-xs text-on-surface-variant">Không thu tiền trước</p>
                     </div>
                     <span className="text-xl font-extrabold text-primary whitespace-nowrap">
                       {formatVnd(quoteQuery.data?.totalAmount ?? fallbackTotalAmount)}
@@ -933,12 +974,12 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
 
       {/* Mobile Sticky Multi-Room Summary Bar */}
       {selectedItems.length > 0 ? (
-        <div className="no-print fixed inset-x-0 bottom-0 z-40 border-t border-outline-variant bg-surface/95 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden">
+        <div className="no-print fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] border-t border-outline-variant bg-surface/95 backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.08)] lg:hidden">
           {isMobileSummaryExpanded ? (
-            <div className="max-h-64 overflow-y-auto border-b border-outline-variant bg-surface-container-low px-4 py-3 space-y-2.5">
+            <div className="max-h-[min(40dvh,16rem)] overflow-y-auto border-b border-outline-variant bg-surface-container-low px-4 py-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-bold uppercase tracking-wider text-primary">
-                  Phòng đã chọn ({totalSelectedRooms}/{maxRooms})
+                  Phòng đã chọn ({totalSelectedRooms})
                 </p>
                 <button
                   type="button"
@@ -954,13 +995,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               <div className="divide-y divide-outline-variant/60">
                 {selectedItems.map(({ roomType, roomsCount }) => {
                   const stockLimit = getSelectableInventory(roomType);
-                  const canIncrement = roomsCount < stockLimit && totalSelectedRooms < maxRooms;
+                  const canIncrement = roomsCount < stockLimit;
                   return (
                     <div
                       key={roomType.id}
                       className="flex items-center justify-between gap-3 py-2 text-sm"
                     >
-                      <span className="font-semibold text-on-surface truncate flex-1">
+                      <span className="min-w-0 font-semibold text-on-surface [overflow-wrap:anywhere] flex-1">
                         {roomType.name}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
@@ -969,7 +1010,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             type="button"
                             onClick={() => updateRoomQuantity(roomType, -1)}
                             aria-label={`Giảm ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
@@ -981,7 +1022,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             disabled={!canIncrement}
                             onClick={() => updateRoomQuantity(roomType, 1)}
                             aria-label={`Tăng ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -1036,42 +1077,43 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
       {/* Centered Horizontal Modal for Fast 2-Field Pay-At-Hotel Reservation */}
       {isBookingModalOpen && selectedItems.length > 0 ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/50 p-4 backdrop-blur-xs overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/50 p-2 sm:p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="booking-modal-title"
         >
-          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-2xl border border-outline-variant bg-surface p-6 sm:p-8 shadow-2xl space-y-6">
-            <div className="flex items-start justify-between gap-4 border-b border-outline-variant pb-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-primary">
-                  Xác nhận đặt phòng trực tiếp
+          <div className="w-full max-w-2xl max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-outline-variant bg-surface p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5 [overflow-wrap:anywhere]">
+            <div className="flex items-start justify-between gap-3 border-b border-outline-variant pb-3.5">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold uppercase tracking-wider text-primary">
+                  Đặt phòng
                 </p>
                 <h2
                   id="booking-modal-title"
-                  className="mt-1 text-xl font-bold text-on-surface text-balance"
+                  className="mt-0.5 text-xl font-bold text-on-surface text-balance"
                 >
                   {hotel.displayName}
                 </h2>
               </div>
               <button
                 type="button"
+                disabled={createBookingMutation.isPending}
                 onClick={() => setIsBookingModalOpen(false)}
                 aria-label="Đóng hộp thoại"
-                className="rounded-xl p-2 text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-on-surface-variant hover:bg-surface-container cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="space-y-4 rounded-xl border border-outline-variant bg-surface-container-low p-4 text-sm">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-3 rounded-xl border border-outline-variant bg-surface-container-low p-3.5 sm:p-4 text-sm">
+              <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2">
                 <div>
                   <label
                     htmlFor="modal-checkin-date"
-                    className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant"
+                    className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-on-surface-variant"
                   >
-                    <Calendar className="h-3.5 w-3.5 text-primary" />
+                    <Calendar className="h-4 w-4 text-primary" />
                     <span>Nhận phòng</span>
                   </label>
                   <ViDateInput
@@ -1087,9 +1129,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 <div>
                   <label
                     htmlFor="modal-checkout-date"
-                    className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-on-surface-variant"
+                    className="mb-1.5 flex items-center gap-1.5 text-sm font-semibold text-on-surface-variant"
                   >
-                    <Calendar className="h-3.5 w-3.5 text-primary" />
+                    <Calendar className="h-4 w-4 text-primary" />
                     <span>Trả phòng</span>
                   </label>
                   <ViDateInput
@@ -1103,18 +1145,15 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-on-surface-variant whitespace-nowrap">
-                  Chọn nhanh:
-                </span>
+              <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Chọn số đêm">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button
                     key={n}
                     type="button"
                     onClick={() => handleQuickNights(n)}
-                    className={`min-h-9 rounded-lg px-3 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-11 rounded-xl px-1.5 py-2 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       nights === n
-                        ? "bg-primary text-on-primary"
+                        ? "bg-primary text-on-primary shadow-xs"
                         : "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container"
                     }`}
                   >
@@ -1126,17 +1165,17 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
               <div className="divide-y divide-outline-variant/60 border-t border-outline-variant/60 pt-2">
                 {selectedItems.map(({ roomType, roomsCount }) => {
                   const stockLimit = getSelectableInventory(roomType);
-                  const canIncrement = roomsCount < stockLimit && totalSelectedRooms < maxRooms;
+                  const canIncrement = roomsCount < stockLimit;
                   return (
                     <div
                       key={roomType.id}
                       className="flex items-center justify-between gap-3 py-2"
                     >
-                      <span className="font-semibold text-on-surface truncate flex-1">
+                      <span className="min-w-0 flex-1 text-base font-semibold text-on-surface [overflow-wrap:anywhere]">
                         {roomType.name}
                       </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="inline-flex items-center gap-1 rounded-lg border border-outline-variant bg-surface px-1 py-0.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="inline-flex items-center rounded-xl border border-outline-variant bg-surface p-0.5">
                           <button
                             type="button"
                             onClick={() => {
@@ -1148,11 +1187,11 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                               }
                             }}
                             aria-label={`Giảm ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container cursor-pointer"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-on-surface hover:bg-surface-container cursor-pointer"
                           >
-                            <Minus className="h-3.5 w-3.5" />
+                            <Minus className="h-4 w-4" />
                           </button>
-                          <span className="min-w-6 text-center font-bold text-on-surface">
+                          <span className="min-w-7 text-center text-base font-bold text-on-surface">
                             {roomsCount}
                           </span>
                           <button
@@ -1160,9 +1199,9 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             disabled={!canIncrement}
                             onClick={() => updateRoomQuantity(roomType, 1)}
                             aria-label={`Tăng ${roomType.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                           >
-                            <Plus className="h-3.5 w-3.5" />
+                            <Plus className="h-4 w-4" />
                           </button>
                         </div>
                         <button
@@ -1176,7 +1215,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                             }
                           }}
                           aria-label={`Bỏ chọn ${roomType.name}`}
-                          className="rounded-lg p-1.5 text-on-surface-variant hover:text-rose-600 cursor-pointer"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-on-surface-variant hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -1186,23 +1225,106 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/60 pt-3">
-                <div>
-                  <p className="text-xs text-on-surface-variant">
+              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-outline-variant/60 pt-3">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium text-on-surface-variant">
                     {nights} đêm • {totalSelectedRooms} phòng
                   </p>
-                  <p className="font-semibold text-tertiary">Thanh toán tại quầy khi nhận phòng</p>
+                  {!isBankDeposit ? (
+                    <p className="text-sm font-semibold text-tertiary">Trả tại quầy</p>
+                  ) : null}
                 </div>
                 <div className="text-right">
-                  <p className="text-xs text-on-surface-variant">Tổng cộng dự kiến</p>
-                  <p className="text-lg font-extrabold text-primary whitespace-nowrap">
+                  <p className="text-sm text-on-surface-variant">Tổng cộng</p>
+                  <p className="text-xl font-extrabold text-primary whitespace-nowrap">
                     {quoteQuery.isLoading
-                      ? "Đang tính giá..."
+                      ? "Đang tính..."
                       : formatVnd(quoteQuery.data?.totalAmount ?? fallbackTotalAmount)}
                   </p>
                 </div>
               </div>
             </div>
+
+            {isBankDeposit && (
+              <section className="space-y-3 border-b border-outline-variant pb-4 text-base">
+                {!terms.paymentReady ? (
+                  <p role="alert" className="text-error text-pretty">{copy.unavailable}</p>
+                ) : (
+                  <>
+                    {depositOptions.length > 1 ? (
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-on-surface">
+                          Mức thanh toán
+                        </p>
+                        <div
+                          role="radiogroup"
+                          aria-label="Mức thanh toán"
+                          className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                        >
+                          {depositOptions.map((pct) => {
+                            const selected = activeDepositPercent === pct;
+                            const totalForPreview = quoteQuery.data?.totalAmount ?? fallbackTotalAmount;
+                            const previewAmount = Math.round((totalForPreview * pct) / 100);
+                            return (
+                              <button
+                                key={pct}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => {
+                                  setSelectedDepositPercent(pct);
+                                  setIdempotencyKey(createIdempotencyKey());
+                                }}
+                                className={`flex min-h-11 flex-col items-start justify-between gap-1 rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                                  selected
+                                    ? "border-primary bg-primary-container/50 text-on-surface ring-1 ring-primary"
+                                    : "border-outline-variant bg-surface text-on-surface-variant hover:border-primary/50 hover:bg-surface-container-low"
+                                }`}
+                              >
+                                <div className="flex w-full items-center justify-between gap-2">
+                                  <span className="text-base font-bold text-on-surface whitespace-nowrap">
+                                    {pct === 100 ? "Trả đủ 100%" : `Đặt cọc ${pct}%`}
+                                  </span>
+                                  {pct === depositOptions[0] ? (
+                                    <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-semibold text-primary whitespace-nowrap">
+                                      Mặc định
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <span className="text-base font-bold text-primary whitespace-nowrap">
+                                  {formatVnd(previewAmount)}
+                                </span>
+                                <span className="text-sm text-on-surface-variant text-pretty">
+                                  {pct === 100
+                                    ? "Không cần trả thêm"
+                                    : `Còn ${100 - pct}% trả tại quầy`}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {quoteQuery.data && (
+                      <div className="space-y-1.5 pt-1 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-primary">
+                          <span>{copy.amount} ({quoteQuery.data.depositPercent}%)</span>
+                          <span className="whitespace-nowrap">{formatVnd(quoteQuery.data.depositAmount)}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-on-surface-variant">
+                          <span>{copy.due}</span>
+                          <span className="font-medium whitespace-nowrap">
+                            {formatVnd(quoteQuery.data.totalAmount - quoteQuery.data.depositAmount)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+            {quoteQuery.error && <p role="alert" className="text-base text-error">{extractErrorMessage(quoteQuery.error)}</p>}
 
             <form onSubmit={handleConfirmBooking} className="space-y-4">
               {/* Honeypot field */}
@@ -1217,13 +1339,13 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                 aria-hidden="true"
               />
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="booking-guest-name"
                     className="mb-1.5 block text-sm font-semibold text-on-surface-variant"
                   >
-                    Họ và tên khách nhận phòng *
+                    Họ tên *
                   </label>
                   <input
                     id="booking-guest-name"
@@ -1236,7 +1358,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface focus:border-primary focus:outline-none"
                   />
                   {formErrors.guestName ? (
-                    <p className="mt-1 text-xs text-rose-600">{formErrors.guestName}</p>
+                    <p className="mt-1 text-sm text-rose-600">{formErrors.guestName}</p>
                   ) : null}
                 </div>
 
@@ -1245,7 +1367,7 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     htmlFor="booking-guest-phone"
                     className="mb-1.5 block text-sm font-semibold text-on-surface-variant"
                   >
-                    Số điện thoại liên hệ *
+                    Số điện thoại *
                   </label>
                   <input
                     id="booking-guest-phone"
@@ -1258,28 +1380,33 @@ export function HotelDetailClient({ slug }: HotelDetailClientProps) {
                     className="h-11 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface focus:border-primary focus:outline-none"
                   />
                   {formErrors.guestPhone ? (
-                    <p className="mt-1 text-xs text-rose-600">{formErrors.guestPhone}</p>
+                    <p className="mt-1 text-sm text-rose-600">{formErrors.guestPhone}</p>
                   ) : null}
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-3 border-t border-outline-variant pt-4">
+              <div className="flex flex-col-reverse gap-2 border-t border-outline-variant pt-4 sm:flex-row sm:justify-end sm:gap-3">
                 <button
                   type="button"
-                  onClick={() => setIsBookingModalOpen(false)}
+                  disabled={createBookingMutation.isPending}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setIsBookingModalOpen(false);
+                  }}
                   className="min-h-11 rounded-xl border border-outline-variant bg-surface px-5 py-2.5 text-base font-semibold text-on-surface hover:bg-surface-container cursor-pointer whitespace-nowrap"
                 >
                   Quay lại
                 </button>
                 <button
                   type="submit"
-                  disabled={createBookingMutation.isPending}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-base font-bold text-on-primary hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  disabled={cannotSubmit}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 sm:px-6 py-2.5 text-base font-bold text-on-primary hover:bg-primary/90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <span>
                     {createBookingMutation.isPending
-                      ? "Đang giữ phòng..."
-                      : "Hoàn tất đặt phòng"}
+                      ? "Đang xử lý..."
+                      : isBankDeposit ? copy.continue : "Đặt phòng"}
                   </span>
                 </button>
               </div>

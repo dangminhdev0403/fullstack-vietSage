@@ -1,4 +1,5 @@
 export { TelegramNotificationService } from "./application/telegram-notification.service";
+export { ZaloNotificationService, type ZaloResult } from "./application/zalo-notification.service";
 export { TelegramPollingService } from "./application/telegram-polling.service";
 export { NotificationsModule } from "./notifications.module";
 export type {

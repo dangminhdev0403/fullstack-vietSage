@@ -1,0 +1,6 @@
+duckdb==2.0.1
+requests==2.34.2
+pyarrow==26.0.1
+thriftpy2==0.7.3
+zstandard==0.26.0
+shapely==2.2.0

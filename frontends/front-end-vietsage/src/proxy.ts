@@ -19,6 +19,7 @@ import { runtimeConsole } from "./core/logging/runtime-console";
 const protectedPrefixes = [
   "/admin",
   "/finance",
+  "/sales",
   "/localmate",
   "/owner",
   "/staff",
@@ -71,6 +72,7 @@ function isBookingStorefrontPublicPath(pathname: string): boolean {
     matchesPrefix(pathname, "/hotels") ||
     matchesPrefix(pathname, "/properties") ||
     pathname === "/booking/lookup" ||
+    pathname === "/booking/payment" ||
     pathname === "/booking/confirmation"
   );
 }
@@ -398,5 +400,6 @@ export const config = {
     "/((?!api|_next/static|_next/image|.*\\..*).*)",
     "/api/biometric-workstations/hotels/:hotelId/pairing",
     "/api/auth/scanner/account/authorize",
+    "/api/vietradar/leads/:id",
   ],
 };

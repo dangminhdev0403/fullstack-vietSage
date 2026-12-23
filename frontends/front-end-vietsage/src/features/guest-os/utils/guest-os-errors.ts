@@ -1,4 +1,5 @@
 import { HttpError } from "@/core/http/http-error";
+import { extractErrorMessage } from "@/libs/swal";
 
 export function isGuestSessionUnavailableError(error: unknown): boolean {
   return error instanceof HttpError && (error.status === 401 || error.status === 403 || error.status === 410);
@@ -13,5 +14,5 @@ export function getGuestFriendlyErrorMessage(error: unknown, fallback: string, t
     return getGuestSessionUnavailableMessage(t);
   }
 
-  return error instanceof Error ? error.message : fallback;
+  return extractErrorMessage(error, fallback);
 }

@@ -9,11 +9,12 @@ export function AppToaster() {
       theme="light"
       closeButton
       expand={false}
-      visibleToasts={4}
-      duration={2200}
+      visibleToasts={3}
+      gap={8}
+      duration={2500}
       toastOptions={{
-        className: "!font-sans !rounded-2xl text-sm",
-        duration: 2200,
+        className: "!font-sans !rounded-2xl text-sm !shadow-lg",
+        duration: 2500,
       }}
     />
   );

@@ -40,6 +40,16 @@ import type {
   UpdateDirectBookingRoomTypeInput,
   DirectBookingOrdersQuery,
   DirectBookingOrdersPage,
+  DirectBookingDepositsQuery,
+  DirectBookingDepositsPage,
+  HotelPayoutAccountInfo,
+  UpdateHotelPayoutAccountInput,
+  HotelPayoutBatchesQuery,
+  HotelPayoutBatchesPage,
+  HotelPayoutBatchDetailResponse,
+  CreateHotelPayoutBatchInput,
+  CancelHotelPayoutBatchInput,
+  HotelPayoutBatchItem,
   UploadDirectBookingMediaInput,
   UploadedDirectBookingMedia,
 } from "../types/channel-manager.types";
@@ -656,6 +666,98 @@ export const channelManagerRepository = {
     const response = await requestInternalApiEnvelope<DirectBookingOrdersPage>(
       `${basePath(hotelId, scope)}/direct-booking/bookings${qs ? `?${qs}` : ""}`,
       { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async getDirectBookingDeposits(
+    hotelId: string,
+    input: DirectBookingDepositsQuery = {},
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<DirectBookingDepositsPage> {
+    const query = new URLSearchParams();
+    if (input.page) query.set("page", String(input.page));
+    if (input.limit) query.set("limit", String(input.limit));
+    if (input.status) query.set("status", input.status);
+    if (input.month) query.set("month", input.month);
+    if (input.q) query.set("q", input.q);
+    const qs = query.toString();
+    const response = await requestInternalApiEnvelope<DirectBookingDepositsPage>(
+      `${basePath(hotelId, scope)}/direct-booking/deposits${qs ? `?${qs}` : ""}`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async updateHotelPayoutAccount(
+    hotelId: string,
+    input: UpdateHotelPayoutAccountInput,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<{ payoutAccount: HotelPayoutAccountInfo }> {
+    const response = await requestInternalApiEnvelope<{ payoutAccount: HotelPayoutAccountInfo }>(
+      `${basePath(hotelId, scope)}/direct-booking/payout-account`,
+      { method: "PUT", body: input },
+    );
+    return response.data;
+  },
+
+  async listHotelPayoutBatches(
+    hotelId: string,
+    input: HotelPayoutBatchesQuery = {},
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<HotelPayoutBatchesPage> {
+    const query = new URLSearchParams();
+    if (input.page) query.set("page", String(input.page));
+    if (input.limit) query.set("limit", String(input.limit));
+    if (input.status) query.set("status", input.status);
+    if (input.month) query.set("month", input.month);
+    const qs = query.toString();
+    const response = await requestInternalApiEnvelope<HotelPayoutBatchesPage>(
+      `${basePath(hotelId, scope)}/direct-booking/payout-batches${qs ? `?${qs}` : ""}`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async getHotelPayoutBatchDetail(
+    hotelId: string,
+    batchId: string,
+    scope: ChannelManagerRoleScope = "owner",
+    signal?: AbortSignal,
+  ): Promise<HotelPayoutBatchDetailResponse> {
+    const response = await requestInternalApiEnvelope<HotelPayoutBatchDetailResponse>(
+      `${basePath(hotelId, scope)}/direct-booking/payout-batches/${encodeURIComponent(batchId)}`,
+      { method: "GET", signal },
+    );
+    return response.data;
+  },
+
+  async createHotelPayoutBatch(
+    hotelId: string,
+    input: CreateHotelPayoutBatchInput = {},
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<{ batch: HotelPayoutBatchItem }> {
+    const response = await requestInternalApiEnvelope<{ batch: HotelPayoutBatchItem }>(
+      `${basePath(hotelId, scope)}/direct-booking/payout-batches`,
+      { method: "POST", body: input },
+    );
+    return response.data;
+  },
+
+  async cancelHotelPayoutBatch(
+    hotelId: string,
+    input: CancelHotelPayoutBatchInput,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<{ cancelled: boolean; batchId: string; batchCode: string }> {
+    const response = await requestInternalApiEnvelope<{
+      cancelled: boolean;
+      batchId: string;
+      batchCode: string;
+    }>(
+      `${basePath(hotelId, scope)}/direct-booking/payout-batches/${encodeURIComponent(input.batchId)}/cancel`,
+      { method: "POST", body: { reason: input.reason } },
     );
     return response.data;
   },

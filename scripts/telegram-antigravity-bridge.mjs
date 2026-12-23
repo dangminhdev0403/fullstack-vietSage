@@ -29,12 +29,20 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import {
+  MAX_AUTO_FIX_ATTEMPTS,
   canDispatchRepair,
+  evaluateAutoFixStep,
   parseFixCallback,
   prepareRepairWorktree,
   repairPrompt,
   runCodexRepair,
+  selectAutoFixCandidate,
   verifiedFailure,
+  repairRoundLabel,
+  MAX_REPAIR_ROUNDS,
+  parseRepairResult,
+  repairJobs,
+  verifiedRepairDeployment,
 } from "./telegram-ci-repair.mjs";
 import {
   canPublishRepair,
@@ -42,6 +50,19 @@ import {
   parseRepairAction,
   repairActions,
 } from "./telegram-repair-actions.mjs";
+import {
+  PROD_ALERT_DEFAULT_CHAT_ID,
+  buildProdIncidentDiagnosisPrompt,
+  canHandleProdIncident,
+  createProdIncidentActionGuard,
+  extractAlertSummaryText,
+  isProdAlertMessage,
+  parseAllowedChatIds,
+  parseProdIncidentCallback,
+  prepareProdIncidentWorktree,
+  readProdIncidentRelease,
+  telegramBotIdFromToken,
+} from "./telegram-prod-incident.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -50,6 +71,8 @@ const SESSION_FILE = path.join(ROOT_DIR, "secrets", ".antigravity-session.json")
 const QUEUE_FILE = path.join(ROOT_DIR, "secrets", ".pending-fix-queue.json");
 const CHAT_HISTORY_FILE = path.join(ROOT_DIR, "secrets", ".telegram-chat-history.json");
 const REPAIR_DIR = path.join(ROOT_DIR, "secrets", ".telegram-repairs");
+const AUTO_FIX_STATE_FILE = path.join(ROOT_DIR, "secrets", ".telegram-autofix-state.json");
+const AUTO_FIX_ENABLED = process.env.TELEGRAM_AUTO_FIX_ENABLED !== "false";
 const HOOKS_FILE = path.join(ROOT_DIR, ".agents", "hooks.json");
 const PID_FILE = process.env.TELEGRAM_BRIDGE_PID_FILE || path.join(os.tmpdir(), "vietsage-telegram-bridge.pid.json");
 const LOG_FILE = process.env.TELEGRAM_BRIDGE_LOG_FILE || path.join(os.tmpdir(), "vietsage-telegram-bridge.log");
@@ -93,7 +116,15 @@ function loadDotEnv(filePath) {
 loadDotEnv(process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE);
 
 const BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+const BOT_ID = telegramBotIdFromToken(BOT_TOKEN);
 let ALLOWED_CHAT_ID = (process.env.TELEGRAM_ALLOWED_CHAT_ID || "").trim();
+const OPS_ALERT_CHAT_ID = (
+  process.env.OPS_ALERT_TELEGRAM_CHAT_ID || PROD_ALERT_DEFAULT_CHAT_ID
+).trim();
+const ALLOWED_CHAT_IDS = parseAllowedChatIds(
+  ALLOWED_CHAT_ID,
+  process.env.TELEGRAM_ALLOWED_CHAT_IDS
+);
 const ENV_FILE_PATH = process.env.TELEGRAM_BRIDGE_ENV_FILE || DEFAULT_ENV_FILE;
 const ALLOWED_USER_IDS = new Set(
   (process.env.TELEGRAM_ALLOWED_USER_IDS || "")
@@ -143,6 +174,8 @@ const BOT_COMMANDS = [
   { command: "audit", description: "Mode Siêu Rà Soát (Antigravity kiểm tra tổng thể)" },
   { command: "fix", description: "Sửa run lỗi gần nhất bằng Antigravity (/fix [id])" },
   { command: "fixcodex", description: "Sửa run lỗi gần nhất bằng Codex (/fixcodex [id])" },
+  { command: "fixdeploy", description: "Sửa đến deploy liên tục đến khi thành công (Antigravity)" },
+  { command: "fixdeploycodex", description: "Sửa đến deploy liên tục đến khi thành công (Codex)" },
 ];
 
 const QUICK_MENU_KEYBOARD = {
@@ -168,7 +201,7 @@ const POST_FIX_KEYBOARD = {
   inline_keyboard: [
     [
       { text: "🔍 Xem file đã sửa", callback_data: "post_fix:diff" },
-      { text: "🚀 Duyệt & Push master", callback_data: "post_fix:push_ask" },
+      { text: "🚀 Sửa đến deploy theo PR", callback_data: "post_fix:push_ask" },
     ],
     [
       { text: "🧪 Kiểm tra lại", callback_data: "post_fix:verify" },
@@ -252,12 +285,12 @@ function isPidAlive(pid) {
   }
 }
 
-function execCmd(file, cmdArgs, timeoutMs = 15000, cwd = ROOT_DIR) {
+function execCmd(file, cmdArgs, timeoutMs = 15000, cwd = ROOT_DIR, env = process.env) {
   return new Promise((resolve) => {
     execFile(
       file,
       cmdArgs,
-      { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      { cwd, env, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
       (error, stdout, stderr) => {
         resolve({
           ok: !error,
@@ -358,6 +391,7 @@ function persistMigratedChatId(newChatId) {
   if (!nextId || nextId === ALLOWED_CHAT_ID) return false;
   const prevId = ALLOWED_CHAT_ID;
   ALLOWED_CHAT_ID = nextId;
+  ALLOWED_CHAT_IDS.add(nextId);
   process.env.TELEGRAM_ALLOWED_CHAT_ID = nextId;
   try {
     if (fs.existsSync(ENV_FILE_PATH)) {
@@ -374,7 +408,7 @@ function persistMigratedChatId(newChatId) {
   return true;
 }
 
-async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration } = {}) {
+async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration, allowChatMigration = true } = {}) {
   const effectiveTimeout =
     timeoutMs ?? (method === "getUpdates" ? 45000 : 15000);
   const res = await fetch(`https://api.telegram.org/bot${BOT_TOKEN}/${method}`, {
@@ -386,7 +420,7 @@ async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration 
   const data = await res.json();
   if (!res.ok || !data.ok) {
     const migratedId = data?.parameters?.migrate_to_chat_id;
-    if (migratedId && !_retriedMigration) {
+    if (migratedId && allowChatMigration && !_retriedMigration) {
       persistMigratedChatId(migratedId);
       const nextPayload = { ...payload };
       if ("chat_id" in nextPayload) nextPayload.chat_id = String(migratedId);
@@ -402,7 +436,7 @@ async function telegramApi(method, payload = {}, { timeoutMs, _retriedMigration 
   return data.result;
 }
 
-async function sendTelegramHtml(text, extra = {}) {
+async function sendTelegramHtml(text, extra = {}, { incident = false } = {}) {
   const payload = {
     chat_id: ALLOWED_CHAT_ID,
     text,
@@ -410,10 +444,10 @@ async function sendTelegramHtml(text, extra = {}) {
     disable_web_page_preview: true,
     ...extra,
   };
-  if (!payload.message_thread_id && process.env.TELEGRAM_THREAD_ID) {
+  if (!incident && !payload.message_thread_id && process.env.TELEGRAM_THREAD_ID) {
     payload.message_thread_id = Number(process.env.TELEGRAM_THREAD_ID);
   }
-  return telegramApi("sendMessage", payload);
+  return telegramApi("sendMessage", payload, { allowChatMigration: !incident });
 }
 
 async function registerBotMenu() {
@@ -573,6 +607,9 @@ async function createAntigravityConversation(item, session) {
 
 function formatTaskLabel(item) {
   if (item.kind === "audit") return "Mode Siêu Rà Soát";
+  if (item.kind === "prod_incident") {
+    return `Sự cố Prod #${item.incidentId || item.runId}`;
+  }
   if (item.kind === "chat") {
     return `Yêu cầu chat: "${String(item.userPrompt || "").slice(0, 45)}"`;
   }
@@ -613,7 +650,7 @@ async function drainPendingQueue(session) {
 
     const remaining = [];
     for (const item of queue) {
-      if (["ci", "deploy"].includes(item.kind) && !item.workspace) continue;
+      if (item.kind === "prod_incident" || (["ci", "deploy"].includes(item.kind) && !item.workspace)) continue;
       try {
         const created = await createAntigravityConversation(item, session);
         const convId = created?.conversation?.id || "unknown";
@@ -626,7 +663,10 @@ async function drainPendingQueue(session) {
           await sendTelegramHtml(
             `🤖 <b>Antigravity đã đồng bộ phiên và tiếp nhận ${escapeHtml(label)}!</b>\n` +
               `• Hội thoại: <code>${escapeHtml(convId)}</code>`,
-            item.threadId ? { message_thread_id: Number(item.threadId) } : {}
+            {
+              ...(item.chatId ? { chat_id: item.chatId } : {}),
+              ...(item.threadId ? { message_thread_id: Number(item.threadId) } : {}),
+            }
           ).catch(() => {});
         }
       } catch (err) {
@@ -691,9 +731,10 @@ function resolveAgyCliExe() {
 
 async function dispatchToAntigravity(item, { quietAck = false } = {}) {
   const label = formatTaskLabel(item);
-  const threadExtra = item.threadId
-    ? { message_thread_id: Number(item.threadId) }
-    : {};
+  const threadExtra = {
+    ...(item.chatId ? { chat_id: item.chatId } : {}),
+    ...(item.threadId ? { message_thread_id: Number(item.threadId) } : {}),
+  };
 
   try {
     const { promptText } = buildAntigravityTask(item);
@@ -1004,7 +1045,7 @@ async function handleOpsRuns() {
   );
 }
 
-async function handleFixCommand(explicitRunId, userName, threadId, runner = "antigravity") {
+async function handleFixCommand(explicitRunId, userName, threadId, runner = "antigravity", deliveryAuthorized = false) {
   let runId = (explicitRunId || "").replace(/^#/, "").trim();
   const extra = threadId ? { message_thread_id: Number(threadId) } : {};
 
@@ -1060,21 +1101,36 @@ async function handleFixCommand(explicitRunId, userName, threadId, runner = "ant
     return;
   }
 
-  await dispatchRepair({ runId, runner, requestedBy: userName, threadId });
+  await dispatchRepair({ runId, runner, requestedBy: userName, threadId, deliveryAuthorized });
 }
 
 const activeRepairs = new Set();
 const repairOperations = new Set();
 
 function loadRepair(id) {
-  return /^[a-f0-9]{16}$/.test(id || "") ? readJsonSafe(path.join(REPAIR_DIR, `${id}.json`)) : null;
+  if (!/^[a-f0-9]{16}$/.test(id || "")) return null;
+  const session = readJsonSafe(path.join(REPAIR_DIR, `${id}.json`));
+  const stopped = readJsonSafe(path.join(REPAIR_DIR, `${id}.stop.json`));
+  return session && stopped?.version >= session.version
+    ? { ...session, status: "paused", version: stopped.version } : session;
+}
+
+function listRepairs() {
+  if (!fs.existsSync(REPAIR_DIR)) return [];
+  return fs
+    .readdirSync(REPAIR_DIR)
+    .filter((name) => /^[a-f0-9]{16}\.json$/.test(name))
+    .map((name) => loadRepair(name.replace(/\.json$/, "")))
+    .filter(Boolean);
 }
 
 function findRepair(repair, threadId) {
-  if (!fs.existsSync(REPAIR_DIR)) return null;
-  return fs.readdirSync(REPAIR_DIR).map((name) => loadRepair(name.replace(/\.json$/, "")))
-    .find((session) => session?.runId === repair.runId && session.attempt === repair.attempt &&
-      String(session.threadId || "") === String(threadId || ""));
+  return listRepairs().find(
+    (session) =>
+      session?.runId === repair.runId &&
+      session.attempt === repair.attempt &&
+      String(session.threadId || "") === String(threadId || "")
+  );
 }
 
 function saveRepair(session) {
@@ -1090,13 +1146,64 @@ function changeRepair(session, status, fields = {}) {
   return next;
 }
 
+// Report/round/check CLI calls run in separate processes from the polling bridge.
+async function withRepairLock(id, operation) {
+  const lock = path.join(REPAIR_DIR, `${id}.lock`);
+  fs.mkdirSync(lock);
+  try { return await operation(); }
+  finally { fs.rmdirSync(lock); }
+}
+
+function currentAutomaticRepair(id, version) {
+  const session = loadRepair(id);
+  if (!session?.automatic || session.status !== "running" || session.version !== version) {
+    throw new Error("Phiên đã đổi hoặc dừng; không tiếp tục thao tác.");
+  }
+  return session;
+}
+
+async function checkRepairCommit(session) {
+  const git = (args, timeout) => repairCommand(session, "git", args, timeout);
+  let state = await repairGitState(session);
+  if (state.branch !== session.fixBranch) throw new Error("Nhánh sửa đã thay đổi.");
+  currentAutomaticRepair(session.id, session.version);
+  if (!state.clean) {
+    await git(["add", "-A", "--", "."]);
+    await git(["diff", "--cached", "--check"]);
+    await git(["commit", "-m", `fix(ci): repair run ${session.runId}`], 120000);
+    state = await repairGitState(session);
+  }
+  if (!state.clean || !state.ahead) throw new Error("Chưa có commit sửa sạch để kiểm tra.");
+  const [workflow, changed] = await Promise.all([
+    git(["show", `${state.sha}:.github/workflows/ci-gate.yml`]),
+    git(["diff", "--name-only", session.baseSha, state.sha, "--"]),
+  ]);
+  const jobs = repairJobs(workflow, changed.split(/\r?\n/).filter(Boolean));
+  currentAutomaticRepair(session.id, session.version);
+  const launcher = path.join(session.workspace, "scripts", "fast-preflight.mjs");
+  await repairCommand(session, process.execPath, [launcher, "--base", session.baseSha], 10 * 60_000);
+  const final = await repairGitState(session);
+  currentAutomaticRepair(session.id, session.version);
+  if (!final.clean || final.sha !== state.sha || final.branch !== state.branch) {
+    throw new Error("Worktree thay đổi trong lúc kiểm tra. Kết quả CI không còn hợp lệ.");
+  }
+  return { sha: final.sha, jobs };
+}
+
 async function repairCommand(session, file, args, timeout) {
   const result = await execCmd(file, args, timeout, session.workspace);
   if (!result.ok) {
     const error = new Error(`${path.basename(file)} · mã ${result.code || "lỗi"}`);
-    error.failedSteps = result.stderr.split(/\r?\n/)
-      .filter((line) => /^Local CI failed step (changes|auth-service|frontend|compose|localmate-workflows|api-contract): /.test(line))
-      .slice(0, 5).map((line) => line.slice(0, 180));
+    const combined = `${result.stderr || ""}\n${result.stdout || ""}`;
+    error.failedSteps = combined
+      .split(/\r?\n/)
+      .filter((line) =>
+        /^Local CI failed step (changes|auth-service|frontend|compose|localmate-workflows|api-contract): /.test(line) ||
+        /^\[fast-preflight\] ✖ (?:FAILED|Blocked):? /.test(line)
+      )
+      .slice(0, 5)
+      .map((line) => line.slice(0, 180));
+    error.details = combined.slice(-6000);
     throw error;
   }
   return result.stdout;
@@ -1127,11 +1234,94 @@ function sendRepairCard(session, message, replyMarkup = repairActions(session, G
 async function finishRepair(id, version, message) {
   const session = loadRepair(id);
   if (!session || session.status !== "running" || session.version !== version) return false;
+  if (session.automatic) {
+    const { text, result } = parseRepairResult(message);
+    const state = await repairGitState(session);
+    let status = "blocked";
+    let banner = "⚠️ Cần xử lý blocker hoặc bổ sung bằng chứng.";
+    if (result?.status === "ready" && !session.deliveryAuthorized && state.clean && state.ahead &&
+        state.branch === session.fixBranch && state.sha === session.verifiedSha) {
+      status = "ready";
+      banner = `✅ Local CI đạt trên ${state.sha.slice(0, 12)} · vòng ${repairRoundLabel(session.repairRound)}.`;
+    } else if (result?.status === "resolved" && state.clean && !state.ahead) {
+      status = "resolved";
+      banner = "✅ Nhánh đích đã xử lý sự cố, không cần bản sửa mới.";
+    } else if (result?.status === "exhausted" && session.repairRound >= MAX_REPAIR_ROUNDS) {
+      status = "exhausted";
+      banner = `⛔ Chưa deploy thành công sau ${MAX_REPAIR_ROUNDS - 1} lần retry; giữ phiên để kiểm tra blocker.`;
+    } else if (result?.status === "deployed" && session.deliveryAuthorized &&
+        state.clean && state.sha === session.verifiedSha && state.branch === session.fixBranch &&
+        /^[a-f0-9]{40}$/.test(result.sha || "") && /^\d+$/.test(String(result.runId)) &&
+        Number.isSafeInteger(result.pr) && result.pr > 0) {
+      const [prText, runText, jobsText, logs] = await Promise.all([
+        repairCommand(session, "gh", ["pr", "view", String(result.pr), "-R", GITHUB_REPO,
+          "--json", "state,headRefOid,headRefName,baseRefName,mergeCommit"]),
+        repairCommand(session, "gh", ["api", `repos/${GITHUB_REPO}/actions/runs/${result.runId}`]),
+        repairCommand(session, "gh", ["api", `repos/${GITHUB_REPO}/actions/runs/${result.runId}/jobs?per_page=100`]),
+        repairCommand(session, "gh", ["run", "view", String(result.runId), "-R", GITHUB_REPO, "--log"], 30000),
+      ]);
+      const run = JSON.parse(runText);
+      if (verifiedRepairDeployment(session, result, JSON.parse(prText), run, JSON.parse(jobsText), logs, GITHUB_REPO)) {
+        status = "deployed";
+        banner = `✅ Deploy Production đạt cho ${result.sha.slice(0, 12)}.\n${run.html_url}`;
+      }
+    }
+    const next = changeRepair(session, status, { dirty: !state.clean, ahead: state.ahead,
+      lastReport: text.slice(0, 3200), outcome: result });
+    await sendTelegramHtml(formatRepairReportHtml(next, escapeHtml(banner), next.lastReport), {
+      ...(next.threadId ? { message_thread_id: Number(next.threadId) } : {}),
+      reply_markup: repairActions(next, GITHUB_REPO),
+    });
+    return true;
+  }
   const state = await repairGitState(session).catch(() => null);
   let status = "unverified";
   let dirty = state ? !state.clean : false;
   let ahead = state ? state.ahead : false;
-  let bannerHtml = "🔎 <b>Chưa xác nhận CI local cho commit sẽ push.</b>";
+  let bannerHtml = "🔎 <b>Chưa chạy Fast Preflight cho commit sẽ push.</b>";
+
+  if (session.autoFix) {
+    const step = evaluateAutoFixStep(session, {
+      phase: "agent_done",
+      clean: state ? state.clean : true,
+      ahead: state ? state.ahead : false,
+    });
+    if (step.action === "stop_resolved") {
+      const resolved = changeRepair(session, "resolved", {
+        autoFix: false,
+        dirty: false,
+        ahead: false,
+        verifiedSha: null,
+        lastReport: message.slice(0, 3200),
+      });
+      const html = formatRepairReportHtml(
+        resolved,
+        `✅ <b>Auto-Fix (${step.attempt}/${step.maxAttempts}) — Không có thay đổi cục bộ cần push</b> (đã có trên nhánh đích hoặc gặp blocker ngoài).`,
+        resolved.lastReport
+      );
+      await sendTelegramHtml(html, {
+        ...(resolved.threadId ? { message_thread_id: Number(resolved.threadId) } : {}),
+        reply_markup: repairActions(resolved, GITHUB_REPO),
+      });
+      return true;
+    }
+
+    const pending = changeRepair(session, "auto_verify_pending", {
+      dirty,
+      ahead,
+      verifiedSha: null,
+      lastReport: message.slice(0, 3200),
+    });
+    const html = formatRepairReportHtml(
+      pending,
+      `🤖 <b>Auto-Fix (${step.attempt}/${step.maxAttempts}) — Đã sửa xong, đang tự động commit, chạy Fast Preflight &amp; push PR...</b>`,
+      pending.lastReport
+    );
+    await sendTelegramHtml(html, {
+      ...(pending.threadId ? { message_thread_id: Number(pending.threadId) } : {}),
+    });
+    return true;
+  }
 
   if (state && state.clean && !state.ahead) {
     status = "resolved";
@@ -1139,9 +1329,9 @@ async function finishRepair(id, version, message) {
     ahead = false;
     bannerHtml = "✅ <b>Không phát sinh thay đổi cục bộ cần push</b> (nhánh đích có thể đã có bản sửa hoặc đang chờ bước ngoài).";
   } else if (state && !state.clean) {
-    bannerHtml = "🛠 <b>Đã sửa cục bộ (chưa commit)</b> — bấm <i>Commit cục bộ &amp; kiểm tra</i> để chạy Local CI.";
+    bannerHtml = "🛠 <b>Đã sửa cục bộ (chưa commit)</b> — bấm <i>Commit cục bộ &amp; kiểm tra</i> để chạy Fast Preflight.";
   } else if (state && state.clean && state.ahead) {
-    bannerHtml = `🔎 <b>Đã có commit cục bộ (<code>${escapeHtml(state.sha.slice(0, 7))}</code>)</b> — cần chạy Local CI trước khi push.`;
+    bannerHtml = `🔎 <b>Đã có commit cục bộ (<code>${escapeHtml(state.sha.slice(0, 7))}</code>)</b> — cần chạy Fast Preflight trước khi push.`;
   }
 
   const next = changeRepair(session, status, {
@@ -1165,9 +1355,13 @@ async function startRepairAgent(session) {
     }
     return;
   }
-  void runCodexRepair(session.workspace, repairPrompt(session, GITHUB_REPO), process.env.CODEX_EXE)
-    .then((result) => finishRepair(session.id, session.version, result || "Codex đã kết thúc. Chọn thao tác để kiểm tra bản sửa."))
-    .catch(() => finishRepair(session.id, session.version, "Phiên Codex gặp lỗi hoặc hết thời gian. Bạn có thể tiếp tục trên worktree này."))
+  const commonDir = session.automatic
+    ? await repairCommand(session, "git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) : null;
+  void runCodexRepair(session.workspace, repairPrompt(session, GITHUB_REPO), process.env.CODEX_EXE,
+    { timeoutMs: session.automatic ? 2 * 60 * 60_000 : 30 * 60_000,
+      writableRoots: session.automatic ? [REPAIR_DIR, commonDir] : [] })
+    .then((result) => withRepairLock(session.id, () => finishRepair(session.id, session.version, result || "Codex đã kết thúc, chưa đủ bằng chứng.")))
+    .catch(() => withRepairLock(session.id, () => finishRepair(session.id, session.version, "Phiên Codex gặp lỗi hoặc hết thời gian. Giữ nguyên worktree để kiểm tra.")))
     .catch(() => logLine("WARN", `Could not report repair session ${session.id}`));
 }
 
@@ -1181,12 +1375,20 @@ async function handleRepairAction(cq, request) {
     return;
   }
   if (session.version !== request.version || repairOperations.has(session.id)) {
-    await reject("Thao tác này đã cũ hoặc đang xử lý. Hãy dùng báo cáo mới nhất.");
-    return;
+    if (!(session.automatic && session.status === "running" && request.action === "pause" && session.version === request.version)) {
+      await reject("Thao tác này đã cũ hoặc đang xử lý. Hãy dùng báo cáo mới nhất.");
+      return;
+    }
   }
   await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
+  if (session.automatic && session.status === "running" && request.action === "pause") {
+    // A separate stop marker stays writable while a CLI check holds the session lock.
+    writeJsonSafe(path.join(REPAIR_DIR, `${session.id}.stop.json`), { version: session.version + 1 });
+    await sendRepairCard(loadRepair(session.id), "⏸ Đã yêu cầu dừng. Check/lệnh đang chạy có thể kết thúc; không bắt đầu bước mới. Thao tác từ xa đã gửi có thể vẫn tiếp tục trên GitHub.");
+    return;
+  }
   repairOperations.add(session.id);
-  void processRepairAction(session, request.action, userId)
+  void withRepairLock(session.id, () => processRepairAction(session, request.action, userId))
     .catch(async (error) => {
       const current = loadRepair(session.id) || session;
       await sendRepairCard(current, `⚠️ ${error.message}`);
@@ -1196,6 +1398,8 @@ async function handleRepairAction(cq, request) {
 }
 
 async function processRepairAction(session, action, userId) {
+  const latest = loadRepair(session.id);
+  if (latest?.version !== session.version) throw new Error("Thao tác đã cũ. Dùng báo cáo mới nhất.");
   const runGit = (args, timeout) => repairCommand(session, "git", args, timeout);
   const state = await repairGitState(session);
   if (state.branch !== session.fixBranch) throw new Error("Nhánh sửa đã thay đổi. Hãy kiểm tra lại worktree.");
@@ -1204,7 +1408,7 @@ async function processRepairAction(session, action, userId) {
     await sendRepairCard(session, [`Worktree: ${session.workspace}`, stats, state.changes].filter(Boolean).join("\n\n"));
     return;
   }
-  if (["running", "published"].includes(session.status) ||
+  if (["running", "published", "deployed"].includes(session.status) ||
       (session.status === "paused" && action !== "continue") ||
       (session.status === "resolved" && !["continue", "diff"].includes(action))) {
     throw new Error(session.status === "resolved"
@@ -1220,8 +1424,22 @@ async function processRepairAction(session, action, userId) {
     return;
   }
   if (action === "continue") {
+    if (session.automatic && session.repairRound >= MAX_REPAIR_ROUNDS) {
+      throw new Error(`Đã dùng hết ${MAX_REPAIR_ROUNDS - 1} lần retry; cần xử lý blocker hoặc bắt đầu phiên mới.`);
+    }
     const running = changeRepair(session, "running", { verifiedSha: null });
     await sendRepairCard(running, "⏳ Đang tiếp tục sửa trên worktree hiện tại.").catch(() => {});
+    await startRepairAgent(running);
+    return;
+  }
+  if (action === "deliver") {
+    if (!session.automatic || session.deliveryAuthorized || session.repairRound >= MAX_REPAIR_ROUNDS) {
+      throw new Error("Phiên không hỗ trợ tự động deploy hoặc đã được cấp quyền.");
+    }
+    const running = changeRepair(session, "running", {
+      deliveryAuthorized: true, authorizedBy: userId, authorizedAt: new Date().toISOString(),
+    });
+    await sendRepairCard(running, "⏳ Đã nhận quyền push nhánh sửa → PR → deploy production theo bảo vệ GitHub; sẽ tiếp tục đến khi deploy thành công hoặc gặp blocker bên ngoài.");
     await startRepairAgent(running);
     return;
   }
@@ -1264,7 +1482,7 @@ async function processRepairAction(session, action, userId) {
   }
 
   const running = changeRepair(session, "running", { verifiedSha: null });
-  await sendRepairCard(running, action === "prepare" ? "⏳ Đang tạo commit cục bộ và chạy CI." : "⏳ Đang chạy CI local.").catch(() => {});
+  await sendRepairCard(running, action === "prepare" ? "⏳ Đang tạo commit cục bộ và chạy Fast Preflight." : "⏳ Đang chạy Fast Preflight.").catch(() => {});
   try {
     if (!state.clean && action === "prepare") {
       await runGit(["add", "-A", "--", "."]);
@@ -1273,25 +1491,25 @@ async function processRepairAction(session, action, userId) {
     }
     const candidate = await repairGitState(session);
     if (!candidate.clean || !candidate.ahead || candidate.branch !== session.fixBranch) {
-      throw new Error("Cần một commit sửa lỗi trên nhánh riêng và worktree sạch trước khi chạy CI.");
+      throw new Error("Cần một commit sửa lỗi trên nhánh riêng và worktree sạch trước khi chạy Fast Preflight.");
     }
-    const launcher = path.join(os.homedir(), ".local", "share", "local-ci-preflight", "run.mjs");
-    await repairCommand(session, process.execPath, [
-      launcher, ".github/workflows/ci-gate.yml", "changes", "auth-service", "frontend",
-    ], 30 * 60_000);
+    const preflightScript = fs.existsSync(path.join(session.workspace, "scripts", "fast-preflight.mjs"))
+      ? path.join(session.workspace, "scripts", "fast-preflight.mjs")
+      : path.join(ROOT_DIR, "scripts", "fast-preflight.mjs");
+    await repairCommand(session, process.execPath, [preflightScript], 10 * 60_000);
     const result = await repairGitState(session);
     if (!result.clean || result.sha !== candidate.sha || result.branch !== candidate.branch) {
-      throw new Error("Worktree đã thay đổi khi chạy CI. Cần xác minh lại.");
+      throw new Error("Worktree đã thay đổi khi chạy Fast Preflight. Cần xác minh lại.");
     }
     const ready = changeRepair(running, "ready", { verifiedSha: result.sha, dirty: false });
-    await sendRepairCard(ready, `✅ CI local đã đạt cho commit ${result.sha.slice(0, 12)}. Có thể duyệt push nhánh sửa.`).catch(
+    await sendRepairCard(ready, `✅ Fast Preflight đã đạt cho commit ${result.sha.slice(0, 12)}. Có thể duyệt push nhánh sửa.`).catch(
       () => logLine("WARN", `Could not report verified repair ${ready.id}`)
     );
   } catch (error) {
     const result = await repairGitState(session).catch(() => null);
     const failedSteps = error.failedSteps || [];
     const next = changeRepair(running, "unverified", { dirty: result ? !result.clean : !state.clean, failedSteps });
-    await sendRepairCard(next, `❌ Chưa thể push. ${error.message}\n${failedSteps.join("\n")}\nBạn có thể tiếp tục sửa hoặc chạy lại CI local.`);
+    await sendRepairCard(next, `❌ Chưa thể push. ${error.message}\n${failedSteps.join("\n")}\nBạn có thể tiếp tục sửa hoặc chạy lại Fast Preflight.`);
   }
 }
 
@@ -1315,7 +1533,7 @@ async function queueProtectedMerge(session, sha) {
   if (pr.length > 0 && !existing) throw new Error("PR hiện có không khớp SHA đã kiểm tra.");
   const url = existing?.url || await gh(["pr", "create", "-R", GITHUB_REPO, "--base", "master",
     "--head", session.fixBranch, "--title", `fix(ci): repair run ${session.runId}`,
-    "--body", `Bản sửa CI/CD cho run #${session.runId}. Local CI đã đạt trên commit ${sha}.`]);
+    "--body", `Bản sửa CI/CD cho run #${session.runId}. Fast Preflight đã đạt trên commit ${sha}.`]);
   const prUrl = new URL(url);
   if (prUrl.origin !== "https://github.com" || !/\/pull\/\d+$/.test(prUrl.pathname) ||
       !prUrl.pathname.toLowerCase().startsWith(`/${GITHUB_REPO.toLowerCase()}/pull/`)) {
@@ -1327,7 +1545,7 @@ async function queueProtectedMerge(session, sha) {
   return { message: `GitHub đã nhận yêu cầu auto-merge theo CI Required. PR: ${url}`, prUrl: url };
 }
 
-async function dispatchRepair({ runId, kind, runner, requestedBy, threadId }) {
+async function dispatchRepair({ runId, kind, runner, requestedBy, threadId, autoFix = false, deliveryAuthorized = false }) {
   const extra = threadId ? { message_thread_id: Number(threadId) } : {};
   const report = (text) => sendTelegramHtml(text, extra).catch(
     () => logLine("WARN", `Could not send repair status for run=${runId}`)
@@ -1359,6 +1577,11 @@ async function dispatchRepair({ runId, kind, runner, requestedBy, threadId }) {
   const repairThread = threadId || process.env.TELEGRAM_THREAD_ID || null;
   const existing = findRepair(repair, repairThread);
   if (existing) {
+    if (deliveryAuthorized && existing.automatic && !existing.deliveryAuthorized &&
+        !["running", "published", "deployed", "resolved"].includes(existing.status)) {
+      await withRepairLock(existing.id, () => processRepairAction(existing, "deliver", requestedBy));
+      return;
+    }
     if (existing.status === "running" && isQueuedTask(existing.runId, existing.kind)) {
       await drainPendingQueue(getCurrentSession());
       if (!isQueuedTask(existing.runId, existing.kind)) {
@@ -1397,9 +1620,18 @@ async function dispatchRepair({ runId, kind, runner, requestedBy, threadId }) {
       ...repair, id: randomBytes(8).toString("hex"), version: 1, status: "running",
       baseSha: state.sha, fixBranch: state.branch, runner, requestedBy,
       threadId: repairThread,
+      autoFix: Boolean(autoFix),
+      autoFixAttempt: autoFix ? 1 : 0,
+      autoFixMaxAttempts: MAX_AUTO_FIX_ATTEMPTS,
+      automatic: !autoFix, repairRound: 0, deliveryAuthorized, bridgeScript: SCRIPT_PATH,
+      ...(deliveryAuthorized ? { authorizedBy: requestedBy, authorizedAt: new Date().toISOString() } : {}),
     };
     saveRepair(session);
-    await sendRepairCard(session, "⏳ Đang rà soát và sửa cục bộ trong worktree riêng.").catch(() => {});
+    await sendRepairCard(session, autoFix
+      ? `🤖 Auto-Fix (lần 1/${MAX_AUTO_FIX_ATTEMPTS}) — Đang tự động sửa trong worktree riêng.`
+      : deliveryAuthorized
+      ? `⏳ Đang sửa → CI → PR → deploy production; tối đa ${MAX_REPAIR_ROUNDS - 1} lần retry, giữ bảo vệ GitHub.`
+      : "⏳ Đang sửa → commit cục bộ → CI local; không push/deploy.").catch(() => {});
     await startRepairAgent(session);
   } catch (error) {
     recentTriggers.delete(key);
@@ -1413,6 +1645,52 @@ async function dispatchRepair({ runId, kind, runner, requestedBy, threadId }) {
 // CLI one-shot modes
 // ============================================================
 const args = process.argv.slice(2);
+
+if (["--repair-round", "--repair-check", "--repair-state"].includes(args[0])) {
+  const [mode, id, version] = args;
+  if (!/^[a-f0-9]{16}$/.test(id || "") || !/^[1-9]\d{0,8}$/.test(version || "")) process.exit(2);
+  try {
+    await withRepairLock(id, async () => {
+      const session = currentAutomaticRepair(id, Number(version));
+      if (mode === "--repair-state") {
+        const state = await repairGitState(session);
+        if (!session.deliveryAuthorized || !state.clean || state.sha !== session.verifiedSha || state.branch !== session.fixBranch) {
+          throw new Error("Chưa có quyền phát hành hoặc HEAD không còn là commit sạch đã kiểm tra.");
+        }
+        console.log(JSON.stringify({ status: session.status, round: session.repairRound,
+          deliveryAuthorized: session.deliveryAuthorized, verifiedSha: session.verifiedSha }));
+        return;
+      }
+      if (mode === "--repair-round") {
+        if (!Number.isInteger(session.repairRound) || session.repairRound < 0 || session.repairRound >= MAX_REPAIR_ROUNDS) {
+          throw new Error(`Đã hết ${MAX_REPAIR_ROUNDS - 1} lần retry; dừng và báo cáo blocker.`);
+        }
+        saveRepair({ ...session, repairRound: session.repairRound + 1, verifiedSha: null });
+        console.log(`Repair round ${session.repairRound + 1}/${MAX_REPAIR_ROUNDS}`);
+        return;
+      }
+      if (!(session.repairRound > 0) || session.checkedRound === session.repairRound) {
+        throw new Error("Cần dành vòng sửa mới trước khi kiểm tra lại.");
+      }
+      // Consume this verification before running commands, including failed/aborted attempts.
+      const checking = { ...session, checkedRound: session.repairRound, verifiedSha: null };
+      saveRepair(checking);
+      try {
+        const result = await checkRepairCommit(checking);
+        saveRepair({ ...checking, verifiedSha: result.sha, verifiedJobs: result.jobs, failedSteps: [] });
+        console.log(`Local CI PASS ${result.sha} (${result.jobs.join(", ")}); GitHub still enforces all required jobs/reviews.`);
+      } catch (error) {
+        saveRepair({ ...checking, failedSteps: error.failedSteps || [] });
+        if (error.details) console.error(error.details);
+        throw error;
+      }
+    });
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 if (args[0] === "--ensure-running") {
   try {
@@ -1464,7 +1742,7 @@ if (args[0] === "--ensure-running") {
 
 if (args[0] === "--repair-report") {
   const [, id, version, ...report] = args;
-  if (!BOT_TOKEN || !ALLOWED_CHAT_ID || !/^[1-9]\d{0,8}$/.test(version || "") || report.length === 0) {
+  if (!BOT_TOKEN || !ALLOWED_CHAT_ID || !/^[a-f0-9]{16}$/.test(id || "") || !/^[1-9]\d{0,8}$/.test(version || "") || report.length === 0) {
     process.exit(2);
   }
   let reportText = "";
@@ -1476,7 +1754,12 @@ if (args[0] === "--repair-report") {
     reportText = report.join(" ").replace(/\\n/g, "\n").trim();
   }
   if (!reportText) process.exit(2);
-  process.exit(await finishRepair(id, Number(version), reportText) ? 0 : 1);
+  try {
+    process.exit(await withRepairLock(id, () => finishRepair(id, Number(version), reportText)) ? 0 : 1);
+  } catch (error) {
+    console.error(error.message);
+    process.exit(1);
+  }
 }
 
 if (
@@ -1491,8 +1774,17 @@ if (
   const mode = args[0];
   let restArgs = args.slice(1);
   const extra = {};
-  if (restArgs[0] === "--thread" && restArgs[1]) {
-    extra.message_thread_id = Number(restArgs[1]);
+  while (restArgs.length >= 2 && (restArgs[0] === "--thread" || restArgs[0] === "--chat")) {
+    if (restArgs[0] === "--thread") {
+      extra.message_thread_id = Number(restArgs[1]);
+    } else if (restArgs[0] === "--chat") {
+      const targetChat = String(restArgs[1] || "").trim();
+      if (!ALLOWED_CHAT_IDS.has(targetChat)) {
+        console.error(`[ERROR] Refusing --chat outside ALLOWED_CHAT_IDS: ${targetChat}`);
+        process.exit(2);
+      }
+      extra.chat_id = targetChat;
+    }
     restArgs = restArgs.slice(2);
   }
   const msg = restArgs.join(" ").replace(/\\n/g, "\n");
@@ -1586,6 +1878,7 @@ try {
 const recentTriggers = new Map();
 const inFlightOps = new Set();
 const pendingCustomPrompts = new Map();
+const prodIncidentActionGuard = createProdIncidentActionGuard(30_000);
 const DEDUPE_MS = 10 * 60 * 1000;
 
 function checkCooldown(key, windowMs) {
@@ -1624,7 +1917,7 @@ async function markButtonAsSent(cq, targetCallbackData, sentLabel) {
 }
 
 function isAuthorized(chatId, userId) {
-  if (String(chatId) !== ALLOWED_CHAT_ID) return false;
+  if (!ALLOWED_CHAT_IDS.has(String(chatId))) return false;
   if (ALLOWED_USER_IDS.size > 0 && !ALLOWED_USER_IDS.has(String(userId))) {
     return false;
   }
@@ -1643,10 +1936,103 @@ function formatUser(from) {
         String(from.id);
 }
 
+async function handleProdIncidentCallback(cq) {
+  const incident = parseProdIncidentCallback(cq.data);
+  const answer = (text, show_alert = false) => telegramApi("answerCallbackQuery", {
+    callback_query_id: cq.id, text, show_alert,
+  });
+  if (!incident || !canHandleProdIncident({
+    callback: cq, boundChatId: OPS_ALERT_CHAT_ID, allowedUserIds: ALLOWED_USER_IDS, botId: BOT_ID,
+  })) {
+    await answer("⛔ Nút sự cố không hợp lệ hoặc bạn chưa có quyền vận hành.", true);
+    return;
+  }
+
+  const { incidentId, runner } = incident;
+  const target = { chat_id: OPS_ALERT_CHAT_ID };
+  if (cq.message.message_thread_id) target.message_thread_id = cq.message.message_thread_id;
+  const send = (html) => sendTelegramHtml(html, target, { incident: true });
+  const summaryText = extractAlertSummaryText(cq.message);
+  const actionKey = [OPS_ALERT_CHAT_ID, incidentId, incident.action, runner ?? ""].join(":");
+  const acquired = prodIncidentActionGuard.tryAcquire(actionKey);
+  if (!acquired.ok) {
+    await answer(acquired.reason === "in_flight"
+      ? "⏳ Sự cố này đang được chẩn đoán."
+      : `⏳ Vui lòng đợi ${acquired.retryAfterSeconds}s rồi thử lại.`);
+    return;
+  }
+
+  if (incident.action === "summary") {
+    try {
+      await answer("🔍 Đang hiển thị thông tin sự cố.");
+      await send(`🔍 <b>ĐỐI CHIẾU SỰ CỐ <code>${escapeHtml(incidentId)}</code></b>\n\n` +
+        `<blockquote expandable>${escapeHtml(summaryText)}</blockquote>`);
+    } finally {
+      prodIncidentActionGuard.release(actionKey);
+    }
+    return;
+  }
+
+  const release = readProdIncidentRelease(cq.message);
+  if (!release) {
+    prodIncidentActionGuard.release(actionKey);
+    await answer("⚠️ Cảnh báo thiếu SHA triển khai hợp lệ.", true);
+    return;
+  }
+  try {
+    await answer("🧪 Đang kiểm tra SHA và chuẩn bị worktree local.");
+  } catch (error) {
+    prodIncidentActionGuard.release(actionKey);
+    throw error;
+  }
+  void (async () => {
+    let checkout;
+    try {
+      checkout = await prepareProdIncidentWorktree(ROOT_DIR, incidentId, release, execCmd);
+    } catch {
+      await send("⚠️ Chưa xác minh được commit triển khai hoặc worktree local. Chưa chạy agent.");
+      return;
+    }
+    const prompt = buildProdIncidentDiagnosisPrompt({
+      incidentId, runner, requestedBy: String(cq.from.id), repo: GITHUB_REPO,
+      workspace: checkout.workspace, releaseSha: checkout.sha, alertChatId: OPS_ALERT_CHAT_ID,
+      alertSummaryText: summaryText,
+    });
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+      /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP|TMP|TMPDIR|LANG|LC_.+|SHELL|TERM|CODEX_HOME|CODEX_EXE|CODEX_MODEL)$/i.test(key),
+    ));
+    const runnerName = runner === "codex" ? "Codex" : "Antigravity";
+    let report;
+    try {
+      if (runner === "codex") {
+        report = await runCodexRepair(checkout.workspace, prompt, process.env.CODEX_EXE, { networkAccess: false, env });
+      } else {
+        const args = ["--output-format", "text", "--print-timeout", "30m"];
+        if (AGY_CLI_MODEL) args.push("--model", AGY_CLI_MODEL);
+        args.push(`-p=${prompt}`);
+        const result = await execCmd(resolveAgyCliExe(), args, 30 * 60_000, checkout.workspace, env);
+        if (!result.ok) throw new Error(result.stderr || "local repro runner failed");
+        report = result.stdout;
+      }
+    } catch (err) {
+      logLine("WARN", `prod_inc ${incidentId} runner=${runner} failed: ${err?.message || err}`);
+      await send(`⚠️ ${runnerName} chưa hoàn tất chẩn đoán local cho <code>${escapeHtml(incidentId)}</code>.`);
+      return;
+    }
+    await send(`🧪 <b>CHẨN ĐOÁN LOCAL (${runnerName}) · <code>${escapeHtml(incidentId)}</code></b>\n\n` +
+      `<blockquote expandable>${escapeHtml((report || "Agent chưa trả về kết quả.").slice(0, 2800))}</blockquote>`);
+  })().catch(() => logLine("WARN", `Could not complete prod_inc response ${incidentId}`))
+    .finally(() => prodIncidentActionGuard.release(actionKey));
+}
+
 async function handleCallbackQuery(cq) {
   const data = String(cq.data || "");
   const chatId = String(cq.message?.chat?.id ?? "");
   const userId = String(cq.from?.id ?? "");
+  if (data.startsWith("prod_inc:")) {
+    await handleProdIncidentCallback(cq);
+    return;
+  }
   const userName = formatUser(cq.from);
 
   if (!isAuthorized(chatId, userId)) {
@@ -1776,15 +2162,15 @@ async function handleCallbackQuery(cq) {
   if (data === "post_fix:push_ask") {
     await telegramApi("answerCallbackQuery", { callback_query_id: cq.id });
     await sendTelegramHtml(
-      "🚀 <b>Xác nhận Commit &amp; Push lên <code>master</code>?</b>\n" +
-        "• Antigravity sẽ chỉ commit các file fix hợp lệ (không commit secrets/file rác) rồi push lên <code>master</code> để kích hoạt CI/CD.",
+      "🚀 <b>Xác nhận chạy quy trình sửa đến deploy?</b>\n" +
+        "• Antigravity sẽ kiểm tra thay đổi local, tạo nhánh sửa riêng, chạy Fast Preflight, push nhánh, mở PR, chờ CI Required, merge theo bảo vệ GitHub và theo dõi Deploy Production đến khi thành công.",
       {
         ...threadExtra,
         reply_markup: {
           inline_keyboard: [
             [
               {
-                text: "✅ Xác nhận Push master",
+                text: "✅ Xác nhận chạy đến deploy",
                 callback_data: "post_fix:push_confirm",
               },
               { text: "❌ Hủy", callback_data: "post_fix:cancel" },
@@ -1806,7 +2192,7 @@ async function handleCallbackQuery(cq) {
     }
     await telegramApi("answerCallbackQuery", {
       callback_query_id: cq.id,
-      text: "🚀 Đã giao Antigravity commit & push lên master!",
+      text: "🚀 Đã giao Antigravity chạy protected-master workflow đến deploy!",
     });
     await markButtonAsSent(cq, data, "⏳ Đang commit & push...");
     await dispatchToAntigravity(
@@ -1815,7 +2201,7 @@ async function handleCallbackQuery(cq) {
         kind: "chat",
         requestedBy: userName,
         userPrompt:
-          "Review the current local fix changes in git status, stage only the valid fix files (never secrets or unrelated untracked junk), commit with a concise message, push to origin master, and report the pushed commit SHA to Telegram.",
+          "Run the complete protected-master workflow for the current local fix. Inspect git status and stage only valid fix files (never secrets or unrelated untracked junk). Preserve unrelated dirty work. Create/use a task branch from the intended base; never push directly to master/main. Commit the scoped fix, run node scripts/fast-preflight.mjs on the exact outgoing commit, and stop before push if it fails. If it passes, push only the task branch, create or reuse a PR into master, wait for CI Required and all applicable reviews on the exact PR head, squash-merge through normal protection, then follow the merged commit's CI, Deploy Production, and readiness checks. If any check/deploy fails, inspect the first failing log, fix the root cause in the same protected flow, rerun the required checks, and continue until deployment succeeds or a real external blocker is proven. Send one final Vietnamese report only after success or blocker; do not stop midway or ask for another continuation click.",
         threadId,
       },
       { quietAck: true }
@@ -2026,8 +2412,13 @@ async function handleMessage(msg) {
   const threadId = msg.message_thread_id || null;
 
   // Direct reply to any bot message (or pending custom prompt) -> continue chatting without needing /ask
+  // Production alert messages are explicitly excluded so replying to an alert never auto-dispatches an agent.
   if (!text.startsWith("/")) {
     const replied = msg.reply_to_message;
+    if (isProdAlertMessage(replied)) {
+      logLine("INFO", `Ignored plain reply to production alert message in chat=${chatId}`);
+      return;
+    }
     const promptKey = `${chatId}:${userId}`;
     const pendingPrompt = pendingCustomPrompts.get(promptKey);
     const hasPendingCustom =
@@ -2109,12 +2500,14 @@ async function handleMessage(msg) {
       break;
     case "/fix":
     case "/fixcodex":
+    case "/fixdeploy":
+    case "/fixdeploycodex":
       if (!canRepair(msg.chat, userId)) {
         await sendTelegramHtml("⛔ Tài khoản này chưa được cấp quyền sửa lỗi CI/CD.",
           threadId ? { message_thread_id: Number(threadId) } : {});
         break;
       }
-      await handleFixCommand(arg, userName, threadId, cmd === "/fixcodex" ? "codex" : "antigravity");
+      await handleFixCommand(arg, userName, threadId, cmd.endsWith("codex") ? "codex" : "antigravity", cmd.startsWith("/fixdeploy"));
       break;
     default:
       break;
@@ -2122,6 +2515,8 @@ async function handleMessage(msg) {
 }
 
 async function runBridge() {
+  const { createRadarRoute } = await import("./telegram-radar-route.mjs");
+  const routeRadar = createRadarRoute(process.env, logLine);
   try {
     await telegramApi("getChat", { chat_id: ALLOWED_CHAT_ID });
   } catch (err) {
@@ -2163,6 +2558,204 @@ async function runBridge() {
   }, 5000);
   queueTimer.unref?.();
 
+  let autoFixBusy = false;
+  let lastRunPollMs = 0;
+
+  function loadAutoFixSeen() {
+    const raw = readJsonSafe(AUTO_FIX_STATE_FILE);
+    return new Set(Array.isArray(raw?.seenKeys) ? raw.seenKeys : []);
+  }
+
+  function markAutoFixSeen(key) {
+    const seen = loadAutoFixSeen();
+    seen.add(key);
+    const trimmed = [...seen].slice(-200);
+    writeJsonSafe(AUTO_FIX_STATE_FILE, { seenKeys: trimmed, updatedAt: new Date().toISOString() });
+  }
+
+  async function retryOrExhaustAutoFix(session, phase, failedSteps, reason) {
+    const decision = evaluateAutoFixStep(session, { phase, failedSteps, reason });
+    if (decision.action === "retry") {
+      const next = changeRepair(session, "running", {
+        autoFix: true,
+        autoFixAttempt: decision.nextAttempt,
+        failedSteps,
+        verifiedSha: null,
+      });
+      const detail = failedSteps.length ? `\n${failedSteps.join("\n")}` : reason ? `\n${reason}` : "";
+      await sendRepairCard(
+        next,
+        `🔁 Auto-Fix (lần ${decision.nextAttempt}/${decision.maxAttempts}) — ${phase === "pr_ci_failed" ? "GitHub CI trên PR còn lỗi" : "Fast Preflight còn lỗi"}, đang tự giao Antigravity sửa tiếp.${detail}`
+      ).catch(() => {});
+      await startRepairAgent(next);
+      return;
+    }
+
+    const stopped = changeRepair(session, "unverified", {
+      autoFix: false,
+      failedSteps,
+      verifiedSha: null,
+    });
+    const detail = failedSteps.length ? `\n${failedSteps.join("\n")}` : reason ? `\n${reason}` : "";
+    const prLine = stopped.prUrl ? `\nPR: ${stopped.prUrl}` : "";
+    await sendRepairCard(
+      stopped,
+      `❌ Auto-Fix thất bại sau ${decision.attempt}/${decision.maxAttempts} lần thử — cần kiểm tra thủ công.${detail}${prLine}`
+    ).catch(() => {});
+  }
+
+  async function processAutoVerifySession(session) {
+    if (repairOperations.has(session.id)) return;
+    repairOperations.add(session.id);
+    try {
+      const runGit = (args, timeout) => repairCommand(session, "git", args, timeout);
+      const state = await repairGitState(session);
+      if (state.branch !== session.fixBranch) {
+        throw new Error("Nhánh sửa đã thay đổi ngoài dự kiến.");
+      }
+      if (!state.clean) {
+        await runGit(["add", "-A", "--", "."]);
+        await runGit(["diff", "--cached", "--check"]);
+        await runGit(
+          ["commit", "-m", `fix(ci): auto-repair run ${session.runId} (attempt ${session.autoFixAttempt || 1}/${session.autoFixMaxAttempts || MAX_AUTO_FIX_ATTEMPTS})`],
+          120000
+        );
+      }
+      const candidate = await repairGitState(session);
+      if (!candidate.clean || !candidate.ahead) {
+        throw new Error("Không có commit mới để push sau khi sửa.");
+      }
+      const preflightScript = fs.existsSync(path.join(session.workspace, "scripts", "fast-preflight.mjs"))
+        ? path.join(session.workspace, "scripts", "fast-preflight.mjs")
+        : path.join(ROOT_DIR, "scripts", "fast-preflight.mjs");
+      await repairCommand(session, process.execPath, [preflightScript], 10 * 60_000);
+
+      const verified = await repairGitState(session);
+      await runGit(["push", "origin", `${verified.sha}:refs/heads/${verified.branch}`], 5 * 60_000);
+
+      let prUrl = session.prUrl || null;
+      let mergeMsg = "";
+      try {
+        const queued = await queueProtectedMerge(session, verified.sha);
+        prUrl = queued.prUrl || prUrl;
+        mergeMsg = queued.message;
+      } catch (err) {
+        mergeMsg = `Đã push nhưng chưa bật được auto-merge: ${err.message}`;
+      }
+
+      const watching = changeRepair(session, prUrl ? "auto_watching_pr" : "published", {
+        dirty: false,
+        ahead: true,
+        verifiedSha: verified.sha,
+        publishedSha: verified.sha,
+        prUrl,
+        autoFix: Boolean(prUrl),
+      });
+      await sendRepairCard(
+        watching,
+        `🚀 Auto-Fix (lần ${watching.autoFixAttempt || 1}/${watching.autoFixMaxAttempts || MAX_AUTO_FIX_ATTEMPTS}) đã pass Fast Preflight & push ${verified.branch}.\n${mergeMsg}`
+      ).catch(() => {});
+    } catch (error) {
+      const failedSteps = error.failedSteps?.length ? error.failedSteps : [error.message];
+      await retryOrExhaustAutoFix(session, "preflight_failed", failedSteps, error.message);
+    } finally {
+      repairOperations.delete(session.id);
+    }
+  }
+
+  async function watchAutoFixPrSession(session) {
+    if (!session.prUrl || repairOperations.has(session.id)) return;
+    repairOperations.add(session.id);
+    try {
+      const res = await execCmd(
+        "gh",
+        ["pr", "view", session.prUrl, "-R", GITHUB_REPO, "--json", "state,statusCheckRollup,headRefOid"],
+        20000
+      );
+      if (!res.ok) return;
+      const pr = JSON.parse(res.stdout);
+      if (pr.state === "MERGED") {
+        const done = changeRepair(session, "published", { autoFix: false });
+        await sendRepairCard(
+          done,
+          `🎉 Auto-Fix thành công (lần ${done.autoFixAttempt || 1}/${done.autoFixMaxAttempts || MAX_AUTO_FIX_ATTEMPTS})! PR đã tự động merge vào ${done.branch} và kích hoạt deploy.`
+        ).catch(() => {});
+        return;
+      }
+      if (pr.state === "CLOSED") {
+        changeRepair(session, "paused", { autoFix: false });
+        return;
+      }
+      if (session.publishedSha && pr.headRefOid && pr.headRefOid !== session.publishedSha) {
+        return;
+      }
+      const checks = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [];
+      const failedChecks = checks.filter(
+        (c) =>
+          (c.status === "COMPLETED" || c.state === "FAILURE" || c.state === "ERROR") &&
+          ["FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ERROR"].includes(c.conclusion || c.state)
+      );
+      if (failedChecks.length > 0) {
+        const failedSteps = failedChecks
+          .slice(0, 5)
+          .map((c) => `GitHub PR check failed: ${c.name || c.context || "CI"} (${c.conclusion || c.state})`);
+        await retryOrExhaustAutoFix(session, "pr_ci_failed", failedSteps, failedSteps[0]);
+      }
+    } catch (err) {
+      logLine("WARN", `Auto-fix PR watch error for ${session.id}: ${err.message}`);
+    } finally {
+      repairOperations.delete(session.id);
+    }
+  }
+
+  async function pollFailedRunsForAutoFix() {
+    if (!AUTO_FIX_ENABLED) return;
+    const now = Date.now();
+    if (now - lastRunPollMs < 45_000) return;
+    lastRunPollMs = now;
+    try {
+      const res = await execCmd("gh", ["api", `repos/${GITHUB_REPO}/actions/runs?per_page=10`], 20000);
+      if (!res.ok) return;
+      const data = JSON.parse(res.stdout);
+      const seen = loadAutoFixSeen();
+      const candidate = selectAutoFixCandidate(data?.workflow_runs || [], GITHUB_REPO, seen, { nowMs: now });
+      if (!candidate) return;
+      markAutoFixSeen(candidate.key);
+      logLine("INFO", `Auto-Fix detected failed ${candidate.kind} run #${candidate.runId} (attempt ${candidate.attempt})`);
+      await dispatchRepair({
+        runId: candidate.runId,
+        kind: candidate.kind,
+        runner: "antigravity",
+        requestedBy: "Auto-Fix",
+        threadId: process.env.TELEGRAM_THREAD_ID || null,
+        autoFix: true,
+      });
+    } catch (err) {
+      logLine("WARN", `Auto-Fix poll error: ${err.message}`);
+    }
+  }
+
+  const autoFixTimer = setInterval(async () => {
+    if (autoFixBusy) return;
+    autoFixBusy = true;
+    try {
+      const sessions = listRepairs();
+      for (const session of sessions) {
+        if (session.autoFix && session.status === "auto_verify_pending") {
+          await processAutoVerifySession(session);
+        } else if (session.autoFix && session.status === "auto_watching_pr") {
+          await watchAutoFixPrSession(session);
+        }
+      }
+      await pollFailedRunsForAutoFix();
+    } catch (err) {
+      logLine("WARN", `Auto-Fix tick error: ${err.message}`);
+    } finally {
+      autoFixBusy = false;
+    }
+  }, 15_000);
+  autoFixTimer.unref?.();
+
   while (true) {
     try {
       const updates = await telegramApi("getUpdates", {
@@ -2173,6 +2766,7 @@ async function runBridge() {
 
       for (const upd of updates) {
         offset = upd.update_id + 1;
+        if (await routeRadar(upd)) continue;
         if (upd.callback_query) {
           logLine("INFO", `Callback: ${upd.callback_query.data} from ${upd.callback_query.from?.id}`);
           await handleCallbackQuery(upd.callback_query);

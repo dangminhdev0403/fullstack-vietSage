@@ -9,6 +9,7 @@ import {
 } from "@nestjs/common";
 import {
   BookingSourceCategory,
+  GuestStayStatus,
   HotelStatus,
   Prisma,
   ReservationChargeLineType,
@@ -47,12 +48,14 @@ import {
   normalizeRoomTypeKey,
   resolveCanonicalPhoneForStorage,
 } from "./direct-booking-config.helper";
+import { sepayEnvironment, sepayReady } from "./sepay-config";
 import {
   MEDIA_STORAGE_PORT,
   type MediaStoragePort,
 } from "../infrastructure/storage/media-storage.port";
 
 const NON_SELLABLE_ROOM_STATUSES: RoomStatus[] = [
+  RoomStatus.BLOCKED,
   RoomStatus.MAINTENANCE,
   RoomStatus.OUT_OF_SERVICE,
 ];
@@ -203,6 +206,559 @@ export class DirectBookingPublicService {
       showLogo: Boolean(template.showLogo ?? true),
       showPriceBreakdown: Boolean(template.showPriceBreakdown ?? true),
     };
+  }
+
+  private resolveDepositOptions(defaultPercent: number): number[] {
+    if (defaultPercent >= 100) return [100];
+    return [defaultPercent, 100];
+  }
+
+  private resolveEffectiveDepositPercent(
+    paymentMode: string,
+    defaultPercent: number,
+    requestedPercent?: number,
+  ): number {
+    if (paymentMode !== "BANK_DEPOSIT") return 0;
+    const allowed = this.resolveDepositOptions(defaultPercent);
+    if (requestedPercent === undefined) return defaultPercent;
+    if (!allowed.includes(requestedPercent)) {
+      throw new BadRequestException("INVALID_DEPOSIT_PERCENT");
+    }
+    return requestedPercent;
+  }
+
+  private async loadDepositPolicy(client: any = this.prisma) {
+    const environment = sepayEnvironment();
+    const policy =
+      environment && typeof client.directBookingPolicy?.findUnique === "function"
+        ? await client.directBookingPolicy.findUnique({ where: { id: environment } })
+        : null;
+    return {
+      environment,
+      policy,
+      depositPercent: policy?.depositPercent ?? 30,
+      holdMinutes: policy?.holdMinutes ?? 10,
+      paymentReady: Boolean(environment && sepayReady(policy)),
+    };
+  }
+
+  private buildSepayQrUrl(input: {
+    bankCode: string;
+    accountNumber: string;
+    amount: number;
+    code: string;
+  }) {
+    const params = new URLSearchParams({
+      acc: input.accountNumber,
+      bank: input.bankCode,
+      amount: String(Math.round(input.amount)),
+      des: input.code,
+      template: "compact",
+    });
+    return `https://qr.sepay.vn/img?${params.toString()}`;
+  }
+
+  private expandCanonicalHoldCodes(rawCode: string): string[] {
+    const upper = rawCode.trim().toUpperCase();
+    if (!upper) return [];
+    const compact = upper.replace(/[^A-Z0-9]/g, "");
+    const codes = new Set<string>([upper]);
+    if (compact) codes.add(compact);
+    if (/^VSB\d{6}[A-Z0-9]{4}$/.test(compact)) {
+      codes.add(`${compact.slice(0, 3)}-${compact.slice(3, 9)}-${compact.slice(9)}`);
+    }
+    return Array.from(codes);
+  }
+
+  private async findHoldForPublicLookup(code: string, contact?: string, lookupToken?: string) {
+    const candidateCodes = this.expandCanonicalHoldCodes(code);
+    if (
+      candidateCodes.length === 0 ||
+      typeof (this.prisma as any).directBookingHold?.findFirst !== "function"
+    ) {
+      return null;
+    }
+    const hold = await this.prisma.directBookingHold.findFirst({
+      where: { code: { in: candidateCodes } },
+      include: {
+        rooms: true,
+        hotel: { include: { directBookingConfig: true, confirmationTemplate: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!hold) return null;
+    const tokenOk = lookupToken ? this.verifyLookupToken(lookupToken, hold.lookupTokenHash) : false;
+    const contactOk = contact
+      ? this.verifyContactMatch(contact, hold.guestPhone, hold.guestEmail)
+      : false;
+    if (!tokenOk && !contactOk) throw new NotFoundException("BOOKING_NOT_FOUND");
+    return hold;
+  }
+
+  private buildHoldResponse(hold: any, lookupToken: string | null = null) {
+    const snapshot = hold.snapshot ?? {};
+    const config = snapshot.config ?? hold.hotel?.directBookingConfig ?? {};
+    const hotel = snapshot.hotel ?? hold.hotel ?? {};
+    const items = Array.isArray(snapshot.itemQuotes) ? snapshot.itemQuotes : [];
+    const roomItems = items.map((item: any) => ({
+      roomTypeId: item.roomType?.id ?? item.roomTypeId ?? "",
+      roomTypeName: item.roomType?.name ?? item.roomTypeName ?? "Phòng tiêu chuẩn",
+      roomsCount: Number(item.roomsCount ?? 1),
+      perRoomTotal: Number(item.perRoomTotal ?? 0),
+      subtotalAmount: Number(item.subtotalAmount ?? 0),
+      nightlyBreakdown: item.nightlyBreakdown ?? [],
+    }));
+    const first = roomItems[0] ?? { roomTypeId: "", roomTypeName: "Phòng tiêu chuẩn" };
+    const pending = hold.status === "PENDING" && new Date(hold.expiresAt).getTime() > Date.now();
+    const status =
+      hold.status === "PENDING"
+        ? pending
+          ? "PAYMENT_PENDING"
+          : "PAYMENT_EXPIRED"
+        : hold.status === "EXPIRED"
+          ? "PAYMENT_EXPIRED"
+          : "CANCELLED";
+    const paymentAccount = pending
+      ? {
+          bankCode: hold.bankCode,
+          accountNumber: hold.accountNumber,
+          accountName: hold.accountName,
+        }
+      : null;
+    return {
+      depositPercent: Number(hold.depositPercent ?? 30),
+      depositAmount: Number(hold.depositAmount ?? 0),
+      paidAmount: 0,
+      paymentExpiresAt: pending ? new Date(hold.expiresAt).toISOString() : null,
+      paymentAccount,
+      qrUrl: paymentAccount
+        ? this.buildSepayQrUrl({
+            bankCode: hold.bankCode,
+            accountNumber: hold.accountNumber,
+            amount: hold.depositAmount,
+            code: hold.code.replace(/-/g, ""),
+          })
+        : null,
+      paymentCode: pending ? hold.code.replace(/-/g, "") : null,
+      sandbox: hold.environment === "sandbox",
+      bookingCode: hold.code,
+      groupCode: null,
+      lookupToken,
+      status,
+      paymentMode: "BANK_DEPOSIT" as const,
+      paymentStatusLabel:
+        Number(hold.depositPercent) === 100
+          ? "Thanh toán trước 100% qua SePay"
+          : `Thanh toán trước ${hold.depositPercent}% qua SePay`,
+      bookingChannel: "VIETSAGE_BOOKING" as const,
+      hotel: {
+        id: hold.hotelId,
+        slug: config.slug ?? "",
+        name: hotel.name ?? "Khách sạn",
+        address: hotel.area ?? null,
+        city: hotel.province ?? null,
+        hotlinePhone: hotel.hotlinePhone ?? null,
+      },
+      roomType: {
+        id: first.roomTypeId,
+        name:
+          roomItems.length > 1
+            ? roomItems.map((item: any) => `${item.roomsCount} × ${item.roomTypeName}`).join(", ")
+            : first.roomTypeName,
+      },
+      roomItems,
+      assignedRooms: (hold.rooms ?? []).map((room: any, index: number) => ({
+        reservationId: `hold:${hold.code}:${index + 1}`,
+        reservationCode: hold.code,
+        roomTypeId: room.roomTypeId,
+        roomTypeName:
+          roomItems.find((item: any) => item.roomTypeId === room.roomTypeId)?.roomTypeName ?? null,
+        roomNumber: null,
+        floor: null,
+      })),
+      checkInDate: snapshot.checkInDate ?? toYmd(hold.checkInAt, VIETNAM_TIME_ZONE),
+      checkOutDate: snapshot.checkOutDate ?? toYmd(hold.checkOutAt, VIETNAM_TIME_ZONE),
+      nights: Number(
+        snapshot.nightsCount ??
+          Math.max(
+            1,
+            diffCalendarDays(
+              toYmd(hold.checkInAt, VIETNAM_TIME_ZONE),
+              toYmd(hold.checkOutAt, VIETNAM_TIME_ZONE),
+              VIETNAM_TIME_ZONE,
+            ),
+          ),
+      ),
+      roomsCount:
+        (hold.rooms ?? []).length ||
+        roomItems.reduce((sum: number, item: any) => sum + item.roomsCount, 0),
+      guestName: hold.guestName ?? snapshot.guestName ?? "",
+      guestPhone: hold.guestPhone ?? "",
+      guestEmail: hold.guestEmail ?? null,
+      guestCount: Number(snapshot.guestCount ?? 1),
+      notes: snapshot.notes ?? null,
+      currency: "VND" as const,
+      nightlyBreakdown:
+        snapshot.nightlyBreakdown ?? roomItems.flatMap((item: any) => item.nightlyBreakdown),
+      totalAmount: Number(hold.totalAmount ?? 0),
+      confirmationTemplate: this.mapConfirmationTemplate(hold.hotel?.confirmationTemplate ?? {}),
+      canSelfCancel: pending,
+      createdAt: new Date(hold.createdAt).toISOString(),
+    };
+  }
+
+  private async materializePaidHold(
+    tx: any,
+    hold: any,
+    receivedAt: Date,
+    reference: string | null,
+  ) {
+    const existingRows = await tx.reservation.findMany({
+      where: {
+        hotelId: hold.hotelId,
+        OR: [{ groupCode: hold.code }, { reservationCode: hold.code }],
+      },
+      include: {
+        chargeLines: true,
+        room: { select: { roomNumber: true, floor: true } },
+        roomType: { select: { id: true, name: true } },
+      },
+      orderBy: { reservationCode: "asc" },
+    });
+    if (existingRows.length > 0) return existingRows;
+
+    const snapshot = hold.snapshot;
+    const itemQuotes = Array.isArray(snapshot?.itemQuotes) ? snapshot.itemQuotes : [];
+    const totalRoomsCount =
+      Number(snapshot?.totalRoomsCount) ||
+      itemQuotes.reduce((sum: number, item: any) => sum + Number(item.roomsCount ?? 1), 0) ||
+      1;
+    const totalGuests = Math.max(1, Number(snapshot?.guestCount ?? totalRoomsCount));
+    const basePerRoomGuest = Math.max(1, Math.floor(totalGuests / totalRoomsCount));
+    const extraGuestRemainder = Math.max(0, totalGuests - basePerRoomGuest * totalRoomsCount);
+    const groupCode = totalRoomsCount > 1 ? hold.code : null;
+
+    let groupId: string | null = null;
+    if (groupCode && tx.reservationGroup?.upsert) {
+      const savedGroup = await tx.reservationGroup.upsert({
+        where: {
+          hotelId_groupCode: { hotelId: hold.hotelId, groupCode },
+        },
+        update: {
+          leadGuestName: snapshot.guestName,
+          leadGuestPhone: hold.guestPhone,
+        },
+        create: {
+          hotelId: hold.hotelId,
+          groupCode,
+          leadGuestName: snapshot.guestName,
+          leadGuestPhone: hold.guestPhone,
+          sourceCategory: BookingSourceCategory.DIRECT,
+          notes: snapshot.notes ?? null,
+        },
+        select: { id: true },
+      });
+      groupId = savedGroup?.id ?? null;
+    }
+
+    const rows: any[] = [];
+    const allocatedRoomIds: string[] = [];
+    let sequence = 0;
+    const holdRooms = [...(hold.rooms ?? [])];
+    const nightsCount = Math.max(1, Number(snapshot?.nightsCount ?? 1));
+
+    for (const item of itemQuotes) {
+      const avgNightlyRate = new Prisma.Decimal(Number(item.perRoomTotal ?? 0))
+        .div(nightsCount)
+        .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
+      for (let i = 0; i < Number(item.roomsCount ?? 1); i += 1) {
+        sequence += 1;
+        const roomGuestCount =
+          sequence <= extraGuestRemainder ? basePerRoomGuest + 1 : basePerRoomGuest;
+        const heldRoom = holdRooms.find(
+          (room: any) => !room.__used && room.roomTypeId === item.roomType.id,
+        );
+        if (heldRoom) heldRoom.__used = true;
+
+        let assignedRoomId: string | null = null;
+        let assignedAt: Date | null = null;
+        let status: ReservationStatus = ReservationStatus.CONFIRMED;
+
+        if (snapshot.autoAssignRoom) {
+          let allocated: Awaited<
+            ReturnType<ReservationRoomAllocationService["allocateRoom"]>
+          > | null = null;
+          if (heldRoom?.roomId) {
+            try {
+              allocated = await this.roomAllocationService.allocateRoom(tx, {
+                hotelId: hold.hotelId,
+                roomTypeId: item.roomType.id,
+                requestedRoomId: heldRoom.roomId,
+                interval: { checkInAt: hold.checkInAt, checkOutAt: hold.checkOutAt },
+                mode: "manual",
+                excludedRoomIds: allocatedRoomIds,
+                guestCount: roomGuestCount,
+              });
+            } catch (err) {
+              if (!(err instanceof ConflictException)) throw err;
+              this.logger.warn(
+                `[DirectBooking] Held room ${heldRoom.roomId} unavailable on payment for ${hold.code}; falling back to auto allocation`,
+              );
+            }
+          }
+          if (!allocated) {
+            try {
+              allocated = await this.roomAllocationService.allocateRoom(tx, {
+                hotelId: hold.hotelId,
+                roomTypeId: item.roomType.id,
+                interval: { checkInAt: hold.checkInAt, checkOutAt: hold.checkOutAt },
+                mode: "auto",
+                excludedRoomIds: allocatedRoomIds,
+                guestCount: roomGuestCount,
+              });
+            } catch (err) {
+              if (!(err instanceof ConflictException)) throw err;
+              this.logger.warn(
+                `[DirectBooking] No physical room available for auto-assign on paid hold ${hold.code}; creating unassigned CONFIRMED reservation`,
+              );
+            }
+          }
+          if (allocated) {
+            assignedRoomId = allocated.roomId;
+            assignedAt = receivedAt;
+            status = ReservationStatus.ARRIVAL_READY;
+            allocatedRoomIds.push(allocated.roomId);
+          }
+        }
+
+        const reservationCode = totalRoomsCount > 1 ? `${hold.code}-R${sequence}` : hold.code;
+        const created = await tx.reservation.create({
+          data: {
+            hotelId: hold.hotelId,
+            roomId: assignedRoomId,
+            roomTypeId: item.roomType.id,
+            roomTypeSnapshot: item.roomType.name,
+            reservationCode,
+            groupCode,
+            groupId,
+            guestDisplayName: snapshot.guestName,
+            guestPhone: hold.guestPhone,
+            guestEmail: hold.guestEmail,
+            bookingChannel: "VIETSAGE_BOOKING",
+            sourceCategory: BookingSourceCategory.DIRECT,
+            lookupTokenHash: hold.lookupTokenHash,
+            idempotencyKey: `${hold.idempotencyKey}#paid-${sequence}`,
+            status,
+            plannedCheckInAt: hold.checkInAt,
+            plannedCheckOutAt: hold.checkOutAt,
+            baseNightlyRateSnapshot: avgNightlyRate,
+            nightlyRateSnapshot: avgNightlyRate,
+            guestCount: roomGuestCount,
+            notes: snapshot.notes ?? null,
+            assignedAt,
+            chargeLines: {
+              create: (item.nightlyBreakdown ?? []).map((night: any) => ({
+                hotelId: hold.hotelId,
+                lineType: ReservationChargeLineType.ROOM_NIGHT,
+                serviceDate: new Date(`${night.date}T00:00:00.000Z`),
+                nameSnapshot: `Tiền phòng đêm ${night.date} (${item.roomType.name})`,
+                codeSnapshot: item.roomType.normalizedKey,
+                quantity: 1,
+                unitPriceSnapshot: new Prisma.Decimal(night.unitRate),
+                taxAmountSnapshot: new Prisma.Decimal(0),
+                discountAmountSnapshot: new Prisma.Decimal(0),
+                totalSnapshot: new Prisma.Decimal(night.unitRate),
+                currency: "VND",
+                isPostedToFolio: false,
+              })),
+            },
+          },
+          include: {
+            chargeLines: true,
+            room: { select: { roomNumber: true, floor: true } },
+            roomType: { select: { id: true, name: true } },
+          },
+        });
+        rows.push(created);
+      }
+    }
+    let allocated = 0;
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      const amount =
+        index === rows.length - 1
+          ? hold.depositAmount - allocated
+          : Math.floor(hold.depositAmount / rows.length);
+      await tx.bookingPayment.create({
+        data: {
+          hotelId: hold.hotelId,
+          reservationId: row.id,
+          intent: hold.depositPercent === 100 ? "FULL" : "DEPOSIT",
+          inputMode: hold.depositPercent === 100 ? "FULL" : "PERCENT",
+          percentValue: new Prisma.Decimal(hold.depositPercent),
+          requestedAmount: new Prisma.Decimal(amount),
+          receivedAmount: new Prisma.Decimal(amount),
+          paymentMethod: "BANK_TRANSFER",
+          status: "COMPLETED",
+          destinationAccount: "VIETSAGE_COLLECT",
+          transactionReference: reference,
+          receivedAt,
+          idempotencyKey: `sepay:${hold.code}:${row.id}`,
+        },
+      });
+      allocated += amount;
+    }
+    return rows;
+  }
+
+  async confirmSePay(input: {
+    code: string;
+    amount: number;
+    receivedAt: Date;
+    bank: string;
+    account: string;
+    eventId: string;
+    reference: string | null;
+  }) {
+    const environment = sepayEnvironment();
+    if (!environment || !input.eventId) return false;
+    const normalized = input.code.trim().toUpperCase();
+    const candidateCodes = this.expandCanonicalHoldCodes(normalized);
+    return this.prisma.$transaction(async (tx) => {
+      const prior = await tx.sePayEvent.findUnique({ where: { id: input.eventId } });
+      if (prior) return prior.success;
+      if (normalized) {
+        await tx.$executeRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+          "sepay",
+          normalized.replace(/[^A-Z0-9]/g, ""),
+        );
+      }
+      const hold =
+        candidateCodes.length > 0
+          ? await tx.directBookingHold.findFirst({
+              where: { environment, code: { in: candidateCodes } },
+              include: { rooms: true },
+            })
+          : null;
+      if (
+        hold &&
+        hold.status === "PAID" &&
+        hold.reference &&
+        input.reference &&
+        hold.reference === input.reference &&
+        Number(hold.depositAmount) === Math.round(input.amount) &&
+        hold.accountNumber === input.account.trim()
+      ) {
+        await tx.sePayEvent.create({
+          data: {
+            id: input.eventId,
+            environment,
+            code: hold.code,
+            amount: new Prisma.Decimal(input.amount),
+            reference: input.reference,
+            success: true,
+          },
+        });
+        return true;
+      }
+      const receivedAtOkay =
+        input.receivedAt.getTime() >=
+          new Date((hold as any)?.createdAt ?? Date.now()).getTime() - 120000 &&
+        input.receivedAt.getTime() <= Date.now() + 120000;
+      if (
+        !hold ||
+        hold.status !== "PENDING" ||
+        new Date() >= hold.expiresAt ||
+        Number(hold.depositAmount) !== Math.round(input.amount) ||
+        hold.bankCode.toUpperCase() !== input.bank.trim().toUpperCase() ||
+        hold.accountNumber !== input.account.trim() ||
+        !receivedAtOkay
+      ) {
+        await tx.sePayEvent.create({
+          data: {
+            id: input.eventId,
+            environment,
+            code: normalized || null,
+            amount: new Prisma.Decimal(input.amount),
+            reference: input.reference,
+            success: false,
+          },
+        });
+        return false;
+      }
+      const claimed = await tx.directBookingHold.updateMany({
+        where: { code: hold.code, status: "PENDING", expiresAt: { gt: new Date() } },
+        data: {
+          status: "PAID",
+          paidAt: input.receivedAt,
+          eventId: input.eventId,
+          reference: input.reference,
+        },
+      });
+      if (claimed.count !== 1) {
+        await tx.sePayEvent.create({
+          data: {
+            id: input.eventId,
+            environment,
+            code: hold.code,
+            amount: new Prisma.Decimal(input.amount),
+            reference: input.reference,
+            success: false,
+          },
+        });
+        return false;
+      }
+      const rows = await this.materializePaidHold(tx, hold, input.receivedAt, input.reference);
+      await tx.sePayEvent.create({
+        data: {
+          id: input.eventId,
+          environment,
+          code: hold.code,
+          amount: new Prisma.Decimal(input.amount),
+          reference: input.reference,
+          success: true,
+        },
+      });
+      const roomNumbers = rows
+        .map((r: any) => r.room?.roomNumber)
+        .filter((n: unknown): n is string => typeof n === "string" && n.length > 0);
+      setImmediate(() => {
+        this.triggerChannexAvailabilitySync(
+          hold.hotelId,
+          toYmd(hold.checkInAt, VIETNAM_TIME_ZONE),
+          addDaysYmd(toYmd(hold.checkOutAt, VIETNAM_TIME_ZONE), -1),
+        );
+        try {
+          RequestRealtimeEmitter.emitChannelBookingCreated({
+            hotelId: hold.hotelId,
+            bookingId: rows[0]?.id ?? hold.code,
+            reservationId: rows[0]?.id,
+            otaName: "VietSage Booking",
+            reservationCode: hold.code,
+            guestName: (hold.snapshot as any)?.guestName ?? "",
+            roomNumber: roomNumbers.length > 0 ? roomNumbers.join(", ") : null,
+            roomType:
+              (hold.snapshot as any)?.itemQuotes
+                ?.map((item: any) =>
+                  Number(item.roomsCount ?? 1) > 1
+                    ? `${item.roomsCount} × ${item.roomType?.name}`
+                    : item.roomType?.name,
+                )
+                .join(", ") ?? "",
+            checkInDate: toYmd(hold.checkInAt, VIETNAM_TIME_ZONE),
+            checkOutDate: toYmd(hold.checkOutAt, VIETNAM_TIME_ZONE),
+            amount: hold.totalAmount,
+            depositAmount: hold.depositAmount,
+            paidAmount: hold.depositAmount,
+            currency: "VND",
+          });
+        } catch (error) {
+          this.logger.warn(`Failed to emit paid booking event: ${String(error)}`);
+        }
+      });
+      return true;
+    });
   }
 
   private validateStayDates(checkInDate: string, checkOutDate: string): string[] {
@@ -573,6 +1129,12 @@ export class DirectBookingPublicService {
       };
     });
 
+    const paymentPolicy = await this.loadDepositPolicy();
+    const depositPercent = config.paymentMode === "BANK_DEPOSIT" ? paymentPolicy.depositPercent : 0;
+    const depositOptions =
+      config.paymentMode === "BANK_DEPOSIT"
+        ? this.resolveDepositOptions(paymentPolicy.depositPercent)
+        : [];
     return {
       hotel: {
         id: config.hotelId,
@@ -590,8 +1152,10 @@ export class DirectBookingPublicService {
       },
       confirmationTemplate: this.mapConfirmationTemplate(template),
       roomTypes: mappedRoomTypes,
-      maxRoomsPerBooking: 3,
-      paymentMode: "PAY_AT_HOTEL" as const,
+      paymentMode: config.paymentMode,
+      depositPercent,
+      depositOptions,
+      paymentReady: config.paymentMode !== "BANK_DEPOSIT" || paymentPolicy.paymentReady,
     };
   }
 
@@ -682,10 +1246,6 @@ export class DirectBookingPublicService {
     });
     if (!config) {
       throw new NotFoundException("HOTEL_NOT_FOUND");
-    }
-
-    if (totalRoomsCount > 3) {
-      throw new BadRequestException("MAX_ROOMS_EXCEEDED");
     }
 
     const roomTypeIds = requestedItems.map((item) => item.roomTypeId);
@@ -812,7 +1372,24 @@ export class DirectBookingPublicService {
 
   async quote(dto: PublicQuoteBodyDto) {
     const evaluated = await this.evaluateQuoteInternal(dto);
+    const paymentPolicy = await this.loadDepositPolicy();
+    const depositOptions =
+      evaluated.config.paymentMode === "BANK_DEPOSIT"
+        ? this.resolveDepositOptions(paymentPolicy.depositPercent)
+        : [];
+    const depositPercent = this.resolveEffectiveDepositPercent(
+      evaluated.config.paymentMode,
+      paymentPolicy.depositPercent,
+      dto.depositPercent,
+    );
     return {
+      depositPercent,
+      depositOptions,
+      depositAmount:
+        evaluated.config.paymentMode === "BANK_DEPOSIT"
+          ? Math.round((evaluated.totalAmount * depositPercent) / 100)
+          : 0,
+      paymentReady: evaluated.config.paymentMode !== "BANK_DEPOSIT" || paymentPolicy.paymentReady,
       hotelId: evaluated.config.hotelId,
       hotelName: evaluated.config.hotel.name,
       slug: evaluated.config.slug,
@@ -824,9 +1401,8 @@ export class DirectBookingPublicService {
       roomsCount: evaluated.totalRoomsCount,
       totalRoomsCount: evaluated.totalRoomsCount,
       currency: "VND" as const,
-      paymentMode: "PAY_AT_HOTEL" as const,
+      paymentMode: evaluated.config.paymentMode,
       availableRooms: evaluated.availableRooms,
-      maxRoomsPerBooking: 3,
       items: evaluated.itemQuotes.map((item) => ({
         roomTypeId: item.roomType.id,
         roomTypeName: item.roomType.name,
@@ -928,18 +1504,51 @@ export class DirectBookingPublicService {
       }));
 
     const bookingCode = primary.groupCode ?? primary.reservationCode;
+    const depositHold =
+      typeof (this.prisma as any).directBookingHold?.findUnique === "function"
+        ? await this.prisma.directBookingHold.findUnique({
+            where: { code: bookingCode },
+            select: {
+              depositPercent: true,
+              depositAmount: true,
+              status: true,
+              expiresAt: true,
+              environment: true,
+              bankCode: true,
+              accountNumber: true,
+              accountName: true,
+            },
+          })
+        : null;
+    const depositAmount = Number(depositHold?.depositAmount ?? 0);
+    const paidAmount = depositHold?.status === "PAID" ? depositAmount : 0;
     const combinedRoomTypeName =
       roomItems.length > 1
         ? roomItems.map((item) => `${item.roomsCount} × ${item.roomTypeName}`).join(", ")
         : (roomItems[0]?.roomTypeName ?? fallbackRoomType?.name ?? "");
 
     return {
+      depositPercent: Number(depositHold?.depositPercent ?? 0),
+      depositAmount,
+      paidAmount,
+      paymentExpiresAt: primary.paymentExpiresAt
+        ? new Date(primary.paymentExpiresAt).toISOString()
+        : null,
+      paymentAccount: null,
+      qrUrl: null,
+      paymentCode: null,
+      sandbox: depositHold?.environment === "sandbox",
       bookingCode,
       groupCode: primary.groupCode ?? null,
       lookupToken,
       status: primary.status,
-      paymentMode: "PAY_AT_HOTEL" as const,
-      paymentStatusLabel: "Thanh toán tại quầy khi nhận phòng",
+      paymentMode: config.paymentMode,
+      paymentStatusLabel:
+        config.paymentMode === "BANK_DEPOSIT"
+          ? "Đặt cọc chuyển khoản trước khi nhận phòng"
+          : config.paymentMode === "ONLINE_FULL"
+            ? "Thanh toán trực tuyến"
+            : "Thanh toán tại quầy khi nhận phòng",
       bookingChannel: "VIETSAGE_BOOKING" as const,
       hotel: {
         id: config.hotelId,
@@ -979,6 +1588,208 @@ export class DirectBookingPublicService {
     };
   }
 
+  private async assertContinuousPhysicalRoomCapacity(
+    tx: Prisma.TransactionClient,
+    input: {
+      hotelId: string;
+      roomType: { id: string; normalizedKey: string };
+      checkInAt: Date;
+      checkOutAt: Date;
+      requestedRoomsCount: number;
+    },
+  ): Promise<void> {
+    if (typeof (tx as any).room?.findMany !== "function") {
+      return;
+    }
+
+    const rooms = await (tx as any).room.findMany({
+      where: {
+        hotelId: input.hotelId,
+        status: { notIn: NON_SELLABLE_ROOM_STATUSES },
+        OR: [{ roomTypeId: input.roomType.id }, { roomTypeId: null, type: { not: null } }],
+      },
+      select: { id: true, roomTypeId: true, type: true },
+    });
+
+    const candidateRoomIds: string[] = [];
+    for (const room of rooms as Array<{
+      id: string;
+      roomTypeId: string | null;
+      type: string | null;
+    }>) {
+      if (
+        room.roomTypeId === input.roomType.id ||
+        (!room.roomTypeId && normalizeRoomTypeKey(room.type) === input.roomType.normalizedKey)
+      ) {
+        candidateRoomIds.push(room.id);
+      }
+    }
+
+    if (candidateRoomIds.length < input.requestedRoomsCount) {
+      throw new ConflictException("ROOM_NOT_AVAILABLE");
+    }
+
+    const now = new Date();
+    const checkInYmd = toYmd(input.checkInAt, VIETNAM_TIME_ZONE);
+    const currentYmd = todayYmd(VIETNAM_TIME_ZONE);
+    const includesCurrentDay = checkInYmd <= currentYmd;
+
+    const [assignedReservations, unassignedCount, stays, blocks, heldRooms] = await Promise.all([
+      typeof (tx as any).reservation?.findMany === "function"
+        ? (tx as any).reservation.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              status: {
+                in: [
+                  ReservationStatus.CONFIRMED,
+                  ReservationStatus.ARRIVAL_READY,
+                  ReservationStatus.CHECKED_IN,
+                ],
+              },
+              plannedCheckInAt: { lt: input.checkOutAt },
+              plannedCheckOutAt: { gt: input.checkInAt },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (tx as any).reservation?.count === "function"
+        ? (tx as any).reservation.count({
+            where: {
+              hotelId: input.hotelId,
+              roomTypeId: input.roomType.id,
+              roomId: null,
+              status: {
+                in: [ReservationStatus.CONFIRMED, ReservationStatus.ARRIVAL_READY],
+              },
+              plannedCheckInAt: { lt: input.checkOutAt },
+              plannedCheckOutAt: { gt: input.checkInAt },
+            },
+          })
+        : Promise.resolve(0),
+      typeof (tx as any).guestStay?.findMany === "function"
+        ? (tx as any).guestStay.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              checkedOutAt: null,
+              status: {
+                in: [
+                  GuestStayStatus.RESERVED,
+                  GuestStayStatus.CHECKED_IN,
+                  GuestStayStatus.ACTIVE,
+                  GuestStayStatus.CHECKOUT_PENDING,
+                ],
+              },
+              OR: [
+                {
+                  plannedCheckInAt: { lt: input.checkOutAt },
+                  plannedCheckOutAt: { gt: input.checkInAt },
+                },
+                ...(includesCurrentDay
+                  ? [
+                      {
+                        status: {
+                          in: [
+                            GuestStayStatus.CHECKED_IN,
+                            GuestStayStatus.ACTIVE,
+                            GuestStayStatus.CHECKOUT_PENDING,
+                          ],
+                        },
+                        plannedCheckOutAt: { lt: now },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (tx as any).roomBlock?.findMany === "function"
+        ? (tx as any).roomBlock.findMany({
+            where: {
+              hotelId: input.hotelId,
+              roomId: { in: candidateRoomIds },
+              releasedAt: null,
+              startAt: { lt: input.checkOutAt },
+              endAt: { gt: input.checkInAt },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+      typeof (tx as any).directBookingHoldRoom?.findMany === "function"
+        ? (tx as any).directBookingHoldRoom.findMany({
+            where: {
+              OR: [
+                { roomId: { in: candidateRoomIds } },
+                { roomId: null, roomTypeId: input.roomType.id },
+              ],
+              hold: {
+                hotelId: input.hotelId,
+                status: "PENDING",
+                expiresAt: { gt: now },
+                checkInAt: { lt: input.checkOutAt },
+                checkOutAt: { gt: input.checkInAt },
+              },
+            },
+            select: { roomId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const busyRoomIds = new Set<string>();
+    for (const row of assignedReservations as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+    for (const row of stays as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+    for (const row of blocks as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+    }
+    let unassignedHeldCount = 0;
+    for (const row of heldRooms as Array<{ roomId: string | null }>) {
+      if (row.roomId) busyRoomIds.add(row.roomId);
+      else unassignedHeldCount += 1;
+    }
+
+    const continuousFreeRooms =
+      candidateRoomIds.length - busyRoomIds.size - Number(unassignedCount) - unassignedHeldCount;
+    if (continuousFreeRooms < input.requestedRoomsCount) {
+      throw new ConflictException("ROOM_NOT_AVAILABLE");
+    }
+  }
+
+  private async buildPaidHoldReplayResponse(hold: any) {
+    const paidRows = await this.prisma.reservation.findMany({
+      where: {
+        hotelId: hold.hotelId,
+        OR: [{ groupCode: hold.code }, { reservationCode: hold.code }],
+      },
+      include: {
+        room: { select: { roomNumber: true, floor: true } },
+        roomType: { select: { id: true, name: true } },
+        chargeLines: true,
+      },
+      orderBy: { reservationCode: "asc" },
+    });
+    if (paidRows.length === 0) return null;
+    const tpl = await ensureHotelConfirmationTemplate(this.prisma, hold.hotelId, hold.hotel?.name);
+    const primary = paidRows[0];
+    return this.buildPublicBookingResponse(
+      paidRows,
+      hold.hotel?.directBookingConfig ?? {
+        hotelId: hold.hotelId,
+        slug: "",
+        paymentMode: "BANK_DEPOSIT",
+      },
+      hold.hotel,
+      primary.roomType ?? { id: primary.roomTypeId ?? "", name: primary.roomTypeSnapshot ?? "" },
+      tpl,
+      null,
+    );
+  }
+
   async createReservation(dto: PublicCreateReservationBodyDto, headerIdempotencyKey?: string) {
     if (dto.website && dto.website.length > 0) {
       throw new BadRequestException("BAD_REQUEST");
@@ -986,6 +1797,26 @@ export class DirectBookingPublicService {
 
     const idempotencyKey =
       headerIdempotencyKey?.trim() || dto.idempotencyKey?.trim() || randomUUID();
+
+    const existingHold =
+      typeof (this.prisma as any).directBookingHold?.findUnique === "function"
+        ? await this.prisma.directBookingHold.findUnique({
+            where: { idempotencyKey },
+            include: {
+              rooms: true,
+              hotel: { include: { directBookingConfig: true, confirmationTemplate: true } },
+            },
+          })
+        : null;
+    if (existingHold) {
+      if (existingHold.status === "PAID") {
+        const paidView = await this.buildPaidHoldReplayResponse(existingHold);
+        if (paidView) {
+          return { isIdempotentReplay: true, data: paidView };
+        }
+      }
+      return { isIdempotentReplay: true, data: this.buildHoldResponse(existingHold, null) };
+    }
 
     // Check fast-path idempotency first
     const existingPreLock = await this.prisma.reservation.findUnique({
@@ -1048,6 +1879,39 @@ export class DirectBookingPublicService {
       items: dto.items,
     });
 
+    const paymentPolicy = await this.loadDepositPolicy();
+    const expectedPaymentMode = dto.expectedPaymentMode;
+    if (expectedPaymentMode && expectedPaymentMode !== evaluated.config.paymentMode) {
+      throw new ConflictException("PAYMENT_MODE_CHANGED");
+    }
+    if (
+      dto.expectedTotalAmount !== undefined &&
+      dto.expectedTotalAmount !== evaluated.totalAmount
+    ) {
+      throw new ConflictException("QUOTE_CHANGED");
+    }
+    const depositPercent = this.resolveEffectiveDepositPercent(
+      evaluated.config.paymentMode,
+      paymentPolicy.depositPercent,
+      dto.depositPercent,
+    );
+    const depositAmount =
+      evaluated.config.paymentMode === "BANK_DEPOSIT"
+        ? Math.round((evaluated.totalAmount * depositPercent) / 100)
+        : 0;
+    if (dto.expectedDepositAmount !== undefined && dto.expectedDepositAmount !== depositAmount) {
+      throw new ConflictException("DEPOSIT_AMOUNT_CHANGED");
+    }
+    if (
+      evaluated.config.paymentMode === "BANK_DEPOSIT" &&
+      (!paymentPolicy.policy || !paymentPolicy.paymentReady)
+    ) {
+      throw new ConflictException("DEPOSIT_PAYMENT_NOT_READY");
+    }
+    if (evaluated.config.paymentMode === "ONLINE_FULL") {
+      throw new ConflictException("ONLINE_FULL_PAYMENT_NOT_SUPPORTED");
+    }
+
     const canonicalPhone = resolveCanonicalPhoneForStorage(dto.guestPhone);
     const cleanEmail = dto.guestEmail?.trim() || null;
     const totalRoomsCount = evaluated.totalRoomsCount;
@@ -1062,6 +1926,169 @@ export class DirectBookingPublicService {
     const bookingCodeBase = `VSB-${dateStamp}-${randomBytes(2).toString("hex").toUpperCase()}`;
     const groupCode = totalRoomsCount > 1 ? bookingCodeBase : null;
     const sortedLockRoomTypeIds = evaluated.itemQuotes.map((q) => q.roomType.id).sort();
+
+    if (evaluated.config.paymentMode === "BANK_DEPOSIT") {
+      const holdTxResult = await this.prisma.$transaction(async (tx) => {
+        for (const lockRoomTypeId of sortedLockRoomTypeIds) {
+          await tx.$executeRawUnsafe(
+            "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+            evaluated.config.hotelId,
+            lockRoomTypeId,
+          );
+        }
+        await tx.$executeRawUnsafe(
+          "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))",
+          evaluated.config.hotelId,
+          canonicalPhone,
+        );
+        const replayHold = await tx.directBookingHold.findUnique({
+          where: { idempotencyKey },
+          include: {
+            rooms: true,
+            hotel: { include: { directBookingConfig: true, confirmationTemplate: true } },
+          },
+        });
+        if (replayHold) return { isReplay: true as const, hold: replayHold };
+
+        const active = await tx.directBookingHold.findFirst({
+          where: {
+            hotelId: evaluated.config.hotelId,
+            guestPhone: canonicalPhone,
+            status: "PENDING",
+            expiresAt: { gt: new Date() },
+          },
+          select: { code: true },
+        });
+        if (active) {
+          throw new ConflictException({
+            code: "ACTIVE_PAYMENT_HOLD_EXISTS",
+            message: "ACTIVE_PAYMENT_HOLD_EXISTS",
+            bookingCode: active.code,
+          });
+        }
+        const live = await this.evaluateQuoteInternal({
+          slug: dto.slug,
+          roomTypeId: dto.roomTypeId,
+          checkInDate: dto.checkInDate,
+          checkOutDate: dto.checkOutDate,
+          roomsCount: dto.roomsCount,
+          items: dto.items,
+        });
+        if (live.config.paymentMode !== "BANK_DEPOSIT") {
+          throw new ConflictException("PAYMENT_MODE_CHANGED");
+        }
+        if (live.totalAmount !== evaluated.totalAmount) {
+          throw new ConflictException("QUOTE_CHANGED");
+        }
+        const liveDepositAmount = Math.round((live.totalAmount * depositPercent) / 100);
+        if (liveDepositAmount !== depositAmount) {
+          throw new ConflictException("DEPOSIT_AMOUNT_CHANGED");
+        }
+        const code = bookingCodeBase;
+        const heldRooms: Array<{ roomTypeId: string; roomId: string }> = [];
+        const snapshotItems = live.itemQuotes.map((item) => ({
+          roomType: {
+            id: item.roomType.id,
+            name: item.roomType.name,
+            normalizedKey: item.roomType.normalizedKey,
+          },
+          roomsCount: item.roomsCount,
+          perRoomTotal: item.perRoomTotal,
+          subtotalAmount: item.subtotalAmount,
+          nightlyBreakdown: item.nightlyBreakdown,
+        }));
+        for (const item of live.itemQuotes) {
+          for (let i = 0; i < item.roomsCount; i += 1) {
+            let allocation: Awaited<ReturnType<ReservationRoomAllocationService["allocateRoom"]>>;
+            try {
+              allocation = await this.roomAllocationService.allocateRoom(tx, {
+                hotelId: live.config.hotelId,
+                roomTypeId: item.roomType.id,
+                interval: { checkInAt, checkOutAt },
+                mode: "auto",
+                excludedRoomIds: heldRooms.map((room) => room.roomId),
+                guestCount: Math.max(1, Math.floor(totalGuests / totalRoomsCount)),
+              });
+            } catch (error) {
+              if (error instanceof ConflictException)
+                throw new ConflictException("ROOM_NOT_AVAILABLE");
+              throw error;
+            }
+            heldRooms.push({ roomTypeId: item.roomType.id, roomId: allocation.roomId });
+          }
+        }
+        const snapshot = JSON.parse(
+          JSON.stringify({
+            config: {
+              hotelId: live.config.hotelId,
+              slug: live.config.slug,
+              autoAssignRoom: Boolean(live.config.autoAssignRoom),
+            },
+            hotel: {
+              id: live.config.hotel.id,
+              name: live.config.hotel.name,
+              province: live.config.hotel.province,
+              area: live.config.hotel.area,
+              hotlinePhone: live.config.hotel.hotlinePhone,
+            },
+            itemQuotes: snapshotItems,
+            nightlyBreakdown: live.nightlyBreakdown,
+            checkInDate: dto.checkInDate,
+            checkOutDate: dto.checkOutDate,
+            nightsCount: live.nightsCount,
+            totalRoomsCount,
+            guestName: dto.guestName,
+            guestCount: totalGuests,
+            notes: dto.notes ?? null,
+            autoAssignRoom: Boolean(live.config.autoAssignRoom),
+          }),
+        );
+        const createdHold = await tx.directBookingHold.create({
+          data: {
+            code,
+            hotelId: live.config.hotelId,
+            environment: paymentPolicy.environment!,
+            status: "PENDING",
+            idempotencyKey,
+            lookupTokenHash,
+            guestPhone: canonicalPhone,
+            guestEmail: cleanEmail,
+            checkInAt,
+            checkOutAt,
+            expiresAt: new Date(Date.now() + paymentPolicy.holdMinutes * 60_000),
+            totalAmount: live.totalAmount,
+            depositAmount: liveDepositAmount,
+            depositPercent,
+            bankCode: paymentPolicy.policy!.bankCode,
+            accountNumber: paymentPolicy.policy!.accountNumber,
+            accountName: paymentPolicy.policy!.accountName,
+            snapshot,
+            rooms: { create: heldRooms },
+          },
+          include: {
+            rooms: true,
+            hotel: { include: { directBookingConfig: true, confirmationTemplate: true } },
+          },
+        });
+        return { isReplay: false as const, hold: createdHold };
+      });
+      if (!holdTxResult.isReplay) {
+        this.triggerChannexAvailabilitySync(
+          evaluated.config.hotelId,
+          dto.checkInDate,
+          addDaysYmd(dto.checkOutDate, -1),
+        );
+      } else if (holdTxResult.hold.status === "PAID") {
+        const paidView = await this.buildPaidHoldReplayResponse(holdTxResult.hold);
+        if (paidView) {
+          return { isIdempotentReplay: true, data: paidView };
+        }
+      }
+      return {
+        isIdempotentReplay: holdTxResult.isReplay,
+        data: this.buildHoldResponse(holdTxResult.hold, holdTxResult.isReplay ? null : lookupToken),
+      };
+    }
 
     const txResult = await this.prisma.$transaction(async (tx) => {
       for (const lockRoomTypeId of sortedLockRoomTypeIds) {
@@ -1104,6 +2131,15 @@ export class DirectBookingPublicService {
         roomsCount: dto.roomsCount,
         items: dto.items,
       });
+      if (reEvaluated.config.paymentMode !== "PAY_AT_HOTEL") {
+        throw new ConflictException("PAYMENT_MODE_CHANGED");
+      }
+      if (
+        dto.expectedTotalAmount !== undefined &&
+        dto.expectedTotalAmount !== reEvaluated.totalAmount
+      ) {
+        throw new ConflictException("QUOTE_CHANGED");
+      }
 
       let groupId: string | null = null;
       if (groupCode && (tx as any).reservationGroup?.upsert) {
@@ -1135,6 +2171,16 @@ export class DirectBookingPublicService {
       let roomSeq = 0;
 
       for (const itemQuote of reEvaluated.itemQuotes) {
+        if (!reEvaluated.config.autoAssignRoom) {
+          await this.assertContinuousPhysicalRoomCapacity(tx, {
+            hotelId: reEvaluated.config.hotelId,
+            roomType: itemQuote.roomType,
+            checkInAt,
+            checkOutAt,
+            requestedRoomsCount: itemQuote.roomsCount,
+          });
+        }
+
         const avgNightlyRate = new Prisma.Decimal(itemQuote.perRoomTotal)
           .div(reEvaluated.nightsCount)
           .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
@@ -1153,14 +2199,25 @@ export class DirectBookingPublicService {
           let status: ReservationStatus = ReservationStatus.CONFIRMED;
 
           if (reEvaluated.config.autoAssignRoom) {
-            const allocated = await this.roomAllocationService.allocateRoom(tx, {
-              hotelId: reEvaluated.config.hotelId,
-              roomTypeId: itemQuote.roomType.id,
-              interval: { checkInAt, checkOutAt },
-              mode: "auto",
-              excludedRoomIds: allocatedRoomIds,
-              guestCount: roomGuestCount,
-            });
+            let allocated: Awaited<ReturnType<ReservationRoomAllocationService["allocateRoom"]>>;
+            try {
+              allocated = await this.roomAllocationService.allocateRoom(tx, {
+                hotelId: reEvaluated.config.hotelId,
+                roomTypeId: itemQuote.roomType.id,
+                interval: { checkInAt, checkOutAt },
+                mode: "auto",
+                excludedRoomIds: allocatedRoomIds,
+                guestCount: roomGuestCount,
+              });
+            } catch (allocError) {
+              if (
+                allocError instanceof ConflictException &&
+                allocError.message === "NO_AVAILABLE_ROOM"
+              ) {
+                throw new ConflictException("ROOM_NOT_AVAILABLE");
+              }
+              throw allocError;
+            }
             assignedRoomId = allocated.roomId;
             assignedAt = new Date();
             status = ReservationStatus.ARRIVAL_READY;
@@ -1189,6 +2246,7 @@ export class DirectBookingPublicService {
               lookupTokenHash,
               idempotencyKey: rowIdempotencyKey,
               status,
+              paymentExpiresAt: null,
               plannedCheckInAt: checkInAt,
               plannedCheckOutAt: checkOutAt,
               baseNightlyRateSnapshot: baseNightlyRate,
@@ -1416,7 +2474,9 @@ export class DirectBookingPublicService {
           (r.status === ReservationStatus.CONFIRMED ||
             r.status === ReservationStatus.ARRIVAL_READY) &&
           !r.stay,
-      ) && view.checkInDate >= today;
+      ) &&
+      view.paymentMode === "PAY_AT_HOTEL" &&
+      view.checkInDate >= today;
 
     return {
       ...view,
@@ -1430,17 +2490,32 @@ export class DirectBookingPublicService {
     const today = todayYmd(VIETNAM_TIME_ZONE);
 
     if (bookingCode) {
-      const rows = await this.findVerifiedReservations(bookingCode, dto.contact, token);
-      const item = await this.buildLookupBookingItem(rows, today);
-      return {
-        items: [
-          {
-            ...item,
-            isNearestUpcoming:
-              ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
-          },
-        ],
-      };
+      try {
+        const rows = await this.findVerifiedReservations(bookingCode, dto.contact, token);
+        const item = await this.buildLookupBookingItem(rows, today);
+        return {
+          items: [
+            {
+              ...item,
+              isNearestUpcoming:
+                ACTIVE_BOOKING_STATUSES.has(item.status) && item.checkOutDate >= today,
+            },
+          ],
+        };
+      } catch (error) {
+        if (!(error instanceof NotFoundException)) throw error;
+        const hold = await this.findHoldForPublicLookup(bookingCode, dto.contact, token);
+        if (!hold) throw error;
+        const item = this.buildHoldResponse(hold, token || null);
+        return {
+          items: [
+            {
+              ...item,
+              isNearestUpcoming: item.status === "PAYMENT_PENDING" && item.checkOutDate >= today,
+            },
+          ],
+        };
+      }
     }
 
     const contact = dto.contact?.trim() ?? "";
@@ -1487,7 +2562,26 @@ export class DirectBookingPublicService {
     const verifiedRows = candidateRows.filter((row) =>
       this.verifyContactMatch(contact, row.guestPhone, row.guestEmail),
     );
-    if (verifiedRows.length === 0) {
+    const holdCandidates =
+      typeof (this.prisma as any).directBookingHold?.findMany === "function"
+        ? await this.prisma.directBookingHold.findMany({
+            where: {
+              status: { in: ["PENDING", "EXPIRED"] },
+              ...(isEmailSearch
+                ? { guestEmail: { equals: contact, mode: "insensitive" } }
+                : { guestPhone: normalizedPhone }),
+            },
+            include: {
+              rooms: true,
+              hotel: { include: { directBookingConfig: true, confirmationTemplate: true } },
+            },
+            orderBy: [{ checkInAt: "asc" }, { createdAt: "desc" }],
+          })
+        : [];
+    const holdItems = holdCandidates
+      .filter((hold: any) => this.verifyContactMatch(contact, hold.guestPhone, hold.guestEmail))
+      .map((hold: any) => this.buildHoldResponse(hold, null));
+    if (verifiedRows.length === 0 && holdItems.length === 0) {
       throw new NotFoundException("BOOKING_NOT_FOUND");
     }
 
@@ -1504,13 +2598,14 @@ export class DirectBookingPublicService {
       }
     }
 
-    const items = await Promise.all(
+    const items: any[] = await Promise.all(
       Array.from(groupedOrders.values()).map((orderRows) => {
         orderRows.sort((a, b) => a.reservationCode.localeCompare(b.reservationCode));
         return this.buildLookupBookingItem(orderRows, today);
       }),
     );
 
+    items.push(...holdItems);
     items.sort((a, b) => {
       const rankA = this.getBookingOrderRank(a, today);
       const rankB = this.getBookingOrderRank(b, today);
@@ -1533,7 +2628,42 @@ export class DirectBookingPublicService {
 
   async cancelByCode(code: string, dto: PublicCancelBodyDto, headerLookupToken?: string) {
     const token = headerLookupToken?.trim() || dto.lookupToken?.trim();
+    const hold = await this.findHoldForPublicLookup(code, dto.contact, token);
+    if (hold) {
+      if (hold.status === "PAID") {
+        throw new ConflictException("PAID_BOOKING_CANNOT_SELF_CANCEL");
+      }
+      if (hold.status === "PENDING") {
+        const changed = await this.prisma.directBookingHold.updateMany({
+          where: { code: hold.code, status: "PENDING", expiresAt: { gt: new Date() } },
+          data: { status: "CANCELLED" },
+        });
+        if (changed.count !== 1) throw new ConflictException("RESERVATION_ALREADY_CANCELLED");
+        this.triggerChannexAvailabilitySync(
+          hold.hotelId,
+          toYmd(hold.checkInAt, VIETNAM_TIME_ZONE),
+          addDaysYmd(toYmd(hold.checkOutAt, VIETNAM_TIME_ZONE), -1),
+        );
+        return {
+          bookingCode: hold.code,
+          status: "CANCELLED" as const,
+          cancelledReservationsCount: 0,
+          message: "Đã hủy giữ phòng và hoàn tất yêu cầu hủy.",
+        };
+      }
+      throw new ConflictException("RESERVATION_ALREADY_CANCELLED");
+    }
     const rows = await this.findVerifiedReservations(code, dto.contact, token);
+    const primaryCode = rows[0]?.groupCode ?? rows[0]?.reservationCode;
+    if (primaryCode && typeof (this.prisma as any).directBookingHold?.findUnique === "function") {
+      const paidHold = await this.prisma.directBookingHold.findUnique({
+        where: { code: primaryCode },
+        select: { status: true },
+      });
+      if (paidHold?.status === "PAID") {
+        throw new ConflictException("PAID_BOOKING_CANNOT_SELF_CANCEL");
+      }
+    }
 
     if (rows.some((r) => r.status === ReservationStatus.CHECKED_IN || Boolean(r.stay))) {
       throw new ConflictException("RESERVATION_ALREADY_CHECKED_IN");

@@ -6,9 +6,12 @@ export type BusinessPermissionKey =
   | "platform.permissions.manage"
   | "platform.hotels.view"
   | "platform.hotels.manage"
+  | "platform.hotel-reports.view"
   | "platform.hotel-features.manage"
   | "platform.billing.view"
   | "platform.billing.manage"
+  | "platform.radar.view"
+  | "platform.radar.manage"
   | "platform.marketplace.view"
   | "platform.marketplace.manage"
   | "platform.localmate.view"
@@ -99,6 +102,11 @@ export const BUSINESS_PERMISSIONS: readonly BusinessPermissionDefinition[] = [
   permission("platform.hotels.view", "platform-hotels", "Xem danh sách khách sạn"),
   permission("platform.hotels.manage", "platform-hotels", "Quản lý khách sạn"),
   permission(
+    "platform.hotel-reports.view",
+    "platform-hotels",
+    "Xem báo cáo vận hành khách sạn (chỉ đọc, ẩn danh)",
+  ),
+  permission(
     "platform.hotel-features.manage",
     "platform-hotels",
     "Quản lý tính năng mở khoá của khách sạn",
@@ -110,6 +118,12 @@ export const BUSINESS_PERMISSIONS: readonly BusinessPermissionDefinition[] = [
     "platform-billing",
     "Quản lý thanh toán nền tảng",
     "CRITICAL",
+  ),
+  permission("platform.radar.view", "platform-radar", "Xem khách hàng tiềm năng VietRadar"),
+  permission(
+    "platform.radar.manage",
+    "platform-radar",
+    "Nhận và cập nhật khách hàng tiềm năng VietRadar",
   ),
   permission("platform.marketplace.view", "platform-marketplace", "Xem Marketplace nền tảng"),
   permission("platform.marketplace.manage", "platform-marketplace", "Quản lý Marketplace nền tảng"),

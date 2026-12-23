@@ -1,4 +1,5 @@
 import { BUSINESS_PERMISSIONS } from "../../../../common/config/business-permissions.registry";
+import { REQUIRED_ACTIVE_ROLE_KEY } from "../../../../shared/decorators/require-active-role.decorator";
 import { REQUIRED_PERMISSION_KEY } from "../../../../shared/decorators/require-permission.decorator";
 import { HotelNotificationRoutesController } from "../../../notifications/api/hotel-notification-routes.controller";
 import { TenantOwnersController } from "../../../organization/api/tenant-owners.controller";
@@ -37,15 +38,24 @@ describe("BusinessPermissionSyncService", () => {
   });
 
   it.each([
+    "resetOperationalData",
+    "listResetBackups",
+    "restoreResetBackup",
+    "deleteResetBackup",
+  ] as const)("requires the active SUPER_ADMIN role for %s", (method) => {
+    const handler = HotelsController.prototype[method];
+    expect(Reflect.getMetadata(REQUIRED_ACTIVE_ROLE_KEY, handler)).toBe("SUPER_ADMIN");
+  });
+
+  it.each([
     [HotelsController.prototype, "listHotels", ["platform.hotels.view", "hotel.profile.view"]],
     [HotelsController.prototype, "createHotel", "platform.hotels.manage"],
     [HotelsController.prototype, "getHotel", ["platform.hotels.view", "hotel.profile.view"]],
     [HotelsController.prototype, "updateHotel", ["platform.hotels.manage", "hotel.profile.manage"]],
-    [
-      HotelsController.prototype,
-      "resetOperationalData",
-      ["hotel.profile.manage", "platform.hotels.manage"],
-    ],
+    [HotelsController.prototype, "resetOperationalData", "platform.hotels.manage"],
+    [HotelsController.prototype, "listResetBackups", "platform.hotels.manage"],
+    [HotelsController.prototype, "restoreResetBackup", "platform.hotels.manage"],
+    [HotelsController.prototype, "deleteResetBackup", "platform.hotels.manage"],
     [TenantOwnersController.prototype, "listTenantOwners", "platform.users.view"],
     [TenantOwnersController.prototype, "listTenantOptions", "platform.users.view"],
     [TenantOwnersController.prototype, "getTenantOwner", "platform.users.view"],

@@ -58,6 +58,8 @@ export const publicHotelDetailQuerySchema = z.object({
 
 export type PublicHotelDetailQueryDto = z.infer<typeof publicHotelDetailQuerySchema>;
 
+export const publicDepositPercentSchema = z.union([z.literal(30), z.literal(50), z.literal(100)]);
+
 export const publicQuoteBodySchema = z
   .object({
     slug: z.string().trim().min(1).max(120).regex(SLUG_REGEX),
@@ -66,6 +68,7 @@ export const publicQuoteBodySchema = z
     checkOutDate: z.string().regex(YMD_REGEX, "checkOutDate phải có định dạng YYYY-MM-DD"),
     roomsCount: z.coerce.number().int().min(1).max(20).optional(),
     items: z.array(publicQuoteRoomItemSchema).min(1).max(20).optional(),
+    depositPercent: publicDepositPercentSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if ((!data.items || data.items.length === 0) && !data.roomTypeId) {
@@ -102,6 +105,10 @@ export const publicCreateReservationBodySchema = z
     guestCount: z.coerce.number().int().min(1).max(60).default(2),
     notes: z.string().trim().max(500).optional(),
     idempotencyKey: z.string().trim().min(8).max(120).optional(),
+    depositPercent: publicDepositPercentSchema.optional(),
+    expectedPaymentMode: z.enum(["BANK_DEPOSIT", "PAY_AT_HOTEL", "ONLINE_FULL"]).optional(),
+    expectedTotalAmount: z.number().int().positive().optional(),
+    expectedDepositAmount: z.number().int().nonnegative().optional(),
     website: z.string().max(0).optional(),
   })
   .superRefine((data, ctx) => {
@@ -173,12 +180,13 @@ export const updateDirectBookingConfigSchema = z.object({
   thumbnailUrl: safeMediaUrlSchema.nullable().optional(),
   galleryImages: z.array(safeMediaUrlSchema).max(20).optional(),
   autoAssignRoom: z.boolean().optional(),
-  paymentMode: z.enum(["PAY_AT_HOTEL", "ONLINE_FULL"]).optional(),
+  paymentMode: z.enum(["PAY_AT_HOTEL", "BANK_DEPOSIT", "ONLINE_FULL"]).optional(),
 });
 
 export type UpdateDirectBookingConfigDto = z.infer<typeof updateDirectBookingConfigSchema>;
 
 export const updateDirectBookingRoomTypeSchema = z.object({
+  name: z.string().trim().min(1).max(160).optional(),
   isListedOnline: z.boolean().optional(),
   description: z.string().trim().max(3000).nullable().optional(),
   areaSqm: z.coerce.number().min(1).max(1000).nullable().optional(),
@@ -201,6 +209,75 @@ export const listDirectBookingOrdersQuerySchema = z.object({
 });
 
 export type ListDirectBookingOrdersQueryDto = z.infer<typeof listDirectBookingOrdersQuerySchema>;
+
+export const listDirectBookingDepositsQuerySchema = z.object({
+  status: z.enum(["ALL", "PENDING_PAYOUT", "IN_BATCH", "SETTLED"]).default("ALL"),
+  month: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional(),
+  q: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type ListDirectBookingDepositsQueryDto = z.infer<
+  typeof listDirectBookingDepositsQuerySchema
+>;
+
+export const updateHotelPayoutAccountSchema = z
+  .object({
+    bankCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9][A-Z0-9._-]{1,24}$/, "Mã ngân hàng không hợp lệ."),
+    accountNumber: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9]{4,32}$/, "Số tài khoản từ 4–32 ký tự."),
+    accountName: z.string().trim().min(2, "Vui lòng nhập tên chủ tài khoản.").max(120),
+  })
+  .strict();
+
+export type UpdateHotelPayoutAccountDto = z.infer<typeof updateHotelPayoutAccountSchema>;
+
+export const listHotelPayoutBatchesQuerySchema = z.object({
+  status: z.enum(["ALL", "REQUESTED", "PAID", "CANCELLED"]).default("ALL"),
+  month: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type ListHotelPayoutBatchesQueryDto = z.infer<typeof listHotelPayoutBatchesQuerySchema>;
+
+export const createHotelPayoutBatchSchema = z
+  .object({
+    month: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+      .optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export type CreateHotelPayoutBatchDto = z.infer<typeof createHotelPayoutBatchSchema>;
+
+export const cancelHotelPayoutBatchSchema = z
+  .object({
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export type CancelHotelPayoutBatchDto = z.infer<typeof cancelHotelPayoutBatchSchema>;
+
+export const payoutBatchIdParamSchema = z.string().trim().min(1).max(80);
 
 export const adminDirectBookingOverviewQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),

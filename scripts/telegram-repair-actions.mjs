@@ -1,3 +1,5 @@
+import { MAX_REPAIR_ROUNDS } from "./telegram-ci-repair.mjs";
+
 export function repairActions(session, repo) {
   const button = (text, action) => ({
     text, callback_data: `repair:${session.id}:${session.version}:${action}`,
@@ -7,6 +9,21 @@ export function repairActions(session, repo) {
     url: `https://github.com/${repo}/actions/runs/${session.runId}/attempts/${session.attempt}`,
   };
   const rows = [];
+  if (session.automatic) {
+    if (session.status === "running") {
+      rows.push([button("⏸ Dừng sau bước hiện tại", "pause")]);
+    } else if (session.status === "blocked" && session.repairRound < MAX_REPAIR_ROUNDS) {
+      rows.push([button("▶️ Tiếp tục vòng sửa", "continue"), { text: "🔁 Xem runs CI/CD", callback_data: "ops:runs" }]);
+    } else if (["blocked", "exhausted", "deployed", "resolved"].includes(session.status)) {
+      rows.push([{ text: "🔁 Xem runs CI/CD", callback_data: "ops:runs" }]);
+    } else if (session.status === "ready" && !session.deliveryAuthorized) {
+      rows.push([button("🚀 Sửa đến deploy liên tục đến khi thành công", "deliver")]);
+    } else if (session.status === "paused" && session.repairRound < MAX_REPAIR_ROUNDS) {
+      rows.push([button("▶️ Tiếp tục", "continue")]);
+    }
+    rows.push([button("📄 Xem thay đổi", "diff"), logButton]);
+    return { inline_keyboard: rows };
+  }
   if (session.status === "paused") {
     rows.push([button("▶️ Tiếp tục sửa", "continue")]);
   } else if (session.status === "resolved") {
@@ -21,15 +38,15 @@ export function repairActions(session, repo) {
     return { inline_keyboard: rows };
   } else if (session.status === "ready") {
     rows.push([button("📤 Duyệt push nhánh sửa", "review")]);
-    rows.push([button("🧪 Chạy lại CI local", "verify"), button("⏸ Tạm dừng", "pause")]);
-  } else if (session.status === "published") {
+    rows.push([button("🧪 Chạy lại Fast Preflight", "verify"), button("⏸ Tạm dừng", "pause")]);
+  } else if (session.status === "published" || session.status === "auto_watching_pr") {
     const branch = encodeURIComponent(session.fixBranch);
     const prUrl = session.prUrl || `https://github.com/${repo}/compare/${session.branch}...${branch}?expand=1`;
     rows.push([{ text: "🔀 Mở PR", url: prUrl }]);
-  } else if (session.status !== "running") {
+  } else if (!["running", "auto_verify_pending"].includes(session.status)) {
     rows.push([button("🔧 Tiếp tục sửa", "continue")]);
     rows.push([button(
-      session.dirty ? "🧪 Commit cục bộ & kiểm tra" : "🧪 Chạy CI local",
+      session.dirty ? "🧪 Commit cục bộ & kiểm tra" : "🧪 Chạy Fast Preflight",
       session.dirty ? "prepare" : "verify",
     ), button("⏸ Tạm dừng", "pause")]);
   }
@@ -165,7 +182,7 @@ export function formatRepairReportHtml(session, bannerHtml, rawMessage) {
 }
 
 export function parseRepairAction(value) {
-  const match = /^repair:([a-f0-9]{16}):([1-9]\d{0,8}):(continue|prepare|verify|diff|pause|review|cancel|push)$/.exec(value);
+  const match = /^repair:([a-f0-9]{16}):([1-9]\d{0,8}):(continue|prepare|verify|diff|pause|review|cancel|push|deliver)$/.exec(value);
   return match ? { id: match[1], version: Number(match[2]), action: match[3] } : null;
 }
 

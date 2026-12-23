@@ -61,21 +61,23 @@ test("Owner SaaS billing route: BFF forwarding, Vietnamese labels, single source
     );
   });
 
-  await t.test("renders exactly the 4 required KPI labels, each only once", () => {
-    // The helper sentence legitimately repeats one KPI phrase; strip it before counting.
-    const kpiScope = clientCode.replace(
-      "Lượt tính phí là số lượt check-in thành công phát sinh trong tháng đã chọn.",
-      ""
-    );
+  await t.test("renders the 3 streamlined KPI labels without duplicate KPI blocks", () => {
     for (const label of [
-      "Lượt lưu trú thực tế",
-      "Lượt check-in tính phí",
       "Phí VietSage SaaS tháng này",
-      "Kỳ hóa đơn đã chốt",
+      "Còn phải trả",
+      "Đã thanh toán",
     ]) {
-      const occurrences = kpiScope.split(label).length - 1;
-      assert.equal(occurrences, 1, `KPI label '${label}' must appear exactly once (no duplicate KPI blocks)`);
+      assert.ok(
+        clientCode.includes(label),
+        `KPI label '${label}' must be rendered`
+      );
     }
+
+    assert.equal(
+      clientCode.split("Phí VietSage SaaS tháng này").length - 1,
+      1,
+      "KPI label 'Phí VietSage SaaS tháng này' must appear exactly once"
+    );
 
     for (const removed of ["Tổng lượt lưu trú", "Tổng ngày tính phí", "Phí SaaS ước tính tháng này"]) {
       assert.equal(

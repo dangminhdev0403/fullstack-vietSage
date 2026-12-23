@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- drag interactions intentionally use the active chart snapshot. */
 
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -139,6 +140,11 @@ export interface TapeChartViewProps {
     initialDate: string,
     initialEndDate: string,
   ) => void;
+  onBlockDraft?: (
+    selectedRooms: RoomPlanRoom[],
+    initialDate: string,
+    initialEndDate: string,
+  ) => void | Promise<void>;
   onCheckOutStay?: (stayId: string, roomNumber: string) => Promise<void>;
   onSelectRoom?: (room: HotelRoomSummary | RoomPlanRoom) => void;
   onToggleRoomBlocked?: (room: HotelRoomSummary | RoomPlanRoom) => Promise<void> | void;
@@ -340,6 +346,7 @@ interface DraggableRoomRowProps {
   onHoverDragDay: (room: RoomPlanRoom, ymd: string, clientY?: number) => void;
   onAdjustDraftDays: (delta: number) => void;
   onConfirmDraft: (draft: DraftBookingSelection) => void;
+  onBlockDraft?: (draft: DraftBookingSelection) => void;
   onCancelDraft: () => void;
   activeBlockResize?: ActiveBlockResize | null;
   onStartBlockResize?: (block: RoomPlanBlock, direction: "start" | "end", e: React.MouseEvent) => void;
@@ -383,6 +390,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
   onHoverDragDay,
   onAdjustDraftDays,
   onConfirmDraft,
+  onBlockDraft,
   onCancelDraft,
   activeBlockResize,
   onStartBlockResize,
@@ -816,7 +824,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Right Edge Handle to Adjust Days on Member Rooms */}
                 {!readOnly && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo mép phải để điều chỉnh ngày"
                     title="Ấn giữ & kéo để điều chỉnh ngày lưu trú"
                     onMouseDown={(e) => {
@@ -834,7 +842,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Bottom Edge Handle to Add/Remove Rooms on the Last Room in Group */}
                 {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo mép dưới để thêm hoặc bớt phòng"
                     title="Ấn giữ & kéo để thêm hoặc bớt phòng vào đoàn"
                     onMouseDown={(e) => {
@@ -852,7 +860,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 {/* Bottom-Right Corner Handle to Adjust Both Days & Rooms */}
                 {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                   <div
-                    role="slider"
+                    role="button"
                     aria-label="Kéo góc để điều chỉnh cả ngày và phòng"
                     title="Ấn giữ & kéo để điều chỉnh cả ngày & số phòng"
                     onMouseDown={(e) => {
@@ -1017,13 +1025,28 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                     <VsIcon name={isProcessing ? "cleaning_services" : "check"} className="text-xs" />
                     <span>{isProcessing ? "Dọn phòng & Đặt" : isGroup ? `Đặt ${draftSelection.rooms.length} phòng` : "Đặt ngay"}</span>
                   </button>
+
+                  {onBlockDraft && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void onBlockDraft(draftSelection);
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-slate-800 hover:bg-slate-950 text-white text-xs font-bold shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap transition"
+                      title="Khóa phòng trong khoảng ngày đã chọn và chặn đặt trực tuyến"
+                    >
+                      <VsIcon name="lock" className="text-xs" />
+                      <span>{isGroup ? `Khóa ${draftSelection.rooms.length} phòng` : "Khóa lịch"}</span>
+                    </button>
+                  )}
                 </div>
               )}
 
               {/* Right Edge Handle to Adjust Days on Primary Bar */}
               {!readOnly && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép phải để điều chỉnh ngày"
                   title="Ấn giữ & kéo để điều chỉnh ngày lưu trú"
                   onMouseDown={(e) => {
@@ -1041,7 +1064,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Bottom Edge Handle for Single Room (or if Anchor is last room in group) */}
               {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép dưới để thêm hoặc bớt phòng"
                   title="Ấn giữ & kéo để thêm hoặc bớt phòng"
                   onMouseDown={(e) => {
@@ -1059,7 +1082,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Bottom-Right Corner Handle for Single Room (or if Anchor is last room) */}
               {!readOnly && isLastInGroup && !isDraggingRange && onStartDraftAdjust && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo góc để điều chỉnh cả ngày và phòng"
                   title="Ấn giữ & kéo để điều chỉnh cả ngày & phòng"
                   onMouseDown={(e) => {
@@ -1363,7 +1386,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Left Edge Resize Handle (Đổi ngày nhận phòng cho Đặt trước - chỉ khi bắt đầu trong tuần này) */}
               {!readOnly && canResizeLeft && !isSpilloverFromPast && onStartBlockResize && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép trái để điều chỉnh ngày nhận phòng"
                   title="Kéo mép trái để đổi ngày nhận phòng"
                   draggable={false}
@@ -1423,7 +1446,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               {/* Right Edge Resize Handle (Gia hạn lưu trú hoặc đổi ngày trả phòng - chỉ khi kết thúc trong tuần này) */}
               {!readOnly && canResizeRight && !isSpilloverToNext && onStartBlockResize && (
                 <div
-                  role="slider"
+                  role="button"
                   aria-label="Kéo mép phải để gia hạn lưu trú hoặc điều chỉnh ngày trả phòng"
                   title={
                     isOverdue
@@ -1495,6 +1518,7 @@ interface CategoryRoomTableProps {
   onHoverDragDay: (room: RoomPlanRoom, ymd: string, clientY?: number) => void;
   onAdjustDraftDays: (delta: number) => void;
   onConfirmDraft: (draft: DraftBookingSelection) => void;
+  onBlockDraft?: (draft: DraftBookingSelection) => void;
   onCancelDraft: () => void;
   activeBlockResize?: ActiveBlockResize | null;
   onStartBlockResize?: (block: RoomPlanBlock, direction: "start" | "end", e: React.MouseEvent) => void;
@@ -1539,6 +1563,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   onHoverDragDay,
   onAdjustDraftDays,
   onConfirmDraft,
+  onBlockDraft,
   onCancelDraft,
   activeBlockResize,
   onStartBlockResize,
@@ -1687,6 +1712,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
               onHoverDragDay={onHoverDragDay}
               onAdjustDraftDays={onAdjustDraftDays}
               onConfirmDraft={onConfirmDraft}
+              onBlockDraft={onBlockDraft}
               onCancelDraft={onCancelDraft}
               activeBlockResize={activeBlockResize}
               onStartBlockResize={onStartBlockResize}
@@ -1963,6 +1989,7 @@ export function TapeChartView({
   onCheckInReservation,
   onOpenQuickReservation,
   onOpenBulkReservation,
+  onBlockDraft: propOnBlockDraft,
   onCheckOutStay,
   onSelectRoom,
   onToggleRoomBlocked,
@@ -2319,10 +2346,7 @@ export function TapeChartView({
       setPlacementSourceBlock(null);
       setSelectedBlock(null);
       if (onRefresh) onRefresh();
-      await showSuccessAlert(
-        "Chuyển phòng thành công",
-        "Hệ thống đã cập nhật vị trí xếp phòng và đồng bộ dữ liệu.",
-      );
+      await showSuccessAlert("Đã chuyển phòng", "");
     },
     onError: (err: Error) => {
       const msg = err instanceof Error ? err.message : "Không thể chuyển phòng. Vui lòng thử lại.";
@@ -4277,6 +4301,20 @@ export function TapeChartView({
     hasDraggedRef.current = false;
   }, []);
 
+  const handleBlockDraft = useCallback(
+    async (draft: DraftBookingSelection) => {
+      if (isReadOnly || !canManageRooms || !propOnBlockDraft) return;
+      setDraftSelection(null);
+      setActiveDragRange(null);
+      setActiveDraftAdjust(null);
+      clickAnchorRef.current = null;
+      dragStartPosRef.current = null;
+      hasDraggedRef.current = false;
+      await propOnBlockDraft(draft.rooms, draft.startDay, draft.endDay);
+    },
+    [isReadOnly, canManageRooms, propOnBlockDraft],
+  );
+
   // ── Active Draft Booking Adjust Engine (Kéo dài/thu ngắn ngày, thêm/bớt phòng, hoặc di chuyển sau khi thả) ──
   const activeDraftAdjustRef = useRef<ActiveDraftAdjust | null>(null);
   useEffect(() => {
@@ -5646,6 +5684,7 @@ export function TapeChartView({
                   onHoverDragDay={handleHoverDragDay}
                   onAdjustDraftDays={handleAdjustDraftDays}
                   onConfirmDraft={handleConfirmDraft}
+                  onBlockDraft={!isReadOnly && canManageRooms && propOnBlockDraft ? handleBlockDraft : undefined}
                   onCancelDraft={handleCancelDraft}
                   activeBlockResize={activeBlockResize}
                   onStartBlockResize={isReadOnly ? undefined : handleStartBlockResize}

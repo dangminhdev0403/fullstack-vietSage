@@ -2,6 +2,12 @@ import { clampBackendApiLimit } from "@/core/http/backend-api-config";
 import { HttpError } from "@/core/http/http-error";
 import { toLogSafeResponsePayload } from "@/core/http/http-log-redactor";
 import { isPublicApiPath } from "@/core/http/public-api-paths";
+import {
+  REQUEST_ID_HEADER,
+  readRequestIdFromHeaders,
+  resolveRequestId,
+  sanitizeRouteTemplate,
+} from "@/core/http/request-id";
 import { HTTP_HEADER_TENANT_ID } from "@/core/http/tenant-scope";
 import { runtimeConsole } from "@/core/logging/runtime-console";
 
@@ -33,6 +39,7 @@ export type HttpRequestOptions<TBody = unknown> = {
   isPublic?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number | false;
+  requestId?: string;
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -155,6 +162,7 @@ function logApiResponse(params: {
   durationMs: number;
   responseBody: unknown;
   message?: string;
+  requestId?: string;
 }): void {
   const isServerError = params.status >= 500;
   const level = params.ok ? "info" : isServerError ? "error" : "warn";
@@ -168,13 +176,14 @@ function logApiResponse(params: {
     // Keep raw url if not a valid full URL
   }
 
+  const production = process.env.NODE_ENV === "production";
   const metadata = {
     method: params.method,
-    url: pathname,
+    url: production ? sanitizeRouteTemplate(pathname) : pathname,
     status: params.status,
     ok: params.ok,
     durationMs: params.durationMs,
-    message: params.message ?? extractApiResponseMessage(params.responseBody),
+    requestId: params.requestId,
   };
 
   const log = params.ok
@@ -183,7 +192,7 @@ function logApiResponse(params: {
       ? runtimeConsole.error
       : runtimeConsole.warn;
 
-  if (process.env.NODE_ENV === "production") {
+  if (production) {
     if (!params.ok) {
       log(HTTP_RESPONSE_LOG_PREFIX, metadata);
     }
@@ -192,6 +201,7 @@ function logApiResponse(params: {
 
   log(HTTP_RESPONSE_LOG_PREFIX, {
     ...metadata,
+    message: params.message ?? extractApiResponseMessage(params.responseBody),
     response: toLogSafeResponsePayload(pathname, params.responseBody),
   });
 }
@@ -223,6 +233,11 @@ export class HttpClient {
         headers.set(key, value);
       }
     }
+
+    const requestId =
+      (options.requestId ? resolveRequestId({ [REQUEST_ID_HEADER]: options.requestId }) : null) ??
+      resolveRequestId(headers);
+    headers.set(REQUEST_ID_HEADER, requestId);
 
     if (options.tenantId) {
       headers.set(HTTP_HEADER_TENANT_ID, options.tenantId);
@@ -262,6 +277,7 @@ export class HttpClient {
       });
 
       const responseBody = await parseResponseBody(response);
+      const responseRequestId = readRequestIdFromHeaders(response.headers) ?? requestId;
       if (!response.ok) {
         throw new HttpError({
           message: `Request failed with status ${response.status}`,
@@ -269,6 +285,7 @@ export class HttpClient {
           requestUrl: url.toString(),
           data: responseBody,
           headers: response.headers,
+          requestId: responseRequestId,
         });
       }
 
@@ -279,6 +296,7 @@ export class HttpClient {
         ok: true,
         durationMs: Date.now() - requestStartedAt,
         responseBody,
+        requestId: responseRequestId,
       });
 
       return responseBody as TResponse;
@@ -292,6 +310,7 @@ export class HttpClient {
           durationMs: Date.now() - requestStartedAt,
           responseBody: error.data,
           message: error.message,
+          requestId: error.requestId ?? requestId,
         });
 
         throw error;
@@ -303,6 +322,7 @@ export class HttpClient {
           status: 408,
           requestUrl: url.toString(),
           data: null,
+          requestId,
         });
 
         logApiResponse({
@@ -313,6 +333,7 @@ export class HttpClient {
           durationMs: Date.now() - requestStartedAt,
           responseBody: timeoutError.data,
           message: timeoutError.message,
+          requestId,
         });
 
         throw timeoutError;
@@ -323,6 +344,7 @@ export class HttpClient {
         status: 0,
         requestUrl: url.toString(),
         data: null,
+        requestId,
       });
 
       logApiResponse({
@@ -333,6 +355,7 @@ export class HttpClient {
         durationMs: Date.now() - requestStartedAt,
         responseBody: networkError.data,
         message: networkError.message,
+        requestId,
       });
 
       throw networkError;

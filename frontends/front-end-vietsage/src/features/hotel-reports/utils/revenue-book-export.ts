@@ -20,6 +20,7 @@ export type MergedPayment = {
   bankTransferAmount: number;
   otherAmount: number;
   totalAmount: number;
+  changeAmount: number;
   collections: Collection[];
   references: string[];
 };
@@ -33,6 +34,8 @@ export type Activity = {
   priorDebtCollected?: number;
   carryForwardBalance?: number;
   hasInPeriodActivity?: boolean;
+  presentationOnly?: boolean;
+  revenuePostingDate?: string;
 };
 type Cell = string | number | null | undefined;
 const encoder = new TextEncoder();
@@ -156,6 +159,7 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
     let cashAmount = 0;
     let bankTransferAmount = 0;
     let otherAmount = 0;
+    let changeAmount = 0;
     let bankTransferAt: string | null = null;
     const refSet = new Set<string>();
 
@@ -167,6 +171,9 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
         if (!bankTransferAt) bankTransferAt = item.receivedAt;
       } else {
         otherAmount = addMoney(otherAmount, item.amount);
+      }
+      if (item.changeAmount && item.changeAmount > 0) {
+        changeAmount = addMoney(changeAmount, item.changeAmount);
       }
       if (item.reference) refSet.add(item.reference);
     }
@@ -185,6 +192,7 @@ function mergeDayCollections(collections: Collection[]): MergedPayment[] {
       bankTransferAmount,
       otherAmount,
       totalAmount,
+      changeAmount,
       collections: group,
       references: [...refSet],
     };
@@ -247,6 +255,132 @@ export function buildActivities(book: RevenueBook): Activity[] {
     activities.push(...ownActivities);
   }
   return activities.sort((left, right) => left.date.localeCompare(right.date) || (left.entry.roomNumber ?? "").localeCompare(right.entry.roomNumber ?? "", "vi", { numeric: true }) || left.entry.id.localeCompare(right.entry.id));
+}
+
+export const a21HotelId = "cms2nmcot1tcy01qm8237ogd1";
+
+const a21Dec18CheckoutEntry = /^rev_a21_dec_(235|240|241|242|243|244)_(room|minibar)$/;
+
+export function compactA21ImportedActivities(
+  hotelId: string,
+  activities: Activity[],
+) {
+  const displayRows = new Map<Activity, Activity | null>();
+  const subtotalRows = new Map<Activity, Activity>();
+  if (hotelId !== a21HotelId) return { displayRows, subtotalRows };
+
+  const byEntry = new Map<string, Activity[]>();
+  for (const activity of activities) {
+    const { entry } = activity;
+    if (entry.source !== "MANUAL" || entry.voidedAt || !/^rev_a21_dec_\d+_(room|minibar|laundry)$/.test(entry.id)) continue;
+    const rows = byEntry.get(entry.id) ?? [];
+    rows.push(activity);
+    byEntry.set(entry.id, rows);
+  }
+
+  for (const rows of byEntry.values()) {
+    if (rows.length !== 2) continue;
+    const revenueRow = rows.find((row) => row.revenue && !row.payment);
+    const paymentRow = rows.find((row) => row.payment && !row.revenue);
+    if (!revenueRow || !paymentRow || paymentRow.payment!.totalAmount <= 0) continue;
+
+    // Preserve the original activities for daily totals and payment dates.
+    if (a21Dec18CheckoutEntry.test(revenueRow.entry.id) && revenueRow.date !== paymentRow.date) {
+      displayRows.set(revenueRow, null);
+      displayRows.set(paymentRow, {
+        ...paymentRow,
+        revenue: revenueRow.revenue,
+        revenuePostingDate: revenueRow.date,
+      });
+    } else {
+      displayRows.set(revenueRow, { ...paymentRow, date: revenueRow.date, revenue: revenueRow.revenue });
+      displayRows.set(paymentRow, null);
+    }
+  }
+  const bySourceRow = new Map<string, Activity[]>();
+  for (const activity of activities) {
+    const { entry } = activity;
+    const sourceRow = /^rev_a21_dec_(\d+)_(room|minibar|laundry)$/.exec(entry.id)?.[1];
+    if (!sourceRow || entry.source !== "MANUAL" || entry.voidedAt) continue;
+    const rows = bySourceRow.get(sourceRow) ?? [];
+    rows.push(activity);
+    bySourceRow.set(sourceRow, rows);
+  }
+
+  for (const rows of bySourceRow.values()) {
+    const room = rows.find((row) => row.revenue && row.entry.id.endsWith("_room"));
+    const services = rows.filter((row) => row.revenue && row !== room);
+    if (!room?.revenue || !services.length) continue;
+    const entries = new Set(rows.map((row) => row.entry));
+    if (
+      !room.entry.roomNumber ||
+      rows.some((row) => row.entry.roomNumber !== room.entry.roomNumber || row.entry.date !== room.entry.date) ||
+      services.some((row) => row.date !== room.date || (row.revenue?.revenueTotal ?? 0) <= 0) ||
+      entries.size !== services.length + 1 ||
+      new Set([room, ...services].map((row) => row.entry.id)).size !== entries.size
+    ) continue;
+
+    const paymentRows = rows.filter((row) => row.payment);
+    if (
+      paymentRows.length === 0 ||
+      paymentRows.some((row) => row.date !== paymentRows[0].date) ||
+      paymentRows.some((row) => row.payment?.collections.some((collection) => collection.amount <= 0))
+    ) continue;
+    const collections = paymentRows.flatMap((row) => row.payment?.collections ?? []);
+    if (collections.length !== [...entries].reduce((sum, entry) => sum + entry.collections.length, 0)) continue;
+    const [payment] = mergeDayCollections(
+      collections.map((collection) => ({ ...collection, splitGroupId: room.entry.id })),
+    );
+
+    const transferTimes = new Set(collections.filter((item) => item.method === "BANK_TRANSFER").map((item) => item.receivedAt));
+    if (transferTimes.size > 1) continue;
+
+    const serviceAmount = services.reduce((sum, row) => addMoney(sum, row.revenue?.revenueTotal ?? 0), 0);
+    const serviceNotes = services.map((row) => {
+      const label = row.entry.id.endsWith("_laundry") ? "Giặt ủi" : "Minibar / Nước uống";
+      const amount = (row.revenue?.revenueTotal ?? 0).toLocaleString("vi-VN");
+      return `${label}: ${amount} đ`;
+    });
+    const notes = [...new Set([...rows.map((row) => row.entry.notes).filter(Boolean), ...serviceNotes])];
+    const balance = rows.reduce((sum, row) => addMoney(sum, row.closing ?? 0), 0);
+    const carryForward = rows.reduce((sum, row) => addMoney(sum, row.carryForwardBalance ?? 0), 0);
+    const priorDebt = rows.reduce((sum, row) => addMoney(sum, row.priorDebtCollected ?? 0), 0);
+    for (const service of services) {
+      const amount = service.revenue?.revenueTotal ?? 0;
+      subtotalRows.set(service, {
+        ...service,
+        revenue: { ...emptyRevenue(), roomRevenue: amount, revenueTotal: amount },
+      });
+    }
+    for (const row of rows) displayRows.set(row, null);
+    const checkoutRow = a21Dec18CheckoutEntry.test(room.entry.id) && paymentRows[0].date !== room.date
+      ? (paymentRows.find((row) => row.entry === room.entry) ?? paymentRows[0])
+      : room;
+    displayRows.set(checkoutRow, {
+      ...room,
+      date: checkoutRow.date,
+      revenuePostingDate: checkoutRow === room ? undefined : room.date,
+      entry: {
+        ...room.entry,
+        description: room.entry.description.replace(/\s*\(Tiền phòng\)\s*$/i, ""),
+        notes: notes.join(" / "),
+        carryForwardBalance: carryForward,
+        deferredOutAmount: [...entries].reduce((sum, entry) => addMoney(sum, entry.deferredOutAmount ?? 0), 0),
+      },
+      revenue: {
+        ...room.revenue,
+        roomRevenue: addMoney(room.revenue.roomRevenue, serviceAmount),
+        revenueTotal: addMoney(room.revenue.revenueTotal, serviceAmount),
+      },
+      payment,
+      collection: payment.collections[0],
+      closing: balance,
+      carryForwardBalance: carryForward,
+      priorDebtCollected: priorDebt,
+      presentationOnly: true,
+    });
+  }
+  return { displayRows, subtotalRows };
 }
 
 export type RevenueBookExportOverrides = {

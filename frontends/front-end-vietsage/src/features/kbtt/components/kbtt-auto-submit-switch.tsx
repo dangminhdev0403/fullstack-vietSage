@@ -26,7 +26,7 @@ export function KbttAutoSubmitSwitch({ hotelId, canManage, isConnected }: {
   }
 
   return (
-    <div className="inline-flex items-center gap-2">
+    <div className="inline-flex items-center gap-2 shrink-0">
       <button
         type="button"
         role="switch"
@@ -35,22 +35,31 @@ export function KbttAutoSubmitSwitch({ hotelId, canManage, isConnected }: {
         aria-busy={updating || enabled.isPending}
         disabled={!canManage || updating || unavailable}
         onClick={() => void toggle()}
-        className="inline-flex h-9 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 shadow-2xs transition-all hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#003B2A]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
+        className={`inline-flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2 shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9F1239]/30 disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap ${
+          isEnabled
+            ? "border-[#003B2A]/30 bg-white hover:bg-slate-50 hover:border-[#003B2A]/45"
+            : "border-[#9F1239]/30 bg-[#FFF5F7]/85 hover:bg-[#FFF0F3] hover:border-[#9F1239]/45"
+        }`}
       >
-        <span id={labelId} className="font-bold text-slate-800">Tự động gửi BCA</span>
+        <span id={labelId} className="text-lg sm:text-[19px] leading-none font-extrabold tracking-tight text-[#9F1239]">
+          Tự động gửi BCA
+        </span>
         <span
           aria-hidden="true"
-          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out ${
+          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out ${
             isEnabled ? "bg-[#003B2A]" : "bg-slate-300"
           }`}
         >
           <span
-            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
-              isEnabled ? "translate-x-4" : "translate-x-0"
+            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
+              isEnabled ? "translate-x-5" : "translate-x-0"
             }`}
           />
         </span>
-        <span className="text-xs text-slate-500 font-medium" aria-live="polite">
+        <span
+          className={`text-sm sm:text-base font-bold ${isEnabled ? "text-[#003B2A]" : "text-slate-600"}`}
+          aria-live="polite"
+        >
           {updating ? "Đang lưu…" : enabled.isPending ? "Đang tải…" : enabled.isError ? "Chưa rõ" : isEnabled ? "Bật" : "Tắt"}
         </span>
       </button>

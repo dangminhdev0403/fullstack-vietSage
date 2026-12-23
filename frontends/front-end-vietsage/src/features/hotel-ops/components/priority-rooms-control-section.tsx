@@ -37,6 +37,11 @@ const BUCKET_STYLES: Record<PriorityRoomBucket, BucketStyle> = {
     dotClass: "bg-purple-600",
     iconName: "calendar_today",
   },
+  upcoming: {
+    pillClass: "border-sky-200 bg-sky-50 text-sky-800",
+    dotClass: "bg-sky-600",
+    iconName: "flight_land",
+  },
 };
 
 const DEFAULT_VISIBLE_LIMIT = 6;
@@ -61,6 +66,8 @@ function getPrimaryActionButtonClass(item: PriorityRoomAlertItem): string {
       return "border-amber-300 bg-amber-600 text-white hover:bg-amber-700";
     case "due":
       return "border-purple-300 bg-purple-700 text-white hover:bg-purple-800";
+    case "upcoming":
+      return "border-sky-300 bg-sky-700 text-white hover:bg-sky-800";
     default:
       return "border-slate-300 bg-slate-600 text-white hover:bg-slate-700";
   }
@@ -197,12 +204,14 @@ export function PriorityRoomsControlSection({
     let overdue = 0;
     let urgent = 0;
     let due = 0;
+    let upcoming = 0;
     for (const item of items) {
       if (item.bucket === "overdue") overdue += 1;
       else if (item.bucket === "urgent") urgent += 1;
+      else if (item.bucket === "upcoming") upcoming += 1;
       else due += 1;
     }
-    return { overdue, urgent, due };
+    return { overdue, urgent, due, upcoming };
   }, [items]);
 
   const effectiveBucket: FilterBucket = selectedBucket;
@@ -235,7 +244,7 @@ export function PriorityRoomsControlSection({
   const hasOverdue = counts.overdue > 0;
   const sectionTitle = isFutureDate
     ? `Kế hoạch đặt trước & Cần xử lý (${targetDateLabel})`
-    : "Cần xử lý trước & Đặt trước đến ngày";
+    : "Cần xử lý trước & Khách đặt trước";
 
   const summaryBuckets: Array<{
     id: PriorityRoomBucket;
@@ -270,6 +279,16 @@ export function PriorityRoomsControlSection({
             label: "Đặt trước đến ngày",
             count: counts.due,
             badgeClass: "bg-purple-700 text-white",
+          },
+        ]
+      : []),
+    ...(counts.upcoming > 0
+      ? [
+          {
+            id: "upcoming" as const,
+            label: "Sắp đến 7 ngày",
+            count: counts.upcoming,
+            badgeClass: "bg-sky-700 text-white",
           },
         ]
       : []),
@@ -317,6 +336,13 @@ export function PriorityRoomsControlSection({
       count: counts.due,
       badgeClass: counts.due > 0 ? "bg-purple-700 text-white" : "bg-slate-200 text-slate-600",
       activeClass: "border-purple-600 bg-purple-50 text-purple-800 ring-2 ring-purple-500/15 shadow-2xs",
+    },
+    {
+      id: "upcoming" as const,
+      label: "Sắp đến 7 ngày",
+      count: counts.upcoming,
+      badgeClass: counts.upcoming > 0 ? "bg-sky-700 text-white" : "bg-slate-200 text-slate-600",
+      activeClass: "border-sky-600 bg-sky-50 text-sky-800 ring-2 ring-sky-500/15 shadow-2xs",
     },
   ];
 
@@ -494,7 +520,16 @@ export function PriorityRoomsControlSection({
                   return (
                     <tr
                       key={item.id}
-                      className="transition-colors hover:bg-slate-50/90"
+                      role="button"
+                      tabIndex={0}
+                      onClick={(event) => onInspectItem(item, event.currentTarget)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          onInspectItem(item, event.currentTarget);
+                        }
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
                     >
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-col gap-0.5">
@@ -517,7 +552,7 @@ export function PriorityRoomsControlSection({
 
                       <td className="px-4 py-3 align-middle">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button type="button" onClick={(event) => onInspectItem(item, event.currentTarget)} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
+                          <button type="button" onClick={(event) => { event.stopPropagation(); onInspectItem(item, event.currentTarget); }} className="min-h-11 rounded text-left text-sm font-semibold text-primary hover:underline focus-visible:outline-2">
                             {item.guestName || item.roomNumber || "Chi tiết"}
                           </button>
                           {item.groupCode ? (
@@ -537,7 +572,6 @@ export function PriorityRoomsControlSection({
                           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
                         >
                           <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} aria-hidden="true" />
-                          <VsIcon name={style.iconName} className="text-xs" />
                           <span>{item.badgeLabel}</span>
                         </span>
                       </td>
@@ -549,7 +583,11 @@ export function PriorityRoomsControlSection({
                       </td>
 
                       <td className="px-4 py-3 align-middle text-right">
-                        <div className="inline-flex items-center justify-end gap-2">
+                        <div
+                          className="inline-flex items-center justify-end gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        >
                           <PriorityRowActions
                             item={item}
                             permissions={{ canCheckInStay, canManageRooms, canManageReservations }}
@@ -586,9 +624,9 @@ export function PriorityRoomsControlSection({
                         {item.roomNumber ? `P.${item.roomNumber}` : "Chưa gán phòng"}
                       </span>
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold whitespace-nowrap ${style.pillClass}`}
                       >
-                        <VsIcon name={style.iconName} className="text-xs" />
+                        <span className={`h-1.5 w-1.5 rounded-full ${style.dotClass}`} aria-hidden="true" />
                         <span>{item.badgeLabel}</span>
                       </span>
                     </div>

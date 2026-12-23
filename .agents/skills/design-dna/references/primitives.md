@@ -1,7 +1,9 @@
 # Primitives
 
 ## Color
-Canvas #f9f9f9; surface #ffffff; text #1a1c1c; muted text #464653; deep sage #25483f; action sage #1c3831; muted gold #735c00; warm gold #fed65b; success #166534; error #ba1a1a.
+Canvas #f9f9f9; surface #ffffff; text #1a1c1c; muted text #464653; primary interactive button emerald-600 (#059669, hover emerald-500 #10b981, matching `SWAL_CONFIRM_BTN_CLASS`); soft active tint emerald-50/100 (#ecfdf5 / #d1fae5) with emerald-700/800 text; brand display accent deep sage #25483f (headings/icons only, NOT dark murky buttons); muted gold #735c00; warm gold #fed65b; success #166534; error #ba1a1a.
+
+Never use heavy near-black buttons (`bg-[#24473d]`, `bg-[#1c3831]`, `bg-[#1c5443]`, `bg-slate-900`) for primary CTAs or modal close buttons on light operational screens. Use fresh emerald (`bg-emerald-600 hover:bg-emerald-500 text-white`) for primary actions and crisp light surfaces (`border border-slate-300 bg-white text-slate-700 hover:bg-slate-50`) for secondary/close actions.
 
 Use semantic CSS variables/Tailwind tokens. Raw colors require a documented exceptional role.
 

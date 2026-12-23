@@ -5,11 +5,18 @@ import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
+  MAX_AUTO_FIX_ATTEMPTS,
   canDispatchRepair,
+  evaluateAutoFixStep,
   parseFixCallback,
   prepareRepairWorktree,
   repairPrompt,
+  resolveCodexExe,
+  selectAutoFixCandidate,
   verifiedFailure,
+  repairJobs,
+  parseRepairResult,
+  verifiedRepairDeployment,
 } from "./telegram-ci-repair.mjs";
 
 const sha = "a".repeat(40);
@@ -32,6 +39,55 @@ test("old alert opens Antigravity and new alert opens Codex", () => {
   for (const data of ["fix_run:42:ci:other", "fix_run:42:chat", "fix_run:42:ci:codex:extra"]) {
     assert.equal(parseFixCallback(data), null);
   }
+});
+
+test("automatic repair carries one persisted budget and explicit deployment authorization", () => {
+  const repair = { id: "a".repeat(16), version: 2, automatic: true, repairRound: 1,
+    branch: "master", workspace: "wt", bridgeScript: "C:/bridge/scripts/bridge.mjs" };
+  const local = repairPrompt(repair, repo);
+  assert.match(local, /--repair-round a{16} 2/);
+  assert.match(local, /--repair-check a{16} 2/);
+  assert.match(local, /Do not push, create PRs, merge, rerun Actions or deploy/);
+  const full = repairPrompt({ ...repair, deliveryAuthorized: true }, repo);
+  assert.match(full, /explicitly authorized repair through production deployment/);
+  assert.match(full, /actual MERGED SHA/);
+  assert.match(full, /3 retries/);
+  assert.doesNotMatch(full, /Do not commit, push, open a PR, deploy/);
+  assert.deepEqual(parseRepairResult('Done\nREPAIR_RESULT {"status":"ready"}'), { text: "Done", result: { status: "ready" } });
+  for (const line of ['null', '{"status":"invented"}', '{broken}']) {
+    assert.equal(parseRepairResult(`Done\nREPAIR_RESULT ${line}`).result, null);
+  }
+});
+
+test("Local CI uses actual workflow scope selectors, including compose-only repairs", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/ci-gate.yml", import.meta.url), "utf8");
+  assert.deepEqual(repairJobs(workflow, ["scripts/telegram-ci-repair.mjs"]), ["changes", "compose"]);
+  assert.deepEqual(repairJobs(workflow, [".github/workflows/deploy-prod.yml"]), ["changes", "compose"]);
+  assert.deepEqual(repairJobs(workflow, ["docs/DEPLOYMENT.md"]), ["changes"]);
+  assert.deepEqual(repairJobs(workflow, ["frontends/front-end-vietsage/src/app/page.tsx"]), ["changes", "frontend"]);
+  assert.deepEqual(repairJobs(workflow, ["services/auth-service/docs/README.md"]), ["changes"]);
+  assert.deepEqual(repairJobs(workflow, ["shared/api-contract/openapi/v1/openapi.json"]),
+    ["changes", "auth-service", "frontend", "api-contract"]);
+  assert.throws(() => repairJobs("broken workflow", ["x"]), /Không đọc được scope/);
+});
+
+test("deploy success requires merged repair, successful rollout and actual deployed SHA", () => {
+  const deployed = "b".repeat(40);
+  const session = { verifiedSha: sha, fixBranch: "fix/telegram-42", branch: "master" };
+  const result = { sha: deployed };
+  const pr = { state: "MERGED", headRefOid: sha, headRefName: session.fixBranch,
+    baseRefName: "master", mergeCommit: { oid: deployed } };
+  // The workflow revision may differ from the actual target recorded by the deployment.
+  const run = { path: ".github/workflows/deploy-prod.yml", head_sha: "c".repeat(40),
+    head_repository: { full_name: repo }, event: "workflow_run", status: "completed", conclusion: "success" };
+  const jobs = { jobs: [{ conclusion: "success", steps: [{ name: "Deploy on VPS", conclusion: "success" }] }] };
+  const logs = `=== Deployment succeeded at ${deployed} ===`;
+  assert.equal(verifiedRepairDeployment(session, result, pr, run, jobs, logs, repo), true);
+  assert.equal(verifiedRepairDeployment(session, result, pr, { ...run, event: "workflow_dispatch" }, jobs, logs, repo), true);
+  for (const [candidate, candidateJobs, candidateLogs] of [
+    [{ ...pr, state: "OPEN" }, jobs, logs], [{ ...pr, headRefOid: "d".repeat(40) }, jobs, logs],
+    [pr, { jobs: [] }, logs], [pr, jobs, `=== Deployment succeeded at ${sha} ===`],
+  ]) assert.equal(Boolean(verifiedRepairDeployment(session, result, candidate, run, candidateJobs, candidateLogs, repo)), false);
 });
 
 test("a group member must be in the repair allowlist", () => {
@@ -117,4 +173,62 @@ test("isolated repair uses the current upstream base and leaves the dirty checko
     else process.env.USERPROFILE = previousProfile;
     await rm(sandbox, { recursive: true, force: true });
   }
+});
+
+test("selectAutoFixCandidate picks only recent unseen verified CI/Deploy failures", () => {
+  const now = Date.parse("2026-12-17T03:00:00Z");
+  const recent = { ...run, id: 101, updated_at: "2026-12-17T02:55:00Z" };
+  const old = { ...run, id: 102, updated_at: "2026-12-17T01:00:00Z" };
+  const deployFail = {
+    ...run,
+    id: 103,
+    path: ".github/workflows/deploy-prod.yml",
+    event: "workflow_run",
+    updated_at: "2026-12-17T02:58:00Z",
+  };
+
+  assert.equal(selectAutoFixCandidate([old], repo, new Set(), { nowMs: now }), null);
+  assert.equal(selectAutoFixCandidate([recent], repo, new Set(["101:2"]), { nowMs: now }), null);
+  const picked = selectAutoFixCandidate([recent, deployFail], repo, new Set(["101:2"]), { nowMs: now });
+  assert.equal(picked?.runId, "103");
+  assert.equal(picked?.kind, "deploy");
+  assert.equal(picked?.key, "103:2");
+});
+
+test("evaluateAutoFixStep retries up to 3 attempts then stops with exhausted error", () => {
+  assert.equal(MAX_AUTO_FIX_ATTEMPTS, 3);
+  assert.equal(
+    evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "agent_done", clean: true, ahead: false }).action,
+    "stop_resolved",
+  );
+  assert.equal(
+    evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "agent_done", clean: false, ahead: false }).action,
+    "verify_and_publish",
+  );
+  const r1 = evaluateAutoFixStep({ autoFixAttempt: 1 }, { phase: "preflight_failed", failedSteps: ["tsc"] });
+  assert.deepEqual(r1, { action: "retry", attempt: 1, nextAttempt: 2, maxAttempts: 3, failedSteps: ["tsc"] });
+
+  const r2 = evaluateAutoFixStep({ autoFixAttempt: 2 }, { phase: "pr_ci_failed", failedSteps: ["CI Gate"] });
+  assert.deepEqual(r2, { action: "retry", attempt: 2, nextAttempt: 3, maxAttempts: 3, failedSteps: ["CI Gate"] });
+
+  const r3 = evaluateAutoFixStep({ autoFixAttempt: 3 }, { phase: "pr_ci_failed", failedSteps: ["CI Gate"] });
+  assert.deepEqual(r3, { action: "stop_exhausted", attempt: 3, maxAttempts: 3, failedSteps: ["CI Gate"] });
+
+  assert.equal(evaluateAutoFixStep({ autoFixAttempt: 2 }, { phase: "pr_merged" }).action, "stop_success");
+});
+
+test("resolveCodexExe resolves explicit path, env, and Windows Codex install locations", () => {
+  assert.equal(resolveCodexExe("C:\\custom\\codex.exe", { platform: "win32", exists: () => false }), "C:\\custom\\codex.exe");
+  assert.equal(resolveCodexExe("", { platform: "win32", env: { CODEX_EXE: "C:\\env\\codex.exe" }, exists: () => false }), "C:\\env\\codex.exe");
+  const expectedSandbox = path.join("C:\\Users\\Demo", ".codex", ".sandbox-bin", "codex.exe");
+  assert.equal(
+    resolveCodexExe("", {
+      platform: "win32",
+      home: "C:\\Users\\Demo",
+      env: {},
+      exists: (p) => p === expectedSandbox,
+    }),
+    expectedSandbox,
+  );
+  assert.equal(resolveCodexExe("", { platform: "linux", env: {}, exists: () => false }), "codex");
 });

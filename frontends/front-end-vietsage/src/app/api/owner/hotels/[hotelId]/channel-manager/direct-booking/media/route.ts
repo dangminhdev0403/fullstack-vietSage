@@ -1,3 +1,4 @@
+import { createBffTrace, traceBffResponse } from "@/core/http/bff-error-telemetry.server";
 import type { ApiEnvelope } from "@/core/http/api-envelope";
 import { unwrapApiEnvelope } from "@/core/http/api-envelope";
 import { HttpError } from "@/core/http/http-error";
@@ -20,12 +21,13 @@ type Params = {
 };
 
 export async function POST(request: Request, context: Params) {
+  const trace = createBffTrace(request, "upload_booking_media");
   const { hotelId } = await context.params;
-  if (!hotelId) return validationErrorResponse("hotelId is required");
+  if (!hotelId) return traceBffResponse(validationErrorResponse("hotelId is required"), trace, "bff_validation");
 
   const parsed = await parseDirectBookingMediaUploadRequest(request);
   if ("error" in parsed) {
-    return validationErrorResponse(parsed.error);
+    return traceBffResponse(validationErrorResponse(parsed.error), trace, "bff_validation");
   }
 
   try {
@@ -36,25 +38,26 @@ export async function POST(request: Request, context: Params) {
           "POST",
           channelManagerBackendPath(hotelId, "direct-booking/media"),
           parsed.payload,
-          { accessToken, timeoutMs: 60_000 },
+          { accessToken, timeoutMs: 60_000, requestId: trace.requestId },
         ),
       ["tenant_owner", "admin", "staff"],
     );
-    if (result instanceof Response) return result;
+    if (result instanceof Response) return traceBffResponse(result, trace);
     const envelope = unwrapApiEnvelope(result);
-    return successResponse(envelope.data, envelope.status, envelope.message);
+    return traceBffResponse(successResponse(envelope.data, envelope.status, envelope.message), trace);
   } catch (error) {
-    if (error instanceof HttpError) return ownerHttpErrorResponse(error);
-    return unknownServerErrorResponse();
+    if (error instanceof HttpError) return traceBffResponse(ownerHttpErrorResponse(error), trace, "bff_upstream");
+    return traceBffResponse(unknownServerErrorResponse(), trace, "bff_unhandled");
   }
 }
 
 export async function DELETE(request: Request, context: Params) {
+  const trace = createBffTrace(request, "upload_booking_media");
   const { hotelId } = await context.params;
-  if (!hotelId) return validationErrorResponse("hotelId is required");
+  if (!hotelId) return traceBffResponse(validationErrorResponse("hotelId is required"), trace, "bff_validation");
 
   const body = await readJsonBody(request);
-  if (body instanceof Response) return body;
+  if (body instanceof Response) return traceBffResponse(body, trace, "bff_validation");
 
   try {
     const result = await executeOwnerBackendRequest(
@@ -64,15 +67,15 @@ export async function DELETE(request: Request, context: Params) {
           "DELETE",
           channelManagerBackendPath(hotelId, "direct-booking/media"),
           body,
-          { accessToken, timeoutMs: 30_000 },
+          { accessToken, timeoutMs: 30_000, requestId: trace.requestId },
         ),
       ["tenant_owner", "admin", "staff"],
     );
-    if (result instanceof Response) return result;
+    if (result instanceof Response) return traceBffResponse(result, trace);
     const envelope = unwrapApiEnvelope(result);
-    return successResponse(envelope.data, envelope.status, envelope.message);
+    return traceBffResponse(successResponse(envelope.data, envelope.status, envelope.message), trace);
   } catch (error) {
-    if (error instanceof HttpError) return ownerHttpErrorResponse(error);
-    return unknownServerErrorResponse();
+    if (error instanceof HttpError) return traceBffResponse(ownerHttpErrorResponse(error), trace, "bff_upstream");
+    return traceBffResponse(unknownServerErrorResponse(), trace, "bff_unhandled");
   }
 }

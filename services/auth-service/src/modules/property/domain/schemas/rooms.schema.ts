@@ -370,6 +370,8 @@ export const updateStayBodySchema = z
       .nonnegative("Giá phòng không được là số âm")
       .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
       .optional(),
+    roomId: z.string().trim().min(1, "Mã phòng đích không hợp lệ").max(64).optional(),
+    previousRoomStatus: z.enum(["PROCESSING", "AVAILABLE"]).optional(),
     expectedUpdatedAt: z.coerce.date({ message: "Mốc cập nhật không hợp lệ" }).optional(),
   })
   .strict();

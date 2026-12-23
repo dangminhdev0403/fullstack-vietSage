@@ -219,13 +219,19 @@ export class GuestOsService {
     return unwrapApiEnvelope<GuestCategoryServicesResult>(payload).data;
   }
 
-  async createRequest(sessionToken: string, input: CreateGuestRequestInput, locale?: GuestLocaleCode): Promise<GuestRequest> {
+  async createRequest(
+    sessionToken: string,
+    input: CreateGuestRequestInput,
+    locale?: GuestLocaleCode,
+    requestId?: string,
+  ): Promise<GuestRequest> {
     const payload = await this.httpClient.request<unknown, CreateGuestRequestInput>({
       method: "POST",
       path: this.path("/guest/requests"),
       accessToken: sessionToken,
       body: input,
       headers: localeHeaders(locale),
+      requestId,
     });
 
     return unwrapApiEnvelope<GuestRequest>(payload).data;

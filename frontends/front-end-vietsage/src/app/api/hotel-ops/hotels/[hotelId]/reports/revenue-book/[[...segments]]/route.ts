@@ -1,4 +1,5 @@
 import { HttpError } from "@/core/http/http-error";
+import { createBffTrace, traceBffResponse } from "@/core/http/bff-error-telemetry.server";
 import { requestRevenueBookBackend } from "@/features/hotel-reports/service/revenue-book-service";
 import {
   executeHotelOpsBackendRequest,
@@ -11,6 +12,7 @@ import {
 type Context = { params: Promise<{ hotelId: string; segments?: string[] }> };
 
 async function forward(request: Request, context: Context) {
+  const trace = createBffTrace(request, "revenue_book");
   const { hotelId, segments = [] } = await context.params;
   const [entries, id, action] = segments;
   const valid =
@@ -21,11 +23,18 @@ async function forward(request: Request, context: Context) {
           id === "template")
       : request.method === "PATCH"
         ? (segments.length === 2 && entries === "entries" && Boolean(id)) ||
-          (segments.length === 1 && entries === "notes")
+          (segments.length === 1 &&
+            (entries === "notes" ||
+              entries === "inline-cell" ||
+              entries === "frontdesk-edit-permission"))
         : request.method === "DELETE"
           ? segments.length === 1 && entries === "debt-carryover"
           : request.method === "POST" &&
-            ((segments.length === 1 && entries === "debt-carryover") ||
+            (((segments.length === 1 || (segments.length === 2 && id === "bulk")) &&
+              entries === "debt-carryover") ||
+              (segments.length === 2 &&
+                entries === "debts" &&
+                id === "settle-bulk") ||
               (segments.length === 2 &&
                 entries === "import-excel" &&
                 (id === "preview" || id === "commit")) ||
@@ -35,13 +44,13 @@ async function forward(request: Request, context: Context) {
                     Boolean(id) &&
                     (action === "collections" || action === "void")))));
   if (!hotelId || !valid)
-    return validationErrorResponse("Thao tác sổ doanh thu không hợp lệ.");
+    return validationErrorResponse("Thao tác sổ doanh thu không hợp lệ.", trace);
   let body: unknown;
   if (request.method !== "GET") {
     try {
       body = await request.json();
     } catch {
-      return validationErrorResponse("Nội dung gửi lên không hợp lệ.");
+      return validationErrorResponse("Nội dung gửi lên không hợp lệ.", trace);
     }
   }
   const url = new URL(request.url);
@@ -71,13 +80,14 @@ async function forward(request: Request, context: Context) {
               url.searchParams.get("settlementStatus") || undefined,
           },
           body,
+          requestId: trace.requestId,
         }),
     );
-    if (result instanceof Response) return result;
-    return successResponse(result);
+    if (result instanceof Response) return traceBffResponse(result, trace);
+    return successResponse(result, 200, "OK", trace.requestId);
   } catch (error) {
-    if (error instanceof HttpError) return hotelOpsHttpErrorResponse(error);
-    return unknownServerErrorResponse(error);
+    if (error instanceof HttpError) return hotelOpsHttpErrorResponse(error, trace);
+    return unknownServerErrorResponse(error, trace);
   }
 }
 

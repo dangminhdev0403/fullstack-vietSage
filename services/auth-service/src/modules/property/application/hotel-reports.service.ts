@@ -852,6 +852,8 @@ export class HotelReportsService {
         ? (this.prisma as any).bookingPayment.findMany({
             where: {
               hotelId,
+              // Admin-held funds reduce the guest balance but are not hotel cash receipts.
+              NOT: { destinationAccount: { equals: "VIETSAGE_COLLECT", not: null } },
               ...(allowedIds !== null ? { reservation: roomFilter } : {}),
               OR: [
                 { receivedAt: { gte: queryWindowStartDate, lte: endDate } },

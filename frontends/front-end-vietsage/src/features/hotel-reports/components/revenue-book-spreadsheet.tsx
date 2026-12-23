@@ -4,12 +4,16 @@ import { Fragment, useMemo, useState } from "react";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type {
+  EditRevenueBookCellField,
+  EditRevenueBookCellInput,
   RevenueBook,
   RevenueBookEntry,
 } from "../types/revenue-book-contract";
 import {
+  a21HotelId,
   activityRefundAmount,
   addMoney,
+  compactA21ImportedActivities,
   buildActivities,
   localParts,
   otherServiceAmount,
@@ -42,6 +46,11 @@ interface RevenueBookSpreadsheetProps {
   filter: string;
   onFilterChange?: (value: string) => void;
   canManage: boolean;
+  canOwnerEdit: boolean;
+  canToggleFrontdeskEdit?: boolean;
+  allowFrontdeskEdit?: boolean;
+  togglingFrontdeskEdit?: boolean;
+  onToggleFrontdeskEdit?: (nextValue: boolean) => void;
   onSelectEntry: (id: string) => void;
   onCancelDeferEntry?: (entry: RevenueBookEntry) => void;
   onClickGrandDebtTotal?: (entries: RevenueBookEntry[]) => void;
@@ -56,6 +65,7 @@ interface RevenueBookSpreadsheetProps {
     entry: RevenueBookEntry,
     description: string,
   ) => Promise<void>;
+  onEditCell?: (input: EditRevenueBookCellInput) => Promise<void>;
 }
 
 type DayGroup = {
@@ -71,6 +81,7 @@ type DayGroup = {
     bank: number;
     otherPayment: number;
     paidTotal: number;
+    changeAmount: number;
     refund: number;
     closingBalance: number;
     priorDebtCollected: number;
@@ -127,6 +138,7 @@ function resolveActivityAmounts(
       : 0;
 
   const refund = activityRefundAmount(act);
+  const changeAmount = payment?.changeAmount ?? collection?.changeAmount ?? 0;
 
   return {
     roomRevenue,
@@ -138,8 +150,27 @@ function resolveActivityAmounts(
     bank,
     otherPayment,
     paidTotal,
+    changeAmount,
     refund,
   };
+}
+
+type RevenueSubtotal = Pick<
+  DayGroup["subtotal"],
+  "roomRevenue" | "channelRevenue" | "serviceCategoryRevenues" | "otherRevenue" | "revenueTotal"
+>;
+
+function addRevenueSubtotal(target: RevenueSubtotal, amounts: RevenueSubtotal) {
+  target.roomRevenue = addMoney(target.roomRevenue, amounts.roomRevenue);
+  target.channelRevenue = addMoney(target.channelRevenue, amounts.channelRevenue);
+  for (const [categoryId, amount] of Object.entries(amounts.serviceCategoryRevenues)) {
+    target.serviceCategoryRevenues[categoryId] = addMoney(
+      target.serviceCategoryRevenues[categoryId] ?? 0,
+      amount,
+    );
+  }
+  target.otherRevenue = addMoney(target.otherRevenue, amounts.otherRevenue);
+  target.revenueTotal = addMoney(target.revenueTotal, amounts.revenueTotal);
 }
 
 export function RevenueBookSpreadsheet({
@@ -148,12 +179,18 @@ export function RevenueBookSpreadsheet({
   filter,
   onFilterChange,
   canManage,
+  canOwnerEdit,
+  canToggleFrontdeskEdit = false,
+  allowFrontdeskEdit = false,
+  togglingFrontdeskEdit = false,
+  onToggleFrontdeskEdit,
   onSelectEntry,
   onCancelDeferEntry,
   onClickGrandDebtTotal,
   onClickGrandDeferredTotal,
   onUpdateNote,
   onUpdateDescription,
+  onEditCell,
 }: RevenueBookSpreadsheetProps) {
   const showChannelRevenue = useRevenueBookCustomStore((state) =>
     Boolean(state.showChannelRevenueByHotel[book.hotelId]),
@@ -199,19 +236,22 @@ export function RevenueBookSpreadsheet({
     [visibleServiceCategories],
   );
   const [visibleColumns, setVisibleColumns] = useState({
-    docNumber: true,
+    docNumber: book.hotelId !== a21HotelId,
     otherRevenue: true,
     otherPayment: true,
     declaration: false,
   });
 
-  // Active inline editor state for durable notes and manual descriptions.
+  // Active inline editor state for durable notes, manual descriptions, and owner Excel cells.
   const [activeNoteKey, setActiveNoteKey] = useState<string | null>(null);
   const [tempNoteInput, setTempNoteInput] = useState("");
   const [savingNoteKey, setSavingNoteKey] = useState<string | null>(null);
   const [activeDescKey, setActiveDescKey] = useState<string | null>(null);
   const [tempDescInput, setTempDescInput] = useState("");
   const [savingDescKey, setSavingDescKey] = useState<string | null>(null);
+  const [activeMoneyCellKey, setActiveMoneyCellKey] = useState<string | null>(null);
+  const [tempMoneyInput, setTempMoneyInput] = useState("");
+  const [savingMoneyCellKey, setSavingMoneyCellKey] = useState<string | null>(null);
 
   const allActivities = useMemo(() => buildActivities(book), [book]);
 
@@ -227,6 +267,11 @@ export function RevenueBookSpreadsheet({
       return text.includes(lower);
     });
   }, [allActivities, filter]);
+
+  const { displayRows, subtotalRows } = useMemo(
+    () => compactA21ImportedActivities(book.hotelId, filteredActivities),
+    [book.hotelId, filteredActivities],
+  );
 
   const dayGroups = useMemo<DayGroup[]>(() => {
     const groups: DayGroup[] = [];
@@ -247,6 +292,7 @@ export function RevenueBookSpreadsheet({
             bank: 0,
             otherPayment: 0,
             paidTotal: 0,
+            changeAmount: 0,
             refund: 0,
             closingBalance: 0,
             priorDebtCollected: 0,
@@ -259,34 +305,11 @@ export function RevenueBookSpreadsheet({
       currentGroup.activities.push(act);
 
       const amounts = resolveActivityAmounts(
-        act,
+        subtotalRows.get(act) ?? act,
         showChannelRevenue,
         visibleServiceCategoryIds,
       );
-      currentGroup.subtotal.roomRevenue = addMoney(
-        currentGroup.subtotal.roomRevenue,
-        amounts.roomRevenue,
-      );
-      currentGroup.subtotal.channelRevenue = addMoney(
-        currentGroup.subtotal.channelRevenue,
-        amounts.channelRevenue,
-      );
-      for (const [categoryId, amount] of Object.entries(
-        amounts.serviceCategoryRevenues,
-      )) {
-        currentGroup.subtotal.serviceCategoryRevenues[categoryId] = addMoney(
-          currentGroup.subtotal.serviceCategoryRevenues[categoryId] ?? 0,
-          amount,
-        );
-      }
-      currentGroup.subtotal.otherRevenue = addMoney(
-        currentGroup.subtotal.otherRevenue,
-        amounts.otherRevenue,
-      );
-      currentGroup.subtotal.revenueTotal = addMoney(
-        currentGroup.subtotal.revenueTotal,
-        amounts.revenueTotal,
-      );
+      addRevenueSubtotal(currentGroup.subtotal, amounts);
       currentGroup.subtotal.cash = addMoney(
         currentGroup.subtotal.cash,
         amounts.cash,
@@ -302,6 +325,10 @@ export function RevenueBookSpreadsheet({
       currentGroup.subtotal.paidTotal = addMoney(
         currentGroup.subtotal.paidTotal,
         amounts.paidTotal,
+      );
+      currentGroup.subtotal.changeAmount = addMoney(
+        currentGroup.subtotal.changeAmount,
+        amounts.changeAmount,
       );
       currentGroup.subtotal.refund = addMoney(
         currentGroup.subtotal.refund,
@@ -324,7 +351,7 @@ export function RevenueBookSpreadsheet({
       }
     }
     return groups;
-  }, [filteredActivities, showChannelRevenue, visibleServiceCategoryIds]);
+  }, [filteredActivities, showChannelRevenue, subtotalRows, visibleServiceCategoryIds]);
 
   const openDebtEntries = useMemo(() => {
     const seen = new Set<string>();
@@ -370,17 +397,36 @@ export function RevenueBookSpreadsheet({
           otherRevenue = addMoney(otherRevenue, amount);
         }
       }
+      let roomRevenue = showChannelRevenue
+        ? s.roomRevenue
+        : addMoney(s.roomRevenue, s.channelRevenue);
+      let channelRevenue = showChannelRevenue ? s.channelRevenue : 0;
+      for (const [source, projected] of subtotalRows) {
+        const previous = resolveActivityAmounts(source, showChannelRevenue, visibleServiceCategoryIds);
+        const current = resolveActivityAmounts(projected, showChannelRevenue, visibleServiceCategoryIds);
+        roomRevenue = addMoney(roomRevenue, current.roomRevenue - previous.roomRevenue);
+        channelRevenue = addMoney(channelRevenue, current.channelRevenue - previous.channelRevenue);
+        otherRevenue = addMoney(otherRevenue, current.otherRevenue - previous.otherRevenue);
+        for (const [categoryId, amount] of Object.entries(previous.serviceCategoryRevenues)) {
+          serviceCategoryRevenues[categoryId] = addMoney(serviceCategoryRevenues[categoryId] ?? 0, -amount);
+        }
+        for (const [categoryId, amount] of Object.entries(current.serviceCategoryRevenues)) {
+          serviceCategoryRevenues[categoryId] = addMoney(serviceCategoryRevenues[categoryId] ?? 0, amount);
+        }
+      }
       return {
-        roomRevenue: showChannelRevenue
-          ? s.roomRevenue
-          : addMoney(s.roomRevenue, s.channelRevenue),
-        channelRevenue: showChannelRevenue ? s.channelRevenue : 0,
+        roomRevenue,
+        channelRevenue,
         serviceCategoryRevenues,
         otherRevenue,
         revenueTotal: s.revenueTotal,
         cashTotal: s.cashTotal,
         bankTotal: s.bankTransferTotal,
         paidTotal: s.collectedTotal,
+        changeAmountTotal: dayGroups.reduce(
+          (sum, g) => addMoney(sum, g.subtotal.changeAmount),
+          0,
+        ),
         otherPaidTotal: s.otherCollectedTotal,
         refundTotal:
           s.refundTotal ??
@@ -399,6 +445,7 @@ export function RevenueBookSpreadsheet({
     let cashTotal = 0;
     let bankTotal = 0;
     let paidTotal = 0;
+    let changeAmountTotal = 0;
     let otherPaidTotal = 0;
     let refundTotal = 0;
     let closingBalance = 0;
@@ -421,6 +468,10 @@ export function RevenueBookSpreadsheet({
       cashTotal = addMoney(cashTotal, group.subtotal.cash);
       bankTotal = addMoney(bankTotal, group.subtotal.bank);
       paidTotal = addMoney(paidTotal, group.subtotal.paidTotal);
+      changeAmountTotal = addMoney(
+        changeAmountTotal,
+        group.subtotal.changeAmount,
+      );
       otherPaidTotal = addMoney(otherPaidTotal, group.subtotal.otherPayment);
       refundTotal = addMoney(refundTotal, group.subtotal.refund);
       closingBalance = addMoney(closingBalance, group.subtotal.closingBalance);
@@ -443,6 +494,7 @@ export function RevenueBookSpreadsheet({
       cashTotal,
       bankTotal,
       paidTotal,
+      changeAmountTotal,
       otherPaidTotal,
       refundTotal,
       closingBalance,
@@ -454,6 +506,7 @@ export function RevenueBookSpreadsheet({
     book.summary,
     dayGroups,
     showChannelRevenue,
+    subtotalRows,
     visibleServiceCategoryIds,
   ]);
 
@@ -469,7 +522,7 @@ export function RevenueBookSpreadsheet({
     (visibleColumns.docNumber ? 1 : 0) +
     1 +
     revenueColSpan +
-    4 +
+    5 +
     1 +
     (visibleColumns.otherPayment ? 1 : 0) +
     1 +
@@ -480,7 +533,7 @@ export function RevenueBookSpreadsheet({
 
   function startEditingDescription(entry: RevenueBookEntry) {
     if (
-      !canManage ||
+      !canOwnerEdit ||
       entry.source !== "MANUAL" ||
       Boolean(entry.voidedAt) ||
       !onUpdateDescription
@@ -506,7 +559,7 @@ export function RevenueBookSpreadsheet({
   }
 
   function startEditingNote(accountKey: string, currentNote: string) {
-    if (!canManage) return;
+    if (!canManage || accountKey.startsWith("vietsage-settlement:")) return;
     setActiveNoteKey(accountKey);
     setTempNoteInput(currentNote);
   }
@@ -527,6 +580,98 @@ export function RevenueBookSpreadsheet({
         setSavingNoteKey(null);
       }
     }
+  }
+
+  function startEditingMoneyCell(cellKey: string, currentAmount: number) {
+    if (!canOwnerEdit || !onEditCell) return;
+    setActiveMoneyCellKey(cellKey);
+    setTempMoneyInput(
+      currentAmount > 0
+        ? new Intl.NumberFormat("vi-VN").format(Math.round(currentAmount))
+        : "",
+    );
+  }
+
+  function formatMoneyInput(value: string) {
+    const digits = value.replace(/\D/g, "");
+    return digits ? new Intl.NumberFormat("vi-VN").format(Number(digits)) : "";
+  }
+
+  async function commitMoneyCell(
+    cellKey: string,
+    currentAmount: number,
+    payload: Omit<EditRevenueBookCellInput, "amount">,
+  ) {
+    const cleaned = tempMoneyInput.trim().replace(/[.,\s₫đ]/g, "");
+    setActiveMoneyCellKey(null);
+    const parsed = cleaned === "" ? 0 : Number(cleaned);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    if (Math.abs(parsed - currentAmount) < 0.01) return;
+    if (onEditCell) {
+      try {
+        setSavingMoneyCellKey(cellKey);
+        await onEditCell({ ...payload, amount: parsed });
+      } finally {
+        setSavingMoneyCellKey(null);
+      }
+    }
+  }
+
+  function renderEditableMoneyCell(
+    cellKey: string,
+    amount: number,
+    canEditThisCell: boolean,
+    payload: Omit<EditRevenueBookCellInput, "amount">,
+  ) {
+    if (!canOwnerEdit || !canEditThisCell || !onEditCell) {
+      return renderReadOnlyMoney(amount);
+    }
+
+    const isEditing = activeMoneyCellKey === cellKey;
+    const isSaving = savingMoneyCellKey === cellKey;
+
+    if (isEditing) {
+      return (
+        <input
+          type="text"
+          inputMode="numeric"
+          autoFocus
+          value={tempMoneyInput}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setTempMoneyInput(formatMoneyInput(e.target.value))}
+          onBlur={() => void commitMoneyCell(cellKey, amount, payload)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.currentTarget.blur();
+            }
+            if (e.key === "Escape") {
+              setActiveMoneyCellKey(null);
+            }
+          }}
+          placeholder="0"
+          className="w-24 rounded border border-emerald-500 bg-white px-1.5 py-0.5 text-right text-xs font-medium tabular-nums text-slate-900 shadow-xs outline-none ring-2 ring-emerald-300"
+        />
+      );
+    }
+
+    if (isSaving) {
+      return (
+        <span className="text-xs text-emerald-700 italic animate-pulse whitespace-nowrap">
+          Đang lưu…
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={() => startEditingMoneyCell(cellKey, amount)}
+        className="w-full rounded px-1 py-0.5 text-right tabular-nums transition-colors hover:bg-emerald-50 hover:ring-1 hover:ring-emerald-300 cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-600"
+        title="Click để sửa trực tiếp như Excel (Chủ khách sạn)"
+      >
+        {renderReadOnlyMoney(amount)}
+      </button>
+    );
   }
 
   function renderReadOnlyMoney(amount: number) {
@@ -580,18 +725,29 @@ export function RevenueBookSpreadsheet({
       );
     }
 
+    if (!canManage || accountKey.startsWith("vietsage-settlement:")) {
+      return (
+        <div className="px-1.5 py-0.5 text-left text-xs">
+          {currentNote ? (
+            <span
+              className="block truncate max-w-xs text-slate-700 font-medium"
+              title={currentNote}
+            >
+              {currentNote}
+            </span>
+          ) : (
+            <span className="text-slate-300 font-normal">—</span>
+          )}
+        </div>
+      );
+    }
+
     return (
       <button
         type="button"
         onClick={() => startEditingNote(accountKey, currentNote)}
-        className={`group w-full rounded px-1.5 py-0.5 text-left text-xs transition-colors focus-visible:outline-none ${
-          canManage ? "hover:bg-amber-100/60 cursor-pointer" : "cursor-default"
-        }`}
-        title={
-          canManage
-            ? "Click để sửa ghi chú cho dòng này (lưu chung mọi ca/thiết bị)"
-            : undefined
-        }
+        className="group w-full rounded px-1.5 py-0.5 text-left text-xs transition-colors focus-visible:outline-none hover:bg-amber-100/60 cursor-pointer"
+        title="Click để sửa ghi chú cho dòng này (lưu chung mọi ca/thiết bị)"
       >
         {currentNote ? (
           <span
@@ -633,6 +789,54 @@ export function RevenueBookSpreadsheet({
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
+          {canOwnerEdit && (
+            <span
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-800 whitespace-nowrap"
+              title="Click trực tiếp vào ô tiền để chỉnh sửa như Excel"
+            >
+              <VsIcon name="edit" className="text-sm" />
+              Sửa trực tiếp như Excel
+            </span>
+          )}
+          {canToggleFrontdeskEdit && onToggleFrontdeskEdit && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowFrontdeskEdit}
+              disabled={togglingFrontdeskEdit}
+              onClick={() => onToggleFrontdeskEdit(!allowFrontdeskEdit)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+                allowFrontdeskEdit
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                  : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+              }`}
+              title={
+                allowFrontdeskEdit
+                  ? "Đang bật: Lễ tân được sửa trực tiếp số tiền và khoản phát sinh như chủ khách sạn. Click để tắt."
+                  : "Đang tắt: Lễ tân chỉ được sửa ghi chú, tất toán và chuyển công nợ. Click để cho phép lễ tân sửa như chủ khách sạn."
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                  allowFrontdeskEdit ? "bg-emerald-600" : "bg-slate-300"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform ${
+                    allowFrontdeskEdit ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
+              <span>
+                {togglingFrontdeskEdit
+                  ? "Đang lưu…"
+                  : allowFrontdeskEdit
+                    ? "Lễ tân được sửa như chủ KS"
+                    : "Cho lễ tân sửa như chủ KS"}
+              </span>
+            </button>
+          )}
           <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap">
             Cột:
           </span>
@@ -774,7 +978,7 @@ export function RevenueBookSpreadsheet({
                 Doanh thu dịch vụ
               </th>
               <th
-                colSpan={4}
+                colSpan={5}
                 className="px-2 py-1.5 bg-emerald-100/90 text-emerald-950 font-bold border-b border-emerald-300"
               >
                 Khách hàng thanh toán
@@ -876,6 +1080,13 @@ export function RevenueBookSpreadsheet({
               >
                 Số tiền
               </th>
+              <th
+                rowSpan={3}
+                title="Tiền trả lại khách khi khách đưa thừa (chỉ để theo dõi, không ảnh hưởng doanh thu)"
+                className="px-2 py-1.5 w-24 bg-emerald-50/70 text-emerald-950"
+              >
+                Khách trả lại
+              </th>
             </tr>
 
             {/* Tier 3 */}
@@ -914,7 +1125,7 @@ export function RevenueBookSpreadsheet({
                   Điều chỉnh công nợ không qua thu tiền
                 </td>
                 <td
-                  colSpan={revenueColSpan + 4}
+                  colSpan={revenueColSpan + 5}
                   className="px-3 py-1 text-right text-amber-700"
                 >
                   Phân bổ đặt cọc / cấn trừ công nợ:
@@ -954,10 +1165,31 @@ export function RevenueBookSpreadsheet({
             ) : (
               dayGroups.map((group) => {
                 const sub = group.subtotal;
+                const visibleActivities = group.activities
+                  .map((activity) => displayRows.has(activity) ? displayRows.get(activity) : activity)
+                  .filter((activity): activity is Activity => Boolean(activity));
+
+                const showVisibleRevenue = book.hotelId === a21HotelId && group.date === "2026-12-18";
+                let displayedRevenue: RevenueSubtotal = sub;
+                if (showVisibleRevenue) {
+                  displayedRevenue = {
+                    roomRevenue: 0,
+                    channelRevenue: 0,
+                    serviceCategoryRevenues: {},
+                    otherRevenue: 0,
+                    revenueTotal: 0,
+                  };
+                  for (const activity of visibleActivities) {
+                    addRevenueSubtotal(
+                      displayedRevenue,
+                      resolveActivityAmounts(activity, showChannelRevenue, visibleServiceCategoryIds),
+                    );
+                  }
+                }
 
                 return (
                   <Fragment key={`day-${group.date || "none"}`}>
-                    {group.activities.map((act, activityIndex) => {
+                    {visibleActivities.map((act, activityIndex) => {
                       const seq = activityIndex + 1;
                       const { entry, collection, payment } = act;
                       const local = payment
@@ -981,9 +1213,38 @@ export function RevenueBookSpreadsheet({
                       const bankTimeText =
                         amounts.bank !== 0 && bankLocal ? bankLocal.time : "";
 
+                      const rowKey = `${entry.id}-${act.date}-${payment?.id ?? collection?.id ?? "rev"}-${seq}`;
+                      const isRowOwnerEditable =
+                        !act.presentationOnly &&
+                        (entry.source === "FOLIO" || entry.source === "MANUAL") &&
+                        !entry.voidedAt;
+                      const canEditRoomRevenue =
+                        isRowOwnerEditable &&
+                        (entry.source === "FOLIO" ||
+                          (entry.source === "MANUAL" && entry.category === "ROOM"));
+                      const canEditOtherRevenue =
+                        isRowOwnerEditable &&
+                        (entry.source === "FOLIO" ||
+                          (entry.source === "MANUAL" && entry.category !== "ROOM"));
+                      const paymentIdForEdit =
+                        entry.source === "FOLIO"
+                          ? (payment?.id ?? collection?.id ?? null)
+                          : null;
+                      const collectionIdForEdit =
+                        entry.source === "MANUAL" ? (collection?.id ?? null) : null;
+                      const buildCellPayload = (
+                        field: EditRevenueBookCellField,
+                      ): Omit<EditRevenueBookCellInput, "amount"> => ({
+                        accountKey: entry.id,
+                        field,
+                        date: (field.startsWith("PAYMENT_") ? local?.date : act.revenuePostingDate ?? act.date) || entry.date,
+                        paymentId: paymentIdForEdit,
+                        collectionId: collectionIdForEdit,
+                      });
+
                       return (
                         <tr
-                          key={`act-${entry.id}-${act.date}-${payment?.id ?? collection?.id ?? "rev"}-${seq}`}
+                          key={`act-${rowKey}`}
                           className="hover:bg-sky-50/30 transition-colors divide-x divide-slate-100"
                         >
                           <td className="px-2 py-2 text-center text-slate-500 font-mono">
@@ -1013,7 +1274,11 @@ export function RevenueBookSpreadsheet({
                           <td className="px-2 py-2 font-medium">
                             <div className="group/desc flex items-center justify-between gap-1 w-full">
                               <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                                {activeDescKey === entry.id ? (
+                                {act.presentationOnly ? (
+                                  <span className="text-slate-800 truncate" title={entry.description}>
+                                    {entry.description}
+                                  </span>
+                                ) : activeDescKey === entry.id ? (
                                   <input
                                     type="text"
                                     autoFocus
@@ -1036,7 +1301,7 @@ export function RevenueBookSpreadsheet({
                                   <span className="text-xs text-emerald-700 italic animate-pulse">
                                     Đang lưu...
                                   </span>
-                                ) : canManage &&
+                                ) : canOwnerEdit &&
                                   entry.source === "MANUAL" &&
                                   !entry.voidedAt &&
                                   onUpdateDescription ? (
@@ -1057,6 +1322,7 @@ export function RevenueBookSpreadsheet({
                                   </span>
                                 )}
                               </div>
+                              {!act.presentationOnly && (
                               <div className="flex items-center gap-0.5 opacity-0 group-hover/desc:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                                 <button
                                   type="button"
@@ -1070,12 +1336,18 @@ export function RevenueBookSpreadsheet({
                                   <VsIcon name="visibility" className="text-sm" />
                                 </button>
                               </div>
+                              )}
                             </div>
                           </td>
 
-                          {/* Doanh thu Tiền phòng (Read-only system value) */}
+                          {/* Doanh thu Tiền phòng */}
                           <td className="px-2 py-2 text-right tabular-nums text-slate-800">
-                            {renderReadOnlyMoney(amounts.roomRevenue)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:ROOM_REVENUE`,
+                              amounts.roomRevenue,
+                              canEditRoomRevenue,
+                              buildCellPayload("ROOM_REVENUE"),
+                            )}
                           </td>
 
                           {/* Doanh thu Kênh bán (OTA / Đại lý) */}
@@ -1097,10 +1369,15 @@ export function RevenueBookSpreadsheet({
                             </td>
                           ))}
 
-                          {/* Doanh thu Dịch vụ khác (Read-only system value) */}
+                          {/* Doanh thu Dịch vụ khác */}
                           {visibleColumns.otherRevenue && (
                             <td className="px-2 py-2 text-right tabular-nums text-slate-800">
-                              {renderReadOnlyMoney(amounts.otherRevenue)}
+                              {renderEditableMoneyCell(
+                                `${rowKey}:OTHER_REVENUE`,
+                                amounts.otherRevenue,
+                                canEditOtherRevenue,
+                                buildCellPayload("OTHER_REVENUE"),
+                              )}
                             </td>
                           )}
 
@@ -1124,21 +1401,40 @@ export function RevenueBookSpreadsheet({
                             )}
                           </td>
 
-                          {/* Tiền mặt (Read-only system value) */}
+                          {/* Tiền mặt */}
                           <td className="px-2 py-2 text-right tabular-nums">
-                            {renderReadOnlyMoney(amounts.cash)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:PAYMENT_CASH`,
+                              amounts.cash,
+                              isRowOwnerEditable,
+                              buildCellPayload("PAYMENT_CASH"),
+                            )}
                           </td>
 
-                          {/* Giờ CK (Read-only system value) */}
+                          {/* Giờ CK */}
                           <td className="px-2 py-2 text-center font-mono whitespace-nowrap text-slate-700">
                             {bankTimeText || (
                               <span className="text-slate-300">—</span>
                             )}
                           </td>
 
-                          {/* Số tiền CK (Read-only system value) */}
+                          {/* Số tiền CK */}
                           <td className="px-2 py-2 text-right tabular-nums">
-                            {renderReadOnlyMoney(amounts.bank)}
+                            {renderEditableMoneyCell(
+                              `${rowKey}:PAYMENT_BANK_TRANSFER`,
+                              amounts.bank,
+                              isRowOwnerEditable,
+                              buildCellPayload("PAYMENT_BANK_TRANSFER"),
+                            )}
+                          </td>
+
+                          {/* Khách trả lại (Read-only tracking value) */}
+                          <td className="px-2 py-2 text-right tabular-nums text-slate-700">
+                            {amounts.changeAmount > 0 ? (
+                              money(amounts.changeAmount, currency)
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </td>
 
                           {/* Tổng tiền thanh toán (Read-only system calculated) */}
@@ -1154,21 +1450,28 @@ export function RevenueBookSpreadsheet({
                               : "—"}
                           </td>
 
-                          {/* Thanh toán khác (Read-only system value) */}
+                          {/* Thanh toán khác */}
                           {visibleColumns.otherPayment && (
                             <td className="px-2 py-2 text-right tabular-nums">
-                              {renderReadOnlyMoney(amounts.otherPayment)}
+                              {renderEditableMoneyCell(
+                                `${rowKey}:PAYMENT_OTHER`,
+                                amounts.otherPayment,
+                                isRowOwnerEditable,
+                                buildCellPayload("PAYMENT_OTHER"),
+                              )}
                             </td>
                           )}
 
                           {/* Còn nợ (Click dòng nợ để tất toán hoặc chuyển sang tháng sau) */}
                           <td
                             title={
-                              (act.closing ?? 0) < 0
-                                ? "Khách trả trước hoặc dư đặt cọc (click để xem & hoàn trả tại Thu ngân)"
-                                : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
-                                  ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
-                                  : undefined
+                              act.presentationOnly
+                                ? undefined
+                                : (act.closing ?? 0) < 0
+                                  ? "Khách trả trước hoặc dư đặt cọc (click để xem & hoàn trả tại Thu ngân)"
+                                  : (entry.carryForwardBalance ?? act.closing ?? 0) > 0
+                                    ? "Click để tất toán hoặc chuyển nợ sang tháng sau"
+                                    : undefined
                             }
                             className={`px-2 py-2 text-right tabular-nums font-semibold ${
                               (act.closing ?? 0) < 0
@@ -1178,7 +1481,9 @@ export function RevenueBookSpreadsheet({
                                   : "text-slate-900"
                             }`}
                           >
-                            {act.closing !== undefined ? (
+                            {act.presentationOnly && act.closing !== undefined ? (
+                              money(act.closing, currency)
+                            ) : act.closing !== undefined ? (
                               (entry.carryForwardBalance ?? act.closing) > 0 ? (
                                 <button
                                   type="button"
@@ -1234,7 +1539,8 @@ export function RevenueBookSpreadsheet({
                           {/* Chuyển nợ tháng sau (tự hiện khi có khoản đã chuyển sang tháng sau) */}
                           {showDeferredOut && (
                             <td className="px-2 py-2 text-right tabular-nums">
-                              {act.closing !== undefined &&
+                              {!act.presentationOnly &&
+                              act.closing !== undefined &&
                               entry.deferredToMonth &&
                               (entry.deferredOutAmount ?? 0) > 0 ? (
                                 <button
@@ -1280,7 +1586,7 @@ export function RevenueBookSpreadsheet({
 
                           {/* Ghi chú (Durable inline editable note) */}
                           <td className="px-2 py-1 text-slate-700 text-xs max-w-xs">
-                            {renderEditableNoteCell(
+                            {act.presentationOnly ? entry.notes : renderEditableNoteCell(
                               entry.id,
                               entry.notes ?? "",
                               entry.roomId,
@@ -1296,15 +1602,16 @@ export function RevenueBookSpreadsheet({
                         <td
                           colSpan={3 + (visibleColumns.docNumber ? 1 : 0) + 1}
                           className="px-3 py-1.5 text-left text-slate-800"
+                          title={showVisibleRevenue ? "Doanh thu cộng theo các dòng đang hiển thị" : undefined}
                         >
                           Cộng ngày {dateLabel(group.date)}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">
-                          {money(sub.roomRevenue, currency)}
+                          {money(displayedRevenue.roomRevenue, currency)}
                         </td>
                         {showChannelRevenue && (
                           <td className="px-2 py-1.5 text-right tabular-nums">
-                            {money(sub.channelRevenue, currency)}
+                            {money(displayedRevenue.channelRevenue, currency)}
                           </td>
                         )}
                         {visibleServiceCategories.map((category) => (
@@ -1313,18 +1620,18 @@ export function RevenueBookSpreadsheet({
                             className="px-2 py-1.5 text-right tabular-nums"
                           >
                             {money(
-                              sub.serviceCategoryRevenues[category.id] ?? 0,
+                              displayedRevenue.serviceCategoryRevenues[category.id] ?? 0,
                               currency,
                             )}
                           </td>
                         ))}
                         {visibleColumns.otherRevenue && (
                           <td className="px-2 py-1.5 text-right tabular-nums">
-                            {money(sub.otherRevenue, currency)}
+                            {money(displayedRevenue.otherRevenue, currency)}
                           </td>
                         )}
                         <td className="px-2 py-1.5 text-right tabular-nums text-sky-950 font-extrabold bg-sky-200/60">
-                          {money(sub.revenueTotal, currency)}
+                          {money(displayedRevenue.revenueTotal, currency)}
                         </td>
                         <td className="px-2 py-1.5 text-center text-slate-400">
                           —
@@ -1337,6 +1644,13 @@ export function RevenueBookSpreadsheet({
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums">
                           {money(sub.bank, currency)}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-slate-700">
+                          {sub.changeAmount > 0 ? (
+                            money(sub.changeAmount, currency)
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="px-2 py-1.5 text-right tabular-nums text-emerald-900 font-extrabold">
                           {money(sub.paidTotal, currency)}
@@ -1436,6 +1750,13 @@ export function RevenueBookSpreadsheet({
               </td>
               <td className="px-2 py-2.5 text-right tabular-nums">
                 {money(grandTotals.bankTotal, currency)}
+              </td>
+              <td className="px-2 py-2.5 text-right tabular-nums text-slate-700">
+                {grandTotals.changeAmountTotal > 0 ? (
+                  money(grandTotals.changeAmountTotal, currency)
+                ) : (
+                  <span className="text-slate-400 font-normal">—</span>
+                )}
               </td>
               <td className="px-2 py-2.5 text-right tabular-nums font-black text-emerald-950">
                 {money(grandTotals.paidTotal, currency)}

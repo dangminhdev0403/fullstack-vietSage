@@ -82,9 +82,11 @@ function setup() {
   };
   const access = {
     resolveRoomScope: jest.fn().mockResolvedValue(scope),
-    loadActorContext: jest
-      .fn()
-      .mockResolvedValue({ isSuperAdmin: false, permissions: new Set(["hotel.billing.manage"]) }),
+    loadActorContext: jest.fn().mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: true,
+      permissions: new Set(["hotel.billing.manage"]),
+    }),
     assertRoomAccess: jest.fn(),
   };
   const notesStore: Array<{
@@ -1611,5 +1613,415 @@ describe("hotel revenue book workflows", () => {
     });
     expect(replay.settledCount).toBe(0);
     expect(tx.hotelRevenueCollection.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows TENANT_OWNER and hotel.billing.manage actors to manage revenue book, while restricting Excel import and unauthorized actors", async () => {
+    const { service, access } = setup();
+
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: true,
+      permissions: new Set(["hotel.billing.manage"]),
+    });
+    const ownerBook = await service.getBook("user-owner", "role-owner", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(ownerBook.canManage).toBe(true);
+    expect(ownerBook.canOwnerEdit).toBe(true);
+    expect(ownerBook.canImportExcel).toBe(true);
+
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: false,
+      permissions: new Set(["hotel.billing.manage"]),
+    });
+    const frontdeskBook = await service.getBook("user-fd", "role-fd", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(frontdeskBook.canManage).toBe(true);
+    expect(frontdeskBook.canOwnerEdit).toBe(false);
+    expect(frontdeskBook.canImportExcel).toBe(false);
+
+    // Receptionist (hotel.billing.manage without tenant owner) cannot edit Excel cells or create/update/void entries
+    await expect(
+      service.editInlineCell("user-fd", "role-fd", "hotel-a", {
+        accountKey: "folio:folio-1",
+        field: "ROOM_REVENUE",
+        amount: 470000,
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    await expect(
+      service.create("user-fd", "role-fd", "hotel-a", {
+        date: "2026-11-10",
+        description: "Test",
+        category: "OTHER",
+        amount: 100,
+        idempotencyKey: "k-fd-1",
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    await expect(
+      service.update("user-fd", "role-fd", "hotel-a", "entry-1", {
+        date: "2026-11-10",
+        description: "Edit",
+        category: "OTHER",
+        amount: 100,
+        version: 1,
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    await expect(
+      service.void("user-fd", "role-fd", "hotel-a", "entry-1", {
+        reason: "Mistake",
+        version: 1,
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    // Receptionist CAN still edit notes
+    await expect(
+      service.updateNote("user-fd", "role-fd", "hotel-a", {
+        accountKey: "entry-1",
+        notes: "Ghi chú lễ tân",
+      }),
+    ).resolves.toMatchObject({ accountKey: "entry-1", notes: "Ghi chú lễ tân" });
+
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: false,
+      permissions: new Set(["hotel.billing.view"]),
+    });
+    const viewerBook = await service.getBook("user-viewer", "role-viewer", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(viewerBook.canManage).toBe(false);
+    expect(viewerBook.canOwnerEdit).toBe(false);
+    expect(viewerBook.canImportExcel).toBe(false);
+
+    await expect(
+      service.create("user-viewer", "role-viewer", "hotel-a", {
+        date: "2026-11-10",
+        description: "Test",
+        category: "OTHER",
+        amount: 100,
+        idempotencyKey: "k-1",
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    await expect(
+      service.update("user-viewer", "role-viewer", "hotel-a", "entry-1", {
+        date: "2026-11-10",
+        description: "Edit",
+        category: "OTHER",
+        amount: 100,
+        version: 1,
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được chỉnh sửa trực tiếp sổ doanh thu.");
+
+    await expect(
+      service.updateNote("user-viewer", "role-viewer", "hotel-a", {
+        accountKey: "entry-1",
+        notes: "Note",
+      }),
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
+
+    await expect(
+      service.deferDebt("user-viewer", "role-viewer", "hotel-a", {
+        accountKey: "entry-1",
+        sourceMonth: "2026-11",
+        targetMonth: "2026-12",
+        amount: 100,
+      }),
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
+
+    await expect(
+      service.bulkSettleDebt("user-viewer", "role-viewer", "hotel-a", {
+        from: "2026-11-01",
+        to: "2026-11-30",
+        method: "CASH",
+        idempotencyKey: "k-2",
+      }),
+    ).rejects.toThrow("Không có quyền quản lý sổ doanh thu.");
+  });
+
+  it("allows TENANT_OWNER to edit folio room revenue and cash payment inline like Excel", async () => {
+    const { service, tx } = setup();
+    const folioItemUpdate = jest.fn().mockResolvedValue({});
+    const folioItemFindMany = jest.fn().mockResolvedValue([
+      {
+        subtotalSnapshot: D(470000),
+        taxAmountSnapshot: D(0),
+        discountAmountSnapshot: D(0),
+        totalSnapshot: D(470000),
+      },
+    ]);
+    const folioUpdate = jest.fn().mockResolvedValue({});
+    const guestStayUpdate = jest.fn().mockResolvedValue({});
+    const invoiceUpdate = jest.fn().mockResolvedValue({});
+    const paymentUpdate = jest.fn().mockResolvedValue({});
+    const paymentFindMany = jest
+      .fn()
+      .mockResolvedValue([{ paidAmount: D(470000), refundedAmount: D(0) }]);
+    const paymentTxUpdate = jest.fn().mockResolvedValue({});
+
+    Object.assign(tx, {
+      folio: {
+        ...tx.folio,
+        findFirst: jest.fn().mockResolvedValue({
+          id: "folio-1",
+          hotelId: "hotel-a",
+          stayId: "stay-1",
+          roomId: "room-1",
+          currency: "VND",
+          openedAt: new Date("2026-12-15T18:58:43.000Z"),
+          closedAt: new Date("2026-12-16T09:49:47.000Z"),
+          room: { roomNumber: "P.305" },
+          items: [
+            {
+              id: "item-1",
+              itemType: "ROOM_CHARGE",
+              serviceItemId: null,
+              quantity: 2,
+              totalSnapshot: D(720000),
+              billingSourceSnapshot: { nightlyRate: "360000" },
+            },
+          ],
+          invoices: [
+            {
+              id: "inv-1",
+              totalAmount: D(470000),
+              paidAmount: D(720000),
+              paidAt: new Date("2026-12-16T09:49:47.000Z"),
+              invoiceSnapshotJson: { totals: { totalAmount: "720000" } },
+            },
+          ],
+          payments: [
+            {
+              id: "pay-1",
+              status: "SUCCEEDED",
+              method: "CASH",
+              amount: D(720000),
+              paidAmount: D(720000),
+              transactions: [{ id: "ptx-1", rawPayloadJson: { amount: "720000", method: "CASH" } }],
+            },
+          ],
+        }),
+        update: folioUpdate,
+      },
+      folioItem: {
+        update: folioItemUpdate,
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn(),
+        findMany: folioItemFindMany,
+      },
+      guestStay: { update: guestStayUpdate },
+      invoice: { update: invoiceUpdate },
+      payment: {
+        update: paymentUpdate,
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        create: jest.fn(),
+        findMany: paymentFindMany,
+      },
+      paymentTransaction: { update: paymentTxUpdate, create: jest.fn() },
+    });
+
+    const revResult = await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-1",
+      field: "ROOM_REVENUE",
+      amount: 470000,
+    });
+    expect(revResult).toEqual({
+      accountKey: "folio:folio-1",
+      field: "ROOM_REVENUE",
+      amount: 470000,
+    });
+    expect(folioItemUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "item-1" },
+        data: expect.objectContaining({
+          quantity: 2,
+          unitPriceSnapshot: D(235000),
+          subtotalSnapshot: D(470000),
+          totalSnapshot: D(470000),
+        }),
+      }),
+    );
+    expect(guestStayUpdate).toHaveBeenCalledWith({
+      where: { id: "stay-1" },
+      data: { nightlyRateSnapshot: D(235000) },
+    });
+    expect(folioUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "folio-1" },
+        data: expect.objectContaining({ totalAmount: D(470000) }),
+      }),
+    );
+
+    const payResult = await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-1",
+      field: "PAYMENT_CASH",
+      amount: 470000,
+      paymentId: "pay-1",
+    });
+    expect(payResult).toEqual({
+      accountKey: "folio:folio-1",
+      field: "PAYMENT_CASH",
+      amount: 470000,
+    });
+    expect(paymentUpdate).toHaveBeenCalledWith({
+      where: { id: "pay-1" },
+      data: { amount: D(470000), paidAmount: D(470000) },
+    });
+    expect(paymentTxUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "ptx-1" },
+        data: expect.objectContaining({ amount: D(470000) }),
+      }),
+    );
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: "HOTEL_REVENUE_BOOK_CELL_EDITED" }),
+      }),
+    );
+  });
+
+  it("allows TENANT_OWNER to toggle frontdesk Excel-edit permission while forbidding frontdesk from toggling it", async () => {
+    const { service, tx, prisma, access } = setup();
+    let brandSettings: Record<string, unknown> = { revenueTargets: { "2026-12": 50000000 } };
+
+    const hotelMock = {
+      findUnique: jest.fn().mockImplementation(async () => ({
+        id: "hotel-a",
+        tenantId: "tenant-a",
+        brandSettings,
+      })),
+      update: jest
+        .fn()
+        .mockImplementation(
+          async ({ data }: { data: { brandSettings: Record<string, unknown> } }) => {
+            brandSettings = data.brandSettings;
+            return { id: "hotel-a", brandSettings };
+          },
+        ),
+    };
+    Object.assign(tx, { hotel: hotelMock });
+    Object.assign(prisma, { hotel: hotelMock });
+
+    // Frontdesk cannot toggle
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: false,
+      permissions: new Set(["hotel.billing.manage"]),
+    });
+    await expect(
+      service.toggleFrontdeskEditPermission("user-fd", "role-fd", "hotel-a", {
+        allowFrontdeskEdit: true,
+      }),
+    ).rejects.toThrow("Chỉ chủ khách sạn mới được thay đổi quyền sửa sổ doanh thu của lễ tân.");
+
+    // Owner enables frontdesk edit
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: true,
+      permissions: new Set(["hotel.billing.manage"]),
+    });
+    const toggled = await service.toggleFrontdeskEditPermission(
+      "user-owner",
+      "role-owner",
+      "hotel-a",
+      { allowFrontdeskEdit: true },
+    );
+    expect(toggled).toEqual({ allowFrontdeskEdit: true });
+    expect(brandSettings).toEqual({
+      revenueTargets: { "2026-12": 50000000 },
+      allowFrontdeskRevenueBookEdit: true,
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: "HOTEL_REVENUE_BOOK_FRONTDESK_EDIT_TOGGLED" }),
+      }),
+    );
+
+    // Frontdesk now has canOwnerEdit = true (but still cannot toggle or import Excel)
+    access.loadActorContext.mockResolvedValue({
+      isSuperAdmin: false,
+      isTenantOwner: false,
+      permissions: new Set(["hotel.billing.manage"]),
+    });
+    const fdBookWhenOn = await service.getBook("user-fd", "role-fd", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+    expect(fdBookWhenOn.canManage).toBe(true);
+    expect(fdBookWhenOn.canOwnerEdit).toBe(true);
+    expect(fdBookWhenOn.canToggleFrontdeskEdit).toBe(false);
+    expect(fdBookWhenOn.allowFrontdeskEdit).toBe(true);
+    expect(fdBookWhenOn.canImportExcel).toBe(false);
+
+    // Frontdesk can now edit a MANUAL entry inline when toggle is ON
+    await expect(
+      service.editInlineCell("user-fd", "role-fd", "hotel-a", {
+        accountKey: "entry-1",
+        field: "ROOM_REVENUE",
+        amount: 250000,
+      }),
+    ).resolves.toEqual({
+      accountKey: "entry-1",
+      field: "ROOM_REVENUE",
+      amount: 250000,
+    });
+  });
+
+  it("auto-fills settled VietSage payouts into the revenue book as locked BANK_TRANSFER receipts and blocks all edits", async () => {
+    const { service, tx } = setup();
+    const settledAt = new Date("2026-11-15T04:00:00Z");
+    (tx as any).directBookingHold = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          code: "VSB-261115-AA11",
+          depositPercent: 30,
+          depositAmount: 300_000,
+          settledAt,
+          settlementRef: "FT261115001",
+          snapshot: { guestName: "Nguyễn Văn A" },
+          rooms: [{ roomId: "room-1" }],
+        },
+      ]),
+    };
+
+    const book = await service.getBook("owner-1", "role-owner", "hotel-a", {
+      from: "2026-11-01",
+      to: "2026-11-30",
+    });
+
+    const entry = book.entries.find((e) => e.id === "vietsage-settlement:VSB-261115-AA11");
+    expect(entry).toBeDefined();
+    expect(entry?.source).toBe("DEPOSIT");
+    expect(entry?.revenueTotal).toBe(0);
+    expect(entry?.closingBalance).toBe(0);
+    expect(entry?.collections).toHaveLength(1);
+    expect(entry?.collections[0].method).toBe("BANK_TRANSFER");
+    expect(entry?.collections[0].amount).toBe(300_000);
+    expect(entry?.collections[0].reference).toBe("FT261115001");
+    expect(book.summary.bankTransferTotal).toBe(300_000);
+    expect(book.summary.roomRevenue).toBe(0);
+
+    await expect(
+      service.editInlineCell("owner-1", "role-owner", "hotel-a", {
+        accountKey: "vietsage-settlement:VSB-261115-AA11",
+        field: "PAYMENT_BANK_TRANSFER",
+        amount: 500_000,
+      }),
+    ).rejects.toThrow("không thể chỉnh sửa");
+
+    await expect(
+      service.updateNote("owner-1", "role-owner", "hotel-a", {
+        accountKey: "vietsage-settlement:VSB-261115-AA11",
+        notes: "Thử sửa ghi chú",
+      }),
+    ).rejects.toThrow("không thể chỉnh sửa");
   });
 });

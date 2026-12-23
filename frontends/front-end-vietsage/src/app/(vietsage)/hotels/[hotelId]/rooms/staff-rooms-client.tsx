@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/preserve-manual-memoization */
 "use client";
+/* eslint-disable react-hooks/exhaustive-deps -- room interactions intentionally use stable calendar snapshots. */
 
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -73,6 +74,7 @@ import { getArrivalDateRange, type ArrivalRange } from "@/features/hotel-ops/uti
 import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
 import {
   buildPriorityRoomAlerts,
+  buildUpcomingReservationItems,
   mapBackendPriorityAlerts,
   type PriorityRoomAlertItem,
 } from "@/features/hotel-ops/utils/priority-room-alerts";
@@ -420,7 +422,7 @@ function roomStatusBadgeClass(status: RoomStatusFilter): string {
 
 function roomCardClass(status: RoomStatusFilter): string {
   if (status === "overdue")
-    return "border-2 border-rose-500 hover:border-rose-600 bg-gradient-to-b from-rose-100/90 via-rose-50/70 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-rose-500/15 transition-all cursor-pointer";
+    return "border-2 border-rose-600 hover:border-rose-700 bg-gradient-to-b from-rose-200/95 via-rose-100/85 to-rose-50/70 text-slate-950 shadow-md shadow-rose-500/20 hover:shadow-lg hover:shadow-rose-500/25 transition-all cursor-pointer";
   if (status === "reserved")
     return "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/90 via-violet-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15 transition-all cursor-pointer";
   if (status === "occupied")
@@ -2010,8 +2012,8 @@ export function StaffRoomsClient({
         expectedUpdatedAt: arrival.updatedAt ?? undefined,
       });
       await showSuccessAlert(
-        "Đã gán phòng thành công",
-        `Đã gán phòng cho khách ${arrival.guestDisplayName}.`,
+        "Đã gán phòng",
+        `${arrival.guestDisplayName}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -2529,7 +2531,7 @@ export function StaffRoomsClient({
     return () => window.clearInterval(timer);
   }, [isHousekeeping]);
 
-  const priorityControlItems = useMemo(() => {
+  const basePriorityControlItems = useMemo(() => {
     if (isHousekeeping || priorityClockMs === null) return [];
     if (isFutureDate || isPriorityAlertsError) {
       return buildPriorityRoomAlerts({
@@ -2560,6 +2562,38 @@ export function StaffRoomsClient({
     operationalArrivalsList,
     otaBookings,
     todayYmd,
+    activeMovementsTargetYmd,
+  ]);
+
+  // Future pre-bookings (after today, within the loaded 7-day arrivals window) so the
+  // front desk can prepare before the arrival day instead of seeing them only on that day.
+  const priorityControlItems = useMemo(() => {
+    if (isHousekeeping || priorityClockMs === null) return basePriorityControlItems;
+    const coveredReservationIds = new Set<string>();
+    for (const item of basePriorityControlItems) {
+      if (item.reservationId) coveredReservationIds.add(item.reservationId);
+    }
+    const upcomingItems = buildUpcomingReservationItems({
+      rooms,
+      arrivalsList: operationalArrivalsList,
+      otaBookings,
+      todayYmd,
+      untilYmd: addDaysYmd(todayYmd, 7),
+      excludeYmd: isFutureDate ? activeMovementsTargetYmd : null,
+      excludeReservationIds: coveredReservationIds,
+    });
+    return upcomingItems.length > 0
+      ? [...basePriorityControlItems, ...upcomingItems]
+      : basePriorityControlItems;
+  }, [
+    basePriorityControlItems,
+    isHousekeeping,
+    priorityClockMs,
+    rooms,
+    operationalArrivalsList,
+    otaBookings,
+    todayYmd,
+    isFutureDate,
     activeMovementsTargetYmd,
   ]);
 
@@ -4622,6 +4656,7 @@ export function StaffRoomsClient({
         reservationCode: room.projectedReservation.reservationCode,
         plannedCheckInAt: room.projectedReservation.plannedCheckInAt,
         plannedCheckOutAt: room.projectedReservation.plannedCheckOutAt,
+        createdAt: room.projectedReservation.createdAt,
         status: room.projectedReservation.status,
       };
     }
@@ -4636,6 +4671,7 @@ export function StaffRoomsClient({
         reservationCode: todayArrival.reservationCode,
         plannedCheckInAt: todayArrival.plannedCheckInAt,
         plannedCheckOutAt: todayArrival.plannedCheckOutAt,
+        createdAt: todayArrival.createdAt,
         status: todayArrival.status,
       };
     }
@@ -4653,6 +4689,7 @@ export function StaffRoomsClient({
         reservationCode: room.upcomingReservation.reservationCode,
         plannedCheckInAt: room.upcomingReservation.plannedCheckInAt,
         plannedCheckOutAt: room.upcomingReservation.plannedCheckOutAt,
+        createdAt: room.upcomingReservation.createdAt,
         status: room.upcomingReservation.status,
       };
     }
@@ -4667,6 +4704,7 @@ export function StaffRoomsClient({
         reservationCode: upcomingArrival.reservationCode,
         plannedCheckInAt: upcomingArrival.plannedCheckInAt,
         plannedCheckOutAt: upcomingArrival.plannedCheckOutAt,
+        createdAt: upcomingArrival.createdAt,
         status: upcomingArrival.status,
       };
     }
@@ -4700,8 +4738,8 @@ export function StaffRoomsClient({
     try {
       await staffRoomsRepository.markRoomReady(hotelId, room.id, room.updatedAt);
       await showSuccessAlert(
-        `Phòng ${roomNum} đã sẵn sàng!`,
-        "Trạng thái phòng đã chuyển thành TRỐNG.",
+        "Phòng đã sẵn sàng",
+        `Phòng ${roomNum}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -5128,11 +5166,28 @@ export function StaffRoomsClient({
     }
   }
 
-  async function handleCreateScheduledRoomBlock(room: HotelRoomSummary) {
+  async function handleCreateScheduledRoomBlock(
+    targetRoomOrRooms: HotelRoomSummary | HotelRoomSummary[],
+    presetRange?: { startDate: string; endDate: string },
+  ) {
     if (!canManageRooms) return;
-    const roomNum = getRoomNumber(room);
-    const defaultStartDate = businessDate > todayYmd ? businessDate : todayYmd;
-    const defaultEndDate = addDaysYmd(defaultStartDate, 1);
+    const targetRooms = (
+      Array.isArray(targetRoomOrRooms) ? targetRoomOrRooms : [targetRoomOrRooms]
+    ).filter((r): r is HotelRoomSummary => Boolean(r?.id));
+    if (targetRooms.length === 0) return;
+
+    const isMulti = targetRooms.length > 1;
+    const roomLabel = isMulti
+      ? `${targetRooms.length} phòng (${targetRooms.map((r) => `P.${getRoomNumber(r)}`).join(", ")})`
+      : `P.${getRoomNumber(targetRooms[0])}`;
+    const rawDefaultStart =
+      presetRange?.startDate ||
+      (businessDate > todayYmd ? businessDate : todayYmd);
+    const defaultStartDate = rawDefaultStart >= todayYmd ? rawDefaultStart : todayYmd;
+    const defaultEndDate =
+      presetRange?.endDate && presetRange.endDate > defaultStartDate
+        ? presetRange.endDate
+        : addDaysYmd(defaultStartDate, 1);
 
     const result = await SwalVietSage.fire<{
       kind: RoomBlockKind;
@@ -5140,12 +5195,25 @@ export function StaffRoomsClient({
       endDate: string;
       reason: string;
     }>({
-      title: `Khóa phòng theo ngày · P.${roomNum}`,
+      title: `Khóa phòng theo ngày · ${isMulti ? `${targetRooms.length} phòng` : roomLabel}`,
       html: `
         <div class="space-y-3 text-left text-sm text-slate-700">
-          <p class="text-xs text-slate-500 text-pretty">
-            Phòng sẽ tạm ngừng bán trong khoảng ngày đã chọn mà không ảnh hưởng đến trạng thái các ngày khác.
+          <p class="text-xs text-slate-600 text-pretty">
+            ${isMulti ? `Áp dụng cho <strong>${roomLabel}</strong>. ` : ""}Phòng sẽ tạm ngừng bán tại quầy lễ tân và chặn đặt phòng trên kênh Booking trong khoảng ngày đã chọn.
           </p>
+          <div>
+            <span class="block text-xs font-bold text-slate-700 mb-1">Hình thức khóa</span>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 cursor-pointer">
+                <input type="radio" name="swal-block-kind" value="BLOCKED" checked class="accent-slate-900" />
+                <span>Khóa phòng / Giữ chỗ</span>
+              </label>
+              <label class="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 cursor-pointer">
+                <input type="radio" name="swal-block-kind" value="MAINTENANCE" class="accent-amber-700" />
+                <span>Bảo trì theo lịch</span>
+              </label>
+            </div>
+          </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label for="swal-block-start-display" class="block text-xs font-bold text-slate-700 mb-1">Từ ngày</label>
@@ -5161,7 +5229,7 @@ export function StaffRoomsClient({
               <label for="swal-block-end-display" class="block text-xs font-bold text-slate-700 mb-1">Đến ngày</label>
               <div class="relative flex items-center min-h-[42px] rounded-xl border border-slate-300 bg-white pr-1.5">
                 <input id="swal-block-end-display" type="text" inputmode="numeric" maxlength="10" placeholder="dd/mm/yyyy" value="${formatYmdToDmy(defaultEndDate)}" class="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm font-semibold tabular-nums text-slate-900 focus:outline-none" />
-                <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(todayYmd, 1)}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
+                <input id="swal-block-end" type="date" value="${defaultEndDate}" min="${addDaysYmd(defaultStartDate, 1)}" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute right-2 top-1/2 h-0 w-0 -translate-y-1/2 opacity-0" />
                 <button id="swal-block-end-btn" type="button" aria-label="Chọn đến ngày trên lịch" class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800">
                   <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
                 </button>
@@ -5241,8 +5309,12 @@ export function StaffRoomsClient({
         const startEl = document.getElementById("swal-block-start") as HTMLInputElement | null;
         const endEl = document.getElementById("swal-block-end") as HTMLInputElement | null;
         const reasonEl = document.getElementById("swal-block-reason") as HTMLInputElement | null;
+        const kindEl = document.querySelector(
+          'input[name="swal-block-kind"]:checked',
+        ) as HTMLInputElement | null;
 
-        const kind: RoomBlockKind = "BLOCKED";
+        const kind: RoomBlockKind =
+          kindEl?.value === "MAINTENANCE" ? "MAINTENANCE" : "BLOCKED";
         const startDate = startEl?.value?.trim() || "";
         const endDate = endEl?.value?.trim() || "";
         const reason = reasonEl?.value?.trim() || "";
@@ -5266,24 +5338,45 @@ export function StaffRoomsClient({
 
     if (!result.isConfirmed || !result.value) return;
 
-    try {
-      const { kind, startDate, endDate, reason } = result.value;
-      await staffRoomsRepository.createRoomBlock(hotelId, room.id, {
-        kind,
-        startDate,
-        endDate,
-        ...(reason ? { reason } : {}),
-      });
-      await showSuccessAlert(
-        "Đã tạo lịch khóa phòng",
-        `Phòng ${roomNum} đã được khóa từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
-      );
+    const { kind, startDate, endDate, reason } = result.value;
+    const succeededRooms: string[] = [];
+    const failedMessages: string[] = [];
+
+    for (const targetRoom of targetRooms) {
+      try {
+        await staffRoomsRepository.createRoomBlock(hotelId, targetRoom.id, {
+          kind,
+          startDate,
+          endDate,
+          ...(reason ? { reason } : {}),
+        });
+        succeededRooms.push(`P.${getRoomNumber(targetRoom)}`);
+      } catch (error) {
+        failedMessages.push(
+          `P.${getRoomNumber(targetRoom)}: ${formatFriendlyHotelOpsError(error)}`,
+        );
+      }
+    }
+
+    if (succeededRooms.length > 0) {
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
-    } catch (error) {
+    }
+
+    if (failedMessages.length === 0) {
+      await showSuccessAlert(
+        "Đã tạo lịch khóa phòng",
+        `${succeededRooms.join(", ")} đã được khóa từ ${formatVnDateStr(startDate)} đến ${formatVnDateStr(endDate)}.`,
+      );
+    } else if (succeededRooms.length > 0) {
+      await showErrorAlert(
+        `Đã khóa ${succeededRooms.length}/${targetRooms.length} phòng`,
+        failedMessages.join("\n"),
+      );
+    } else {
       await showErrorAlert(
         "Không thể tạo lịch khóa phòng",
-        formatFriendlyHotelOpsError(error),
+        failedMessages[0] ?? "Vui lòng kiểm tra lại lịch phòng.",
       );
     }
   }
@@ -5380,8 +5473,8 @@ export function StaffRoomsClient({
         expectedUpdatedAt,
       });
       await showSuccessAlert(
-        `Phòng ${roomNum} đã chuyển sang ${labels[targetStatus]}!`,
-        "Cập nhật trạng thái thành công.",
+        "Đã cập nhật trạng thái",
+        `Phòng ${roomNum} · ${labels[targetStatus]}`,
       );
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       void refetch();
@@ -5796,6 +5889,7 @@ export function StaffRoomsClient({
         item.actionKind === "assign-room" ||
         item.actionKind === "resolve-overdue" ||
         item.bucket === "overdue" ||
+        item.bucket === "upcoming" ||
         item.id.startsWith("res-overdue-"))
     ) {
       const resolvedArrival = await resolvePriorityArrival(item);
@@ -5837,6 +5931,25 @@ export function StaffRoomsClient({
       if (targetRoom) {
         await confirmRoomReady(targetRoom);
         return;
+      }
+    }
+    if (item.actionKind === "assign-room") {
+      const resolvedArrival = await resolvePriorityArrival(item);
+      if (resolvedArrival) {
+        await handleAssignRoom(resolvedArrival);
+        return;
+      }
+      if (item.otaBooking?.reservationId) {
+        try {
+          const otaArrival = await staffRoomsRepository.getReservation(
+            hotelId,
+            item.otaBooking.reservationId,
+          );
+          await handleAssignRoom(otaArrival);
+          return;
+        } catch {
+          // Fallback to detail inspection below
+        }
       }
     }
     if (item.actionKind === "check-in" || item.bucket === "due") {
@@ -6102,32 +6215,45 @@ export function StaffRoomsClient({
 
             {/* Lock / Unlock Action */}
             {canManageRooms ? (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void toggleRoomBlocked(room);
-                }}
-                className={`flex w-full items-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold shadow-xs transition active:scale-[0.98] cursor-pointer text-left ${
-                  status === "blocked" || status === "maintenance"
-                    ? "bg-emerald-700 hover:bg-emerald-800 text-white"
-                    : "bg-rose-700 hover:bg-rose-800 text-white"
-                }`}
-              >
-                <VsIcon
-                  name={
+              <>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void handleCreateScheduledRoomBlock(room);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl bg-slate-800 hover:bg-slate-900 py-2.5 px-3 text-xs font-extrabold text-white shadow-xs transition active:scale-[0.98] cursor-pointer text-left"
+                >
+                  <VsIcon name="lock" className="text-base shrink-0" />
+                  <span>Khóa phòng theo ngày</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void toggleRoomBlocked(room);
+                  }}
+                  className={`flex w-full items-center gap-2 rounded-xl py-2.5 px-3 text-xs font-extrabold shadow-xs transition active:scale-[0.98] cursor-pointer text-left ${
                     status === "blocked" || status === "maintenance"
-                      ? "lock_open"
-                      : "block"
-                  }
-                  className="text-base shrink-0"
-                />
-                <span>
-                  {status === "blocked" || status === "maintenance"
-                    ? "Mở khóa → Chuyển TRỐNG"
-                    : "Khóa phòng"}
-                </span>
-              </button>
+                      ? "bg-emerald-700 hover:bg-emerald-800 text-white"
+                      : "bg-rose-700 hover:bg-rose-800 text-white"
+                  }`}
+                >
+                  <VsIcon
+                    name={
+                      status === "blocked" || status === "maintenance"
+                        ? "lock_open"
+                        : "block"
+                    }
+                    className="text-base shrink-0"
+                  />
+                  <span>
+                    {status === "blocked" || status === "maintenance"
+                      ? "Mở khóa → Chuyển TRỐNG"
+                      : "Khóa phòng ngay"}
+                  </span>
+                </button>
+              </>
             ) : null}
           </div>
         </div>
@@ -6172,6 +6298,7 @@ export function StaffRoomsClient({
     const rawEffectiveStatus = getEffectiveRoomStatus(room, isFutureDate);
     const effectiveStatus: RoomStatusFilter = rawEffectiveStatus;
     const physicalStatus = getRoomStatus(room);
+    const hasReservationProjection = Boolean(room.projectedReservation);
     const stay = isFutureDate
       ? room.projectedStay || room.activeStay
       : room.activeStay;
@@ -6209,6 +6336,7 @@ export function StaffRoomsClient({
       overdueArrival?.guestDisplayName ||
       todayArrival?.guestDisplayName ||
       resDetails?.guestDisplayName ||
+      room.projectedReservation?.guestDisplayName ||
       incomingOta?.guestName ||
       (arrivalCheckInYmd === targetYmd
         ? room.upcomingReservation?.guestDisplayName
@@ -6218,6 +6346,7 @@ export function StaffRoomsClient({
       overdueArrival?.plannedCheckInAt ||
       todayArrival?.plannedCheckInAt ||
       resDetails?.plannedCheckInAt ||
+      room.projectedReservation?.plannedCheckInAt ||
       incomingOta?.checkInDate ||
       room.upcomingReservation?.plannedCheckInAt;
 
@@ -6242,16 +6371,24 @@ export function StaffRoomsClient({
       todayArrival?.plannedCheckInAt ||
       (resDetails?.isReservedToday ? resDetails.plannedCheckInAt : null) ||
       null;
-    const bookingCheckInMs = bookingCheckInAt
-      ? new Date(bookingCheckInAt).getTime()
-      : Number.NaN;
+    const bookingSubmittedAt =
+      overdueArrival?.createdAt ||
+      room.projectedReservation?.createdAt ||
+      todayArrival?.createdAt ||
+      (resDetails?.isReservedToday ? resDetails.createdAt : null) ||
+      null;
+    const bookingTimeoutBaseMs = bookingSubmittedAt
+      ? new Date(bookingSubmittedAt).getTime()
+      : bookingCheckInAt
+        ? new Date(bookingCheckInAt).getTime()
+        : Number.NaN;
     const isOverdueBooking = Boolean(
       !isFutureDate &&
         !hasActiveStay &&
         bookingCheckInAt &&
-        !Number.isNaN(bookingCheckInMs) &&
+        !Number.isNaN(bookingTimeoutBaseMs) &&
         priorityClockMs !== null &&
-        bookingCheckInMs < priorityClockMs &&
+        bookingTimeoutBaseMs + 12 * 60 * 60 * 1000 < priorityClockMs &&
         (!bookingStatus ||
           bookingStatus === "CONFIRMED" ||
           bookingStatus === "ARRIVAL_READY"),
@@ -6300,6 +6437,12 @@ export function StaffRoomsClient({
     } else if (hasActiveStay || effectiveStatus === "occupied") {
       stateCategory = isOccupiedLong ? "occupied_long" : "occupied";
     } else if (
+      hasReservationProjection ||
+      effectiveStatus === "reserved" ||
+      (!hasActiveStay && isInToday && physicalStatus !== "processing")
+    ) {
+      stateCategory = "reserved";
+    } else if (
       physicalStatus === "blocked" ||
       physicalStatus === "maintenance" ||
       effectiveStatus === "blocked" ||
@@ -6313,8 +6456,6 @@ export function StaffRoomsClient({
       stateCategory = "processing";
     } else if (isOverdueBooking) {
       stateCategory = "overdue_booking";
-    } else if (effectiveStatus === "reserved" || (!hasActiveStay && isInToday)) {
-      stateCategory = "reserved";
     } else {
       stateCategory = "available";
     }
@@ -6348,6 +6489,7 @@ export function StaffRoomsClient({
       overdueArrival?.plannedCheckOutAt ||
       todayArrival?.plannedCheckOutAt ||
       resDetails?.plannedCheckOutAt ||
+      room.projectedReservation?.plannedCheckOutAt ||
       incomingOta?.checkOutDate ||
       room.upcomingReservation?.plannedCheckOutAt;
 
@@ -6473,6 +6615,11 @@ export function StaffRoomsClient({
                   />
                   <span>Chờ dọn</span>
                 </div>
+              ) : stateCategory === "reserved" ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-violet-200" />
+                  <span>Đang giữ phòng</span>
+                </div>
               ) : stateCategory === "blocked" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-700 text-white border border-slate-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <VsIcon name="lock" className="text-xs text-slate-200 shrink-0" />
@@ -6584,7 +6731,7 @@ export function StaffRoomsClient({
                     Dự kiến đến
                   </span>
                   <span className="mt-1 inline-block text-sm font-bold tabular-nums whitespace-nowrap text-rose-900 bg-rose-100 border border-rose-200 px-1.5 py-0.5 rounded-md">
-                    {formatDateTime(incomingCheckInAt)}
+                    {formatBlockShortDate(incomingCheckInAt) || "-"}
                   </span>
                 </div>
                 <div>
@@ -6592,10 +6739,78 @@ export function StaffRoomsClient({
                     Dự kiến trả
                   </span>
                   <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-slate-900 whitespace-nowrap">
-                    {formatDateTime(incomingCheckOutAt)}
+                    {formatBlockShortDate(incomingCheckOutAt) || "-"}
                   </span>
                 </div>
               </div>
+            </div>
+          ) : stateCategory === "reserved" ? (
+            <div className="flex flex-col justify-center">
+              {incomingCheckInAt ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 text-slate-900 min-w-0 flex-1">
+                      <VsIcon
+                        name="person"
+                        className="text-base text-violet-700 shrink-0"
+                      />
+                      <span
+                        title={arrivingGuestName}
+                        className="truncate text-sm font-bold text-slate-950"
+                      >
+                        {arrivingGuestName}
+                      </span>
+                    </div>
+                    {(incomingGroupCode || incomingSource) && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {incomingGroupCode && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-900 bg-violet-100 border border-violet-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                            <VsIcon name="groups" className="text-xs text-violet-700 shrink-0" />
+                            <span>Khách đoàn</span>
+                          </span>
+                        )}
+                        {incomingSource && (
+                          <span className="text-xs font-bold text-violet-800 whitespace-nowrap bg-violet-100/90 border border-violet-200/80 px-1.5 py-0.5 rounded-md shrink-0">
+                            {incomingSource}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-violet-50/75 border border-violet-200/80 p-2.5">
+                    <div>
+                      <span className="text-xs font-semibold text-violet-800 block">
+                        Dự kiến đến
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                        {formatBlockShortDate(incomingCheckInAt) || "-"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs font-semibold text-violet-800 block">
+                        Dự kiến trả
+                      </span>
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                        {formatBlockShortDate(incomingCheckOutAt) || "-"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-xl bg-violet-50/80 border border-violet-200/80 p-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+                    <VsIcon name="event_available" className="text-xl" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-violet-950 truncate">
+                      Đang giữ phòng
+                    </p>
+                    <p className="text-xs font-medium text-violet-800/85 truncate mt-0.5">
+                      {arrivingGuestName}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           ) : stateCategory === "available" ? (
             <div className="flex flex-col justify-center">
@@ -6636,7 +6851,7 @@ export function StaffRoomsClient({
                         Dự kiến đến
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
-                        {formatDateTime(incomingCheckInAt)}
+                        {formatBlockShortDate(incomingCheckInAt) || "-"}
                       </span>
                     </div>
                     <div>
@@ -6644,7 +6859,7 @@ export function StaffRoomsClient({
                         Dự kiến trả
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-emerald-950 whitespace-nowrap">
-                        {formatDateTime(incomingCheckOutAt)}
+                        {formatBlockShortDate(incomingCheckOutAt) || "-"}
                       </span>
                     </div>
                   </div>
@@ -6669,9 +6884,9 @@ export function StaffRoomsClient({
                         Nhận phòng
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
-                        {formatDateTime(
+                        {formatBlockShortDate(
                           room.upcomingReservation.plannedCheckInAt,
-                        )}
+                        ) || "-"}
                       </span>
                     </div>
                     <div>
@@ -6679,9 +6894,9 @@ export function StaffRoomsClient({
                         Trả phòng
                       </span>
                       <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-purple-950 whitespace-nowrap">
-                        {formatDateTime(
+                        {formatBlockShortDate(
                           room.upcomingReservation.plannedCheckOutAt,
-                        )}
+                        ) || "-"}
                       </span>
                     </div>
                   </div>
@@ -6732,52 +6947,25 @@ export function StaffRoomsClient({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-bold text-sm text-slate-900 truncate">
-                    {room.projectedBlock
-                      ? "Khóa phòng theo lịch"
-                      : "Đã khóa phòng"}
+                    {room.projectedBlock ? "Khóa theo lịch" : "Đã khóa"}
                   </p>
                   {room.projectedBlock ? (
-                    <>
-                      <p className="text-xs font-semibold text-slate-700 truncate mt-0.5 tabular-nums">
-                        Lịch khóa:{" "}
-                        {formatBlockShortDate(
-                          room.projectedBlock.startDate || room.projectedBlock.startAt,
-                        )}{" "}
-                        →{" "}
-                        {formatBlockShortDate(
-                          room.projectedBlock.endDate || room.projectedBlock.endAt,
-                        )}
-                      </p>
-                      {room.projectedBlock.reason?.trim() ? (
-                        <p
-                          title={room.projectedBlock.reason.trim()}
-                          className="text-xs font-medium text-slate-600 truncate mt-0.5 text-pretty"
-                        >
-                          {room.projectedBlock.reason.trim()}
-                        </p>
-                      ) : null}
-                    </>
+                    <p className="text-xs font-semibold text-slate-700 truncate mt-0.5 tabular-nums">
+                      {formatBlockShortDate(
+                        room.projectedBlock.startDate || room.projectedBlock.startAt,
+                      )}{" "}
+                      →{" "}
+                      {formatBlockShortDate(
+                        room.projectedBlock.endDate || room.projectedBlock.endAt,
+                      )}
+                    </p>
                   ) : (
                     <p className="text-xs font-medium text-slate-600 truncate mt-0.5">
-                      Tạm thời ngừng đón khách
+                      Ngừng đón khách
                     </p>
                   )}
                 </div>
               </div>
-              {room.projectedReservation ? (
-                <div className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-amber-950">
-                  <VsIcon name="warning" className="text-sm text-amber-600 shrink-0" />
-                  <span className="truncate">
-                    Trùng lịch đặt:{" "}
-                    {cleanGuestDisplayName(
-                      room.projectedReservation.guestDisplayName,
-                    ) || "Khách đặt trước"}
-                    {room.projectedReservation.reservationCode
-                      ? ` (#${room.projectedReservation.reservationCode})`
-                      : ""}
-                  </span>
-                </div>
-              ) : null}
             </div>
           )}
         </div>
@@ -6794,13 +6982,46 @@ export function StaffRoomsClient({
                 }}
                 className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="check_circle" className="text-base shrink-0" />
                 <span>Xác nhận phòng đã dọn xong</span>
               </button>
             ) : (
               <div className="flex w-full h-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700 text-xs sm:text-sm font-bold border border-slate-200 whitespace-nowrap">
                 <span>Trạng thái: {roomStatusLabel(effectiveStatus)}</span>
               </div>
+            )
+          ) : stateCategory === "reserved" ? (
+            isFutureDate ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openRoomContextPanel(room, e.currentTarget);
+                }}
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+              >
+                <span>Xem / Sửa đặt trước</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (incomingGroupCode) {
+                    openGroupCheckIn(incomingGroupCode);
+                  } else if (incomingOta && canManageStays) {
+                    void handleOtaFastCheckIn(incomingOta, room);
+                  } else if (resDetails?.arrival) {
+                    handleCheckInArrival(resDetails.arrival);
+                  } else if (resDetails) {
+                    handleCheckInReservationGeneric(room, resDetails);
+                  } else {
+                    openRoomContextPanel(room, e.currentTarget);
+                  }
+                }}
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+              >
+                <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
+              </button>
             )
           ) : stateCategory === "available" ? (
             isInToday || effectiveStatus === "reserved" ? (
@@ -6813,7 +7034,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event_note" className="text-base shrink-0" />
                   <span>Xem / Sửa đặt trước</span>
                 </button>
               ) : (
@@ -6835,7 +7055,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name={incomingGroupCode ? "groups" : "login"} className="text-base shrink-0" />
                   <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
                 </button>
               )
@@ -6850,7 +7069,6 @@ export function StaffRoomsClient({
                     }}
                     className="flex flex-1 h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
                   >
-                    <VsIcon name="event" className="text-base shrink-0" />
                     <span>Đặt phòng trước</span>
                   </button>
                   <button
@@ -6862,7 +7080,6 @@ export function StaffRoomsClient({
                     title="Khóa phòng theo khoảng ngày"
                     className="flex shrink-0 h-10 items-center justify-center gap-1 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
                   >
-                    <VsIcon name="lock" className="text-sm shrink-0 text-slate-600" />
                     <span>Khóa lịch</span>
                   </button>
                 </div>
@@ -6875,7 +7092,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex w-full h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event" className="text-base shrink-0" />
                   <span>Đặt phòng trước</span>
                 </button>
               )
@@ -6889,7 +7105,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="login" className="text-base shrink-0" />
                   <span>Nhận phòng</span>
                 </button>
                 <button
@@ -6900,7 +7115,6 @@ export function StaffRoomsClient({
                   }}
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 >
-                  <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
                   <span>Đặt trước</span>
                 </button>
               </div>
@@ -6920,7 +7134,6 @@ export function StaffRoomsClient({
                     : "bg-blue-700 hover:bg-blue-800"
                 }`}
               >
-                <VsIcon name="info" className="text-base shrink-0" />
                 <span className="truncate">Chi tiết &amp; Hóa đơn</span>
               </button>
               <button
@@ -6932,7 +7145,6 @@ export function StaffRoomsClient({
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
                 title="Tạo lịch đặt trước phòng này cho ngày khác"
               >
-                <VsIcon name="event" className="text-base shrink-0 text-purple-700" />
                 <span>Đặt trước</span>
               </button>
             </div>
@@ -6945,7 +7157,6 @@ export function StaffRoomsClient({
               }}
               className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
             >
-              <VsIcon name="warning" className="text-base shrink-0" />
               <span>
                 {stateCategory === "overdue_booking"
                   ? "Xử lý đặt phòng quá hạn"
@@ -6962,7 +7173,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="check" className="text-base shrink-0" />
                 <span>Đã dọn xong</span>
               </button>
               <button
@@ -6973,7 +7183,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
-                <VsIcon name="tune" className="text-base shrink-0" />
                 <span>Chi tiết</span>
               </button>
             </div>
@@ -6989,7 +7198,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex flex-1 h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
               >
-                <VsIcon name="lock_open" className="text-base shrink-0" />
                 <span>Mở khóa lịch này</span>
               </button>
               <button
@@ -7000,7 +7208,6 @@ export function StaffRoomsClient({
                 }}
                 className="flex shrink-0 h-10 items-center justify-center gap-1 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap px-3"
               >
-                <VsIcon name="tune" className="text-base shrink-0" />
                 <span>Chi tiết</span>
               </button>
             </div>
@@ -7013,7 +7220,6 @@ export function StaffRoomsClient({
               }}
               className="flex w-full h-10 items-center justify-center gap-2 rounded-xl border border-slate-300 hover:border-slate-400 bg-white hover:bg-slate-50 text-slate-900 font-bold text-xs sm:text-sm shadow-2xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
             >
-              <VsIcon name="tune" className="text-base shrink-0" />
               <span>Cập nhật trạng thái</span>
             </button>
           )}
@@ -7064,9 +7270,9 @@ export function StaffRoomsClient({
         : formatTimeOnly(value);
     };
     const departure = clock(stay?.plannedCheckOutAt, stateCategory === "overdue_checkout");
-    const arrival = clock(incomingCheckInAt);
-    const overdueBookingTime = clock(bookingCheckInAt || incomingCheckInAt, true);
-    const nextArrival = clock(room.upcomingReservation?.plannedCheckInAt);
+    const arrival = formatBlockShortDate(incomingCheckInAt);
+    const overdueBookingTime = formatBlockShortDate(bookingCheckInAt || incomingCheckInAt);
+    const nextArrival = formatBlockShortDate(room.upcomingReservation?.plannedCheckInAt);
     const stayStartText = clock(stay?.checkedInAt ?? stay?.plannedCheckInAt, true);
     const turnaroundTiming =
       isOutToday && isInToday
@@ -7080,7 +7286,7 @@ export function StaffRoomsClient({
         nextArrival ? `Đặt ${nextArrival}` : undefined,
       ],
       reserved: [
-        "Đã đặt",
+        "Đang giữ phòng",
         "border-violet-400 bg-violet-100/90 text-violet-950 hover:border-violet-500 hover:bg-violet-100",
         "bg-violet-700 text-white border-violet-800",
         isInToday && arrival
@@ -7117,11 +7323,9 @@ export function StaffRoomsClient({
         "Khóa phòng",
         "border-slate-400 bg-slate-200/85 text-slate-900 hover:border-slate-500 hover:bg-slate-200",
         "bg-slate-700 text-white border-slate-800",
-        room.projectedReservation
-          ? `Trùng lịch: ${cleanGuestDisplayName(room.projectedReservation.guestDisplayName) || "Khách đặt trước"}`
-          : room.projectedBlock
-            ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
-            : undefined,
+        room.projectedBlock
+          ? `Lịch: ${formatBlockShortDate(room.projectedBlock.startDate || room.projectedBlock.startAt)}→${formatBlockShortDate(room.projectedBlock.endDate || room.projectedBlock.endAt)}`
+          : undefined,
       ],
       overdue_checkout: [
         "Quá hạn trả phòng",
@@ -7953,6 +8157,21 @@ export function StaffRoomsClient({
               (room as unknown as HotelRoomSummary);
             await toggleRoomBlocked(fullRoom);
           }}
+          onBlockDraft={
+            canManageRooms
+              ? async (selectedRooms, startDay, endDay) => {
+                  const resolvedRooms = selectedRooms.map(
+                    (item) =>
+                      rooms.find((r) => r.id === item.id) ??
+                      (item as unknown as HotelRoomSummary),
+                  );
+                  await handleCreateScheduledRoomBlock(resolvedRooms, {
+                    startDate: startDay,
+                    endDate: endDay,
+                  });
+                }
+              : undefined
+          }
           onProcessingRoomClick={async (room) => {
             const fullRoom =
               rooms.find((r) => r.id === room.id) ??
@@ -8540,7 +8759,7 @@ export function StaffRoomsClient({
       )}
 
       {/* Guest QR Preview Portal */}
-      {roomQrPreview
+      {roomQrPreview && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/45 p-4 sm:p-6"
@@ -8621,7 +8840,7 @@ export function StaffRoomsClient({
         : null}
 
       {/* Arrivals Modal Portal */}
-      {isArrivalsOpen
+      {isArrivalsOpen && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/50 p-4 sm:p-6"
@@ -8865,7 +9084,7 @@ export function StaffRoomsClient({
         : null}
 
       {/* Future Reservation Modal Portal */}
-      {isReservationOpen
+      {isReservationOpen && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-black/50 p-4 sm:p-6"
@@ -11162,7 +11381,7 @@ export function StaffRoomsClient({
                       <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
                         Điều chỉnh trạng thái phòng
                       </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <button
                           type="button"
                           onClick={() => {
@@ -11180,12 +11399,24 @@ export function StaffRoomsClient({
                           onClick={() => {
                             const target = availableRoomChoice;
                             setAvailableRoomChoice(null);
+                            void handleCreateScheduledRoomBlock(target);
+                          }}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-900 transition cursor-pointer whitespace-nowrap"
+                        >
+                          <VsIcon name="lock" className="text-base text-slate-700 shrink-0" />
+                          <span>Khóa theo ngày</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const target = availableRoomChoice;
+                            setAvailableRoomChoice(null);
                             void toggleRoomBlocked(target);
                           }}
                           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50/80 hover:bg-rose-100 px-4 py-2.5 text-sm font-bold text-rose-800 transition cursor-pointer whitespace-nowrap"
                         >
                           <VsIcon name="lock" className="text-base text-rose-700 shrink-0" />
-                          <span>Khóa phòng</span>
+                          <span>Khóa phòng ngay</span>
                         </button>
                       </div>
                     </div>

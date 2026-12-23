@@ -7,6 +7,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { HttpError } from "@/core/http/http-error";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import {
+  extractErrorRequestId,
   showConfirmDialog,
   showErrorAlert,
   showSuccessAlert,
@@ -14,6 +15,7 @@ import {
 import { useRevenueBook } from "../hooks/use-revenue-book";
 import { useRevenueBookCustomStore } from "../store/revenue-book-custom-store";
 import type {
+  EditRevenueBookCellInput,
   RevenueBook,
   RevenueBookCategoryFilter,
   RevenueBookEntry,
@@ -61,6 +63,10 @@ function errorMessage(error: unknown) {
     ? error.message
     : "Không thể thực hiện thao tác. Vui lòng thử lại.";
 }
+function revenueBookAlert(error: unknown) {
+  return { message: errorMessage(error), requestId: extractErrorRequestId(error) };
+}
+
 const sourceLabels: Record<RevenueBookSource, string> = {
   FOLIO: "Hóa đơn tự động",
   MANUAL: "Bổ sung",
@@ -217,6 +223,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     entries: RevenueBookEntry[];
   } | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [togglingFrontdeskEdit, setTogglingFrontdeskEdit] = useState(false);
   const [rangeError, setRangeError] = useState("");
   const selected = book?.entries.find((entry) => entry.id === selectedId);
   const currency = book?.currency ?? "VND";
@@ -442,13 +449,24 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         `${entry.description} (${money(amount, currency)})`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể chuyển công nợ", errorMessage(error));
+      await showErrorAlert("Không thể chuyển công nợ", revenueBookAlert(error));
     }
   }
-  async function handleSettleReceivable(entry: RevenueBookEntry) {
-    if (!book || !entry.receivableId) return;
+  async function handleSettleReceivable(
+    entry: RevenueBookEntry,
+    paymentMethod: "CASH" | "BANK_TRANSFER" = "CASH",
+  ) {
+    if (!book) return;
+    const folioId =
+      !entry.receivableId &&
+      entry.source === "FOLIO" &&
+      entry.id.startsWith("folio:")
+        ? entry.id.slice("folio:".length)
+        : null;
+    if (!entry.receivableId && !folioId) return;
     const amount = Math.max(0, entry.carryForwardBalance ?? entry.closingBalance);
     if (amount <= 0) return;
+    const methodLabel = REVENUE_METHODS[paymentMethod] ?? paymentMethod;
     const confirmation = await showConfirmDialog({
       title: "Xác nhận tất toán công nợ",
       confirmText: "Tất toán ngay",
@@ -457,23 +475,31 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         { label: "Diễn giải", value: entry.description },
         { label: "Phòng", value: entry.roomNumber || "Không gắn phòng" },
         { label: "Chứng từ", value: entry.documentNumber || "—" },
+        { label: "Phương thức", value: methodLabel },
         { label: "Số tiền tất toán", value: money(amount, currency) },
       ],
     });
     if (!confirmation.isConfirmed) return;
     try {
-      await query.collectReceivable(entry.receivableId, {
-        collectedAmount: amount,
-        paymentMethod: "CASH",
-      });
+      if (entry.receivableId) {
+        await query.collectReceivable(entry.receivableId, {
+          collectedAmount: amount,
+          paymentMethod,
+        });
+      } else if (folioId) {
+        await query.settleFolio(folioId, {
+          amount,
+          paymentMethod,
+        });
+      }
       await appendAccountNote(entry, "Đã tất toán công nợ");
       setSelectedId(null);
       await showSuccessAlert(
         "Đã tất toán công nợ",
-        `${entry.description} (${money(amount, currency)})`,
+        `${entry.description} (${money(amount, currency)} · ${methodLabel})`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể tất toán công nợ", errorMessage(error));
+      await showErrorAlert("Không thể tất toán công nợ", revenueBookAlert(error));
     }
   }
   async function handleCancelDeferDebt(entry: RevenueBookEntry) {
@@ -514,7 +540,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           : entry.description,
       );
     } catch (error) {
-      await showErrorAlert("Không thể hủy chuyển công nợ", errorMessage(error));
+      await showErrorAlert("Không thể hủy chuyển công nợ", revenueBookAlert(error));
     }
   }
 
@@ -562,7 +588,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         const firstReason = (failed[0] as PromiseRejectedResult).reason;
         await showErrorAlert(
           "Không thể hủy chuyển công nợ hàng loạt",
-          errorMessage(firstReason),
+          revenueBookAlert(firstReason),
         );
       }
     } finally {
@@ -601,7 +627,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
         `Tổng số tiền: ${money(result.totalAmount, currency)}`,
       );
     } catch (error) {
-      await showErrorAlert("Không thể chuyển công nợ hàng loạt", errorMessage(error));
+      await showErrorAlert("Không thể chuyển công nợ hàng loạt", revenueBookAlert(error));
     } finally {
       setBulkBusy(false);
     }
@@ -612,13 +638,23 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     method: RevenuePaymentMethod,
   ) {
     if (!book || entries.length === 0) return;
-    const eligible = entries.filter(
+    const manualEntries = entries.filter(
       (e) => e.source === "MANUAL" && e.version != null,
     );
+    const receivableEntries = entries.filter(
+      (e) => e.source !== "MANUAL" && Boolean(e.receivableId),
+    );
+    const folioEntries = entries.filter(
+      (e) =>
+        e.source === "FOLIO" &&
+        !e.receivableId &&
+        e.id.startsWith("folio:"),
+    );
+    const eligible = [...manualEntries, ...receivableEntries, ...folioEntries];
     if (eligible.length === 0) {
       await showErrorAlert(
-        "Chưa thể tất toán hàng loạt",
-        "Các khoản nợ này thuộc Folio lưu trú. Vui lòng tất toán tại màn hình Thu ngân.",
+        "Không có khoản nợ hợp lệ",
+        "Không tìm thấy khoản công nợ nào có thể tất toán trực tiếp.",
       );
       return;
     }
@@ -640,22 +676,89 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     if (!confirmation.isConfirmed) return;
     try {
       setBulkBusy(true);
-      const result = await query.bulkSettleDebt({
-        from: book.from,
-        to: book.to,
-        ...(filter.trim() ? { accountKeys: entries.map((e) => e.id) } : {}),
-        method,
-        idempotencyKey: crypto.randomUUID(),
-      });
-      setBulkDebtModal(null);
-      await showSuccessAlert(
-        `Đã tất toán ${result.settledCount} khoản công nợ`,
-        result.skipped.length > 0
-          ? `Tổng thu: ${money(result.totalAmount, currency)} (${result.skipped.length} hồ sơ lưu trú cần tất toán tại Thu ngân)`
-          : `Tổng thu: ${money(result.totalAmount, currency)}`,
-      );
+      let settledCount = 0;
+      let totalAmount = 0;
+      const failedLabels: string[] = [];
+
+      if (manualEntries.length > 0) {
+        const result = await query.bulkSettleDebt({
+          from: book.from,
+          to: book.to,
+          accountKeys: manualEntries.map((e) => e.id),
+          method,
+          idempotencyKey: crypto.randomUUID(),
+        });
+        settledCount += result.settledCount;
+        totalAmount = addMoney(totalAmount, result.totalAmount);
+      }
+
+      const billingMethod: "CASH" | "BANK_TRANSFER" | "MANUAL" =
+        method === "BANK_TRANSFER"
+          ? "BANK_TRANSFER"
+          : method === "CASH"
+            ? "CASH"
+            : "MANUAL";
+
+      for (const entry of receivableEntries) {
+        const amount = Math.max(
+          0,
+          entry.carryForwardBalance ?? entry.closingBalance,
+        );
+        if (!entry.receivableId || amount <= 0) continue;
+        try {
+          await query.collectReceivable(entry.receivableId, {
+            collectedAmount: amount,
+            paymentMethod: billingMethod,
+          });
+          await appendAccountNote(entry, "Đã tất toán công nợ");
+          settledCount += 1;
+          totalAmount = addMoney(totalAmount, amount);
+        } catch (err) {
+          failedLabels.push(`${entry.description}: ${errorMessage(err)}`);
+        }
+      }
+
+      for (const entry of folioEntries) {
+        const amount = Math.max(
+          0,
+          entry.carryForwardBalance ?? entry.closingBalance,
+        );
+        const folioId = entry.id.slice("folio:".length);
+        if (!folioId || amount <= 0) continue;
+        try {
+          await query.settleFolio(folioId, {
+            amount,
+            paymentMethod: billingMethod,
+          });
+          await appendAccountNote(entry, "Đã tất toán công nợ");
+          settledCount += 1;
+          totalAmount = addMoney(totalAmount, amount);
+        } catch (err) {
+          failedLabels.push(`${entry.description}: ${errorMessage(err)}`);
+        }
+      }
+
+      if (failedLabels.length === 0) {
+        setBulkDebtModal(null);
+      }
+      if (settledCount > 0 && failedLabels.length === 0) {
+        await showSuccessAlert(
+          `Đã tất toán ${settledCount} khoản công nợ`,
+          `Tổng thu: ${money(totalAmount, currency)} (${methodLabel})`,
+        );
+      } else if (settledCount > 0) {
+        await showErrorAlert(
+          `Đã tất toán ${settledCount} khoản, còn ${failedLabels.length} khoản chưa hoàn tất`,
+          failedLabels.join(" · "),
+        );
+      } else {
+        await showErrorAlert(
+          "Không thể tất toán hàng loạt",
+          failedLabels.join(" · ") || "Không có khoản nợ nào được tất toán.",
+        );
+      }
     } catch (error) {
-      await showErrorAlert("Không thể tất toán hàng loạt", errorMessage(error));
+      await showErrorAlert("Không thể tất toán hàng loạt", revenueBookAlert(error));
     } finally {
       setBulkBusy(false);
     }
@@ -672,6 +775,29 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
     } catch (error) {
       await showErrorAlert("Không thể lưu ghi chú", errorMessage(error));
       await query.refetch();
+    }
+  }
+  async function handleEditInlineCell(input: EditRevenueBookCellInput) {
+    try {
+      await query.editInlineCell(input);
+    } catch (error) {
+      await showErrorAlert("Không thể cập nhật số tiền", errorMessage(error));
+      await query.refetch();
+    }
+  }
+  async function handleToggleFrontdeskEdit(nextValue: boolean) {
+    if (togglingFrontdeskEdit) return;
+    try {
+      setTogglingFrontdeskEdit(true);
+      await query.toggleFrontdeskEdit(nextValue);
+    } catch (error) {
+      await showErrorAlert(
+        "Không thể cập nhật quyền lễ tân",
+        errorMessage(error),
+      );
+      await query.refetch();
+    } finally {
+      setTogglingFrontdeskEdit(false);
     }
   }
   async function handleUpdateDescription(
@@ -816,7 +942,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
                 Nhập Excel
               </button>
             )}
-            {book?.canManage && (
+            {book?.canOwnerEdit && (
               <button
                 type="button"
                 disabled={query.busy || query.isFetching}
@@ -1085,6 +1211,13 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             filter={filter}
             onFilterChange={setFilter}
             canManage={Boolean(book.canManage)}
+            canOwnerEdit={Boolean(book.canOwnerEdit)}
+            canToggleFrontdeskEdit={Boolean(book.canToggleFrontdeskEdit)}
+            allowFrontdeskEdit={Boolean(book.allowFrontdeskEdit)}
+            togglingFrontdeskEdit={togglingFrontdeskEdit}
+            onToggleFrontdeskEdit={(nextValue) =>
+              void handleToggleFrontdeskEdit(nextValue)
+            }
             onSelectEntry={(id) => setSelectedId(id)}
             onCancelDeferEntry={(entry) => void handleCancelDeferDebt(entry)}
             onClickGrandDebtTotal={(entries) =>
@@ -1095,6 +1228,7 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
             }
             onUpdateNote={handleUpdateNote}
             onUpdateDescription={handleUpdateDescription}
+            onEditCell={handleEditInlineCell}
           />
         </>
       )}
@@ -1112,7 +1246,9 @@ export function RevenueBookWorkspace({ hotelId }: { hotelId: string }) {
           onVoid={(reason) => void cancelEntry(selected, reason)}
           onDeferDebt={() => void handleDeferDebt(selected)}
           onCancelDeferDebt={() => void handleCancelDeferDebt(selected)}
-          onSettleReceivable={() => void handleSettleReceivable(selected)}
+          onSettleReceivable={(paymentMethod) =>
+            void handleSettleReceivable(selected, paymentMethod)
+          }
         />
       )}
       {book && editor && (
@@ -1195,11 +1331,14 @@ function RevenueEntryDetail({
   onVoid: (reason: string) => void;
   onDeferDebt: () => void;
   onCancelDeferDebt: () => void;
-  onSettleReceivable: () => void;
+  onSettleReceivable: (paymentMethod: "CASH" | "BANK_TRANSFER") => void;
 }) {
   const [reason, setReason] = useState("");
+  const [settleMethod, setSettleMethod] = useState<"CASH" | "BANK_TRANSFER">(
+    "CASH",
+  );
   const editable =
-    book.canManage && entry.source === "MANUAL" && !entry.voidedAt;
+    Boolean(book.canOwnerEdit) && entry.source === "MANUAL" && !entry.voidedAt;
   const collectedTotal = entry.collections.reduce(
     (sum, payment) => addMoney(sum, payment.amount),
     0,
@@ -1362,15 +1501,38 @@ function RevenueEntryDetail({
                 >
                   Tất toán số nợ
                 </button>
-              ) : entry.receivableId ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={onSettleReceivable}
-                  className={revenuePrimaryClass}
-                >
-                  Tất toán số nợ
-                </button>
+              ) : entry.receivableId ||
+                (entry.source === "FOLIO" && entry.id.startsWith("folio:")) ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="sr-only" htmlFor="receivable-settle-method">
+                    Phương thức tất toán
+                  </label>
+                  <select
+                    id="receivable-settle-method"
+                    aria-label="Phương thức tất toán"
+                    value={settleMethod}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setSettleMethod(
+                        event.target.value as "CASH" | "BANK_TRANSFER",
+                      )
+                    }
+                    className={`${revenueInputClass} w-auto min-w-40`}
+                  >
+                    <option value="CASH">{REVENUE_METHODS.CASH}</option>
+                    <option value="BANK_TRANSFER">
+                      {REVENUE_METHODS.BANK_TRANSFER}
+                    </option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onSettleReceivable(settleMethod)}
+                    className={revenuePrimaryClass}
+                  >
+                    Tất toán số nợ
+                  </button>
+                </div>
               ) : (
                 <Link
                   href={billingHref}

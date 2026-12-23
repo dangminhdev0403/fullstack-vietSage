@@ -60,7 +60,7 @@ export function StorefrontHomeClient() {
               <div className="flex flex-wrap items-center gap-4 pt-1 text-xs sm:text-sm text-white/90">
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <CheckCircle2 className="h-4 w-4 text-emerald-300" />
-                  <span>Thanh toán tại quầy khi nhận phòng</span>
+                  <span>Thanh toán theo chính sách khách sạn</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                   <CheckCircle2 className="h-4 w-4 text-emerald-300" />

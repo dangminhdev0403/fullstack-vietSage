@@ -39,7 +39,7 @@ export function HotelCard({ hotel, checkInDate, checkOutDate, guests }: HotelCar
           <span>{hotel.starRating.toFixed(1)}</span>
         </div>
         <div className="absolute right-3 top-3 inline-flex items-center rounded-full bg-tertiary-container px-2.5 py-1 text-xs font-semibold text-on-tertiary-container whitespace-nowrap">
-          Thanh toán tại quầy
+          Xem chính sách thanh toán
         </div>
       </div>
 

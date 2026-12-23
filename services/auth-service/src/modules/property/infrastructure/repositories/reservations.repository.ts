@@ -43,6 +43,7 @@ import {
   NON_SELLABLE_ROOM_STATUSES,
   activateRoomQr,
   assertRoomTypeCapacityForUnassignedReservations,
+  assertRoomTypeCapacityForUnassignedSlot,
   checkStayHasUnpaidOrPendingFolio,
   closeActiveGuestSessionsForStay,
   findUsableRoomQr,
@@ -402,6 +403,22 @@ export class ReservationsRepository {
             : "Một số phòng đã chọn bị trùng lịch trong khoảng thời gian này.",
           conflictRoomIds: allConflictRoomIds,
           unavailableRoomIds: allConflictRoomIds,
+        });
+      }
+
+      const checkedRoomTypeIds = new Set<string>();
+      for (const room of rooms) {
+        if (!room.roomTypeId || checkedRoomTypeIds.has(room.roomTypeId)) continue;
+        checkedRoomTypeIds.add(room.roomTypeId);
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: room.id,
+          additionalOccupiedRoomIds: sortedRoomIds,
+          roomTypeId: room.roomTypeId,
+          checkInAt: input.checkInDate,
+          checkOutAt: input.checkOutDate,
+          errorMessage:
+            "Không thể đặt các phòng đã chọn vì hạng phòng này đang có đơn đặt trước chưa gán số phòng trong khoảng thời gian này.",
         });
       }
 
@@ -1178,6 +1195,17 @@ export class ReservationsRepository {
         FROM "Reservation" r
         WHERE r."hotelId" = ${input.hotelId} AND r."groupCode" IS NOT NULL
           AND r."groupCode" <> '' ${scopedRoom} ${scopedRooms}
+          AND (
+            r."groupCode" NOT LIKE 'CHANNEX:%'
+            OR EXISTS (
+              SELECT 1 FROM "ReservationGroup" rg
+              WHERE rg."hotelId" = r."hotelId" AND rg."groupCode" = r."groupCode"
+            )
+            OR EXISTS (
+              SELECT 1 FROM "Reservation" r2
+              WHERE r2."hotelId" = r."hotelId" AND r2."groupCode" = r."groupCode" AND r2.id <> r.id
+            )
+          )
       ),
       matching_groups AS (
         SELECT r."groupCode", min(r."plannedCheckInAt") AS "matchDate"
@@ -1237,16 +1265,49 @@ export class ReservationsRepository {
           : input.view
             ? {}
             : { status: { in: ACTIVE_RESERVATION_STATUSES } };
+    const multiRoomChannexCodes =
+      input.view === "individual-bookings" && typeof this.prisma.$queryRaw === "function"
+        ? (
+            await this.prisma.$queryRaw<Array<{ groupCode: string }>>`
+              SELECT r."groupCode"
+              FROM "Reservation" r
+              WHERE r."hotelId" = ${input.hotelId}
+                AND r."groupCode" LIKE 'CHANNEX:%'
+              GROUP BY r."groupCode"
+              HAVING count(*) > 1
+                 OR EXISTS (
+                   SELECT 1 FROM "ReservationGroup" rg
+                   WHERE rg."hotelId" = ${input.hotelId} AND rg."groupCode" = r."groupCode"
+                 )
+            `
+          )
+            .map((row) => row.groupCode)
+            .filter(Boolean)
+        : [];
+    const andClauses: Prisma.ReservationWhereInput[] = [];
+    if (input.arrivalStatus === "assigned") {
+      andClauses.push({ roomId: { not: null } });
+    } else if (input.arrivalStatus === "unassigned") {
+      andClauses.push({ roomId: null });
+    }
+    if (input.view === "individual-bookings") {
+      andClauses.push({
+        OR: [
+          { groupCode: null },
+          {
+            groupCode: {
+              startsWith: "CHANNEX:",
+              ...(multiRoomChannexCodes.length ? { notIn: multiRoomChannexCodes } : {}),
+            },
+          },
+        ],
+      });
+    }
     const where: Prisma.ReservationWhereInput = {
       hotelId: input.hotelId,
       ...reservationStatusFilter,
-      ...(input.arrivalStatus === "assigned" ? { AND: [{ roomId: { not: null } }] } : {}),
-      ...(input.arrivalStatus === "unassigned" ? { AND: [{ roomId: null }] } : {}),
-      ...(input.view === "group-bookings"
-        ? { groupCode: { not: null } }
-        : input.view === "individual-bookings"
-          ? { groupCode: null }
-          : {}),
+      ...(input.view === "group-bookings" ? { groupCode: { not: null } } : {}),
+      ...(andClauses.length ? { AND: andClauses } : {}),
       ...(input.from && input.to
         ? { plannedCheckInAt: { gte: input.from, lt: input.to } }
         : input.from
@@ -1448,6 +1509,17 @@ export class ReservationsRepository {
           }
         }
 
+        const hasOverdueStay = await hasOverdueActiveStayOnRoom(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          checkInAt: reservation.plannedCheckInAt,
+          checkOutAt: reservation.plannedCheckOutAt,
+          excludedReservationId: reservation.id,
+        });
+        if (hasOverdueStay) {
+          throw new ConflictException("ROOM_OVERDUE_STAY_CONFLICT");
+        }
+
         const hasBlockOverlap = await hasOverlappingRoomBlock(tx, {
           hotelId: input.hotelId,
           roomId: input.roomId,
@@ -1457,6 +1529,15 @@ export class ReservationsRepository {
         if (hasBlockOverlap) {
           throw new ConflictException("ROOM_NOT_AVAILABLE");
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: input.roomId,
+          roomTypeId: room.roomTypeId ?? reservation.roomTypeId,
+          checkInAt: reservation.plannedCheckInAt,
+          checkOutAt: reservation.plannedCheckOutAt,
+          excludeReservationId: reservation.id,
+        });
       }
 
       const updated = await tx.reservation.update({
@@ -3423,6 +3504,27 @@ export class ReservationsRepository {
             "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian mới",
           );
         }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: res.roomId,
+          roomTypeId: res.roomTypeId ?? res.room?.roomTypeId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+          excludeReservationId: res.id,
+          errorMessage:
+            "Không thể đổi ngày vì hạng phòng này đã có đơn đặt trước khác cần giữ chỗ trong khoảng thời gian mới",
+        });
+      } else if (res.roomTypeId) {
+        await assertRoomTypeCapacityForUnassignedSlot(tx, {
+          hotelId: input.hotelId,
+          roomTypeId: res.roomTypeId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+          excludeReservationId: res.id,
+          additionalRequiredCount: 1,
+          errorMessage: "Hạng phòng này không còn phòng trống trong khoảng thời gian mới",
+        });
       }
 
       const requestedRate = input.nightlyRateSnapshot;
@@ -3656,6 +3758,31 @@ export class ReservationsRepository {
           throw new ConflictException(
             "Phòng đang có lịch khóa hoặc bảo trì trong khoảng thời gian này",
           );
+        }
+
+        await assertRoomTypeCapacityForUnassignedReservations(tx, {
+          hotelId: input.hotelId,
+          roomId: newRoomId,
+          roomTypeId: targetRoom.roomTypeId ?? res.roomTypeId,
+          checkInAt: newCheckIn,
+          checkOutAt: newCheckOut,
+          excludeReservationId: res.id,
+          errorMessage:
+            "Không thể cập nhật vì hạng phòng này đã có đơn đặt trước khác cần giữ chỗ trong khoảng thời gian này",
+        });
+      } else {
+        const effectiveRoomTypeId =
+          input.roomTypeId !== undefined ? input.roomTypeId || null : res.roomTypeId;
+        if (effectiveRoomTypeId) {
+          await assertRoomTypeCapacityForUnassignedSlot(tx, {
+            hotelId: input.hotelId,
+            roomTypeId: effectiveRoomTypeId,
+            checkInAt: newCheckIn,
+            checkOutAt: newCheckOut,
+            excludeReservationId: res.id,
+            additionalRequiredCount: 1,
+            errorMessage: "Hạng phòng này không còn phòng trống trong khoảng thời gian đã chọn",
+          });
         }
       }
 

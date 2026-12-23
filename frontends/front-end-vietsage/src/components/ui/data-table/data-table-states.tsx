@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { extractErrorMessage } from "@/libs/swal";
 
 export function DataTableEmptyState({
   title = "Không có dữ liệu",
@@ -44,7 +45,7 @@ export function DataTableErrorState({
   onRetry?: () => void;
   colSpan: number;
 }>) {
-  const errorMessage = typeof error === "string" ? error : error.message ?? "Đã có lỗi xảy ra";
+  const errorMessage = extractErrorMessage(error, "Đã có lỗi xảy ra");
 
   return (
     <tr>
