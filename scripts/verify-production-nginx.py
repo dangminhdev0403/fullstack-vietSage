@@ -104,7 +104,7 @@ def verify_stripe_webhooks(label: str, config: str, upstream: str, failures: lis
 
 
 def verify_sepay_webhooks(label: str, config: str, upstream: str, failures: list[str], expected_hosts: int) -> None:
-    blocks = location_blocks(config, "location = /webhooks/sepay {")
+    blocks = location_blocks(config, "location ~ ^/webhooks/sepay/?$ {")
     if len(blocks) != expected_hosts:
         fail(f"{label} must route /webhooks/sepay for all {expected_hosts} public hosts", failures)
         return
