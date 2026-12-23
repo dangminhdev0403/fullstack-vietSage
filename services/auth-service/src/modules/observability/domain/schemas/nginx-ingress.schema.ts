@@ -8,6 +8,7 @@ export const nginxIngressSchema = z.strictObject({
     "/other",
     "/api/health",
     "/webhooks/stripe",
+    "/webhooks/sepay",
     "/payments/webhook/stripe",
     "/api/v1/channel-manager/channex/webhook",
     "/api/auth/:route",

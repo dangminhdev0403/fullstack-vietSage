@@ -103,6 +103,20 @@ def verify_stripe_webhooks(label: str, config: str, upstream: str, failures: lis
                 fail(f"{label} {route} must preserve the signed request body and headers", failures)
 
 
+def verify_sepay_webhooks(label: str, config: str, upstream: str, failures: list[str], expected_hosts: int) -> None:
+    blocks = location_blocks(config, "location = /webhooks/sepay {")
+    if len(blocks) != expected_hosts:
+        fail(f"{label} must route /webhooks/sepay for all {expected_hosts} public hosts", failures)
+        return
+    for block in blocks:
+        if f"proxy_pass {upstream}/webhooks/sepay;" not in block:
+            fail(f"{label} /webhooks/sepay must reach the canonical backend SePay handler", failures)
+        if "proxy_set_body" in block or re.search(
+            r"proxy_pass_request_(?:body|headers)\s+off\s*;", block
+        ):
+            fail(f"{label} /webhooks/sepay must preserve the signed request body and headers", failures)
+
+
 def parse_size_mb(raw: str) -> int | None:
     match = re.match(r"^\s*(\d+)\s*([mk])b?\s*$", raw, re.IGNORECASE)
     if not match:
@@ -255,6 +269,7 @@ def main() -> int:
     if nginx:
         verify_rate_limits("Docker HTTP Nginx", nginx, failures)
         verify_stripe_webhooks("Docker HTTP Nginx", nginx, "http://auth-service:8080", failures)
+        verify_sepay_webhooks("Docker HTTP Nginx", nginx, "http://auth-service:8080", failures, 3)
         verify_request_id_and_upload_limits(
             "Docker HTTP Nginx",
             nginx,
@@ -275,6 +290,7 @@ def main() -> int:
             "Nginx health route": "location = /nginx-health",
             "apex domains": "server_name vietsage.com www.vietsage.com",
             "stay domain": "server_name stay.vietsage.com",
+            "booking domain": "server_name booking.vietsage.com",
         }
         for label, required in required_routes.items():
             if required not in nginx:
@@ -305,6 +321,7 @@ def main() -> int:
     else:
         verify_rate_limits("Docker TLS Nginx", tls_nginx, failures)
         verify_stripe_webhooks("Docker TLS Nginx", tls_nginx, "http://auth-service:8080", failures)
+        verify_sepay_webhooks("Docker TLS Nginx", tls_nginx, "http://auth-service:8080", failures, 3)
         verify_request_id_and_upload_limits(
             "Docker TLS Nginx",
             tls_nginx,
@@ -318,6 +335,7 @@ def main() -> int:
         fail("missing host Nginx config", failures)
     else:
         verify_stripe_webhooks("Host Nginx", host_nginx, "http://127.0.0.1:8080", failures)
+        verify_sepay_webhooks("Host Nginx", host_nginx, "http://127.0.0.1:8080", failures, 2)
         verify_request_id_and_upload_limits(
             "Host Nginx",
             host_nginx,
