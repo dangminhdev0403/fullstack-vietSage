@@ -157,7 +157,7 @@ export class DirectBookingRateLimitGuard implements CanActivate {
 
   private ensureBucketCapacity(): void {
     while (this.buckets.size >= DirectBookingRateLimitGuard.MAX_BUCKETS) {
-      const oldestKey = this.buckets.keys().next().value;
+      const [oldestKey] = this.buckets.keys();
       if (!oldestKey) {
         break;
       }

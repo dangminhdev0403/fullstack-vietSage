@@ -1,10 +1,21 @@
-import { ExecutionContext, HttpStatus } from "@nestjs/common";
+import { ExecutionContext, HttpException, HttpStatus } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import {
   DirectBookingRateLimitGuard,
   PUBLIC_RESERVATION_RATE_LIMIT,
 } from "./direct-booking-rate-limit.guard";
+
+function expectRateLimit(action: () => unknown): HttpException {
+  try {
+    action();
+  } catch (error) {
+    if (!(error instanceof HttpException)) throw error;
+    expect(error.getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+    return error;
+  }
+  throw new Error("Expected the booking rate limiter to reject the request");
+}
 
 describe("DirectBookingRateLimitGuard for reservation creation", () => {
   const request = { ip: "192.0.2.20", headers: {} } as Request;
@@ -39,13 +50,13 @@ describe("DirectBookingRateLimitGuard for reservation creation", () => {
       guard.assertReservationContactLimit(request, booking, `attempt-${index}`);
     }
 
-    expect(() => guard.assertReservationContactLimit(request, {
-      ...booking,
-      guestPhone: "+84 900 000 100",
-    })).toThrow(expect.objectContaining({
-      status: HttpStatus.TOO_MANY_REQUESTS,
-      response: expect.objectContaining({ retryAfterSeconds: 900 }),
-    }));
+    const limited = expectRateLimit(() =>
+      guard.assertReservationContactLimit(request, {
+        ...booking,
+        guestPhone: "+84 900 000 100",
+      }),
+    );
+    expect(limited.getResponse()).toMatchObject({ retryAfterSeconds: 900 });
 
     guard.assertReservationContactLimit(request, { ...booking, guestPhone: "0900000101" });
     guard.assertReservationContactLimit(request, { ...booking, slug: "another-hotel" });
@@ -59,8 +70,7 @@ describe("DirectBookingRateLimitGuard for reservation creation", () => {
     }
 
     guard.assertReservationContactLimit(request, booking, "attempt-0");
-    expect(() => guard.assertReservationContactLimit(request, booking, "new-attempt"))
-      .toThrow(expect.objectContaining({ status: HttpStatus.TOO_MANY_REQUESTS }));
+    expectRateLimit(() => guard.assertReservationContactLimit(request, booking, "new-attempt"));
 
     jest.advanceTimersByTime(PUBLIC_RESERVATION_RATE_LIMIT.ttlSeconds * 1000);
     guard.assertReservationContactLimit(request, booking, "new-attempt");
@@ -71,7 +81,6 @@ describe("DirectBookingRateLimitGuard for reservation creation", () => {
       expect(guard.canActivate(context)).toBe(true);
       guard.assertReservationContactLimit(request, booking, "same-reservation");
     }
-    expect(() => guard.canActivate(context))
-      .toThrow(expect.objectContaining({ status: HttpStatus.TOO_MANY_REQUESTS }));
+    expectRateLimit(() => guard.canActivate(context));
   });
 });
