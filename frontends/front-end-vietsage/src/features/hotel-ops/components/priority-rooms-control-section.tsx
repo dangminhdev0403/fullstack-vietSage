@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
 import type {
   PriorityRoomAlertItem,
@@ -46,6 +47,12 @@ const BUCKET_STYLES: Record<PriorityRoomBucket, BucketStyle> = {
 
 const DEFAULT_VISIBLE_LIMIT = 6;
 
+export type PriorityRoomsExternalFocus = {
+  query: string;
+  bucket?: FilterBucket;
+  seq: number;
+};
+
 export type PriorityRoomsControlSectionProps = {
   items: PriorityRoomAlertItem[];
   targetDateLabel: string;
@@ -53,6 +60,8 @@ export type PriorityRoomsControlSectionProps = {
   canCheckInStay: boolean;
   canManageRooms: boolean;
   canManageReservations: boolean;
+  externalFocus?: PriorityRoomsExternalFocus | null;
+  fallbackSearchHref?: (query: string) => string;
   onInspectItem: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
   onPrimaryAction: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
   onCancelReservation?: (item: PriorityRoomAlertItem, triggerEl: HTMLElement | null) => void;
@@ -170,6 +179,8 @@ export function PriorityRoomsControlSection({
   canCheckInStay,
   canManageRooms,
   canManageReservations,
+  externalFocus,
+  fallbackSearchHref,
   onInspectItem,
   onPrimaryAction,
   onCancelReservation,
@@ -179,10 +190,28 @@ export function PriorityRoomsControlSection({
     [canCheckInStay, canManageRooms, canManageReservations],
   );
   const panelId = useId();
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const lastFocusSeqRef = useRef<number | null>(null);
   const [selectedBucket, setSelectedBucket] = useState<FilterBucket>("all");
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+
+  useEffect(() => {
+    if (!externalFocus || lastFocusSeqRef.current === externalFocus.seq) return;
+    lastFocusSeqRef.current = externalFocus.seq;
+    setSelectedBucket(externalFocus.bucket ?? "all");
+    setSearchQuery(externalFocus.query);
+    setShowAll(false);
+    setIsCollapsed(false);
+
+    const frame = window.requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [externalFocus]);
 
   const handleToggleCollapsed = () => {
     setIsCollapsed((prev) => {
@@ -348,6 +377,7 @@ export function PriorityRoomsControlSection({
 
   return (
     <section
+      ref={sectionRef}
       aria-label={sectionTitle}
       className={`overflow-hidden rounded-xl border bg-white shadow-2xs ${
         hasOverdue ? "border-rose-200/90" : "border-amber-200/90"
@@ -464,6 +494,7 @@ export function PriorityRoomsControlSection({
                 className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400"
               />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => {
@@ -497,9 +528,22 @@ export function PriorityRoomsControlSection({
 
           {visibleItems.length === 0 ? (
             <div className="px-4 py-8 text-center text-sm text-slate-500">
-              {searchQuery.trim()
-                ? `Không có khách nào khớp với "${searchQuery.trim()}".`
-                : "Chưa có mục nào trong nhóm này."}
+              {searchQuery.trim() ? (
+                <div className="flex flex-col items-center gap-3">
+                  <span>{`Không có khách nào khớp với "${searchQuery.trim()}".`}</span>
+                  {fallbackSearchHref ? (
+                    <Link
+                      href={fallbackSearchHref(searchQuery.trim())}
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 whitespace-nowrap"
+                    >
+                      <VsIcon name="search" className="text-sm" />
+                      <span>Tìm toàn bộ đặt phòng</span>
+                    </Link>
+                  ) : null}
+                </div>
+              ) : (
+                "Chưa có mục nào trong nhóm này."
+              )}
             </div>
           ) : (
             <>

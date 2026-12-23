@@ -340,9 +340,17 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
           description: `${roomInfo} • ${guest}${amountText}`,
           duration: 6000,
           action: {
-            label: "Xem sơ đồ",
+            label: "Xem ngay",
             onClick: (event) => {
-              const targetUrl = `/owner/hotels/${hotelId}/rooms?flow=arrivals&range=upcoming`;
+              const searchTerm = (
+                raw?.reservationCode ||
+                raw?.guestName ||
+                raw?.roomNumber ||
+                ""
+              ).trim();
+              const targetUrl = `/owner/hotels/${hotelId}/rooms${
+                searchTerm ? `?prioritySearch=${encodeURIComponent(searchTerm)}` : ""
+              }`;
               const activeWorkflow = detectActiveOperationalWorkflow(targetUrl);
               if (activeWorkflow) {
                 event.preventDefault();
@@ -351,7 +359,21 @@ function OwnerHotelRequestRealtimeNotifier({ hotelId }: { hotelId: string }) {
                 const canNavigate = await confirmRealtimeNavigationIfBusy(targetUrl, activeWorkflow);
                 if (!canNavigate) return;
                 toast.dismiss(`channel-booking-${bookingKey}`);
+                void invalidateHotelRealtimeQueries(queryClient, hotelId);
+                router.refresh();
                 router.push(targetUrl);
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(
+                    new CustomEvent("vietsage:focus-priority-booking", {
+                      detail: {
+                        hotelId,
+                        searchTerm,
+                        bookingId: raw?.bookingId,
+                        reservationCode: raw?.reservationCode,
+                      },
+                    }),
+                  );
+                }
               })();
             },
           },

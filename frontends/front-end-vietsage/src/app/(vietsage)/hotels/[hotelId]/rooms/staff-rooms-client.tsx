@@ -71,7 +71,10 @@ import {
   toVietnamYmd,
 } from "@/libs/vietnam-temporal";
 import { getArrivalDateRange, type ArrivalRange } from "@/features/hotel-ops/utils/arrival-date-range";
-import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
+import {
+  PriorityRoomsControlSection,
+  type PriorityRoomsExternalFocus,
+} from "@/features/hotel-ops/components/priority-rooms-control-section";
 import {
   buildPriorityRoomAlerts,
   buildUpcomingReservationItems,
@@ -2530,6 +2533,48 @@ export function StaffRoomsClient({
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [isHousekeeping]);
+
+  const [priorityFocus, setPriorityFocus] = useState<PriorityRoomsExternalFocus | null>(null);
+  const priorityFocusSeqRef = useRef(0);
+  const lastUrlPrioritySearchRef = useRef<string | null>(null);
+  const urlPrioritySearch = searchParams.get("prioritySearch");
+
+  useEffect(() => {
+    const trimmed = urlPrioritySearch?.trim() ?? "";
+    if (!trimmed) {
+      lastUrlPrioritySearchRef.current = null;
+      return;
+    }
+    if (lastUrlPrioritySearchRef.current === trimmed) return;
+    lastUrlPrioritySearchRef.current = trimmed;
+    priorityFocusSeqRef.current += 1;
+    setPriorityFocus({ query: trimmed, bucket: "all", seq: priorityFocusSeqRef.current });
+  }, [urlPrioritySearch]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleFocusPriorityBooking = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          hotelId?: string;
+          searchTerm?: string;
+          reservationCode?: string;
+        }>
+      ).detail;
+      if (detail?.hotelId && detail.hotelId !== hotelId) return;
+      const searchTerm = (detail?.searchTerm || detail?.reservationCode || "").trim();
+      priorityFocusSeqRef.current += 1;
+      setPriorityFocus({
+        query: searchTerm,
+        bucket: "all",
+        seq: priorityFocusSeqRef.current,
+      });
+    };
+    window.addEventListener("vietsage:focus-priority-booking", handleFocusPriorityBooking);
+    return () => {
+      window.removeEventListener("vietsage:focus-priority-booking", handleFocusPriorityBooking);
+    };
+  }, [hotelId]);
 
   const basePriorityControlItems = useMemo(() => {
     if (isHousekeeping || priorityClockMs === null) return [];
@@ -8110,6 +8155,10 @@ export function StaffRoomsClient({
           canCheckInStay={canCheckInStay}
           canManageRooms={canManageRooms}
           canManageReservations={effectiveCanCancelReservation}
+          externalFocus={priorityFocus}
+          fallbackSearchHref={(q) =>
+            `${baseRoutePrefix ?? "/hotels"}/${encodeURIComponent(hotelId)}/front-desk?tab=arrivals&range=upcoming&q=${encodeURIComponent(q)}`
+          }
           onInspectItem={handleInspectPriorityItem}
           onPrimaryAction={handlePrimaryPriorityAction}
           onCancelReservation={handleCancelPriorityReservation}
