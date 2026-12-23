@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Search } from "lucide-react";
 import { StorefrontHeader } from "./storefront-header";
@@ -45,6 +45,8 @@ function BookingStatus({ code, token, paymentPage }: { code: string; token: stri
   const [booking, setBooking] = useState<PublicBookingView | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [isManualChecking, setIsManualChecking] = useState(false);
+  const manualCheckRef = useRef(false);
   const canLookup = Boolean(code && (lookupToken || contact));
 
   useEffect(() => {
@@ -58,6 +60,11 @@ function BookingStatus({ code, token, paymentPage }: { code: string; token: stri
       window.clearTimeout(timer);
       if (disposed || fetching || finished || document.hidden) return;
       fetching = true;
+      const isManual = manualCheckRef.current;
+      if (isManual) {
+        manualCheckRef.current = false;
+        setIsManualChecking(true);
+      }
       try {
         const response = await lookup({ bookingCode: code, lookupToken, contact });
         if (disposed) return;
@@ -77,6 +84,9 @@ function BookingStatus({ code, token, paymentPage }: { code: string; token: stri
         if (!disposed) setError(extractErrorMessage(err, copy.failed));
       } finally {
         fetching = false;
+        if (isManual && !disposed) {
+          setIsManualChecking(false);
+        }
         if (!disposed && !finished && !document.hidden && paymentPage) {
           timer = window.setTimeout(check, 3000);
         }
@@ -126,9 +136,12 @@ function BookingStatus({ code, token, paymentPage }: { code: string; token: stri
     return (
       <PaymentPanel
         booking={booking}
-        busy={cancel.isPending || isPending}
+        busy={cancel.isPending || isManualChecking}
         error={Boolean(error)}
-        onCheck={() => setRefresh((count) => count + 1)}
+        onCheck={() => {
+          manualCheckRef.current = true;
+          setRefresh((count) => count + 1);
+        }}
         onCancel={cancelHold}
       />
     );

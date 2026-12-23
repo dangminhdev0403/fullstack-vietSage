@@ -23,7 +23,7 @@ const CODE_MESSAGES: Record<string, string> = {
   ACTIVE_PAYMENT_HOLD_EXISTS:
     "Số điện thoại này đang có yêu cầu giữ phòng chờ thanh toán cọc. Vui lòng hoàn tất thanh toán hoặc hủy giữ phòng cũ trong mục Tra cứu trước khi đặt mới.",
   CONFLICT:
-    "Bạn đang có một yêu cầu đặt phòng chưa hoàn tất. Vui lòng hoàn tất thanh toán hoặc hủy yêu cầu cũ trong mục Tra cứu trước khi đặt mới.",
+    "Thông tin đặt phòng vừa thay đổi. Vui lòng kiểm tra lại trước khi tiếp tục.",
   DEPOSIT_PAYMENT_NOT_READY:
     "Hệ thống thanh toán cọc trực tuyến hiện tạm ngưng. Vui lòng liên hệ khách sạn hoặc thử lại sau.",
   PAYMENT_MODE_CHANGED:
@@ -104,9 +104,11 @@ export function extractErrorMessage(
       error instanceof Error ? error.message : undefined,
     ];
     for (const candidate of candidates) {
+      if (candidate === "CONFLICT") continue;
       const message = resolveCandidate(candidate);
       if (message) return message;
     }
+    if (candidates.includes("CONFLICT")) return CODE_MESSAGES.CONFLICT;
   }
 
   return fallback;
