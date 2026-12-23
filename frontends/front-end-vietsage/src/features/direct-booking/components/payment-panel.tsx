@@ -75,12 +75,12 @@ export function PaymentPanel({
             {cancelled ? "Đã hủy" : expired ? copy.expired : copy.pending}
           </p>
           <h1 className="text-balance text-xl font-extrabold text-on-surface sm:text-2xl">
-            {booking.depositPercent === 100
-              ? "Hoàn tất thanh toán để xác nhận phòng"
-              : cancelled
-                ? "Đã hủy giữ phòng"
-                : expired
-                  ? copy.expired
+            {cancelled
+              ? "Đã hủy giữ phòng"
+              : expired
+                ? copy.expired
+                : booking.depositPercent === 100
+                  ? "Hoàn tất thanh toán để xác nhận phòng"
                   : "Hoàn tất cọc để giữ phòng"}
           </h1>
           <p className="mt-1 text-sm text-on-surface-variant">
@@ -192,9 +192,9 @@ export function PaymentPanel({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-rose-200 px-4 py-2 font-semibold text-rose-700 disabled:opacity-50 sm:w-auto"
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-rose-200 px-4 py-2 font-semibold text-rose-700 disabled:opacity-50 sm:w-auto"
           >
-            <X className="h-4 w-4" />
+            <X className="h-4 w-4 shrink-0" />
             {copy.cancel}
           </button>
         ) : null}
@@ -202,10 +202,18 @@ export function PaymentPanel({
           type="button"
           onClick={onCheck}
           disabled={busy || serverExpired || cancelled}
-          className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2 font-semibold text-on-primary disabled:opacity-50 sm:w-auto"
+          aria-busy={Boolean(busy)}
+          className="inline-flex min-h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-primary px-5 py-2 font-semibold text-on-primary disabled:opacity-50 sm:w-auto"
         >
-          <RefreshCw className="h-4 w-4" />
-          {busy ? "Đang kiểm tra..." : copy.check}
+          <RefreshCw className={`h-4 w-4 shrink-0 ${busy ? "motion-safe:animate-spin" : ""}`} />
+          <span className="inline-grid place-items-center">
+            <span className={busy ? "invisible col-start-1 row-start-1" : "col-start-1 row-start-1"}>
+              {copy.check}
+            </span>
+            <span className={busy ? "col-start-1 row-start-1" : "invisible col-start-1 row-start-1"}>
+              Đang kiểm tra...
+            </span>
+          </span>
         </button>
       </div>}
       {active && <p className="text-pretty text-sm text-on-surface-variant">{copy.wait}</p>}

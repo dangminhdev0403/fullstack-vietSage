@@ -9,6 +9,7 @@ import {
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { loadAppConfig } from "../../../common/config/env.config";
+import { resolveCanonicalPhoneForStorage } from "../application/direct-booking-config.helper";
 
 export const DIRECT_BOOKING_RATE_LIMIT_KEY = "direct_booking_rate_limit";
 
@@ -18,12 +19,25 @@ export interface DirectBookingRateLimitOptions {
   ttlSeconds: number;
 }
 
+export const PUBLIC_RESERVATION_RATE_LIMIT: DirectBookingRateLimitOptions = {
+  key: "public-create-reservation",
+  limit: 60,
+  ttlSeconds: 900,
+};
+
+const RESERVATION_CONTACT_RATE_LIMIT: DirectBookingRateLimitOptions = {
+  key: "reservation-contact",
+  limit: 4,
+  ttlSeconds: 900,
+};
+
 export const DirectBookingRateLimit = (options: DirectBookingRateLimitOptions) =>
   SetMetadata(DIRECT_BOOKING_RATE_LIMIT_KEY, options);
 
 interface RateLimitBucket {
   count: number;
   resetAt: number;
+  reservationKeys?: Set<string>;
 }
 
 @Injectable()
@@ -45,33 +59,62 @@ export class DirectBookingRateLimitGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<Request>();
+    const bucketKey = `${options.key}:${this.resolveClientId(request)}`;
+    this.consume(bucketKey, options);
+    return true;
+  }
+
+  assertReservationContactLimit(
+    request: Request,
+    booking: { slug: string; guestPhone: string },
+    idempotencyKey?: string,
+  ): void {
+    const client = this.resolveClientId(request);
+    const phone = resolveCanonicalPhoneForStorage(booking.guestPhone);
+    const options = RESERVATION_CONTACT_RATE_LIMIT;
+    const replayKey = idempotencyKey?.trim();
+    this.consume(
+      `${options.key}:${client}:${booking.slug}:${phone}`,
+      options,
+      replayKey && replayKey.length <= 120 ? replayKey : undefined,
+    );
+  }
+
+  private consume(
+    bucketKey: string,
+    options: DirectBookingRateLimitOptions,
+    reservationKey?: string,
+  ): void {
     const now = Date.now();
     this.removeExpiredBuckets(now);
-
-    const bucketKey = `${options.key}:${this.resolveClientId(request)}`;
-    const existing = this.buckets.get(bucketKey);
-
-    if (!existing || existing.resetAt <= now) {
-      if (existing) {
-        this.buckets.delete(bucketKey);
-      }
+    let bucket = this.buckets.get(bucketKey);
+    if (!bucket || bucket.resetAt <= now) {
+      this.buckets.delete(bucketKey);
       this.ensureBucketCapacity();
-      this.buckets.set(bucketKey, {
-        count: 1,
+      bucket = {
+        count: 0,
         resetAt: now + options.ttlSeconds * 1000,
-      });
-      return true;
+      };
+      this.buckets.set(bucketKey, bucket);
     }
 
-    if (existing.count >= options.limit) {
+    if (reservationKey && bucket.reservationKeys?.has(reservationKey)) return;
+
+    if (bucket.count >= options.limit) {
       throw new HttpException(
-        "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+        {
+          message: "Quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.",
+          retryAfterSeconds: Math.ceil((bucket.resetAt - now) / 1000),
+        },
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
-    existing.count += 1;
-    return true;
+    bucket.count += 1;
+    if (reservationKey) {
+      bucket.reservationKeys ??= new Set();
+      bucket.reservationKeys.add(reservationKey);
+    }
   }
 
   private resolveClientId(request: Request): string {
@@ -89,12 +132,12 @@ export class DirectBookingRateLimitGuard implements CanActivate {
         for (let index = chain.length - 1; index >= 0; index -= 1) {
           const address = chain[index];
           if (address && !trustedProxies.has(this.normalizeIp(address))) {
-            return address;
+            return this.normalizeIp(address);
           }
         }
       }
     }
-    return peerAddress;
+    return this.normalizeIp(peerAddress);
   }
 
   private removeExpiredBuckets(now: number): void {
