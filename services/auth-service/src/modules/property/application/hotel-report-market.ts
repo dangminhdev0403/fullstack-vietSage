@@ -58,6 +58,10 @@ function channel(booking?: MarketBooking | null): { key: string; label: string; 
   if (booking?.bookingChannel === "VIETSAGE_BOOKING") {
     return { key: "VIETSAGE_BOOKING", label: "VietSage Booking", type: "DIRECT" };
   }
+  if (category === "OTA" && booking?.bookingChannel && !partner) {
+    const channelKey = booking.bookingChannel.toUpperCase().replace(/\.COM$/, "");
+    return { key: "OTA_" + channelKey, label: booking.bookingChannel, type: "OTA" };
+  }
   if (category) {
     const type = category === "TRAVEL_AGENCY" ? "TA" : category;
     const supported = type in labels ? (type as keyof typeof labels) : "OTHER";

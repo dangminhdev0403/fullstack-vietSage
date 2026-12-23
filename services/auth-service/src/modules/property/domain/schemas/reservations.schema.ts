@@ -66,6 +66,7 @@ export const createReservationBodySchema = z
     sourcePartnerId: z.string().trim().min(1).nullable().optional(),
     bookingOwnerUserId: z.string().trim().min(1).nullable().optional(),
     reservationCode: z.string().trim().max(80).optional(),
+    externalBookingCode: z.string().trim().max(120).nullable().optional(),
     groupCode: z.string().trim().max(80).optional(),
   })
   .strict()
@@ -232,6 +233,7 @@ export const createBulkReservationsBodySchema = z
     sourcePartnerId: z.string().trim().min(1).nullable().optional(),
     bookingOwnerUserId: z.string().trim().min(1).nullable().optional(),
     reservationCode: z.string().trim().max(80).optional(),
+    externalBookingCode: z.string().trim().max(120).nullable().optional(),
   })
   .strict()
   .refine(
@@ -395,6 +397,7 @@ export const updateReservationBodySchema = z
     sourceCategory: bookingSourceCategorySchema.optional(),
     sourcePartnerId: z.string().trim().min(1).nullable().optional(),
     bookingOwnerUserId: z.string().trim().min(1).nullable().optional(),
+    externalBookingCode: z.string().trim().max(120).nullable().optional(),
     expectedUpdatedAt: z.string().trim().optional(),
   })
   .strict();

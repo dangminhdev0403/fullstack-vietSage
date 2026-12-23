@@ -416,25 +416,14 @@ export function HotelReportsWorkspaceClient({
         onSubmitCustomRange={handleApplyCustomDates}
         isSubmitting={isPending}
         actions={
-          <>
-            {isPerformanceGroup && pathname.startsWith("/owner") && (
-              <Link
-                href={`/owner/hotels/${encodeURIComponent(hotelId)}/billing?tab=expenses`}
-                className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-100/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
-              >
-                <VsIcon name="account_balance_wallet" className="text-lg" />
-                Chi phí vận hành
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
-            >
-              <VsIcon name="print" className="text-lg" />
-              In / Xuất PDF
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          >
+            <VsIcon name="print" className="text-lg" />
+            In / Xuất PDF
+          </button>
         }
       />
 
@@ -3286,7 +3275,10 @@ function MarketDimensionsSection({
 }) {
   const [activeDim, setActiveDim] =
     useState<(typeof MARKET_DIMENSION_TABS)[number]["key"]>("nationality");
-  const rows = dimensions[activeDim] ?? [];
+  const rows = useMemo(
+    () => dimensions[activeDim] ?? [],
+    [dimensions, activeDim],
+  );
   const totals = useMemo(
     () =>
       rows.reduce(

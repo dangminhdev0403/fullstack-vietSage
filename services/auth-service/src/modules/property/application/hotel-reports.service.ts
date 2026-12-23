@@ -27,10 +27,8 @@ import type {
   GetHotelReportsQuery,
   UpsertHotelRevenueTargetInput,
 } from "../domain/schemas/hotel-reports.schema";
-import {
-  EXPENSE_CATEGORY_LABELS,
-  type ExpenseCategory,
-} from "../domain/schemas/hotel-expense.schema";
+
+const SAAS_FEE_LABEL = "Phí VietSage SaaS";
 
 import { resolveTimeZone, VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
 
@@ -330,7 +328,7 @@ export interface HotelReportsData {
   }>;
   canManageTargets: boolean;
   expenseByCategory: Array<{
-    category: ExpenseCategory | "SAAS_FEE";
+    category: "SAAS_FEE";
     categoryLabel: string;
     amount: number;
     paidAmount: number;
@@ -652,7 +650,6 @@ export class HotelReportsService {
       allReceivablesRaw,
       allBookingPaymentsRaw,
       allManualRevenueRaw,
-      allExpensesRaw,
       allSaasBillableDaysRaw,
       allReceivableCollectionsRaw,
       hotelBrandRecord,
@@ -915,34 +912,6 @@ export class HotelReportsService {
                     where: { receivedAt: { gte: queryWindowStartDate, lte: endDate } },
                     select: { amount: true, receivedAt: true },
                   },
-                },
-              })
-          : null,
-      ),
-      optionalQuery<{
-        id: string;
-        expenseDate: Date;
-        category: string;
-        amount: Prisma.Decimal | number;
-        paidAmount: Prisma.Decimal | number;
-        paymentStatus: string;
-      }>(
-        (this.prisma as any).hotelExpense
-          ? () =>
-              (this.prisma as any).hotelExpense.findMany({
-                where: {
-                  hotelId,
-                  voidedAt: null,
-                  expenseDate: { gte: queryWindowDateOnlyStart, lte: endDateOnly },
-                  ...roomFilter,
-                },
-                select: {
-                  id: true,
-                  expenseDate: true,
-                  category: true,
-                  amount: true,
-                  paidAmount: true,
-                  paymentStatus: true,
                 },
               })
           : null,
@@ -1319,26 +1288,16 @@ export class HotelReportsService {
     const effectiveTotalRevenue = pmsTotalRevenue + manualRevenue;
     const uncollectedRevenue = Math.max(0, effectiveTotalRevenue - collectedRevenue);
 
-    const expensesInPeriod = allExpensesRaw.filter((exp) => {
-      const ymd = dateOnlyYmd(exp.expenseDate);
-      return ymd >= startYmd && ymd <= endYmd;
-    });
-    let operatingExpense = 0;
-    let paidOperatingExpense = 0;
-    for (const exp of expensesInPeriod) {
-      const amt = toNumber(exp.amount);
-      const paid = Math.min(amt, Math.max(0, toNumber(exp.paidAmount)));
-      operatingExpense += amt;
-      paidOperatingExpense += paid;
-    }
-    const unpaidOperatingExpense = Math.max(0, operatingExpense - paidOperatingExpense);
+    const operatingExpense = 0;
+    const paidOperatingExpense = 0;
+    const unpaidOperatingExpense = 0;
 
     const saasDaysInPeriod = allSaasBillableDaysRaw.filter((day) => {
       const ymd = dateOnlyYmd(day.serviceDate);
       return ymd >= startYmd && ymd <= endYmd;
     });
     const saasFeeExpense = saasDaysInPeriod.reduce((sum, day) => sum + toNumber(day.amount), 0);
-    const totalExpense = operatingExpense + saasFeeExpense;
+    const totalExpense = saasFeeExpense;
     const netProfit = effectiveTotalRevenue - totalExpense;
     const profitMargin =
       effectiveTotalRevenue > 0
@@ -1383,7 +1342,6 @@ export class HotelReportsService {
       folioItems,
       stays,
       allManualRevenueRaw,
-      allExpensesRaw,
       allSaasBillableDaysRaw,
       allReceivableCollectionsRaw,
       activeUnconvertedReservations,
@@ -1400,7 +1358,6 @@ export class HotelReportsService {
       allFolioItems,
       allStays,
       allManualRevenueRaw,
-      allExpensesRaw,
       allSaasBillableDaysRaw,
       allReceivableCollectionsRaw,
       revenueTargets,
@@ -1408,9 +1365,8 @@ export class HotelReportsService {
     );
     const quarterlySummary = this.buildQuarterlySummary(revenueByMonth);
 
-    // 6. Expense Category Breakdown (including VietSage SaaS fee)
+    // 6. Expense Category Breakdown (VietSage SaaS fee)
     const expenseByCategory = this.buildExpenseBreakdown(
-      expensesInPeriod,
       saasFeeExpense,
       saasDaysInPeriod.length,
       totalExpense,
@@ -1738,11 +1694,6 @@ export class HotelReportsService {
       amount: Prisma.Decimal | number;
       collections?: Array<{ amount: Prisma.Decimal | number; receivedAt: Date }>;
     }> = [],
-    expenses: Array<{
-      expenseDate: Date;
-      amount: Prisma.Decimal | number;
-      paidAmount: Prisma.Decimal | number;
-    }> = [],
     saasDays: Array<{ serviceDate: Date; amount: Prisma.Decimal | number }> = [],
     receivableCollections: Array<{
       collectedAmount: Prisma.Decimal | number;
@@ -1776,16 +1727,6 @@ export class HotelReportsService {
     for (const col of receivableCollections) {
       const cKey = dateToPlainDate(col.collectedAt, timeZone).toString();
       receivableColMap.set(cKey, (receivableColMap.get(cKey) || 0) + toNumber(col.collectedAmount));
-    }
-
-    const expenseMap = new Map<string, number>();
-    const paidExpenseMap = new Map<string, number>();
-    for (const exp of expenses) {
-      const key = exp.expenseDate.toISOString().slice(0, 10);
-      const amt = toNumber(exp.amount);
-      const paid = Math.min(amt, Math.max(0, toNumber(exp.paidAmount)));
-      expenseMap.set(key, (expenseMap.get(key) || 0) + amt);
-      paidExpenseMap.set(key, (paidExpenseMap.get(key) || 0) + paid);
     }
 
     const saasMap = new Map<string, number>();
@@ -1875,8 +1816,8 @@ export class HotelReportsService {
       const dayRevenue = actualRevenue + dayServiceCharge + dayOtherCharge + dayManualRevenue;
       const collectedRevenue =
         dayTotalPaid + (manualColMap.get(dateKey) || 0) + (receivableColMap.get(dateKey) || 0);
-      const expense = (expenseMap.get(dateKey) || 0) + (saasMap.get(dateKey) || 0);
-      const paidExpense = paidExpenseMap.get(dateKey) || 0;
+      const expense = saasMap.get(dateKey) || 0;
+      const paidExpense = 0;
       const netProfit = dayRevenue - expense;
       const occ = occupancy(actualRooms, capacity);
       const adr = actualRooms > 0 ? Math.round(actualRevenue / actualRooms) : 0;
@@ -1930,11 +1871,6 @@ export class HotelReportsService {
       date: Date;
       amount: Prisma.Decimal | number;
       collections?: Array<{ amount: Prisma.Decimal | number; receivedAt: Date }>;
-    }> = [],
-    expenses: Array<{
-      expenseDate: Date;
-      amount: Prisma.Decimal | number;
-      paidAmount: Prisma.Decimal | number;
     }> = [],
     saasDays: Array<{ serviceDate: Date; amount: Prisma.Decimal | number }> = [],
     receivableCollections: Array<{
@@ -2036,17 +1972,6 @@ export class HotelReportsService {
         }
       }
 
-      let monthOperatingExpense = 0;
-      let monthPaidExpense = 0;
-      for (const exp of expenses) {
-        const ymd = exp.expenseDate.toISOString().slice(0, 10);
-        if (ymd >= monthStartYmd && ymd <= monthEndYmd) {
-          const amt = toNumber(exp.amount);
-          monthOperatingExpense += amt;
-          monthPaidExpense += Math.min(amt, Math.max(0, toNumber(exp.paidAmount)));
-        }
-      }
-
       let monthSaasExpense = 0;
       for (const day of saasDays) {
         const ymd = day.serviceDate.toISOString().slice(0, 10);
@@ -2076,7 +2001,8 @@ export class HotelReportsService {
       const monthServiceRevenue = monthFolioService;
       const monthPmsRevenue = monthRoomRevenue + monthServiceRevenue + monthFolioOther;
       const monthRevenue = monthPmsRevenue + monthManualRevenue;
-      const monthExpense = monthOperatingExpense + monthSaasExpense;
+      const monthExpense = monthSaasExpense;
+      const monthPaidExpense = 0;
       const monthCollected = monthPaid + monthManualCollected + monthReceivableCollected;
       const monthNetProfit = monthRevenue - monthExpense;
 
@@ -2214,55 +2140,26 @@ export class HotelReportsService {
   }
 
   private buildExpenseBreakdown(
-    expenses: Array<{
-      category: string;
-      amount: Prisma.Decimal | number;
-      paidAmount: Prisma.Decimal | number;
-    }>,
     saasFeeExpense: number,
     saasDaysCount: number,
     totalExpense: number,
   ): HotelReportsData["expenseByCategory"] {
-    const map = new Map<
-      ExpenseCategory | "SAAS_FEE",
-      { amount: number; paidAmount: number; unpaidAmount: number; count: number }
-    >();
-
-    for (const exp of expenses) {
-      const cat = (
-        exp.category in EXPENSE_CATEGORY_LABELS ? exp.category : "OTHER"
-      ) as ExpenseCategory;
-      const amt = toNumber(exp.amount);
-      const paid = Math.min(amt, Math.max(0, toNumber(exp.paidAmount)));
-      const unpaid = Math.max(0, amt - paid);
-      const current = map.get(cat) ?? { amount: 0, paidAmount: 0, unpaidAmount: 0, count: 0 };
-      current.amount += amt;
-      current.paidAmount += paid;
-      current.unpaidAmount += unpaid;
-      current.count += 1;
-      map.set(cat, current);
+    if (saasFeeExpense <= 0) {
+      return [];
     }
 
-    if (saasFeeExpense > 0) {
-      map.set("SAAS_FEE", {
+    return [
+      {
+        category: "SAAS_FEE",
+        categoryLabel: SAAS_FEE_LABEL,
         amount: saasFeeExpense,
         paidAmount: 0,
         unpaidAmount: saasFeeExpense,
         count: saasDaysCount,
-      });
-    }
-
-    return Array.from(map.entries())
-      .map(([category, val]) => ({
-        category,
-        categoryLabel: EXPENSE_CATEGORY_LABELS[category],
-        amount: val.amount,
-        paidAmount: val.paidAmount,
-        unpaidAmount: val.unpaidAmount,
-        count: val.count,
-        sharePercent: totalExpense > 0 ? Math.round((val.amount / totalExpense) * 1000) / 10 : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
+        sharePercent:
+          totalExpense > 0 ? Math.round((saasFeeExpense / totalExpense) * 1000) / 10 : 0,
+      },
+    ];
   }
 
   private buildReceivablesSummary(receivables: any[]) {

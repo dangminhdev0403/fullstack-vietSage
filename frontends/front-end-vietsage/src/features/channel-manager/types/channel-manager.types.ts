@@ -1,3 +1,5 @@
+import type { operations } from "@/generated/openapi/v1";
+
 export type ChannelType =
   "AIRBNB_ICAL" | "BOOKING_ICAL" | "AGODA_ICAL" | "DIRECT_BOOKING" | "CHANNEX";
 
@@ -348,7 +350,11 @@ export interface SimulatedBookingItem {
 
 export type OtaBookingStatusFilter = "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
 
-export type OtaBookingPageInput = {
+type OtaBookingQuery = NonNullable<
+  operations["ChannelManagerController_listOtaBookings"]["parameters"]["query"]
+>;
+
+export type OtaBookingPageInput = Pick<OtaBookingQuery, "paymentCollect"> & {
   page: number;
   limit: number;
   q?: string;

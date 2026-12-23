@@ -491,6 +491,7 @@ export function FrontDeskRoomDetailPanel({
           hotelId: arrival.hotelId,
           roomId: arrival.roomId,
           reservationCode: arrival.reservationCode,
+          externalBookingCode: arrival.externalBookingCode,
           guestDisplayName: arrival.guestDisplayName,
           guestPhone: arrival.guestPhone,
           status: arrival.status,
@@ -2180,6 +2181,9 @@ export function FrontDeskRoomDetailPanel({
                   <VsIcon name="event_available" className="text-lg text-purple-700 shrink-0" />
                   <span className="text-pretty">
                     Đã giữ chỗ theo mã đặt <strong>#{reservation.reservationCode}</strong> ({reservation.guestDisplayName})
+                    {reservation.externalBookingCode ? (
+                      <span className="ml-1 font-mono text-xs text-emerald-800">· Online {reservation.externalBookingCode}</span>
+                    ) : null}
                   </span>
                 </div>
 
@@ -2350,6 +2354,7 @@ export function FrontDeskRoomDetailPanel({
             reservation={{
               id: reservation.id,
               reservationCode: reservation.reservationCode,
+              externalBookingCode: reservation.externalBookingCode,
               guestDisplayName: reservation.guestDisplayName,
               guestPhone: reservation.guestPhone,
               guestCount: reservation.guestCount,

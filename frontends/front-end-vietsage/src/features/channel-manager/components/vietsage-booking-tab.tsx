@@ -730,7 +730,7 @@ export function VietSageBookingTab({
             </div>
             {roleScope === "owner" ? (
               <Link
-                href={`/owner/hotels/${hotelId}/billing?tab=deposits`}
+                href={`/owner/hotels/${hotelId}/reports?tab=deposits`}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#d8cbb6] bg-[#fbf8f2] px-3.5 py-2 text-xs font-bold text-[#24473d] hover:bg-[#f3ece0] transition whitespace-nowrap"
               >
                 <span>Mở đối soát đầy đủ</span>

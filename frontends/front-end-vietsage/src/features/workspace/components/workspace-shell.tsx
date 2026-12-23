@@ -396,11 +396,9 @@ export function WorkspaceShell({
           const badge = badgeConfig?.count ?? 0;
           const isAttentionBadge = badgeConfig?.tone === "attention";
           const mobileLabel =
-            item.key === "owner.hotel.billing"
-              ? "Tài chính"
-              : item.key === "owner.hotel.reports" || item.key === "staff.reports"
-                ? "Báo cáo"
-                : item.label;
+            item.key === "owner.hotel.reports" || item.key === "staff.reports"
+              ? "Báo cáo"
+              : item.label;
           return (
             <Link
               key={item.key}

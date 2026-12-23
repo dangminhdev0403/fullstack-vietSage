@@ -780,6 +780,11 @@ export function FrontDeskArrivalDetailPanel({
                     </button>
                   </span>
                 ) : null}
+                {arrival.externalBookingCode ? (
+                  <span className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-900 whitespace-nowrap">
+                    Online · {arrival.externalBookingCode}
+                  </span>
+                ) : null}
                 {activeArrival.status === "CANCELLED" ? (
                   <span className="rounded-lg bg-rose-50 text-rose-800 border border-rose-300 px-3 py-1 text-sm font-black uppercase tracking-wider whitespace-nowrap">
                     Đã hủy đặt phòng (Lưu trữ)

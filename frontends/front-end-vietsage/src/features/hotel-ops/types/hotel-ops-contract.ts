@@ -182,6 +182,7 @@ export type HotelReservationSummary = {
   roomId?: string | null;
   roomTypeSnapshot?: string | null;
   reservationCode: string;
+  externalBookingCode?: string | null;
   guestDisplayName: string;
   guestPhone?: string | null;
   status: string;
@@ -202,6 +203,7 @@ export type HotelStaySummary = {
   reservationId?: string | null;
   groupCode?: string | null;
   reservationCode?: string | null;
+  externalBookingCode?: string | null;
   bookingChannel?: string | null;
   guestDisplayName?: string | null;
   guestPhone?: string | null;
@@ -475,6 +477,7 @@ export type HotelArrival = {
   roomTypeId?: string | null;
   room?: (Pick<HotelRoomSummary, "id" | "roomNumber" | "type" | "maxOccupancy" | "status" | "physicalStatus" | "qr" | "qrStatus"> & { price?: number | string | null; basePrice?: number | string | null }) | null;
   reservationCode: string;
+  externalBookingCode?: string | null;
   groupCode?: string | null;
   sourceCategory?: string | null;
   bookingChannel?: string | null;
@@ -508,6 +511,7 @@ export type HotelArrival = {
 export type UpdateReservationInput = {
   guestDisplayName?: string;
   guestPhone?: string | null;
+  externalBookingCode?: string | null;
   guestCount?: number | null;
   notes?: string | null;
   roomId?: string | null;

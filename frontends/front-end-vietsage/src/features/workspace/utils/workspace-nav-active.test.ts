@@ -68,7 +68,6 @@ test("buildWorkspaceNavigation produces complete owner navigation structure", ()
   });
   assert.deepEqual(ownerItems.map((item) => item.key), [
     "owner.home",
-    "owner.hotel.billing",
     "owner.hotel.reports",
     "staff.rooms",
     "staff.front-desk",
@@ -112,18 +111,18 @@ test("legacy BCA tab bookmark resolves to the unified in-house sidebar", () => {
   assert.equal(parseSidebarUrl("/hotels/hotel-1/front-desk?tab=arrivals").searchParams.get("tab"), "arrivals");
 });
 
-test("owner.hotel.billing resolves to 2 compact sub-nav items and highlights multi-tab deep links", () => {
-  const billingHref = "/owner/hotels/hotel-1/billing" as const;
-  const [billingItem] = resolveWorkspaceSubNavigation([
+test("owner hotel reports highlight VietSage and OTA reconciliation independently", () => {
+  const reportsHref = "/owner/hotels/hotel-1/reports" as const;
+  const [reportsItem] = resolveWorkspaceSubNavigation([
     {
-      key: "owner.hotel.billing",
-      href: billingHref,
-      label: "Tài chính & đối soát",
-      icon: "payments",
+      key: "owner.hotel.reports",
+      href: reportsHref,
+      label: "Báo cáo & Phân tích",
+      icon: "analytics",
     },
   ]);
 
-  const children = billingItem.children ?? [];
+  const children = reportsItem.children ?? [];
   assert.deepEqual(
     children.map((item) => ({
       label: item.label,
@@ -133,42 +132,59 @@ test("owner.hotel.billing resolves to 2 compact sub-nav items and highlights mul
     })),
     [
       {
+        label: "Kết quả kinh doanh",
+        tabValue: "overview",
+        matchTabValues: ["overview", "pnl"],
+        icon: "dashboard",
+      },
+      {
+        label: "Sổ doanh thu",
+        tabValue: "book",
+        matchTabValues: ["book", "daily", "monthly", "staff"],
+        icon: "receipt_long",
+      },
+      {
+        label: "Sổ xuất nhập kho",
+        tabValue: "inventory",
+        matchTabValues: ["inventory"],
+        icon: "inventory_2",
+      },
+      {
+        label: "Kênh & Thị trường",
+        tabValue: "sources",
+        matchTabValues: ["sources", "demographics"],
+        icon: "hub",
+      },
+      {
         label: "Đối soát VietSage",
         tabValue: "deposits",
         matchTabValues: ["deposits", "saas"],
         icon: "account_balance",
       },
       {
-        label: "Công nợ & Chi phí",
-        tabValue: "receivables",
-        matchTabValues: ["receivables", "folios", "expenses"],
-        icon: "account_balance_wallet",
+        label: "Công nợ từ OTA",
+        tabValue: "ota-receivables",
+        matchTabValues: ["ota-receivables"],
+        icon: "receipt_long",
       },
     ],
   );
 
-  const [vietsageGroup, internalGroup] = children;
-
-  // Default (no ?tab), ?tab=deposits, ?tab=saas, and unknown tab highlight Đối soát VietSage
+  const vietsageItem = children[4];
+  const otaItem = children[5];
+  const otaHref = `${reportsHref}?tab=ota-receivables`;
+  assert.equal(isSubNavItemActive(otaItem, reportsHref, otaHref, children), true);
+  assert.equal(isSubNavItemActive(vietsageItem, reportsHref, otaHref, children), false);
   for (const activePath of [
-    billingHref,
-    `${billingHref}?tab=deposits`,
-    `${billingHref}?tab=saas`,
-    `${billingHref}?tab=SAAS`,
-    `${billingHref}?tab=unknown`,
+    `${reportsHref}?tab=deposits`,
+    `${reportsHref}?tab=saas`,
+    `${reportsHref}?tab=SAAS`,
   ]) {
-    assert.equal(isSubNavItemActive(vietsageGroup, billingHref, activePath, children), true, `Expected vietsageGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(internalGroup, billingHref, activePath, children), false);
-  }
-
-  // ?tab=receivables, legacy ?tab=folios, and ?tab=expenses highlight Công nợ & Chi phí
-  for (const activePath of [
-    `${billingHref}?tab=receivables`,
-    `${billingHref}?tab=folios`,
-    `${billingHref}?tab=expenses`,
-  ]) {
-    assert.equal(isSubNavItemActive(internalGroup, billingHref, activePath, children), true, `Expected internalGroup active for ${activePath}`);
-    assert.equal(isSubNavItemActive(vietsageGroup, billingHref, activePath, children), false);
+    assert.equal(
+      isSubNavItemActive(vietsageItem, reportsHref, activePath, children),
+      true,
+      `Expected vietsageItem active for ${activePath}`,
+    );
   }
 });
 
@@ -221,7 +237,7 @@ test("admin.billing resolves to 2 consolidated sub-nav items with multi-tab acti
   }
 });
 
-test("owner.hotel.reports and staff.reports resolve to 4 consolidated sub-nav items with multi-tab active matching", () => {
+test("owner hotel reports include finance tabs and staff reports keep the standard tabs", () => {
   const reportEntries: readonly DashboardNavItem[] = [
     {
       key: "owner.hotel.reports",
@@ -241,6 +257,51 @@ test("owner.hotel.reports and staff.reports resolve to 4 consolidated sub-nav it
 
   for (const reportItem of resolved) {
     const children = reportItem.children ?? [];
+    const expectedBase = [
+      {
+        label: "Kết quả kinh doanh",
+        tabValue: "overview",
+        matchTabValues: ["overview", "pnl"],
+        icon: "dashboard",
+      },
+      {
+        label: "Sổ doanh thu",
+        tabValue: "book",
+        matchTabValues: ["book", "daily", "monthly", "staff"],
+        icon: "receipt_long",
+      },
+      {
+        label: "Sổ xuất nhập kho",
+        tabValue: "inventory",
+        matchTabValues: ["inventory"],
+        icon: "inventory_2",
+      },
+      {
+        label: "Kênh & Thị trường",
+        tabValue: "sources",
+        matchTabValues: ["sources", "demographics"],
+        icon: "hub",
+      },
+    ];
+    const expected =
+      reportItem.key === "owner.hotel.reports"
+        ? [
+            ...expectedBase,
+            {
+              label: "Đối soát VietSage",
+              tabValue: "deposits",
+              matchTabValues: ["deposits", "saas"],
+              icon: "account_balance",
+            },
+            {
+              label: "Công nợ từ OTA",
+              tabValue: "ota-receivables",
+              matchTabValues: ["ota-receivables"],
+              icon: "receipt_long",
+            },
+          ]
+        : expectedBase;
+
     assert.deepEqual(
       children.map((item) => ({
         label: item.label,
@@ -248,32 +309,7 @@ test("owner.hotel.reports and staff.reports resolve to 4 consolidated sub-nav it
         matchTabValues: item.matchTabValues,
         icon: item.icon,
       })),
-      [
-        {
-          label: "Kết quả kinh doanh",
-          tabValue: "overview",
-          matchTabValues: ["overview", "pnl"],
-          icon: "dashboard",
-        },
-        {
-          label: "Sổ doanh thu",
-          tabValue: "book",
-          matchTabValues: ["book", "daily", "monthly", "staff"],
-          icon: "receipt_long",
-        },
-        {
-          label: "Sổ xuất nhập kho",
-          tabValue: "inventory",
-          matchTabValues: ["inventory"],
-          icon: "inventory_2",
-        },
-        {
-          label: "Kênh & Thị trường",
-          tabValue: "sources",
-          matchTabValues: ["sources", "demographics"],
-          icon: "hub",
-        },
-      ],
+      expected,
     );
 
     const activeLabelsFor = (path: string) =>

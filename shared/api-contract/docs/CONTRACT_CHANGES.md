@@ -1,3 +1,13 @@
+## 2026-12-23 — Theo dõi đặt phòng OTA thu hộ
+
+- `GET /channel-manager/hotels/{hotelId}/channex/ota-bookings?paymentCollect=OTA` lọc các booking Channex xác nhận OTA thu hộ trước khi tính số lượng, kênh và phân trang. Giá trị trả về là giá trị booking từ Channex. Bỏ tham số để giữ phạm vi truy vấn hiện tại.
+
+## 2026-12-23 — Nhập đặt phòng Excel cho khách sạn
+
+- `GET /hotels/{hotelId}/reservations/excel/template` tải mẫu Excel. `POST /hotels/{hotelId}/reservations/excel/preview` báo dòng tạo mới, cập nhật và lỗi. Chỉ `SUPER_ADMIN` có quyền `platform.hotels.manage` được dùng.
+- `POST /hotels/{hotelId}/reservations/excel/commit` nhận lại file và phiên bản xem trước, kiểm tra lại dữ liệu rồi lưu cả file trong một giao dịch. Gửi lại cùng file đã nhập sẽ trả kết quả đã lưu.
+- Mẫu mới có danh sách chọn kênh, hướng dẫn và hai dòng ví dụ được bỏ qua khi nhập. `preview.rows[].bookingSourceLabel` hiển thị kênh đã chọn. Danh mục gồm Tự đặt, các kênh từ danh mục công khai của Channex và đối tác đang hoạt động của khách sạn. File mẫu cũ vẫn nhập được.
+
 ## 2026-12-18 — Đặt phòng khi khởi tạo khách sạn
 
 - Mẫu Excel khởi tạo có thêm trang tùy chọn `4_DatPhong`. Mỗi dòng là một đặt phòng đã gán số phòng trong `3_SoDoPhong`, tối đa 500 dòng. Giờ nhận và trả theo giờ Việt Nam, định dạng `dd/MM/yyyy HH:mm`.

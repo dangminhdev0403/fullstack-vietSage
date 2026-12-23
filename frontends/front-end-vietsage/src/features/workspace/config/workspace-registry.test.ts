@@ -164,11 +164,6 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
     [
       { key: "owner.home", href: "/owner/dashboard", label: "Tổng quan" },
       {
-        key: "owner.hotel.billing",
-        href: "/owner/hotels/hotel-1/billing",
-        label: "Tài chính & đối soát",
-      },
-      {
         key: "owner.hotel.reports",
         href: "/owner/hotels/hotel-1/reports",
         label: "Báo cáo & Phân tích",
@@ -259,7 +254,7 @@ test("builds full-featured owner sidebar including all front-desk operations and
 
   // Owner management, channel manager & centralized hotel settings
   assert.ok(keys.includes("owner.home"));
-  assert.ok(keys.includes("owner.hotel.billing"));
+  assert.ok(!keys.includes("owner.hotel.billing"));
   assert.ok(keys.includes("owner.hotel.reports"));
   assert.ok(!keys.includes("owner.hotel.rooms"));
   assert.ok(keys.includes("owner.hotel.channel-manager"));

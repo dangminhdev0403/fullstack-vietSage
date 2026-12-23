@@ -39,7 +39,6 @@ describe("HotelReportsService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     delete (mockPrisma as any).hotelRevenueEntry;
-    delete (mockPrisma as any).hotelExpense;
     delete (mockPrisma as any).platformBillableDay;
     delete (mockPrisma as any).receivableCollection;
     delete (mockPrisma as any).bookingPayment;
@@ -367,26 +366,6 @@ describe("HotelReportsService", () => {
         },
       ]),
     };
-    extendedPrisma.hotelExpense = {
-      findMany: jest.fn().mockResolvedValue([
-        {
-          id: "exp-1",
-          expenseDate: new Date("2026-10-20T00:00:00.000Z"),
-          category: "PAYROLL",
-          amount: new Prisma.Decimal(2000000),
-          paidAmount: new Prisma.Decimal(1500000),
-          paymentStatus: "PARTIAL",
-        },
-        {
-          id: "exp-2",
-          expenseDate: new Date("2026-10-21T00:00:00.000Z"),
-          category: "UTILITIES",
-          amount: new Prisma.Decimal(500000),
-          paidAmount: new Prisma.Decimal(0),
-          paymentStatus: "UNPAID",
-        },
-      ]),
-    };
     extendedPrisma.platformBillableDay = {
       findMany: jest.fn().mockResolvedValue([
         {
@@ -416,23 +395,23 @@ describe("HotelReportsService", () => {
     // Thực thu: 3,000,000 (folio payment) + 500,000 (receivable) + 1,000,000 (manual) = 4,500,000
     expect(result.summary.collectedRevenue).toBe(4500000);
     expect(result.summary.uncollectedRevenue).toBe(500000);
-    // Chi phí: 2,500,000 (operating: 1,500,000 paid + 1,000,000 unpaid) + 150,000 SaaS = 2,650,000
-    expect(result.summary.operatingExpense).toBe(2500000);
-    expect(result.summary.paidOperatingExpense).toBe(1500000);
-    expect(result.summary.unpaidOperatingExpense).toBe(1000000);
+    // Chi phí: chỉ còn phí VietSage SaaS 150,000 (đã bỏ chi phí vận hành)
+    expect(result.summary.operatingExpense).toBe(0);
+    expect(result.summary.paidOperatingExpense).toBe(0);
+    expect(result.summary.unpaidOperatingExpense).toBe(0);
     expect(result.summary.saasFeeExpense).toBe(150000);
-    expect(result.summary.totalExpense).toBe(2650000);
-    // Lãi ròng = 5,000,000 - 2,650,000 = 2,350,000 (47%)
-    expect(result.summary.netProfit).toBe(2350000);
-    expect(result.summary.profitMargin).toBe(47);
-    // Dòng tiền thực = 4,500,000 - 1,500,000 = 3,000,000
-    expect(result.summary.netCashFlow).toBe(3000000);
+    expect(result.summary.totalExpense).toBe(150000);
+    // Lãi ròng = 5,000,000 - 150,000 = 4,850,000 (97%)
+    expect(result.summary.netProfit).toBe(4850000);
+    expect(result.summary.profitMargin).toBe(97);
+    // Dòng tiền thực = 4,500,000
+    expect(result.summary.netCashFlow).toBe(4500000);
     expect(result.expenseByCategory.find((c) => c.category === "SAAS_FEE")?.amount).toBe(150000);
 
     const oct20 = result.revenueByDay.find((d) => d.date === "2026-10-20")!;
     expect(oct20.totalRevenue).toBe(5000000);
-    expect(oct20.expense).toBe(2150000);
-    expect(oct20.netProfit).toBe(2850000);
+    expect(oct20.expense).toBe(150000);
+    expect(oct20.netProfit).toBe(4850000);
   });
 
   it("bảo toàn tiền cọc 500.000đ khi đặt phòng bị hủy / no-show: ghi nhận đúng tiền thu theo ngày nhận, không lưu trú/đêm phòng giả", async () => {
@@ -876,37 +855,35 @@ describe("HotelReportsService", () => {
     },
   );
 
-  describe.each([
-    "hotelRevenueEntry",
-    "hotelExpense",
-    "platformBillableDay",
-    "receivableCollection",
-  ])("%s query failures", (model) => {
-    it.each(["rejected", "thrown"])("propagates a %s financial query error", async (failure) => {
-      mockPrisma.room.count.mockResolvedValue(10);
-      mockPrisma.payment.findMany.mockResolvedValue([]);
-      mockPrisma.folioItem.findMany.mockResolvedValue([]);
-      mockPrisma.guestStay.findMany.mockResolvedValue([]);
-      mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
-      const error = new Error(`${model} unavailable`);
-      const findMany =
-        failure === "rejected"
-          ? jest.fn().mockRejectedValue(error)
-          : jest.fn().mockImplementation(() => {
-              throw error;
-            });
-      const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
-      extendedPrisma[model] = { findMany };
+  describe.each(["hotelRevenueEntry", "platformBillableDay", "receivableCollection"])(
+    "%s query failures",
+    (model) => {
+      it.each(["rejected", "thrown"])("propagates a %s financial query error", async (failure) => {
+        mockPrisma.room.count.mockResolvedValue(10);
+        mockPrisma.payment.findMany.mockResolvedValue([]);
+        mockPrisma.folioItem.findMany.mockResolvedValue([]);
+        mockPrisma.guestStay.findMany.mockResolvedValue([]);
+        mockPrisma.hotelStaffAssignment.findMany.mockResolvedValue([]);
+        const error = new Error(`${model} unavailable`);
+        const findMany =
+          failure === "rejected"
+            ? jest.fn().mockRejectedValue(error)
+            : jest.fn().mockImplementation(() => {
+                throw error;
+              });
+        const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
+        extendedPrisma[model] = { findMany };
 
-      await expect(
-        service.getReports("user-1", "role-1", "hotel-1", {
-          range: "30d",
-          from: "2026-11-13",
-          to: "2026-11-13",
-        }),
-      ).rejects.toBe(error);
-    });
-  });
+        await expect(
+          service.getReports("user-1", "role-1", "hotel-1", {
+            range: "30d",
+            from: "2026-11-13",
+            to: "2026-11-13",
+          }),
+        ).rejects.toBe(error);
+      });
+    },
+  );
 
   it("tính đúng MoM, YoY (24 tháng lookback -> 12 tháng output), targetAchievement, quarterlySummary và canManageTargets", async () => {
     mockPrisma.room.count.mockResolvedValueOnce(10).mockResolvedValueOnce(3);
@@ -966,15 +943,11 @@ describe("HotelReportsService", () => {
     ]);
 
     const extendedPrisma = mockPrisma as unknown as Record<string, unknown>;
-    extendedPrisma.hotelExpense = {
+    extendedPrisma.platformBillableDay = {
       findMany: jest.fn().mockResolvedValue([
         {
-          id: "exp-oct",
-          expenseDate: new Date("2026-10-20T00:00:00.000Z"),
-          category: "UTILITIES",
+          serviceDate: new Date("2026-10-20T00:00:00.000Z"),
           amount: new Prisma.Decimal(2500000),
-          paidAmount: new Prisma.Decimal(2500000),
-          paymentStatus: "PAID",
         },
       ]),
     };

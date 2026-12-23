@@ -121,6 +121,24 @@ export class ReservationsService {
     );
   }
 
+  async notifyImportedRoomChanges(hotelId: string, roomIds: string[]) {
+    if (!roomIds.length) return;
+    try {
+      const rooms = await this.reservationsRepository.findRoomStatusesInHotel(hotelId, roomIds);
+      for (const room of rooms) {
+        RequestRealtimeEmitter.emitRoomStatusUpdated({
+          hotelId,
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          status: room.status,
+          updatedAt: room.updatedAt,
+        });
+      }
+    } catch {
+      // Realtime delivery must not fail a committed reservation transition.
+    }
+  }
+
   private assertReservationInScope(
     scope: HotelRoomScope,
     reservation: { roomId?: string | null } | null,
@@ -220,6 +238,7 @@ export class ReservationsService {
       groupName: dto.groupName?.trim() || undefined,
       notes: dto.notes?.trim() || undefined,
       reservationCode: dto.reservationCode?.trim() || undefined,
+      externalBookingCode: dto.externalBookingCode?.trim() || undefined,
       leadGuestName,
       leadGuestPhone,
       checkInDate,
@@ -283,6 +302,7 @@ export class ReservationsService {
       groupCode: dto.groupCode?.trim() || undefined,
       guestDisplayName: dto.guestDisplayName.trim(),
       guestPhone: dto.guestPhone?.trim(),
+      externalBookingCode: dto.externalBookingCode?.trim() || undefined,
       plannedCheckInAt,
       plannedCheckOutAt,
       createdByUserId: actorUserId,
@@ -881,6 +901,7 @@ export class ReservationsService {
       reservationId,
       guestDisplayName: dto.guestDisplayName,
       guestPhone: dto.guestPhone,
+      externalBookingCode: dto.externalBookingCode,
       guestCount: dto.guestCount,
       notes: dto.notes,
       roomId: dto.roomId,

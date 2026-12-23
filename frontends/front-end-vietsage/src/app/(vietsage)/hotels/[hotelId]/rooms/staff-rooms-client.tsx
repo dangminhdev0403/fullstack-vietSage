@@ -5678,8 +5678,16 @@ export function StaffRoomsClient({
     });
 
     if (result.isConfirmed) {
-      setReassignReservation(upcomingRes);
-      setReassignOriginalRoom(room);
+      try {
+        const reservation = await staffRoomsRepository.getReservation(hotelId, upcomingRes.id);
+        setReassignReservation(reservation);
+        setReassignOriginalRoom(room);
+      } catch (error) {
+        await showErrorAlert(
+          "Không thể mở đặt phòng",
+          formatFriendlyHotelOpsError(error),
+        );
+      }
     } else if (result.isDenied) {
       openRoomContextPanel(room);
       void showWarningAlert(
@@ -7275,7 +7283,14 @@ export function StaffRoomsClient({
 
   const roomsByFloorMap = new Map<string, HotelRoomSummary[]>();
   for (const room of filteredRooms) {
-    const flKey = room.floor?.trim() ? `Tầng ${room.floor}` : "Khu vực khác";
+    const normalizedFloor = room.floor
+      ?.replace(/\u00a0/g, " ")
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/\s*,\s*/g, ", ")
+      .replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "")
+      .trim();
+    const flKey = normalizedFloor ? `Tầng ${normalizedFloor}` : "Khu vực khác";
     const list = roomsByFloorMap.get(flKey) ?? [];
     list.push(room);
     roomsByFloorMap.set(flKey, list);
@@ -8025,11 +8040,11 @@ export function StaffRoomsClient({
                 <input
                   id="rooms-search-query"
                   name="searchQuery"
-                  aria-label="Tìm số phòng, tên khách, SĐT"
+                  aria-label="Tìm số phòng, tên khách, SĐT, mã VietSage hoặc mã online"
                   value={inputQuery}
                   onChange={(event) => setInputQuery(event.target.value)}
                   className="h-9 w-full rounded-xl border border-slate-300 hover:border-slate-400 bg-white pl-8.5 pr-8 text-sm font-semibold text-slate-900 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20 shadow-2xs placeholder:text-slate-400 transition"
-                  placeholder="Tìm số phòng, tên khách, SĐT, mã đặt..."
+                  placeholder="Tìm số phòng, tên khách, SĐT, mã VietSage hoặc mã online..."
                 />
                 {inputQuery ? (
                   <button
@@ -11699,6 +11714,7 @@ export function StaffRoomsClient({
             ? {
                 id: reassignReservation.id,
                 reservationCode: reassignReservation.reservationCode,
+                externalBookingCode: reassignReservation.externalBookingCode,
                 guestDisplayName: reassignReservation.guestDisplayName,
                 guestPhone: reassignReservation.guestPhone,
                 guestCount: reassignReservation.guestCount,

@@ -255,6 +255,53 @@ function inferFloorFromRoomNumber(roomNumber: string): string | null {
   return null;
 }
 
+export function normalizeFloorValue(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const collapsed = raw
+    .replace(/\u00a0/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\s*,\s*/g, ", ");
+  if (!collapsed) return null;
+  const withoutPrefix = collapsed.replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "").trim();
+  return withoutPrefix || null;
+}
+
+export function expandDeclaredFloors(rawFloor: string | null | undefined): string[] {
+  const normalized = normalizeFloorValue(rawFloor);
+  if (!normalized) return [];
+  const floors: string[] = [];
+  const seen = new Set<string>();
+  const tokens = normalized
+    .split(/[,;\n|]+/)
+    .map((part) => normalizeFloorValue(part))
+    .filter((part): part is string => Boolean(part));
+
+  for (const token of tokens) {
+    const rangeMatch = token.match(/^(\d+)\s*[-–—]\s*(\d+)$/);
+    if (rangeMatch) {
+      const start = Number.parseInt(rangeMatch[1], 10);
+      const end = Number.parseInt(rangeMatch[2], 10);
+      if (Number.isFinite(start) && Number.isFinite(end) && end >= start && end - start <= 100) {
+        for (let f = start; f <= end; f += 1) {
+          const val = String(f);
+          if (!seen.has(val)) {
+            seen.add(val);
+            floors.push(val);
+          }
+        }
+        continue;
+      }
+    }
+    const key = token.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      floors.push(token);
+    }
+  }
+  return floors;
+}
+
 function generateTemporaryPassword(): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const lower = "abcdefghijkmnpqrstuvwxyz";
@@ -673,7 +720,7 @@ export class HotelOnboardingExcelService {
               hotelId: hotel.id,
               code: "",
               roomNumber: room.roomNumber,
-              floor: room.floor,
+              floor: normalizeFloorValue(room.floor),
               type: roomType.name,
               roomTypeId: roomType.id,
               price: resolvedPrice,
@@ -1073,7 +1120,9 @@ export class HotelOnboardingExcelService {
       const roomTypeName = colIndex.roomTypeName
         ? readCellText(row.getCell(colIndex.roomTypeName))
         : "";
-      const floor = colIndex.floor ? readCellText(row.getCell(colIndex.floor)) : "";
+      const floor = colIndex.floor
+        ? (normalizeFloorValue(readCellText(row.getCell(colIndex.floor))) ?? "")
+        : "";
       const roomNumbersRaw = colIndex.roomNumbersRaw
         ? readCellText(row.getCell(colIndex.roomNumbersRaw))
         : "";
@@ -1340,6 +1389,10 @@ export class HotelOnboardingExcelService {
       }
 
       let inferredFloorCount = 0;
+      let splitMultiFloorCount = 0;
+      const normalizedRowFloor = normalizeFloorValue(row.floor);
+      const declaredFloors = expandDeclaredFloors(normalizedRowFloor);
+      const declaredFloorSet = new Set(declaredFloors.map((f) => f.toUpperCase()));
       const rowRooms: OnboardingExpandedRoomPreview[] = [];
 
       for (const roomNum of rooms) {
@@ -1359,11 +1412,17 @@ export class HotelOnboardingExcelService {
         }
         seenRoomNumbers.set(normRoom, row.rowNumber);
 
-        let floorValue: string | null = row.floor.trim() || null;
+        let floorValue: string | null = normalizedRowFloor;
         if (!floorValue) {
           floorValue = inferFloorFromRoomNumber(roomNum);
           if (floorValue) {
             inferredFloorCount += 1;
+          }
+        } else if (declaredFloors.length > 1) {
+          const inferred = inferFloorFromRoomNumber(roomNum);
+          if (inferred && declaredFloorSet.has(inferred.toUpperCase())) {
+            floorValue = inferred;
+            splitMultiFloorCount += 1;
           }
         }
 
@@ -1378,7 +1437,7 @@ export class HotelOnboardingExcelService {
         });
       }
 
-      if (!row.floor.trim() && rooms.length > 0) {
+      if (!normalizedRowFloor && rooms.length > 0) {
         issues.push({
           severity: "warning",
           sheet: SHEET_ROOMS,
@@ -1389,6 +1448,15 @@ export class HotelOnboardingExcelService {
             inferredFloorCount > 0
               ? `Dòng phòng ${row.rowNumber}: Thiếu cột Tầng — đã tự suy luận tầng từ số phòng.`
               : `Dòng phòng ${row.rowNumber}: Thiếu cột Tầng — sẽ để trống và cập nhật sau.`,
+        });
+      } else if (declaredFloors.length > 1 && splitMultiFloorCount > 0) {
+        issues.push({
+          severity: "warning",
+          sheet: SHEET_ROOMS,
+          row: row.rowNumber,
+          column: "Tầng",
+          code: "SPLIT_MULTI_FLOOR_ROW",
+          message: `Dòng phòng ${row.rowNumber}: Cột Tầng chứa nhiều tầng ("${normalizedRowFloor}") — đã tự tách tầng riêng cho ${splitMultiFloorCount} phòng theo số phòng.`,
         });
       }
 
@@ -1614,7 +1682,7 @@ export class HotelOnboardingExcelService {
     ws.mergeCells("A2:F2");
     const noteCell = ws.getCell("A2");
     noteCell.value =
-      "Hỗ trợ nhập danh sách phẩy (201, 202, 203, 205) hoặc dải liên tiếp (301-306). Dòng bắt đầu bằng 'VD:' sẽ tự bỏ qua.";
+      "Hỗ trợ nhập danh sách phẩy (201, 202, 203, 205) hoặc dải liên tiếp (301-306). Mỗi dòng nên nhập 1 tầng; nếu nhập nhiều tầng (2, 3, 4), hệ thống sẽ tự tách theo số phòng. Dòng bắt đầu bằng 'VD:' sẽ tự bỏ qua.";
     noteCell.font = { italic: true, size: 10, color: { argb: "FF183E35" } };
     noteCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEDF5F2" } };
     noteCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };

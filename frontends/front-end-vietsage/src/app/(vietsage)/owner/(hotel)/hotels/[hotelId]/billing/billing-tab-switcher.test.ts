@@ -17,54 +17,22 @@ test("BillingTabSwitcher composition seam refactoring contract", async (t) => {
   const pageCode = fs.readFileSync(pagePath, "utf-8");
   const switcherCode = fs.readFileSync(switcherPath, "utf-8");
 
-  await t.test("OwnerBillingPage does not instantiate or pass ReactNode component props", () => {
-    assert.equal(
-      pageCode.includes("folioComponent="),
-      false,
-      "OwnerBillingPage must not pass folioComponent prop"
+  await t.test("OwnerBillingPage redirects legacy billing links into Báo cáo & Phân tích", () => {
+    assert.ok(
+      pageCode.includes("redirect("),
+      "OwnerBillingPage must redirect legacy /billing traffic to /reports"
     );
-    assert.equal(
-      pageCode.includes("saasComponent="),
-      false,
-      "OwnerBillingPage must not pass saasComponent prop"
-    );
-    assert.equal(
-      pageCode.includes("<BillingFolioTableClient"),
-      false,
-      "OwnerBillingPage must not instantiate BillingFolioTableClient directly"
-    );
-    assert.equal(
-      pageCode.includes("<OwnerSaasBillingClient"),
-      false,
-      "OwnerBillingPage must not instantiate OwnerSaasBillingClient directly"
-    );
-    assert.equal(
-      pageCode.includes("listFolios"),
-      false,
-      "OwnerBillingPage must not fetch folios on the server"
+    assert.ok(
+      pageCode.includes("/reports?tab="),
+      "OwnerBillingPage must redirect to /owner/hotels/:hotelId/reports?tab=..."
     );
   });
 
-  await t.test("BillingTabSwitcher accepts plain serializable props and directly renders 4 flat child clients", () => {
+  await t.test("BillingTabSwitcher renders only Đối soát VietSage tabs (deposits & saas)", () => {
     assert.equal(
       switcherCode.includes("ReactNode"),
       false,
       "BillingTabSwitcher must not use ReactNode props"
-    );
-    assert.equal(
-      switcherCode.includes("folioComponent"),
-      false,
-      "BillingTabSwitcher must not have folioComponent prop"
-    );
-    assert.equal(
-      switcherCode.includes("saasComponent"),
-      false,
-      "BillingTabSwitcher must not have saasComponent prop"
-    );
-    assert.equal(
-      switcherCode.includes("BillingFolioTableClient"),
-      false,
-      "BillingTabSwitcher must not import or render BillingFolioTableClient"
     );
     assert.ok(
       switcherCode.includes("OwnerBookingDepositsClient"),
@@ -74,13 +42,15 @@ test("BillingTabSwitcher composition seam refactoring contract", async (t) => {
       switcherCode.includes("OwnerSaasBillingClient"),
       "BillingTabSwitcher must import and render OwnerSaasBillingClient"
     );
-    assert.ok(
+    assert.equal(
       switcherCode.includes("BillingReceivablesTableClient"),
-      "BillingTabSwitcher must import and render BillingReceivablesTableClient"
+      false,
+      "BillingTabSwitcher must not render removed BillingReceivablesTableClient"
     );
-    assert.ok(
+    assert.equal(
       switcherCode.includes("HotelExpensesClient"),
-      "BillingTabSwitcher must import and render HotelExpensesClient"
+      false,
+      "BillingTabSwitcher must not render removed HotelExpensesClient"
     );
   });
 });

@@ -16,8 +16,6 @@ import { HotelRevenueBookService } from "./application/hotel-revenue-book.servic
 import { HotelInventoryLedgerController } from "./api/hotel-inventory-ledger.controller";
 import { HotelInventoryExcelService } from "./application/hotel-inventory-excel.service";
 import { HotelInventoryLedgerService } from "./application/hotel-inventory-ledger.service";
-import { HotelExpenseController } from "./api/hotel-expense.controller";
-import { HotelExpenseService } from "./application/hotel-expense.service";
 import { HotelRoomsController } from "./api/hotel-rooms.controller";
 import { HotelRoomsService } from "./application/hotel-rooms.service";
 import { HotelServicesController } from "./api/hotel-services.controller";
@@ -33,6 +31,8 @@ import { HotelCoreRepository } from "./infrastructure/repositories/hotel-core.re
 import { HotelRoomsRepository } from "./infrastructure/repositories/hotel-rooms.repository";
 import { HotelServiceCatalogRepository } from "./infrastructure/repositories/hotel-service-catalog.repository";
 import { ReservationsController } from "./api/reservations.controller";
+import { ReservationExcelController } from "./api/reservation-excel.controller";
+import { ReservationExcelService } from "./application/reservation-excel.service";
 import { ReservationsService } from "./application/reservations.service";
 import { ReservationsRepository } from "./infrastructure/repositories/reservations.repository";
 import { HotelStaffAssignmentsController } from "./api/hotel-staff-assignments.controller";
@@ -52,8 +52,8 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     AdminHotelReportsController,
     HotelRevenueBookController,
     HotelInventoryLedgerController,
-    HotelExpenseController,
     ReservationsController,
+    ReservationExcelController,
     HotelStaffAssignmentsController,
   ],
   providers: [
@@ -67,7 +67,6 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     HotelRevenueBookExcelService,
     HotelInventoryLedgerService,
     HotelInventoryExcelService,
-    HotelExpenseService,
     HotelAccessService,
     HotelCoreRepository,
     HotelRoomsRepository,
@@ -76,6 +75,7 @@ import { ReservationRoomAllocationService } from "./application/reservation-room
     GoogleSheetsServiceCatalogSyncService,
     ServiceCatalogImportAdapter,
     ReservationsService,
+    ReservationExcelService,
     ReservationsRepository,
     HotelStaffAssignmentsService,
     HotelStaffAssignmentsRepository,
