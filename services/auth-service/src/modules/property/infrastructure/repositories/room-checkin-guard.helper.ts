@@ -65,12 +65,14 @@ export async function runSerializableTransaction<T>(
   prisma: Pick<PrismaService, "$transaction">,
   work: (tx: Prisma.TransactionClient) => Promise<T>,
   conflictCode: string,
+  timeoutMs?: number,
 ): Promise<T> {
   const maxAttempts = 3;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
       return await prisma.$transaction(work, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
       });
     } catch (error) {
       if (!isRetryableTransactionError(error)) {

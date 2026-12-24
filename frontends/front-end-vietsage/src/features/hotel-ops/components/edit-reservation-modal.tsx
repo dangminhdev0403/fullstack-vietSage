@@ -52,6 +52,7 @@ export type EditReservationModalProps = {
   reservation: {
     id: string;
     reservationCode?: string | null;
+    externalBookingCode?: string | null;
     guestDisplayName: string;
     guestPhone?: string | null;
     guestCount?: number | null;
@@ -397,6 +398,7 @@ export function EditReservationModal({
   // Form states
   const [guestDisplayName, setGuestDisplayName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
+  const [externalBookingCode, setExternalBookingCode] = useState("");
   const [guestCount, setGuestCount] = useState<number>(1);
   const [roomId, setRoomId] = useState<string>("");
   const [plannedCheckInAt, setPlannedCheckInAt] = useState("");
@@ -630,6 +632,7 @@ export function EditReservationModal({
 
     setGuestDisplayName(reservation.guestDisplayName || "");
     setGuestPhone(reservation.guestPhone || "");
+    setExternalBookingCode(reservation.externalBookingCode || "");
     setGuestCount(reservation.guestCount ?? 1);
     setRoomId(reservation.roomId || "");
     const inLocal = toVietnamDatetimeLocal(reservation.plannedCheckInAt);
@@ -866,6 +869,7 @@ export function EditReservationModal({
       const payload: UpdateReservationInput = {
         guestDisplayName: trimmedName,
         guestPhone: guestPhone.trim() || null,
+        externalBookingCode: externalBookingCode.trim() || null,
         guestCount: guestCount > 0 ? guestCount : 1,
         notes: notes.trim() || null,
         roomId: finalRoomId,
@@ -1631,6 +1635,20 @@ export function EditReservationModal({
                       className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-700 focus:outline-hidden focus:ring-1 focus:ring-blue-700 transition"
                     />
                   </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="edit-reservation-external-code" className="text-xs font-bold text-slate-700 block">
+                    Mã online
+                  </label>
+                  <input
+                    id="edit-reservation-external-code"
+                    type="text"
+                    value={externalBookingCode}
+                    onChange={(e) => setExternalBookingCode(e.target.value)}
+                    placeholder="VD: BK-778899"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-hidden focus:ring-1 focus:ring-blue-700 transition"
+                  />
                 </div>
 
                 {/* Phòng lưu trú (Chuẩn tinh gọn: Hiển thị trạng thái + đổi tại check-in) */}

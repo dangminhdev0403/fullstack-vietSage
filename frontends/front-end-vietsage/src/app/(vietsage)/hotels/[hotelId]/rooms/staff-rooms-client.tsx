@@ -71,7 +71,10 @@ import {
   toVietnamYmd,
 } from "@/libs/vietnam-temporal";
 import { getArrivalDateRange, type ArrivalRange } from "@/features/hotel-ops/utils/arrival-date-range";
-import { PriorityRoomsControlSection } from "@/features/hotel-ops/components/priority-rooms-control-section";
+import {
+  PriorityRoomsControlSection,
+  type PriorityRoomsExternalFocus,
+} from "@/features/hotel-ops/components/priority-rooms-control-section";
 import {
   buildPriorityRoomAlerts,
   buildUpcomingReservationItems,
@@ -2530,6 +2533,48 @@ export function StaffRoomsClient({
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [isHousekeeping]);
+
+  const [priorityFocus, setPriorityFocus] = useState<PriorityRoomsExternalFocus | null>(null);
+  const priorityFocusSeqRef = useRef(0);
+  const lastUrlPrioritySearchRef = useRef<string | null>(null);
+  const urlPrioritySearch = searchParams.get("prioritySearch");
+
+  useEffect(() => {
+    const trimmed = urlPrioritySearch?.trim() ?? "";
+    if (!trimmed) {
+      lastUrlPrioritySearchRef.current = null;
+      return;
+    }
+    if (lastUrlPrioritySearchRef.current === trimmed) return;
+    lastUrlPrioritySearchRef.current = trimmed;
+    priorityFocusSeqRef.current += 1;
+    setPriorityFocus({ query: trimmed, bucket: "all", seq: priorityFocusSeqRef.current });
+  }, [urlPrioritySearch]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleFocusPriorityBooking = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          hotelId?: string;
+          searchTerm?: string;
+          reservationCode?: string;
+        }>
+      ).detail;
+      if (detail?.hotelId && detail.hotelId !== hotelId) return;
+      const searchTerm = (detail?.searchTerm || detail?.reservationCode || "").trim();
+      priorityFocusSeqRef.current += 1;
+      setPriorityFocus({
+        query: searchTerm,
+        bucket: "all",
+        seq: priorityFocusSeqRef.current,
+      });
+    };
+    window.addEventListener("vietsage:focus-priority-booking", handleFocusPriorityBooking);
+    return () => {
+      window.removeEventListener("vietsage:focus-priority-booking", handleFocusPriorityBooking);
+    };
+  }, [hotelId]);
 
   const basePriorityControlItems = useMemo(() => {
     if (isHousekeeping || priorityClockMs === null) return [];
@@ -5633,8 +5678,16 @@ export function StaffRoomsClient({
     });
 
     if (result.isConfirmed) {
-      setReassignReservation(upcomingRes);
-      setReassignOriginalRoom(room);
+      try {
+        const reservation = await staffRoomsRepository.getReservation(hotelId, upcomingRes.id);
+        setReassignReservation(reservation);
+        setReassignOriginalRoom(room);
+      } catch (error) {
+        await showErrorAlert(
+          "Không thể mở đặt phòng",
+          formatFriendlyHotelOpsError(error),
+        );
+      }
     } else if (result.isDenied) {
       openRoomContextPanel(room);
       void showWarningAlert(
@@ -7230,7 +7283,14 @@ export function StaffRoomsClient({
 
   const roomsByFloorMap = new Map<string, HotelRoomSummary[]>();
   for (const room of filteredRooms) {
-    const flKey = room.floor?.trim() ? `Tầng ${room.floor}` : "Khu vực khác";
+    const normalizedFloor = room.floor
+      ?.replace(/\u00a0/g, " ")
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/\s*,\s*/g, ", ")
+      .replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "")
+      .trim();
+    const flKey = normalizedFloor ? `Tầng ${normalizedFloor}` : "Khu vực khác";
     const list = roomsByFloorMap.get(flKey) ?? [];
     list.push(room);
     roomsByFloorMap.set(flKey, list);
@@ -7980,11 +8040,11 @@ export function StaffRoomsClient({
                 <input
                   id="rooms-search-query"
                   name="searchQuery"
-                  aria-label="Tìm số phòng, tên khách, SĐT"
+                  aria-label="Tìm số phòng, tên khách, SĐT, mã VietSage hoặc mã online"
                   value={inputQuery}
                   onChange={(event) => setInputQuery(event.target.value)}
                   className="h-9 w-full rounded-xl border border-slate-300 hover:border-slate-400 bg-white pl-8.5 pr-8 text-sm font-semibold text-slate-900 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20 shadow-2xs placeholder:text-slate-400 transition"
-                  placeholder="Tìm số phòng, tên khách, SĐT, mã đặt..."
+                  placeholder="Tìm số phòng, tên khách, SĐT, mã VietSage hoặc mã online..."
                 />
                 {inputQuery ? (
                   <button
@@ -8110,6 +8170,10 @@ export function StaffRoomsClient({
           canCheckInStay={canCheckInStay}
           canManageRooms={canManageRooms}
           canManageReservations={effectiveCanCancelReservation}
+          externalFocus={priorityFocus}
+          fallbackSearchHref={(q) =>
+            `${baseRoutePrefix ?? "/hotels"}/${encodeURIComponent(hotelId)}/front-desk?tab=arrivals&range=upcoming&q=${encodeURIComponent(q)}`
+          }
           onInspectItem={handleInspectPriorityItem}
           onPrimaryAction={handlePrimaryPriorityAction}
           onCancelReservation={handleCancelPriorityReservation}
@@ -11650,6 +11714,7 @@ export function StaffRoomsClient({
             ? {
                 id: reassignReservation.id,
                 reservationCode: reassignReservation.reservationCode,
+                externalBookingCode: reassignReservation.externalBookingCode,
                 guestDisplayName: reassignReservation.guestDisplayName,
                 guestPhone: reassignReservation.guestPhone,
                 guestCount: reassignReservation.guestCount,

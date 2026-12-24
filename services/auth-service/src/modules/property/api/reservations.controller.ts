@@ -52,6 +52,7 @@ const reservationResponseSchema = {
     notes: { type: "string", nullable: true },
     nightlyRateSnapshot: { type: "string", nullable: true },
     reservationCode: { type: "string" },
+    externalBookingCode: { type: "string", nullable: true },
     groupCode: { type: "string", nullable: true },
     stay: {
       type: "object",
@@ -113,6 +114,7 @@ const groupReservationItemSchema = {
   properties: {
     id: { type: "string" },
     reservationCode: { type: "string" },
+    externalBookingCode: { type: "string", nullable: true },
     roomId: { type: "string", nullable: true },
     roomNumber: { type: "string", nullable: true },
     roomName: { type: "string", nullable: true },
@@ -232,6 +234,8 @@ const createReservationBodySwaggerSchema = {
     },
     sourcePartnerId: { type: "string", minLength: 1, nullable: true },
     bookingOwnerUserId: { type: "string", minLength: 1, nullable: true },
+    reservationCode: { type: "string", maxLength: 80 },
+    externalBookingCode: { type: "string", maxLength: 120, nullable: true },
   },
 };
 
@@ -278,6 +282,8 @@ const bulkReservationSwaggerProperties = {
   },
   sourcePartnerId: { type: "string", minLength: 1, nullable: true },
   bookingOwnerUserId: { type: "string", minLength: 1, nullable: true },
+  reservationCode: { type: "string", maxLength: 80 },
+  externalBookingCode: { type: "string", maxLength: 120, nullable: true },
 };
 
 const createBulkReservationsBodySwaggerSchema: Record<string, any> = {

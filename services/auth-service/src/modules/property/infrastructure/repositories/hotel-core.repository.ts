@@ -272,15 +272,13 @@ export class HotelCoreRepository {
       await tx.marketplaceConversation.deleteMany({ where: { hotelId } });
       await tx.marketplaceOrder.deleteMany({ where: { hotelId } });
 
-      // 2. Delete Receivables, Revenue Ledger, and Expense Ledger (Sổ doanh thu, Công nợ, Chi phí về 0)
+      // 2. Delete Receivables and Revenue Ledger (Sổ doanh thu, Công nợ về 0)
       await tx.receivableCollection.deleteMany({ where: { hotelId } });
       await tx.hotelReceivable.deleteMany({ where: { hotelId } });
       await tx.hotelRevenueCollection.deleteMany({ where: { hotelId } });
       await tx.hotelRevenueEntry.deleteMany({ where: { hotelId } });
       await tx.hotelRevenueNote.deleteMany({ where: { hotelId } });
       await tx.hotelRevenueDebtCarryover.deleteMany({ where: { hotelId } });
-      await tx.hotelExpensePayment.deleteMany({ where: { hotelId } });
-      await tx.hotelExpense.deleteMany({ where: { hotelId } });
 
       // 3. Delete Inventory Ledger transactions and opening balances (Sổ xuất nhập kho về 0)
       // BẢO TOÀN NGUYÊN VẸN: Giữ nguyên danh mục nhóm hàng (HotelInventoryCategory) và mặt hàng (HotelInventoryItem)!

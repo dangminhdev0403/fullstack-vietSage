@@ -331,21 +331,6 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
   },
 
   {
-    key: "owner.hotel.billing",
-    personas: ["owner"],
-    href: "/owner/hotels/{hotelId}/billing",
-    label: "Tài chính & đối soát",
-    icon: "payments",
-    order: 15,
-    section: "OVERVIEW",
-    requiresHotel: true,
-    anyCapabilities: [
-      "hotel.billing.view",
-      "hotel.revenue-protection.view",
-      "hotel.marketplace.revenue.view",
-    ],
-  },
-  {
     key: "owner.hotel.reports",
     personas: ["owner"],
     href: "/owner/hotels/{hotelId}/reports",
@@ -357,6 +342,8 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     anyCapabilities: [
       "hotel.dashboard.view",
       "hotel.billing.view",
+      "hotel.revenue-protection.view",
+      "hotel.marketplace.revenue.view",
     ],
   },
   {

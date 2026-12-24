@@ -263,6 +263,7 @@ function getChannelBadge(channel?: string | null): {
           : "Đại lý (TA)",
     };
   }
+  if (key === "tự đặt") return { ...CHANNEL_BADGES["trực tiếp"], label: "Tự đặt" };
   if (key.includes("trực tiếp") || key.includes("direct")) return CHANNEL_BADGES["trực tiếp"];
   if (CHANNEL_BADGES[key]) return CHANNEL_BADGES[key];
   return {

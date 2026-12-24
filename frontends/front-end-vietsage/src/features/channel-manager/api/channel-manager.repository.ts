@@ -574,6 +574,7 @@ export const channelManagerRepository = {
     if (input.q) query.set("q", input.q);
     if (input.channel) query.set("channel", input.channel);
     if (input.status) query.set("status", input.status);
+    if (input.paymentCollect) query.set("paymentCollect", input.paymentCollect);
     const { data } = await requestInternalApiEnvelope<Omit<OtaBookingPage, "items"> & {
       items: BackendSimulatedBooking[];
     }>(

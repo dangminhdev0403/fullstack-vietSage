@@ -20,6 +20,7 @@ import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { runtimeConsole } from "@/core/logging/runtime-console";
 import { HotelFeaturesSection } from "@/features/admin/components/hotel-features-section";
 import { HotelOnboardingExcelModal } from "@/features/admin/components/hotel-onboarding-excel-modal";
+import { ReservationExcelDialog } from "@/features/admin/components/reservation-excel-dialog";
 import type { Hotel, TenantOwner, TenantSummary } from "@/features/admin/types/admin-contract";
 import { useAdminGoogleSheetConfig } from "@/features/hotel-ops/queries/use-google-sheet-config";
 import { LocationFields, type LocationValue } from "@/features/marketplace/components/location-fields";
@@ -42,7 +43,7 @@ type HotelsAdminClientProps = {
   limit: number;
   search: string;
   canManageFeatures?: boolean;
-  canResetHotel?: boolean;
+  isSuperAdmin?: boolean;
 };
 
 type TenantOption = {
@@ -216,14 +217,14 @@ async function confirmHotelSave(mode: FormMode, hotelName: string, tenantName: s
 const formatBackupTime = (value: string) =>
   new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 
-export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, page, limit, search, canManageFeatures = false, canResetHotel = false }: HotelsAdminClientProps) {
+export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, page, limit, search, canManageFeatures = false, isSuperAdmin = false }: HotelsAdminClientProps) {
   const router = useRouter();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formMode, setFormMode] = useState<FormMode>("create");
   const [activeTab, setActiveTab] = useState<HotelDialogTab>("basic");
   const [editingHotel, setEditingHotel] = useState<Hotel | null>(null);
   const [form, setForm] = useState(emptyHotelForm);
-  const { backups, execute, isPending } = useHotelReset(canResetHotel ? editingHotel?.id : undefined);
+  const { backups, execute, isPending } = useHotelReset(isSuperAdmin ? editingHotel?.id : undefined);
   const [isSaving, setIsSaving] = useState(false);
   const [loadingHotelId, setLoadingHotelId] = useState<string | null>(null);
   const [excelImportState, setExcelImportState] = useState<{
@@ -242,6 +243,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
   const showReportsTab = formMode === "edit" && Boolean(editingHotel);
   const showDialogTabs = showFeaturesTab || showReportsTab;
   const [onboardingExcelOpen, setOnboardingExcelOpen] = useState(false);
+  const [reservationExcelHotel, setReservationExcelHotel] = useState<Hotel | null>(null);
 
   const tenantOptions = useMemo(() => buildTenantOptions(initialTenantOwners), [initialTenantOwners]);
   const hasTenantOptions = tenantOptions.length > 0;
@@ -298,7 +300,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
   async function handleOperationalReset(
     input: { action: "reset" } | { action: "restore" | "delete"; backup: HotelResetBackup },
   ) {
-    if (!canResetHotel || !editingHotel || isSaving) return;
+    if (!isSuperAdmin || !editingHotel || isSaving) return;
     const hotelLabel = `${editingHotel.name} (${editingHotel.code || editingHotel.id})`;
     const messages = {
       reset: ["Đặt lại dữ liệu vận hành?", "Sao lưu và đặt lại", "Đã sao lưu và đặt lại dữ liệu"],
@@ -851,7 +853,7 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                     </div>
                   ) : null}
                 </form>
-                {canResetHotel && formMode === "edit" && editingHotel ? (
+                {isSuperAdmin && formMode === "edit" && editingHotel ? (
                   <section className="mt-6 space-y-3 border-t border-slate-200 pt-4 dark:border-slate-700">
                     <h3 className="text-base font-semibold">Dữ liệu vận hành</h3>
                     <p className="text-sm text-slate-600 dark:text-slate-300">
@@ -935,6 +937,26 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
                   hidden={activeTab !== "reports"}
                   className={activeTab !== "reports" ? "hidden" : "grid gap-4 sm:grid-cols-2"}
                 >
+                  {isSuperAdmin ? (
+                    <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5 dark:border-slate-700 dark:bg-slate-800/40">
+                      <h3 className="text-balance text-base font-bold text-slate-900 dark:text-white">
+                        Đặt phòng
+                      </h3>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReservationExcelHotel(editingHotel);
+                            closeDialog();
+                          }}
+                          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#24473d] px-4 py-2 text-base font-semibold text-white hover:bg-[#183e35] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#24473d]"
+                        >
+                          <VsIcon name="upload_file" className="text-lg" />
+                          Nhập Excel đặt phòng
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
                   <div className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200 bg-slate-50/60 p-5 dark:border-slate-700 dark:bg-slate-800/40">
                     <div className="space-y-1.5">
                       <h3 className="text-balance text-base font-bold text-slate-900 dark:text-white">
@@ -1072,6 +1094,12 @@ export function HotelsAdminClient({ initialHotels, initialTenantOwners, total, p
           open={onboardingExcelOpen}
           onClose={() => setOnboardingExcelOpen(false)}
           onCompleted={() => router.refresh()}
+        />
+      ) : null}
+      {isSuperAdmin && reservationExcelHotel ? (
+        <ReservationExcelDialog
+          hotel={reservationExcelHotel}
+          onClose={() => setReservationExcelHotel(null)}
         />
       ) : null}
     </div>

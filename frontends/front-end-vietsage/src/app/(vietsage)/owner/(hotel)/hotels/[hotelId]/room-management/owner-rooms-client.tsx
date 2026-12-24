@@ -61,10 +61,13 @@ type Props = {
 type RoomSortKey = "roomNumber" | "type" | "price";
 type QrStatusFilter = "" | "ACTIVE" | "INACTIVE" | "EXPIRED";
 
+const NEW_FLOOR_OPTION = "__NEW__";
+
 type RoomFormState = {
   id?: string;
   roomNumber: string;
   floor: string;
+  floorMode: "select" | "new";
   zone: string;
   type: string;
   roomTypeId: string;
@@ -78,6 +81,7 @@ function createInitialRoomForm(): RoomFormState {
   return {
     roomNumber: "",
     floor: "",
+    floorMode: "select",
     zone: "",
     type: "",
     roomTypeId: "",
@@ -298,8 +302,15 @@ function showLoading(title: string) {
 function groupRoomsByFloor(sortedRooms: HotelRoomSummary[]) {
     const map = new Map<string, HotelRoomSummary[]>();
     for (const room of sortedRooms) {
-      const floorKey = room.floor?.trim()
-        ? `Tầng ${room.floor.trim()}`
+      const normalizedFloor = room.floor
+        ?.replace(/\u00a0/g, " ")
+        .trim()
+        .replace(/\s+/g, " ")
+        .replace(/\s*,\s*/g, ", ")
+        .replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "")
+        .trim();
+      const floorKey = normalizedFloor
+        ? `Tầng ${normalizedFloor}`
         : "Khác / Chưa phân tầng";
       map.set(floorKey, [...(map.get(floorKey) ?? []), room]);
     }
@@ -663,6 +674,9 @@ export function OwnerRoomsClient({
     if (!roomForm) return;
 
     const validationErrors = getRoomFormErrors(roomForm);
+    if (roomForm.floorMode === "new" && !roomForm.floor.trim()) {
+      validationErrors.floor = "Vui lòng nhập tên/số tầng mới hoặc chọn Chưa phân tầng.";
+    }
     if (!roomForm.id && !roomForm.roomTypeId && !roomForm.type.trim()) {
       validationErrors.type = "Chọn loại phòng hoặc nhập tên loại phòng mới.";
     }
@@ -1890,16 +1904,58 @@ export function OwnerRoomsClient({
                 <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--on-surface-variant)]">
                   Tầng
                 </span>
-                <input
-                  value={roomForm.floor}
-                  onChange={(event) =>
-                    updateRoomFormField("floor", event.target.value)
-                  }
+                <select
+                  value={roomForm.floorMode === "new" ? NEW_FLOOR_OPTION : roomForm.floor}
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    if (nextValue === NEW_FLOOR_OPTION) {
+                      setRoomForm((current) =>
+                        current
+                          ? { ...current, floorMode: "new", floor: "" }
+                          : current,
+                      );
+                      setRoomFormErrors((current) => ({ ...current, floor: undefined }));
+                      return;
+                    }
+                    setRoomForm((current) =>
+                      current
+                        ? { ...current, floorMode: "select", floor: nextValue }
+                        : current,
+                    );
+                    setRoomFormErrors((current) => ({ ...current, floor: undefined }));
+                  }}
                   aria-invalid={Boolean(roomFormErrors.floor)}
                   className={roomInputClass(Boolean(roomFormErrors.floor))}
-                />
-                <RoomFieldError message={roomFormErrors.floor} />
+                >
+                  <option value="">Chưa phân tầng</option>
+                  <option value={NEW_FLOOR_OPTION}>Tạo tầng mới</option>
+                  {existingFloors.map((fl) => (
+                    <option key={fl} value={fl}>
+                      {/^(?:tầng|lầu|floor)\s+/i.test(fl) ? fl : `Tầng ${fl}`}
+                    </option>
+                  ))}
+                </select>
+                {roomForm.floorMode === "select" && (
+                  <RoomFieldError message={roomFormErrors.floor} />
+                )}
               </label>
+              {roomForm.floorMode === "new" && (
+                <label className="space-y-2">
+                  <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--on-surface-variant)]">
+                    Tên / số tầng mới
+                  </span>
+                  <input
+                    value={roomForm.floor}
+                    onChange={(event) =>
+                      updateRoomFormField("floor", event.target.value)
+                    }
+                    placeholder="VD: 1, 2, Trệt"
+                    aria-invalid={Boolean(roomFormErrors.floor)}
+                    className={roomInputClass(Boolean(roomFormErrors.floor))}
+                  />
+                  <RoomFieldError message={roomFormErrors.floor} />
+                </label>
+              )}
               <label className="space-y-2">
                 <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--on-surface-variant)]">
                   Loại phòng

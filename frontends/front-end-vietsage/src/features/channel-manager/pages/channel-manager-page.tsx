@@ -237,27 +237,7 @@ function ChannelManagerContent({
         aria-labelledby={`channel-manager-tab-${activeTab.toLowerCase()}`}
       >
         {activeTab === "ARI" && visibleTabs.includes("ARI") && (
-          <div className="space-y-6">
-            {/* Quick banner notice about OTA channels & room mapping */}
-            {visibleTabs.includes("CHANNELS") && (
-              <div className="flex flex-col gap-3 rounded-2xl border border-amber-200/90 bg-gradient-to-r from-amber-50/90 via-white to-amber-50/40 p-4 text-xs sm:flex-row sm:items-center sm:justify-between shadow-2xs">
-                <div className="flex items-center gap-2.5 text-amber-950">
-                  <VsIcon name="hub" className="text-lg text-[#735c00] shrink-0" />
-                  <span className="text-pretty">
-                    Cần kết nối thêm sàn OTA hoặc xem/chỉnh sửa <strong>ánh xạ từng loại phòng</strong> giữa VietSage và các kênh?
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleTabChange("CHANNELS")}
-                  className="shrink-0 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#735c00] px-3.5 py-1.5 font-bold text-white shadow-2xs hover:bg-[#5b4900] transition text-xs cursor-pointer whitespace-nowrap"
-                >
-                  <span>Mở Kênh bán & Ánh xạ OTA</span>
-                  <VsIcon name="arrow_forward" className="text-sm" />
-                </button>
-              </div>
-            )}
-
+          <div className="space-y-4">
             {access.canManageChannels && (
               <AriPushCard hotelId={hotelId} roleScope={roleScope} />
             )}

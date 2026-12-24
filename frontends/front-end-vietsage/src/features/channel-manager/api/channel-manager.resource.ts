@@ -267,7 +267,14 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
         ),
     }),
     otaBookings: defineQuery({
-      inputKey: (input: OtaBookingPageInput) => [input.page, input.limit, input.q, input.channel, input.status],
+      inputKey: (input: OtaBookingPageInput) => [
+        input.page,
+        input.limit,
+        input.q,
+        input.channel,
+        input.status,
+        input.paymentCollect,
+      ],
       queryFn: ({ scope, input, signal }: ResourceQueryContext<ChannelManagerScope, OtaBookingPageInput>): Promise<OtaBookingPage> =>
         channelManagerRepository.listOtaBookings(scope.hotelId, input, scope.roleScope ?? "admin", signal),
     }),

@@ -3,8 +3,10 @@ import ExcelJS from "exceljs";
 import { buildBookingSheet } from "../domain/onboarding-bookings";
 import { onboardingExcelCommitBodySchema } from "../domain/schemas/hotel-onboarding-excel.schema";
 import {
+  expandDeclaredFloors,
   expandRoomNumbers,
   HotelOnboardingExcelService,
+  normalizeFloorValue,
 } from "../application/hotel-onboarding-excel.service";
 
 async function workbookToBase64(workbook: ExcelJS.Workbook): Promise<string> {
@@ -435,6 +437,50 @@ describe("HotelOnboardingExcelService", () => {
     expect(preview.payload.accounts[0].email).toBe("owner.template@vietsage.vn");
     expect(preview.payload.roomRows).toHaveLength(1);
     expect(preview.summary.totalRooms).toBe(3);
+    expect(preview.summary.errorCount).toBe(0);
+    expect(preview.summary.canCommitAll).toBe(true);
+  });
+
+  it("normalizes whitespace/prefixes and splits multi-floor room rows per room number", async () => {
+    expect(normalizeFloorValue("  Tầng  2, 3, 4,  5\u00a0")).toBe("2, 3, 4, 5");
+    expect(expandDeclaredFloors("2, 3, 4,  5")).toEqual(["2", "3", "4", "5"]);
+    expect(expandDeclaredFloors("2-5")).toEqual(["2", "3", "4", "5"]);
+
+    const { service } = createMocks();
+    const tpl = await service.generateTemplate("admin-1", "role-admin");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(tpl.base64, "base64") as unknown as ArrayBuffer);
+
+    const wsHotel = wb.getWorksheet("1_CoSoLuuTru")!;
+    wsHotel.getCell("B4").value = "TUTI APARTMENT";
+    wsHotel.getCell("B6").value = "Đà Nẵng";
+
+    const wsAccounts = wb.getWorksheet("2_TaiKhoan")!;
+    wsAccounts.getCell("A6").value = "Chủ sở hữu";
+    wsAccounts.getCell("B6").value = "Tuti Owner";
+    wsAccounts.getCell("C6").value = "0909000112";
+    wsAccounts.getCell("D6").value = "owner.tuti@vietsage.vn";
+
+    const wsRooms = wb.getWorksheet("3_SoDoPhong")!;
+    wsRooms.getCell("A6").value = "TuTi Blue – Suite Apartment";
+    wsRooms.getCell("B6").value = "2, 3, 4,  5";
+    wsRooms.getCell("C6").value = "203, 303, 403, 503";
+    wsRooms.getCell("D6").value = 4;
+    wsRooms.getCell("E6").value = 900000;
+
+    const preview = await service.previewImport("admin-1", "role-admin", {
+      fileName: tpl.fileName,
+      fileBase64: await workbookToBase64(wb),
+    });
+
+    expect(preview.payload.roomRows[0].floor).toBe("2, 3, 4, 5");
+    expect(preview.expandedRooms.map((r) => ({ room: r.roomNumber, floor: r.floor }))).toEqual([
+      { room: "203", floor: "2" },
+      { room: "303", floor: "3" },
+      { room: "403", floor: "4" },
+      { room: "503", floor: "5" },
+    ]);
+    expect(preview.issues.some((i) => i.code === "SPLIT_MULTI_FLOOR_ROW")).toBe(true);
     expect(preview.summary.errorCount).toBe(0);
     expect(preview.summary.canCommitAll).toBe(true);
   });

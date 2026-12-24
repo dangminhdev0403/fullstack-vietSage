@@ -865,6 +865,7 @@ export class ChannelManagerController {
   @ApiQuery({ name: "limit", required: false, type: Number })
   @ApiQuery({ name: "channel", required: false, type: String })
   @ApiQuery({ name: "q", required: false, type: String })
+  @ApiQuery({ name: "paymentCollect", required: false, enum: ["OTA"] })
   @ApiQuery({
     name: "status",
     required: false,

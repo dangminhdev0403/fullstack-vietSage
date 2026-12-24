@@ -167,12 +167,19 @@ function formatOverdueDuration(targetMs: number | null, nowMs: number): string {
   return `Quá ${diffDays} ngày`;
 }
 
-function describeScheduleRange(start: string | null | undefined, end: string | null | undefined): string {
-  const startLabel = formatVnDateTime(start);
-  const endLabel = formatVnDateTime(end);
-  if (startLabel === "--" && endLabel === "--") return "Chưa rõ lịch";
-  if (endLabel === "--") return startLabel;
-  return `${startLabel} -> ${endLabel}`;
+export function describeScheduleRange(start: string | null | undefined, end: string | null | undefined): string {
+  const startYmd = extractVnYmd(start);
+  const endYmd = extractVnYmd(end);
+  if (!startYmd && !endYmd) return "";
+  if (!startYmd || !endYmd || startYmd === endYmd) return formatVnShortDate(startYmd || endYmd);
+
+  const startLabel = formatVnShortDate(startYmd);
+  const endLabel = formatVnShortDate(endYmd);
+  const startYear = startYmd.slice(0, 4);
+  const endYear = endYmd.slice(0, 4);
+  return startYear === endYear
+    ? `${startLabel} – ${endLabel}`
+    : `${startLabel}/${startYear} – ${endLabel}/${endYear}`;
 }
 
 function describeConflictCode(code: string | null | undefined): string {
@@ -621,7 +628,7 @@ export function mapBackendPriorityAlerts(
         code: raw.reservationCode ?? null,
         groupCode: raw.groupCode ?? null,
         sourceLabel: hasIncomingToday ? "Đặt trước hôm nay" : "Buồng phòng",
-        scheduleText: hasIncomingToday ? "Ưu tiên trước giờ check-in" : "Cần xác nhận sẵn sàng",
+        scheduleText: "",
         sortTimestamp: nowMs,
         reservationId: raw.reservationId,
         stayId: raw.stayId,
@@ -660,9 +667,7 @@ export function mapBackendPriorityAlerts(
         code: raw.reservationCode ?? null,
         groupCode: raw.groupCode ?? null,
         sourceLabel: raw.sourceType === "STAY" ? "Đang lưu trú" : "Vận hành phòng",
-        scheduleText: raw.plannedCheckOutAt
-          ? describeScheduleRange(raw.plannedCheckInAt, raw.plannedCheckOutAt)
-          : "Cần đối soát trạng thái",
+        scheduleText: describeScheduleRange(raw.plannedCheckInAt, raw.plannedCheckOutAt),
         sortTimestamp: nowMs,
         reservationId: raw.reservationId,
         stayId: raw.stayId,
@@ -903,9 +908,7 @@ export function buildPriorityRoomAlerts(
           code: stay?.reservationCode ?? null,
           groupCode: null,
           sourceLabel: stay ? "Đang lưu trú" : null,
-          scheduleText: stay
-            ? describeScheduleRange(stay.plannedCheckInAt, stay.plannedCheckOutAt)
-            : "Cần đối soát trạng thái",
+          scheduleText: describeScheduleRange(stay?.plannedCheckInAt, stay?.plannedCheckOutAt),
           sortTimestamp: nowMs,
           room,
           arrival: null,
@@ -1209,7 +1212,7 @@ export function buildPriorityRoomAlerts(
           code: null,
           groupCode: null,
           sourceLabel: "Buồng phòng",
-          scheduleText: room.roomTypeName ?? room.type ?? "Hoàn tất vệ sinh để mở bán",
+          scheduleText: "",
           sortTimestamp: nowMs,
           room,
           arrival: null,

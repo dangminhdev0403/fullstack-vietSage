@@ -3,7 +3,6 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { IoAdapter } from "@nestjs/platform-socket.io";
 import { json, urlencoded, type Request } from "express";
 import { WINSTON_MODULE_NEST_PROVIDER } from "nest-winston";
-import { Server } from "http";
 import { AddressInfo } from "net";
 import * as os from "node:os";
 import { configureApp } from "./app.bootstrap";
@@ -48,6 +47,7 @@ async function bootstrap() {
     /^\/api\/v1\/hotels\/[^/]+\/reports\/(inventory-ledger|revenue-book)\/import-excel\/(preview|commit)$/,
     json({ limit: "8mb" }),
   );
+  app.use(/^\/hotels\/[^/]+\/reservations\/excel\/(?:preview|commit)\/?$/i, json({ limit: "2mb" }));
   app.use(json({ limit: "100kb", verify: captureRawBody }));
   app.use(urlencoded({ extended: true, limit: "100kb", verify: captureRawBody }));
   app.useLogger(app.get(WINSTON_MODULE_NEST_PROVIDER));

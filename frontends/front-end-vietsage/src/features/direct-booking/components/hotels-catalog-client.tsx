@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { SlidersHorizontal, RotateCcw } from "lucide-react";
+import { ArrowUpDown, MapPin, RotateCcw, SlidersHorizontal, Star } from "lucide-react";
 import { StorefrontHeader } from "./storefront-header";
 import { StorefrontFooter } from "./storefront-footer";
 import { SearchBar } from "./search-bar";
+import { StorefrontSelect, type StorefrontSelectOption } from "./storefront-select";
 import { HotelCard } from "./hotel-card";
 import { usePublicHotels } from "../resources/direct-booking-resource";
 import { useBookingStore } from "../store/booking-store";
@@ -72,6 +73,28 @@ export function HotelsCatalogClient() {
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 
+  const cityFilterOptions = useMemo<StorefrontSelectOption[]>(
+    () => [
+      { value: "", label: "Tất cả điểm đến" },
+      ...(data?.cities ?? []).map((c) => ({ value: c, label: c })),
+    ],
+    [data?.cities],
+  );
+
+  const starFilterOptions: ReadonlyArray<StorefrontSelectOption> = [
+    { value: "", label: "Mọi hạng sao" },
+    { value: "5", label: "5 sao tiêu chuẩn" },
+    { value: "4", label: "Từ 4 sao trở lên" },
+    { value: "3", label: "Từ 3 sao trở lên" },
+  ];
+
+  const sortOptions: ReadonlyArray<StorefrontSelectOption> = [
+    { value: "rating_desc", label: "Đánh giá cao nhất" },
+    { value: "price_asc", label: "Giá thấp đến cao" },
+    { value: "price_desc", label: "Giá cao đến thấp" },
+    { value: "newest", label: "Mới cập nhật" },
+  ];
+
   return (
     <div className="flex min-h-screen flex-col bg-background">
       <StorefrontHeader />
@@ -90,9 +113,10 @@ export function HotelsCatalogClient() {
           <SearchBar
             compact
             cities={data?.cities ?? []}
-            onSubmitSearch={() => {
-              setCity(searchDraft.city);
-              setKeyword(searchDraft.keyword);
+            hotels={data?.items ?? []}
+            onSubmitSearch={(nextDraft) => {
+              setCity(nextDraft.city);
+              setKeyword(nextDraft.keyword);
               setPage(1);
             }}
           />
@@ -118,45 +142,42 @@ export function HotelsCatalogClient() {
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-on-surface-variant">
+                <label
+                  htmlFor="catalog-city-select"
+                  className="block text-xs font-semibold text-on-surface-variant"
+                >
                   Tỉnh / Thành phố
                 </label>
-                <select
+                <StorefrontSelect
+                  id="catalog-city-select"
                   value={activeCity}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  options={cityFilterOptions}
+                  leadingIcon={<MapPin className="h-4 w-4" />}
+                  onChange={(val) => {
                     setCity(val);
                     setSearchDraft({ city: val });
                     setPage(1);
                   }}
-                  className="h-10 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="">Tất cả điểm đến</option>
-                  {(data?.cities ?? []).map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-on-surface-variant">
+                <label
+                  htmlFor="catalog-star-select"
+                  className="block text-xs font-semibold text-on-surface-variant"
+                >
                   Hạng sao tối thiểu
                 </label>
-                <select
+                <StorefrontSelect
+                  id="catalog-star-select"
                   value={starRating}
-                  onChange={(e) => {
-                    setStarRating(e.target.value);
+                  options={starFilterOptions}
+                  leadingIcon={<Star className="h-4 w-4" />}
+                  onChange={(val) => {
+                    setStarRating(val);
                     setPage(1);
                   }}
-                  className="h-10 w-full rounded-xl border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="">Mọi hạng sao</option>
-                  <option value="5">5 sao</option>
-                  <option value="4">Từ 4 sao trở lên</option>
-                  <option value="3">Từ 3 sao trở lên</option>
-                </select>
+                />
               </div>
 
               <div className="space-y-2">
@@ -203,23 +224,25 @@ export function HotelsCatalogClient() {
                 {isFetching && !isLoading ? " • Đang cập nhật..." : ""}
               </p>
 
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-semibold text-on-surface-variant whitespace-nowrap">
+              <div className="flex items-center gap-2.5">
+                <label
+                  htmlFor="catalog-sort-select"
+                  className="text-xs font-semibold text-on-surface-variant whitespace-nowrap"
+                >
                   Sắp xếp:
                 </label>
-                <select
+                <StorefrontSelect
+                  id="catalog-sort-select"
                   value={sortBy}
-                  onChange={(e) => {
-                    setSortBy(e.target.value as PublicHotelsSortBy);
+                  options={sortOptions}
+                  align="right"
+                  leadingIcon={<ArrowUpDown className="h-4 w-4" />}
+                  className="min-w-[200px]"
+                  onChange={(val) => {
+                    setSortBy(val as PublicHotelsSortBy);
                     setPage(1);
                   }}
-                  className="h-10 rounded-xl border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
-                >
-                  <option value="rating_desc">Đánh giá cao nhất</option>
-                  <option value="price_asc">Giá thấp đến cao</option>
-                  <option value="price_desc">Giá cao đến thấp</option>
-                  <option value="newest">Mới cập nhật</option>
-                </select>
+                />
               </div>
             </div>
 

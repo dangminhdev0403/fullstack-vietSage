@@ -849,8 +849,6 @@ model Hotel {
   revenueBookEntries            HotelRevenueEntry[]
   revenueNotes                  HotelRevenueNote[]
   revenueDebtCarryovers         HotelRevenueDebtCarryover[]
-  expenses                      HotelExpense[]
-  expensePayments               HotelExpensePayment[]
   housekeepingTasks             HousekeepingTask[]
   housekeepingNotifications     HousekeepingNotification[]
   cameras                       HotelCamera[]
@@ -1278,7 +1276,6 @@ model Room {
   revenueBookEntries    HotelRevenueEntry[]
   revenueNotes          HotelRevenueNote[]
   revenueDebtCarryovers HotelRevenueDebtCarryover[]
-  expenses              HotelExpense[]
   roomBlocks            RoomBlock[]
   inventoryTransactions HotelInventoryTransaction[]
 }
@@ -1331,6 +1328,7 @@ model Reservation {
   roomTypeId          String?
   roomTypeSnapshot    String?           @db.VarChar(80)
   reservationCode     String            @db.VarChar(80)
+  externalBookingCode String?           @db.VarChar(120)
   groupCode           String?           @db.VarChar(80)
   guestDisplayName    String            @db.VarChar(120)
   guestPhone          String?           @db.VarChar(40)
@@ -1370,6 +1368,7 @@ model Reservation {
   bookingPayments     BookingPayment[]
 
   @@index([hotelId, reservationCode])
+  @@index([hotelId, externalBookingCode])
   @@index([hotelId, status, plannedCheckInAt])
   @@index([hotelId, plannedCheckInAt, plannedCheckOutAt])
   @@index([roomId, status, plannedCheckInAt, plannedCheckOutAt])
@@ -3589,62 +3588,6 @@ model HotelRevenueDebtCarryover {
   @@index([hotelId, sourceMonth])
   @@index([hotelId, targetMonth])
   @@index([hotelId, accountKey])
-}
-
-model HotelExpense {
-  id                 String    @id @default(cuid())
-  hotelId            String
-  roomId             String?
-  roomNumberSnapshot String?   @db.VarChar(40)
-  expenseDate        DateTime  @db.Date
-  category           String    @db.VarChar(30)
-  title              String    @db.VarChar(240)
-  vendorName         String?   @db.VarChar(160)
-  amount             Decimal   @db.Decimal(12, 2)
-  paidAmount         Decimal   @default(0) @db.Decimal(12, 2)
-  paymentStatus      String    @default("PAID") @db.VarChar(20)
-  paymentMethod      String?   @db.VarChar(30)
-  paymentAccount     String?   @db.VarChar(120)
-  paidAt             DateTime?
-  documentNumber     String?   @db.VarChar(80)
-  notes              String?   @db.VarChar(1000)
-  idempotencyKey     String    @db.VarChar(120)
-  requestHash        String    @db.VarChar(64)
-  createdByUserId    String
-  version            Int       @default(0)
-  voidedAt           DateTime?
-  voidReason         String?   @db.VarChar(500)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  hotel              Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
-  room               Room?     @relation(fields: [roomId], references: [id], onDelete: SetNull)
-  payments           HotelExpensePayment[]
-
-  @@unique([id, hotelId])
-  @@unique([hotelId, idempotencyKey])
-  @@index([hotelId, expenseDate])
-  @@index([hotelId, category, expenseDate])
-  @@index([hotelId, paymentStatus, expenseDate])
-}
-
-model HotelExpensePayment {
-  id              String       @id @default(cuid())
-  expenseId       String
-  hotelId         String
-  amount          Decimal      @db.Decimal(12, 2)
-  paymentMethod   String?      @db.VarChar(30)
-  paymentAccount  String?      @db.VarChar(120)
-  paidAt          DateTime     @default(now())
-  notes           String?      @db.VarChar(500)
-  requestHash     String?      @db.VarChar(64)
-  idempotencyKey  String?      @db.VarChar(120)
-  createdAt       DateTime     @default(now())
-  expense         HotelExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  hotel           Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade)
-
-  @@unique([expenseId, idempotencyKey])
-  @@index([hotelId, paidAt])
-  @@index([expenseId])
 }
 
 enum CameraDirection {

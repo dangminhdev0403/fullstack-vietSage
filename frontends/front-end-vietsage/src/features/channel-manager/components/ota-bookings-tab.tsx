@@ -24,6 +24,7 @@ import type {
 } from "../types/channel-manager.types";
 import { requestInternalApiEnvelope } from "@/core/http/internal-api-client";
 import { staffRoomsResource } from "@/features/hotel-ops/resources/staff-rooms-resource";
+import { bookingStatus, isActiveStay, needsCheckIn } from "../utils/ota-booking-status";
 
 interface OtaBookingsTabProps {
   hotelId: string;
@@ -37,25 +38,6 @@ type StatusFilter = "ALL" | OtaBookingStatusFilter;
 
 const PAGE_SIZE = 20;
 const EMPTY_STATS = { total: 0, confirmed: 0, checkedIn: 0, cancelled: 0, arrivals: 0, departures: 0, unassigned: 0, revenue: {} as Record<string, number> };
-
-function needsCheckIn(booking: Pick<SimulatedBookingItem, "stayStatus" | "status">) {
-  return !booking.stayStatus && ["CONFIRMED", "ARRIVAL_READY"].includes(booking.status.toUpperCase());
-}
-
-function isActiveStay(booking: Pick<SimulatedBookingItem, "stayStatus" | "stayId">) {
-  return Boolean(booking.stayId && ["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"].includes(booking.stayStatus ?? ""));
-}
-
-function bookingStatus(booking: SimulatedBookingItem) {
-  const rooms = booking.segments?.length ? booking.segments : [booking];
-  const hasPending = rooms.some(needsCheckIn);
-  if (rooms.some(isActiveStay)) return hasPending ? "Đang nhận phòng" : "Đang lưu trú";
-  if (hasPending) return "Đang giữ phòng";
-  if (rooms.every((room) => room.status === "CANCELLED")) return "Đã hủy";
-  if (rooms.every((room) => room.status === "NO_SHOW")) return "Không đến";
-  if (rooms.some((room) => room.stayStatus === "CHECKED_OUT")) return "Đã trả phòng";
-  return "Đã kết thúc";
-}
 
 interface ChannelMeta {
   name: string;

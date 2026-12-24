@@ -143,33 +143,11 @@ function getSubNavCandidatesForItem(
   const basePath = parseSidebarUrl(item.href).pathname;
 
   if (
-    item.key === "owner.hotel.billing" ||
-    /^\/owner\/hotels\/[^/]+\/billing$/.test(basePath)
-  ) {
-    return [
-      {
-        key: "vietsage",
-        label: "Đối soát VietSage",
-        tabValue: "deposits",
-        matchTabValues: ["deposits", "saas"],
-        icon: "account_balance",
-      },
-      {
-        key: "internal",
-        label: "Công nợ & Chi phí",
-        tabValue: "receivables",
-        matchTabValues: ["receivables", "folios", "expenses"],
-        icon: "account_balance_wallet",
-      },
-    ];
-  }
-
-  if (
     item.key === "owner.hotel.reports" ||
     item.key === "staff.reports" ||
     /^\/(?:owner\/)?hotels\/[^/]+\/reports$/.test(basePath)
   ) {
-    return [
+    const baseReportTabs: SubNavCandidate[] = [
       {
         key: "overview",
         label: "Kết quả kinh doanh",
@@ -199,6 +177,29 @@ function getSubNavCandidatesForItem(
         icon: "hub",
       },
     ];
+    if (
+      item.key === "owner.hotel.reports" ||
+      basePath.startsWith("/owner/")
+    ) {
+      return [
+        ...baseReportTabs,
+        {
+          key: "vietsage",
+          label: "Đối soát VietSage",
+          tabValue: "deposits",
+          matchTabValues: ["deposits", "saas"],
+          icon: "account_balance",
+        },
+        {
+          key: "ota-receivables",
+          label: "Công nợ từ OTA",
+          tabValue: "ota-receivables",
+          matchTabValues: ["ota-receivables"],
+          icon: "receipt_long",
+        },
+      ];
+    }
+    return baseReportTabs;
   }
 
   if (

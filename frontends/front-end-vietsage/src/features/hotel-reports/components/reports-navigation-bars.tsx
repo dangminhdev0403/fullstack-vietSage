@@ -171,9 +171,19 @@ export type ReportWorkspaceTab =
   | "sources"
   | "staff"
   | "demographics"
-  | "inventory";
+  | "inventory"
+  | "deposits"
+  | "saas"
+  | "ota-receivables";
 
-export type ReportClientTab = Exclude<ReportWorkspaceTab, "book" | "inventory">;
+export type ReportClientTab = Exclude<
+  ReportWorkspaceTab,
+  "book" | "inventory" | "deposits" | "saas" | "ota-receivables"
+>;
+
+function isReportClientTab(tab: ReportWorkspaceTab): tab is ReportClientTab {
+  return !["book", "inventory", "deposits", "saas", "ota-receivables"].includes(tab);
+}
 
 export type ReportsNavigationProps = {
   activeTab: ReportWorkspaceTab;
@@ -195,11 +205,17 @@ const MARKET_GROUP_TABS: ReadonlyArray<ReportWorkspaceTab> = [
   "demographics",
 ];
 
+const VIETSAGE_GROUP_TABS: ReadonlyArray<ReportWorkspaceTab> = [
+  "deposits",
+  "saas",
+];
+
 const PRIMARY_MOBILE_GROUPS: ReadonlyArray<{
   target: ReportWorkspaceTab;
   label: string;
   icon: string;
   matches: ReadonlyArray<ReportWorkspaceTab>;
+  ownerOnly?: boolean;
 }> = [
   {
     target: "overview",
@@ -224,6 +240,20 @@ const PRIMARY_MOBILE_GROUPS: ReadonlyArray<{
     label: "Kênh & Thị trường",
     icon: "hub",
     matches: MARKET_GROUP_TABS,
+  },
+  {
+    target: "deposits",
+    label: "Đối soát VietSage",
+    icon: "account_balance",
+    matches: VIETSAGE_GROUP_TABS,
+    ownerOnly: true,
+  },
+  {
+    target: "ota-receivables",
+    label: "Công nợ từ OTA",
+    icon: "receipt_long",
+    matches: ["ota-receivables"],
+    ownerOnly: true,
   },
 ];
 
@@ -277,7 +307,9 @@ export function ReportsPrimaryMobileNav({
       aria-label="Danh mục báo cáo chính"
       className="flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200/90 bg-slate-100/90 p-1.5 md:hidden print:hidden dark:border-slate-800 dark:bg-slate-900/80"
     >
-      {PRIMARY_MOBILE_GROUPS.map((group) => {
+      {PRIMARY_MOBILE_GROUPS.filter(
+        (group) => !group.ownerOnly || pathname.startsWith("/owner"),
+      ).map((group) => {
         const isGroupActive = group.matches.includes(activeTab);
         const className = `inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-bold transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
           isGroupActive
@@ -300,10 +332,8 @@ export function ReportsPrimaryMobileNav({
         }
 
         if (
-          group.target === "book" ||
-          group.target === "inventory" ||
-          activeTab === "book" ||
-          activeTab === "inventory" ||
+          !isReportClientTab(group.target) ||
+          !isReportClientTab(activeTab) ||
           !onSelectClientTab
         ) {
           return (
@@ -383,10 +413,8 @@ export function ReportsGroupSegmentedBar({
           }
 
           if (
-            segment.id === "book" ||
-            segment.id === "inventory" ||
-            activeTab === "book" ||
-            activeTab === "inventory" ||
+            !isReportClientTab(segment.id) ||
+            !isReportClientTab(activeTab) ||
             !onSelectClientTab
           ) {
             return (

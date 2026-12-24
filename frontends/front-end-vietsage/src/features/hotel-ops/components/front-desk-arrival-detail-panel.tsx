@@ -118,6 +118,7 @@ export function FrontDeskArrivalDetailPanel({
   const [isConfirmationOpen, setIsConfirmationOpen] = useState<boolean>(false);
   const [isGroupDrawerOpen, setIsGroupDrawerOpen] = useState<boolean>(false);
   const [depositMode, setDepositMode] = useState<"AMOUNT" | "PERCENT">("AMOUNT");
+  const [isDepositFormOpen, setIsDepositFormOpen] = useState<boolean>(false);
   const [depositPercent, setDepositPercent] = useState<string>("50");
   const [depositAmount, setDepositAmount] = useState<string>("");
   const [depositSplit, setDepositSplit] = useState<PaymentSplitState>(() =>
@@ -149,6 +150,7 @@ export function FrontDeskArrivalDetailPanel({
     setDepositAmount("");
     setDepositSplit(createPaymentSplitState("BANK_TRANSFER"));
     setDepositNotes("");
+    setIsDepositFormOpen(false);
   }
 
   const arrival = suppliedArrival
@@ -661,6 +663,7 @@ export function FrontDeskArrivalDetailPanel({
       setDepositAmount("");
       setDepositSplit(createPaymentSplitState(depositSplit.mode === "MIXED" ? "BANK_TRANSFER" : depositSplit.mode));
       setDepositNotes("");
+      setIsDepositFormOpen(false);
       await showSuccessAlert(
         "Đã ghi nhận cọc",
         `#${arrival.reservationCode || arrival.id} · ${splitCheck.summaryLabel}`,
@@ -775,6 +778,11 @@ export function FrontDeskArrivalDetailPanel({
                     >
                       <VsIcon name="content_copy" className="text-xs" />
                     </button>
+                  </span>
+                ) : null}
+                {arrival.externalBookingCode ? (
+                  <span className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold text-emerald-900 whitespace-nowrap">
+                    Online · {arrival.externalBookingCode}
                   </span>
                 ) : null}
                 {activeArrival.status === "CANCELLED" ? (
@@ -1178,6 +1186,10 @@ export function FrontDeskArrivalDetailPanel({
             </section>
 
             {/* Section 4: Deposit & Prepayments & Receivables */}
+            {(() => {
+              const isFullyPaid =
+                totalEstimated > 0 && remainingBalance <= 0 && paidDepositsSummary.total > 0;
+              return (
             <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
@@ -1186,9 +1198,27 @@ export function FrontDeskArrivalDetailPanel({
                     Đặt cọc &amp; Thanh toán trước
                   </h3>
                 </div>
-                <span className="text-xs font-bold text-slate-600 whitespace-nowrap">
-                  Đã ghi nhận: {bookingPayments.length} giao dịch
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isFullyPaid ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 whitespace-nowrap">
+                      <VsIcon name="check_circle" className="text-sm text-emerald-600" />
+                      <span>Đã thanh toán đủ 100%</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsDepositFormOpen((prev) => !prev)}
+                      className={`inline-flex min-h-8 items-center gap-1 rounded-lg px-3 py-1 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                        isDepositFormOpen
+                          ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                          : "bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs shadow-emerald-600/20"
+                      }`}
+                    >
+                      <VsIcon name={isDepositFormOpen ? "close" : "add_card"} className="text-sm" />
+                      <span>{isDepositFormOpen ? "Đóng form cọc" : "Ghi nhận cọc"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Financial Summary Cards */}
@@ -1233,6 +1263,8 @@ export function FrontDeskArrivalDetailPanel({
                 </div>
               </div>
 
+              {!isFullyPaid && isDepositFormOpen ? (
+                <>
               {/* Quick Preset Buttons */}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-xs font-bold text-slate-600">Chọn nhanh:</span>
@@ -1352,13 +1384,15 @@ export function FrontDeskArrivalDetailPanel({
                     type="button"
                     disabled={isSubmittingDeposit || isSubmittingReceivable}
                     onClick={() => void handleCreateDeposit()}
-                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-xs"
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white transition cursor-pointer disabled:opacity-50 whitespace-nowrap shadow-xs shadow-emerald-600/20"
                   >
                     <VsIcon name="add_card" className="text-sm" />
                     <span>{isSubmittingDeposit ? "Đang lưu..." : "Ghi nhận đặt cọc"}</span>
                   </button>
                 </div>
               </div>
+                </>
+              ) : null}
 
               {/* Transactions History Table */}
               <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -1477,6 +1511,8 @@ export function FrontDeskArrivalDetailPanel({
                 </div>
               ) : null}
             </section>
+              );
+            })()}
           </div>
 
           {/* Footer Actions Bar */}

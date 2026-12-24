@@ -238,11 +238,18 @@ export class HotelRoomsService {
   private async createRoomRecord(hotelId: string, dto: CreateRoomBodyInput) {
     const roomCode = await this.codesService.generateEntityCode("ROOM");
     const publicCode = this.generateQrCode();
+    const normalizedFloor = dto.floor
+      ?.replace(/\u00a0/g, " ")
+      .trim()
+      .replace(/\s+/g, " ")
+      .replace(/\s*,\s*/g, ", ")
+      .replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "")
+      .trim();
     const room = await this.hotelRoomsRepository.createRoomWithQr({
       hotelId,
       code: roomCode,
       roomNumber: dto.roomNumber.trim(),
-      floor: dto.floor?.trim(),
+      floor: normalizedFloor || undefined,
       zone: dto.zone === null ? null : dto.zone?.trim(),
       type: dto.type?.trim(),
       roomTypeId: dto.roomTypeId,
@@ -473,6 +480,7 @@ export class HotelRoomsService {
                       reservation: {
                         OR: [
                           { reservationCode: { contains: q, mode: "insensitive" } },
+                          { externalBookingCode: { contains: q, mode: "insensitive" } },
                           { groupCode: { contains: q, mode: "insensitive" } },
                           {
                             group: {
@@ -527,6 +535,7 @@ export class HotelRoomsService {
                       reservation: {
                         OR: [
                           { reservationCode: { contains: q, mode: "insensitive" } },
+                          { externalBookingCode: { contains: q, mode: "insensitive" } },
                           { groupCode: { contains: q, mode: "insensitive" } },
                           {
                             group: {
@@ -568,6 +577,7 @@ export class HotelRoomsService {
                     { guestDisplayName: { contains: q, mode: "insensitive" } },
                     { guestPhone: { contains: q } },
                     { reservationCode: { contains: q, mode: "insensitive" } },
+                    { externalBookingCode: { contains: q, mode: "insensitive" } },
                     { groupCode: { contains: q, mode: "insensitive" } },
                     {
                       group: {
@@ -975,9 +985,19 @@ export class HotelRoomsService {
       dto.roomTypeId || dto.type
         ? await this.hotelRoomsRepository.resolveRoomType(hotelId, dto)
         : null;
+    const normalizedUpdateFloor =
+      dto.floor === null
+        ? null
+        : dto.floor
+            ?.replace(/\u00a0/g, " ")
+            .trim()
+            .replace(/\s+/g, " ")
+            .replace(/\s*,\s*/g, ", ")
+            .replace(/^(?:tầng|tang|lầu|lau|floor)\s+/i, "")
+            .trim() || undefined;
     const room = await this.hotelRoomsRepository.updateRoomInHotel(hotelId, roomId, {
       roomNumber: dto.roomNumber?.trim(),
-      floor: dto.floor === null ? null : dto.floor?.trim(),
+      floor: normalizedUpdateFloor,
       zone: dto.zone === null ? null : dto.zone?.trim(),
       ...(selectedType
         ? { type: selectedType.name, roomType: { connect: { id: selectedType.id } } }
@@ -1888,6 +1908,7 @@ export class HotelRoomsService {
     roomId?: string | null;
     roomTypeSnapshot?: string | null;
     reservationCode: string;
+    externalBookingCode?: string | null;
     groupCode?: string | null;
     guestDisplayName: string;
     guestPhone?: string | null;
@@ -1913,6 +1934,7 @@ export class HotelRoomsService {
       roomId: row.roomId ?? null,
       roomTypeSnapshot: row.roomTypeSnapshot ?? null,
       reservationCode: row.reservationCode,
+      externalBookingCode: row.externalBookingCode ?? null,
       groupCode: (row as any).groupCode ?? null,
       guestDisplayName: row.guestDisplayName,
       guestPhone: row.guestPhone ?? null,

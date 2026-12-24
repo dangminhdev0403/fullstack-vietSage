@@ -15,6 +15,7 @@ import {
   AllocatedRoomResult,
 } from "./channex-booking-ingestion.service";
 import type { ChannexRevisionItem } from "./channex-api-client.service";
+import { otaBookingPageQuerySchema } from "../domain/schemas/channel-manager.schema";
 
 describe("ChannexBookingIngestionService - Automatic Room Allocation & Ingestion Specification", () => {
   let prisma: any;
@@ -203,6 +204,31 @@ describe("ChannexBookingIngestionService - Automatic Room Allocation & Ingestion
       ariSyncService,
       allocationService,
     );
+  });
+
+  it("scopes the OTA collection filter to booking mappings in the requested hotel before pagination", async () => {
+    prisma.$queryRaw = jest.fn().mockResolvedValue([]);
+
+    await service.listOtaBookings(
+      hotelId,
+      otaBookingPageQuerySchema.parse({
+        paymentCollect: "OTA",
+        page: "2",
+        limit: "20",
+        channel: "Booking.com",
+      }),
+    );
+
+    const [strings, ...params] = prisma.$queryRaw.mock.calls[0];
+    const collectionFilter = params[2] as Prisma.Sql;
+    expect(strings.join("?")).toContain(`WHERE m."hotelId" = ? AND m.kind = 'booking' ?`);
+    expect(params).toContain(hotelId);
+    expect(collectionFilter.sql).toBe("AND m.metadata->>'paymentCollect' = 'ota'");
+    expect(prisma.channexMapping.findMany).not.toHaveBeenCalled();
+
+    await service.listOtaBookings(hotelId, otaBookingPageQuerySchema.parse({}));
+    expect(prisma.$queryRaw.mock.calls[1][3]).toEqual(Prisma.empty);
+    expect(otaBookingPageQuerySchema.safeParse({ paymentCollect: "PROPERTY" }).success).toBe(false);
   });
 
   describe("1. Distinct exact-type room assignment across OTA segments", () => {
