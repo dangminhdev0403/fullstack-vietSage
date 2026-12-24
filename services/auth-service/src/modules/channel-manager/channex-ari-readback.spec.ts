@@ -103,6 +103,47 @@ describe("ChannexAriSyncService - ARI Readback Verification & Honest Status (Foc
     ariSyncService = new ChannexAriSyncService(mockPrisma, ariCoreService, mockApiClient);
   });
 
+  it("publishes net availability and skips an unrelated unmapped type for booking sync", async () => {
+    mockPrisma.room.findMany.mockResolvedValue([
+      ...(await mockPrisma.room.findMany()),
+      { id: "r3", type: "Dorm", price: 800000 },
+    ]);
+    mockPrisma.channelDailyAvailability.findMany.mockResolvedValue([
+      {
+        roomType: "DELUXE",
+        date: new Date(today),
+        totalRooms: 2,
+        bookedRooms: 0,
+        blockedRooms: 0,
+        overrideAvailable: 1,
+      },
+    ]);
+    const start = new Date(`${today}T07:00:00Z`);
+    const end = new Date(`${addDays(today, 1)}T05:00:00Z`);
+    mockPrisma.reservation.findMany.mockResolvedValue([
+      {
+        id: "res-1",
+        roomId: null,
+        roomTypeId: "catalog-DELUXE",
+        plannedCheckInAt: start,
+        plannedCheckOutAt: end,
+      },
+    ]);
+    mockApiClient.getAvailability.mockResolvedValue({ data: { [roomTypeId]: { [today]: 0 } } });
+
+    const options = { startDate: today, endDate: today, availabilityOnly: true };
+    await expect(ariSyncService.pushAri(hotelId, options)).rejects.toThrow("Hạng phòng Dorm");
+    await expect(
+      ariSyncService.pushAri(hotelId, { ...options, mappedRoomTypesOnly: true }),
+    ).resolves.toMatchObject({ success: true });
+    expect(mockApiClient.postAvailability).toHaveBeenCalledTimes(1);
+    expect(mockApiClient.postAvailability).toHaveBeenCalledWith(
+      [{ property_id: propertyId, room_type_id: roomTypeId, date: today, availability: 0 }],
+      undefined,
+    );
+    expect(mockApiClient.postRestrictions).not.toHaveBeenCalled();
+  });
+
   // TDD 1: Regression test for multi-day readback verification (entire effective range)
   it("fails verification and returns success:false when provider readback is missing subsequent days in range", async () => {
     const d0 = today;

@@ -28,10 +28,8 @@ import {
 } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
-import {
-  AriCoreService,
-  ChannexAriSyncService,
-} from "../../channel-manager/channel-manager-public";
+import { ChannexAriSyncTrigger } from "../../../shared/events";
+import { AriCoreService } from "../../channel-manager/channel-manager-public";
 import { ReservationRoomAllocationService } from "../../property/property-public";
 import {
   PublicCancelBodyDto,
@@ -102,7 +100,7 @@ export class DirectBookingPublicService {
     private readonly prisma: PrismaService,
     private readonly ariCoreService: AriCoreService,
     private readonly roomAllocationService: ReservationRoomAllocationService,
-    @Optional() private readonly channexAriSyncService?: ChannexAriSyncService,
+    @Optional() private readonly channexAriSyncTrigger?: ChannexAriSyncTrigger,
     @Optional()
     @Inject(MEDIA_STORAGE_PORT)
     private readonly mediaStorage?: MediaStoragePort,
@@ -174,24 +172,7 @@ export class DirectBookingPublicService {
     startDate: string,
     endDate: string,
   ): void {
-    if (!this.channexAriSyncService) {
-      return;
-    }
-    setImmediate(() => {
-      this.channexAriSyncService
-        ?.pushAri(hotelId, {
-          availabilityOnly: true,
-          startDate,
-          endDate,
-        })
-        .catch((error) => {
-          this.logger.debug(
-            `Channex availability push skipped/failed for hotel=${hotelId}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        });
-    });
+    this.channexAriSyncTrigger?.triggerAvailabilitySync(hotelId, startDate, endDate);
   }
 
   private mapConfirmationTemplate(template: any) {
@@ -1647,6 +1628,7 @@ export class DirectBookingPublicService {
                   ReservationStatus.CHECKED_IN,
                 ],
               },
+              NOT: { stay: { is: { checkedOutAt: { not: null } } } },
               plannedCheckInAt: { lt: input.checkOutAt },
               plannedCheckOutAt: { gt: input.checkInAt },
             },

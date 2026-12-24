@@ -51,6 +51,7 @@ import {
   updateAvailabilitySchema,
   updateRestrictionsSchema,
 } from "../domain/schemas/channel-manager.schema";
+import { todayYmd, VIETNAM_TIME_ZONE } from "../../../common/time/vietnam-temporal";
 import { AriCoreService } from "../services/ari-core.service";
 import { ChannelManagerAdminOverviewService } from "../services/channel-manager-admin-overview.service";
 import { ChannelManagerAuditService } from "../services/channel-manager-audit.service";
@@ -189,15 +190,48 @@ export class ChannelManagerController {
     return hotelId;
   }
 
-  private triggerBackgroundChannexPush(hotelId: string, availabilityOnly = false) {
+  private triggerBackgroundChannexPush(
+    hotelId: string,
+    changes: Array<{ roomType: string; date: string; endDate?: string; ratePlanCode?: string }>,
+    availabilityOnly = false,
+  ) {
+    const today = todayYmd(VIETNAM_TIME_ZONE);
+    const ranges = new Map<
+      string,
+      {
+        roomType: string;
+        ratePlanCode: string;
+        startDate: string;
+        endDate: string;
+      }
+    >();
+    for (const { roomType, date, endDate = date, ratePlanCode = "STANDARD" } of changes) {
+      if (endDate < today) continue;
+      const type = roomType.trim();
+      const key = JSON.stringify([type, ratePlanCode, date.slice(0, 7)]);
+      const startDate = date < today ? today : date;
+      const range = ranges.get(key);
+      if (range) {
+        if (startDate < range.startDate) range.startDate = startDate;
+        if (endDate > range.endDate) range.endDate = endDate;
+      } else {
+        ranges.set(key, { roomType: type, ratePlanCode, startDate, endDate });
+      }
+    }
     setImmediate(() => {
-      void this.channexAriSyncService
-        .pushAri(hotelId, { availabilityOnly })
-        .catch((err: unknown) => {
-          this.logger.debug?.(
-            `[AutoChannexPush] Hotel ${hotelId} push skipped or failed: ${err instanceof Error ? err.message : "Unknown error"}`,
-          );
-        });
+      for (const range of ranges.values()) {
+        void this.channexAriSyncService
+          .pushAri(hotelId, { ...range, availabilityOnly })
+          .then((result) => {
+            if (!result.success)
+              throw new Error("Channex ARI availability sync verification failed");
+          })
+          .catch((err: unknown) => {
+            this.logger.warn(
+              `[AutoChannexPush] Hotel ${hotelId}, ${range.roomType}: ${err instanceof Error ? err.message : "Unknown error"}`,
+            );
+          });
+      }
     });
   }
 
@@ -293,7 +327,7 @@ export class ChannelManagerController {
     await this.assertAccess(req, hotelId);
     const payload = parseWithZod(updateRestrictionsSchema, body);
     const result = await this.ariCoreService.updateRestrictions(hotelId, payload.items);
-    this.triggerBackgroundChannexPush(hotelId);
+    this.triggerBackgroundChannexPush(hotelId, payload.items);
     return result;
   }
 
@@ -314,7 +348,7 @@ export class ChannelManagerController {
     await this.assertAccess(req, hotelId);
     const payload = parseWithZod(updateAvailabilitySchema, body);
     const result = await this.ariCoreService.updateAvailability(hotelId, payload.items);
-    this.triggerBackgroundChannexPush(hotelId, true);
+    this.triggerBackgroundChannexPush(hotelId, payload.items, true);
     return result;
   }
 
@@ -335,7 +369,17 @@ export class ChannelManagerController {
     await this.assertAccess(req, hotelId);
     const payload = parseWithZod(bulkUpdateRestrictionsSchema, body);
     const result = await this.ariCoreService.bulkUpdateRestrictions(hotelId, payload);
-    this.triggerBackgroundChannexPush(hotelId);
+    if (result.updatedTotalCount > 0) {
+      this.triggerBackgroundChannexPush(
+        hotelId,
+        payload.roomTypes.map((roomType) => ({
+          roomType,
+          date: payload.startDate,
+          endDate: payload.endDate,
+          ratePlanCode: payload.ratePlanCode,
+        })),
+      );
+    }
     return result;
   }
 

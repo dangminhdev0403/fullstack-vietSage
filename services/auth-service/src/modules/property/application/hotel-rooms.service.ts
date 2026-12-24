@@ -1688,6 +1688,7 @@ export class HotelRoomsService {
       checkedOutAt: resolvedCheckOutAt,
     });
 
+    this.channexAriSyncTrigger?.triggerCheckoutAvailabilitySync(hotelId, stay.plannedCheckOutAt);
     this.stayCheckInPublisher?.publishStayDepartureChanged?.({
       hotelId,
       stayId,

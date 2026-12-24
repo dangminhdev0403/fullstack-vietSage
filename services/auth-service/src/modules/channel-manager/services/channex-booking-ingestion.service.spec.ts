@@ -622,7 +622,10 @@ describe("ChannexBookingIngestionService - Automatic Room Allocation & Ingestion
         },
         data: { status: ReservationStatus.CANCELLED },
       });
-      expect(ariSyncService.pushAri).toHaveBeenCalledWith(hotelId, { availabilityOnly: true });
+      expect(ariSyncService.pushAri).toHaveBeenCalledWith(hotelId, {
+        availabilityOnly: true,
+        mappedRoomTypesOnly: true,
+      });
       expect(channexClient.ackBookingRevision).toHaveBeenCalledWith("rev-cancel-1", undefined);
     });
 

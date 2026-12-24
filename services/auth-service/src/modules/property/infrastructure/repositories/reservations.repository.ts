@@ -1741,6 +1741,26 @@ export class ReservationsRepository {
         throw new ConflictException("ROOM_NOT_READY_FOR_CHECK_IN");
       }
 
+      if (reservation.plannedCheckInAt && now < reservation.plannedCheckInAt) {
+        const earlierReservation = await tx.reservation.findFirst({
+          where: {
+            hotelId: input.hotelId,
+            roomId: room.id,
+            id: { not: reservation.id },
+            status: { in: ACTIVE_RESERVATION_STATUSES },
+            NOT: { stay: { is: { checkedOutAt: { not: null } } } },
+            plannedCheckInAt: { lt: reservation.plannedCheckInAt },
+            plannedCheckOutAt: { gt: now },
+          },
+          select: { id: true },
+        });
+        if (earlierReservation) {
+          throw new ConflictException(
+            "Phòng còn lịch đặt trước. Vui lòng đổi phòng hoặc nhận phòng sau khi lịch trước kết thúc.",
+          );
+        }
+      }
+
       const requestedCheckOutAt = input.dto?.plannedCheckOutAt
         ? new Date(input.dto.plannedCheckOutAt)
         : null;
