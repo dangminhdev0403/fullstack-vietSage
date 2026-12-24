@@ -117,8 +117,14 @@ export const directBookingResource = createResource<PublicScope>()({
 
 const boundPublicResource = directBookingResource.bind({});
 
-export function usePublicHotels(query?: PublicHotelsQuery) {
-  return useQuery(boundPublicResource.queries.hotels.options(query));
+export function usePublicHotels(
+  query?: PublicHotelsQuery,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...boundPublicResource.queries.hotels.options(query),
+    ...(options?.enabled !== undefined ? { enabled: options.enabled } : {}),
+  });
 }
 
 export function usePublicHotelDetail(input: HotelDetailInput) {
