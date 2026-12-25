@@ -2,6 +2,7 @@
 /* eslint-disable react-hooks/exhaustive-deps -- drag interactions intentionally use the active chart snapshot. */
 
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
@@ -26,6 +27,7 @@ import {
 } from "@tanstack/react-table";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { ViDateInput } from "@/components/ui/vi-date-input";
 import { BookingSourceBadge } from "@/features/hotel-ops/components/booking-source-badge";
 import {
   escapeHtml,
@@ -69,8 +71,9 @@ import {
 } from "@/features/hotel-ops/utils/tape-chart-filter-helpers";
 import { EditReservationModal } from "../edit-reservation-modal";
 import { readFinancialAmount } from "../../utils/booking-detail-finance";
+import { UnassignedReservationsRow } from "./unassigned-reservations-row";
 
-export type TapeChartViewMode = "week" | "biweek";
+export type TapeChartViewMode = "week" | "biweek" | "custom";
 
 export interface ActiveBlockResize {
   block: RoomPlanBlock;
@@ -160,6 +163,7 @@ export interface TapeChartViewProps {
   onOperationalViewModeChange?: (mode: "grid" | "tape-chart") => void;
   onOpenDailyMovements?: (tab: "arrivals" | "departures" | "groups") => void;
   movementsCounts?: { arrivals: number; departures: number; groups: number };
+  roomsHref?: string;
 }
 
 // Channel badge colors (kept inline for tape-chart styling)
@@ -306,6 +310,7 @@ type DraggedReservationPayload = {
   reservationId: string;
   fromRoomId: string;
   fromRoomNumber: string;
+  isUnassigned?: boolean;
   roomTypeId: string | null;
   roomTypeName: string | null;
   guestName: string;
@@ -358,6 +363,7 @@ interface DraggableRoomRowProps {
   onFocusOverdueRoom?: (room: RoomPlanRoom) => void;
   isSearchActive?: boolean;
   searchQuery?: string;
+  compactMode?: boolean;
 }
 
 const EMPTY_BLOCKS: RoomPlanBlock[] = [];
@@ -397,6 +403,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
   onStartBlockResize,
   onStartDraftAdjust,
   onFocusOverdueRoom,
+  compactMode = false,
 }: DraggableRoomRowProps) {
   const {
     attributes,
@@ -459,7 +466,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
         e.preventDefault();
         void handleDropOnRoom(e, room);
       }}
-      className={`group flex border-b border-slate-100 hover:bg-slate-50/60 transition h-[36px] min-h-[36px] max-h-[36px] select-none relative w-full bg-white ${
+      className={`group flex border-b border-slate-100 hover:bg-slate-50/60 transition select-none relative w-full bg-white ${
+        compactMode
+          ? "h-[28px] min-h-[28px] max-h-[28px]"
+          : "h-[36px] min-h-[36px] max-h-[36px]"
+      } ${
         !readOnly && dragOverCellKey === room.id && !isHardVetoRoom
           ? "bg-emerald-50/20 ring-1 ring-emerald-400/40"
           : ""
@@ -469,7 +480,9 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
       <div
         {...(!readOnly ? attributes : {})}
         {...(!readOnly ? listeners : {})}
-        className={`sticky left-0 z-20 w-48 min-w-[192px] max-w-[192px] shrink-0 border-r border-slate-200 px-2.5 h-[36px] flex items-center justify-between shadow-xs bg-white group-hover:bg-slate-50 ${
+        className={`sticky left-0 z-20 w-56 min-w-[224px] max-w-[224px] shrink-0 border-r border-slate-200 px-2.5 flex items-center justify-between shadow-xs bg-white group-hover:bg-slate-50 ${
+          compactMode ? "h-[28px]" : "h-[36px]"
+        } ${
           !readOnly ? "cursor-grab active:cursor-grabbing" : ""
         }`}
         title={!readOnly ? "Kéo thả để đổi thứ tự phòng" : undefined}
@@ -482,13 +495,19 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 e.stopPropagation();
                 onSelectRoom(room);
               }}
-              className="font-black text-xs sm:text-sm text-slate-900 truncate hover:text-emerald-700 transition-colors text-left cursor-pointer"
+              className={`font-black text-slate-900 truncate hover:text-emerald-700 transition-colors text-left cursor-pointer ${
+                compactMode ? "text-xs" : "text-xs sm:text-sm"
+              }`}
               title="Nhấn để xem chi tiết phòng"
             >
               P.{room.roomNumber}
             </button>
           ) : (
-            <span className="font-black text-xs sm:text-sm text-slate-900 truncate">
+            <span
+              className={`font-black text-slate-900 truncate ${
+                compactMode ? "text-xs" : "text-xs sm:text-sm"
+              }`}
+            >
               P.{room.roomNumber}
             </span>
           )}
@@ -560,7 +579,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
       </div>
 
       {/* Timeline Day Grid with Floating Bookings */}
-      <div className="relative flex flex-1 min-w-0 h-[36px] overflow-x-clip">
+      <div
+        className={`relative flex flex-1 min-w-0 overflow-x-clip ${
+          compactMode ? "h-[28px]" : "h-[36px]"
+        }`}
+      >
         {/* Day Cell Grid Lines */}
         {daysList.map((day) => {
           const isCellOccupied = occupiedRoomDaySet.has(`${room.id}:${day.ymd}`);
@@ -620,7 +643,13 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               day.ymd >= draggedBlock.startDate &&
               day.ymd < draggedBlock.endDate,
           );
-          const isDndConflict = isDndCell && isCellOccupied;
+          const isDndTypeMismatch = Boolean(
+            isRoomDndTarget &&
+              draggedBlock?.roomTypeId &&
+              room.roomTypeId &&
+              draggedBlock.roomTypeId !== room.roomTypeId,
+          );
+          const isDndConflict = isDndCell && (isCellOccupied || isDndTypeMismatch);
 
           // Check if cursor is directly hovering over this cell during drag-and-drop
           const isCursorHoveredCell = Boolean(
@@ -739,7 +768,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                         : "bg-emerald-50 text-emerald-900 border-emerald-300"
                     }`}
                   >
-                    {isDndConflict ? "⚠️ Trùng lịch" : day.dateNum}
+                    {isDndTypeMismatch
+                      ? "⚠️ Khác hạng phòng"
+                      : isDndConflict
+                        ? "⚠️ Trùng lịch"
+                        : day.dateNum}
                   </span>
                 </div>
               )}
@@ -1340,8 +1373,8 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               style={{
                 left: `calc(${leftPct}% + 4px)`,
                 width: `calc(${widthPct}% - 8px)`,
-                top: "3px",
-                bottom: "3px",
+                top: compactMode ? "2px" : "3px",
+                bottom: compactMode ? "2px" : "3px",
                 ...(isRoomBlock
                   ? {
                       backgroundImage:
@@ -1496,6 +1529,7 @@ interface CategoryRoomTableProps {
   todayYmd?: string;
   readOnly?: boolean;
   blocksByRoomId: Map<string, RoomPlanBlock[]>;
+  unassignedBlocks?: RoomPlanBlock[];
   occupiedRoomDaySet: Set<string>;
   dragOverCellKey: string | null;
   dragOverDayYmd?: string | null;
@@ -1530,6 +1564,7 @@ interface CategoryRoomTableProps {
   onFocusOverdueRoom?: (room: RoomPlanRoom) => void;
   isSearchActive?: boolean;
   searchQuery?: string;
+  compactMode?: boolean;
 }
 
 const CategoryRoomTable = memo(function CategoryRoomTable({
@@ -1539,6 +1574,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   todayYmd = getTodayInVietnam(),
   readOnly = false,
   blocksByRoomId,
+  unassignedBlocks = EMPTY_BLOCKS,
   isSearchActive = false,
   searchQuery = "",
   occupiedRoomDaySet,
@@ -1570,6 +1606,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   onStartBlockResize,
   onStartDraftAdjust,
   onFocusOverdueRoom,
+  compactMode = false,
 }: CategoryRoomTableProps) {
   const handleToggleCollapseClick = useCallback(() => {
     onToggleCollapse(cat);
@@ -1598,19 +1635,32 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
 
   const catRoomIds = useMemo(() => catRooms.map((r) => r.id), [catRooms]);
 
-  const catPrice = useMemo(() => {
-    return catRooms.find((r) => typeof r.price === "number" && r.price > 0)?.price ?? null;
-  }, [catRooms]);
+  const visibleUnassignedCount = useMemo(() => {
+    if (daysList.length === 0 || unassignedBlocks.length === 0) return 0;
+    const firstDay = daysList[0].ymd;
+    const lastDay = daysList[daysList.length - 1].ymd;
+    return unassignedBlocks.filter(
+      (b) => b.endDate > firstDay && b.startDate <= lastDay,
+    ).length;
+  }, [unassignedBlocks, daysList]);
 
   return (
     <div className="border-b-2 border-slate-200 w-full">
       {/* Category Header Row */}
-      <div className="flex bg-slate-100/95 border-b border-slate-200 h-[32px] font-bold text-xs sticky top-[64px] z-20 w-full items-center">
-        <div className="sticky left-0 z-30 w-48 min-w-[192px] max-w-[192px] shrink-0 bg-slate-100/95 px-2.5 h-[32px] flex items-center justify-between border-r border-slate-200">
+      <div
+        className={`flex bg-slate-100/95 border-b border-slate-200 font-bold text-xs sticky top-[64px] z-20 w-full items-stretch ${
+          compactMode ? "min-h-[28px]" : "min-h-[34px]"
+        }`}
+      >
+        <div
+          className={`sticky left-0 z-30 w-56 min-w-[224px] max-w-[224px] shrink-0 bg-slate-100/95 px-2.5 flex items-center justify-between gap-1.5 border-r border-slate-200 ${
+            compactMode ? "py-0.5" : "py-1.5"
+          }`}
+        >
           <button
             type="button"
             onClick={handleToggleCollapseClick}
-            className="flex items-center gap-1 min-w-0 text-left hover:text-emerald-800 transition cursor-pointer group flex-1 mr-1"
+            className="flex items-center gap-1 min-w-0 text-left hover:text-emerald-800 transition cursor-pointer group flex-1"
             title={
               isCollapsed
                 ? `Hiện danh sách ${catRooms.length} phòng`
@@ -1621,54 +1671,69 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
               name={isCollapsed ? "chevron_right" : "chevron_down"}
               className="text-xs text-slate-500 group-hover:text-emerald-700 shrink-0 transition-transform"
             />
-            <span className="font-black text-slate-800 group-hover:text-emerald-900 uppercase tracking-wider text-xs truncate">
+            <span
+              className="font-bold text-slate-900 group-hover:text-emerald-900 text-xs leading-snug break-words"
+              title={cat}
+            >
               {cat}
             </span>
-            {catPrice !== null && (
-              <span className="text-xs text-slate-500 font-medium whitespace-nowrap ml-1" title="Giá tham chiếu danh mục">
-                ~{formatVnd(catPrice)}
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {visibleUnassignedCount > 0 && (
+              <span
+                className="rounded-full bg-rose-100 border border-rose-300 px-1.5 py-0.25 text-xs font-black text-rose-700 whitespace-nowrap"
+                title={`${visibleUnassignedCount} đơn chưa gán phòng thuộc hạng ${cat}`}
+              >
+                +{visibleUnassignedCount}
               </span>
             )}
-          </button>
-          <span className="rounded-full bg-slate-200 px-1.5 py-0.25 text-xs font-black text-slate-700 whitespace-nowrap shrink-0">
-            {catRooms.length}
-          </span>
+            <span className="rounded-full bg-slate-200 px-1.5 py-0.25 text-xs font-black text-slate-700 whitespace-nowrap">
+              {catRooms.length}
+            </span>
+          </div>
         </div>
 
-        <div className="flex flex-1 min-w-0 cursor-pointer h-[32px]" onClick={handleToggleCollapseClick}>
+        <div className="flex flex-1 min-w-0 cursor-pointer" onClick={handleToggleCollapseClick}>
           {daysList.map((day) => {
-            const occupiedCount = catRooms.reduce(
+            const assignedOccupiedCount = catRooms.reduce(
               (acc, room) => acc + (occupiedRoomDaySet.has(`${room.id}:${day.ymd}`) ? 1 : 0),
               0,
             );
+            const unassignedOccupiedCount = unassignedBlocks.reduce(
+              (acc, b) =>
+                b.status !== "CANCELLED" && b.startDate <= day.ymd && b.endDate > day.ymd
+                  ? acc + 1
+                  : acc,
+              0,
+            );
+            const occupiedCount = assignedOccupiedCount + unassignedOccupiedCount;
             const avail = Math.max(0, catRooms.length - occupiedCount);
+            const isOverbooked = occupiedCount > catRooms.length;
             const isSoldOut = avail === 0 && catRooms.length > 0;
-            const occPercent = catRooms.length > 0 ? Math.round((occupiedCount / catRooms.length) * 100) : 0;
+            const occPercent =
+              catRooms.length > 0
+                ? Math.min(100, Math.round((occupiedCount / catRooms.length) * 100))
+                : 0;
 
             return (
               <div
                 key={day.ymd}
-                className={`flex-1 min-w-[100px] border-r border-slate-200/60 px-1 h-[32px] text-center text-xs flex items-center justify-center ${
+                className={`flex-1 min-w-[100px] border-r border-slate-200/60 px-1 py-1 text-center text-xs flex items-center justify-center ${
                   day.isToday ? "bg-sky-50/50" : ""
                 }`}
-                title={`Hạng ${cat} ngày ${day.dateNum}: ${occupiedCount}/${catRooms.length} có khách (${occPercent}%), còn ${avail} phòng trống`}
+                title={`Hạng ${cat} ngày ${day.dateNum}: ${assignedOccupiedCount} đã gán${unassignedOccupiedCount > 0 ? ` + ${unassignedOccupiedCount} chưa gán` : ""}/${catRooms.length} phòng (${occPercent}%), ${isOverbooked ? `vượt công suất ${occupiedCount - catRooms.length} phòng` : `còn ${avail} phòng trống`}`}
               >
-                <div className="flex items-center justify-center gap-1">
-                  <span
-                    className={`inline-block px-1.5 py-0.25 rounded text-xs font-black whitespace-nowrap ${
-                      isSoldOut
-                        ? "bg-rose-100 text-rose-800"
-                        : avail < 2
-                          ? "bg-amber-100 text-amber-900"
-                          : "text-slate-700"
-                    }`}
-                  >
-                    {avail} trống
-                  </span>
-                  <span className="text-xs text-slate-500 font-bold whitespace-nowrap">
-                    ({occPercent}%)
-                  </span>
-                </div>
+                <span
+                  className={`inline-block px-1.5 py-0.25 rounded text-xs font-black whitespace-nowrap ${
+                    isSoldOut || isOverbooked
+                      ? "bg-rose-100 text-rose-800"
+                      : avail < 2
+                        ? "bg-amber-100 text-amber-900"
+                        : "text-slate-700"
+                  }`}
+                >
+                  {isOverbooked ? `Vượt ${occupiedCount - catRooms.length}` : `${avail} trống`}
+                </span>
               </div>
             );
           })}
@@ -1718,9 +1783,24 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
               activeBlockResize={activeBlockResize}
               onStartBlockResize={onStartBlockResize}
               onStartDraftAdjust={onStartDraftAdjust}
+              compactMode={compactMode}
             />
           ))}
         </SortableContext>
+      )}
+
+      {/* Unassigned Reservations Row thuộc đúng hạng phòng này */}
+      {!isCollapsed && unassignedBlocks.length > 0 && (
+        <UnassignedReservationsRow
+          blocks={unassignedBlocks}
+          daysList={daysList}
+          readOnly={readOnly}
+          isSearchActive={isSearchActive}
+          searchQuery={searchQuery}
+          onDragStartBlock={handleDragStart}
+          onDragEndBlock={handleDragEnd}
+          onSelectBlock={setSelectedBlock}
+        />
       )}
     </div>
   );
@@ -2005,6 +2085,7 @@ export function TapeChartView({
   onOperationalViewModeChange,
   onOpenDailyMovements,
   movementsCounts,
+  roomsHref,
 }: TapeChartViewProps) {
   const isReadOnly = Boolean(
     readOnly ?? (roleScope === "tenant" || roleScope === "owner"),
@@ -2032,6 +2113,10 @@ export function TapeChartView({
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const urlMode = sp.get("viewMode");
+      const urlEndDate = sp.get("endDate");
+      if (urlMode === "custom" && urlEndDate && /^\d{4}-\d{2}-\d{2}$/.test(urlEndDate)) {
+        return "custom";
+      }
       if (urlMode === "biweek" || urlMode === "week") {
         return urlMode;
       }
@@ -2042,21 +2127,39 @@ export function TapeChartView({
     return "week";
   });
 
+  const [customEndDate, setCustomEndDate] = useState<string | null>(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const urlEndDate = sp.get("endDate");
+      if (urlEndDate && /^\d{4}-\d{2}-\d{2}$/.test(urlEndDate)) {
+        return urlEndDate;
+      }
+    }
+    return null;
+  });
+
   const syncUrlParams = useCallback(
-    (newDate: string, newMode: TapeChartViewMode) => {
+    (newDate: string, newMode: TapeChartViewMode, newEndDate?: string | null) => {
       if (typeof window === "undefined") return;
       const url = new URL(window.location.href);
       if (
+        !url.pathname.endsWith("/room-plan") &&
         url.searchParams.get("view") !== "tape-chart" &&
         url.searchParams.get("tab") !== "room-plan"
       ) {
         url.searchParams.set("view", "tape-chart");
       }
       url.searchParams.set("startDate", newDate);
-      if (newMode !== "week") {
-        url.searchParams.set("viewMode", newMode);
+      if (newMode === "custom" && newEndDate) {
+        url.searchParams.set("viewMode", "custom");
+        url.searchParams.set("endDate", newEndDate);
       } else {
-        url.searchParams.delete("viewMode");
+        url.searchParams.delete("endDate");
+        if (newMode !== "week") {
+          url.searchParams.set("viewMode", newMode);
+        } else {
+          url.searchParams.delete("viewMode");
+        }
       }
       window.history.replaceState(null, "", url.toString());
     },
@@ -2064,8 +2167,8 @@ export function TapeChartView({
   );
 
   useEffect(() => {
-    if (!deferUrlSync) syncUrlParams(startDate, viewMode);
-  }, [startDate, viewMode, syncUrlParams, deferUrlSync]);
+    if (!deferUrlSync) syncUrlParams(startDate, viewMode, customEndDate);
+  }, [startDate, viewMode, customEndDate, syncUrlParams, deferUrlSync]);
 
   // Synchronize timeline startDate when parent operational businessDate changes
   const previousBusinessDateRef = useRef(businessDate);
@@ -2080,7 +2183,7 @@ export function TapeChartView({
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedFloor, setSelectedFloor] = useState<string>("all");
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<
-    "all" | "available_today" | "occupied_today" | "cleaning" | "overdue"
+    "all" | "available_today" | "occupied_today" | "in_period" | "cleaning" | "overdue"
   >("all");
   const [internalSearchQuery, setInternalSearchQuery] = useState<string>("");
   const [showOnlyMatchedBlocks, setShowOnlyMatchedBlocks] = useState<boolean>(true);
@@ -2214,8 +2317,14 @@ export function TapeChartView({
   const [dragOverDayYmd, setDragOverDayYmd] = useState<string | null>(null);
   const [draggedBlock, setDraggedBlock] = useState<DraggedReservationPayload | null>(null);
 
-  // Compute number of days based on view mode (Week = 7, Biweek = 14)
-  const numDays = viewMode === "week" ? 7 : 14;
+  // Compute number of days based on view mode (Week = 7, Biweek = 14, or Custom up to 31 days)
+  const numDays = useMemo(() => {
+    if (viewMode === "custom" && customEndDate) {
+      const span = diffDaysYmd(startDate, customEndDate) + 1;
+      return Math.min(31, Math.max(1, span));
+    }
+    return viewMode === "biweek" ? 14 : 7;
+  }, [viewMode, startDate, customEndDate]);
   const endDate = useMemo(() => addDaysYmd(startDate, numDays - 1), [startDate, numDays]);
 
   // Query Room Plan from backend
@@ -2337,6 +2446,25 @@ export function TapeChartView({
     };
   }, [selectedBlock?.id, hotelId, staffRoomsScope, roomPlanScope, queryClient]);
 
+  // Mutation for assigning an unassigned reservation to a room
+  const assignRoomMutation = useMutation({
+    ...roomPlanScope.mutations.assignRoom.options(),
+    onSuccess: async () => {
+      await invalidateHotelRealtimeQueries(queryClient, hotelId);
+      void refetchPlan();
+      setSelectedBlock(null);
+      if (onRefresh) onRefresh();
+      await showSuccessAlert("Đã gán phòng", "");
+    },
+    onError: (err: Error) => {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Không thể gán phòng. Vui lòng thử lại.";
+      void showErrorAlert("Lỗi gán phòng", msg);
+    },
+  });
+
   // Mutation for updating placement
   const placementMutation = useMutation({
     ...roomPlanScope.mutations.updatePlacement.options(),
@@ -2378,10 +2506,8 @@ export function TapeChartView({
     [allRooms],
   );
 
-  // Authoritative blocks from planData with resilient normalization
-  const allBlocks: RoomPlanBlock[] = useMemo(() => {
-    if (!planData?.blocks) return [];
-    return planData.blocks.map((raw) => {
+  const normalizeRawBlock = useCallback(
+    (raw: RoomPlanBlock): RoomPlanBlock => {
       const startIso = raw.startDate || raw.startAt || "";
       const endIso = raw.endDate || raw.endAt || "";
       const startDate = startIso ? startIso.slice(0, 10) : "";
@@ -2417,7 +2543,7 @@ export function TapeChartView({
               ? "Đại lý (TA)"
               : "Trực tiếp");
 
-      const matchedRoom = roomById.get(String(raw.roomId));
+      const matchedRoom = raw.roomId ? roomById.get(String(raw.roomId)) : undefined;
       const nightlyRate =
         raw.nightlyRate ??
         (raw.nightlyRateSnapshot != null ? Number(raw.nightlyRateSnapshot) : null);
@@ -2425,23 +2551,23 @@ export function TapeChartView({
       const roomSubtotal =
         typeof raw.roomSubtotal === "number"
           ? raw.roomSubtotal
-          : (nightlyRate != null ? nightlyRate * diffNights : null);
+          : nightlyRate != null
+            ? nightlyRate * diffNights
+            : null;
 
-      const roomNumber =
-        raw.roomNumber ||
-        matchedRoom?.roomNumber ||
-        "";
+      const roomNumber = raw.roomNumber || matchedRoom?.roomNumber || "";
 
       const roomTypeName =
-        raw.roomTypeName ||
-        matchedRoom?.roomTypeName ||
-        null;
+        raw.roomTypeName || matchedRoom?.roomTypeName || null;
 
-      const serviceSubtotal = typeof raw.serviceSubtotal === "number" ? raw.serviceSubtotal : null;
+      const serviceSubtotal =
+        typeof raw.serviceSubtotal === "number" ? raw.serviceSubtotal : null;
       const totalAmount =
         typeof raw.totalAmount === "number"
           ? raw.totalAmount
-          : (roomSubtotal != null ? roomSubtotal + (serviceSubtotal ?? 0) : null);
+          : roomSubtotal != null
+            ? roomSubtotal + (serviceSubtotal ?? 0)
+            : null;
 
       return {
         id: String(raw.id),
@@ -2456,6 +2582,7 @@ export function TapeChartView({
         reservationId: raw.reservationId ?? null,
         guestStayId: raw.guestStayId ?? raw.stayId ?? null,
         reservationCode: raw.reservationCode ?? null,
+        externalBookingCode: raw.externalBookingCode ?? null,
         groupCode: raw.groupCode ?? null,
         guestName,
         guestDisplayName: raw.guestDisplayName || guestName,
@@ -2471,7 +2598,7 @@ export function TapeChartView({
         bookingOwnerUserId: raw.bookingOwnerUserId || null,
         bookingOwnerName: raw.bookingOwnerName || null,
         status: String(raw.status || "CONFIRMED"),
-        roomId: String(raw.roomId),
+        roomId: raw.roomId ? String(raw.roomId) : "",
         roomNumber,
         roomTypeId: raw.roomTypeId ?? null,
         roomTypeName,
@@ -2497,8 +2624,33 @@ export function TapeChartView({
           raw.expectedUpdatedAt || raw.updatedAt || new Date().toISOString(),
         notes: raw.notes || null,
       };
+    },
+    [roomById],
+  );
+
+  // Authoritative blocks from planData with resilient normalization
+  const allBlocks: RoomPlanBlock[] = useMemo(() => {
+    if (!planData?.blocks) return [];
+    return planData.blocks.map(normalizeRawBlock);
+  }, [planData, normalizeRawBlock]);
+
+  // Unassigned reservation blocks (roomId is null/empty)
+  const unassignedBlocks: RoomPlanBlock[] = useMemo(() => {
+    if (!planData?.unassignedBlocks) return [];
+    return planData.unassignedBlocks.map(normalizeRawBlock);
+  }, [planData, normalizeRawBlock]);
+
+  const filteredUnassignedBlocks: RoomPlanBlock[] = useMemo(() => {
+    return unassignedBlocks.filter((b) => {
+      if (selectedCategory !== "all" && b.roomTypeName && b.roomTypeName !== selectedCategory) {
+        return false;
+      }
+      if (searchQuery.trim() && !matchesBlockQuery(b, searchQuery)) {
+        return false;
+      }
+      return true;
     });
-  }, [planData, roomById]);
+  }, [unassignedBlocks, selectedCategory, searchQuery]);
 
   // Auto-adjust timeline startDate and parent businessDate when filtering by booking/reservation/group code
   const lastAutoAdjustedCodeRef = useRef<string>("");
@@ -2862,10 +3014,30 @@ export function TapeChartView({
     [overdueRooms],
   );
 
+  // Rooms that have at least one active booking/block overlapping the visible period (or overdue)
+  const activeInPeriodRoomIdSet = useMemo(() => {
+    const set = new Set<string>(overdueRoomIdSet);
+    if (daysList.length === 0) return set;
+    const firstDay = daysList[0].ymd;
+    const lastDay = daysList[daysList.length - 1].ymd;
+    for (const b of allBlocks) {
+      if (b.status === "CANCELLED") continue;
+      const effectiveEnd =
+        b.status === "OVERDUE" && b.endDate <= todayYmd
+          ? addDaysYmd(todayYmd, 1)
+          : b.endDate;
+      if (effectiveEnd > firstDay && b.startDate <= lastDay) {
+        set.add(b.roomId);
+      }
+    }
+    return set;
+  }, [allBlocks, daysList, overdueRoomIdSet, todayYmd]);
+
   // Room status counts for quick-filter pills
   const roomStatusCounts = useMemo(() => {
     let availableToday = 0;
     let occupiedToday = 0;
+    let inPeriod = 0;
     let cleaning = 0;
 
     allRooms.forEach((r) => {
@@ -2889,6 +3061,9 @@ export function TapeChartView({
       if (isCleaning) {
         cleaning += 1;
       }
+      if (activeInPeriodRoomIdSet.has(r.id)) {
+        inPeriod += 1;
+      }
       if (hasActiveBlockToday || r.status === "OCCUPIED") {
         occupiedToday += 1;
       } else if (!isCleaning && !isLocked) {
@@ -2900,10 +3075,11 @@ export function TapeChartView({
       all: allRooms.length,
       availableToday,
       occupiedToday,
+      inPeriod,
       cleaning,
       overdue: overdueRooms.length,
     };
-  }, [allRooms, blocksByRoomId, todayYmd, overdueRooms.length]);
+  }, [allRooms, blocksByRoomId, todayYmd, overdueRooms.length, activeInPeriodRoomIdSet]);
 
   // Filtered rooms
   const visibleRoomIdSet = useMemo(
@@ -2946,6 +3122,10 @@ export function TapeChartView({
           if (!hasActiveBlockToday && r.status !== "OCCUPIED") {
             return false;
           }
+        } else if (selectedStatusFilter === "in_period") {
+          if (!activeInPeriodRoomIdSet.has(r.id)) {
+            return false;
+          }
         } else if (selectedStatusFilter === "cleaning") {
           if (!isCleaning) {
             return false;
@@ -2977,16 +3157,21 @@ export function TapeChartView({
     propRooms,
     todayYmd,
     overdueRoomIdSet,
+    activeInPeriodRoomIdSet,
   ]);
 
   useEffect(() => {
     onFilteredRoomCountChange?.(filteredRooms.length);
   }, [filteredRooms.length, onFilteredRoomCountChange]);
 
-  // Custom room order via Zustand store
+  // Custom room order & display preferences via Zustand store
   const customOrder = useRoomOrderStore((s) => s.roomOrderMap[hotelId]);
   const setRoomOrder = useRoomOrderStore((s) => s.setRoomOrder);
   const resetRoomOrder = useRoomOrderStore((s) => s.resetRoomOrder);
+  const compactMode = useRoomOrderStore((s) => s.compactMode);
+  const prioritizeActive = useRoomOrderStore((s) => s.prioritizeActive);
+  const toggleCompactMode = useRoomOrderStore((s) => s.toggleCompactMode);
+  const togglePrioritizeActive = useRoomOrderStore((s) => s.togglePrioritizeActive);
   const hasCustomOrder = Boolean(customOrder && customOrder.length > 0);
 
   // Ordered filtered rooms based on customOrder if present
@@ -3002,7 +3187,7 @@ export function TapeChartView({
     });
   }, [filteredRooms, customOrder]);
 
-  // Group rooms by category
+  // Group rooms by category (and optionally prioritize active/overdue/unassigned categories & rooms to top)
   const roomsByCategory = useMemo(() => {
     const map = new Map<string, RoomPlanRoom[]>();
     orderedFilteredRooms.forEach((r) => {
@@ -3012,8 +3197,94 @@ export function TapeChartView({
       }
       map.get(cat)!.push(r);
     });
-    return Array.from(map.entries());
-  }, [orderedFilteredRooms]);
+
+    const entries = Array.from(map.entries());
+    if (!prioritizeActive) return entries;
+
+    const firstDay = daysList[0]?.ymd || startDate;
+    const lastDay = daysList[daysList.length - 1]?.ymd || endDate;
+    const unassignedCatKeys = new Set<string>();
+    const unassignedTypeIds = new Set<string>();
+    for (const b of filteredUnassignedBlocks) {
+      if (b.endDate > firstDay && b.startDate <= lastDay) {
+        if (b.roomTypeId) unassignedTypeIds.add(b.roomTypeId);
+        if (b.roomTypeName) unassignedCatKeys.add(b.roomTypeName);
+      }
+    }
+
+    const scoreRoom = (r: RoomPlanRoom) => {
+      if (overdueRoomIdSet.has(r.id)) return 2;
+      if (activeInPeriodRoomIdSet.has(r.id)) return 1;
+      return 0;
+    };
+
+    const scoredEntries = entries.map(([catName, catRooms], idx) => {
+      const sortedRooms = [...catRooms].sort((a, b) => scoreRoom(b) - scoreRoom(a));
+      const overdueCount = sortedRooms.filter((r) => overdueRoomIdSet.has(r.id)).length;
+      const activeCount = sortedRooms.filter((r) => activeInPeriodRoomIdSet.has(r.id)).length;
+      const hasUnassigned =
+        unassignedCatKeys.has(catName) ||
+        sortedRooms.some((r) => r.roomTypeId && unassignedTypeIds.has(r.roomTypeId));
+      const score =
+        (overdueCount > 0 ? 1000 : 0) +
+        (hasUnassigned ? 500 : 0) +
+        (activeCount > 0 ? 100 + activeCount : 0);
+      return { catName, sortedRooms, score, idx };
+    });
+
+    scoredEntries.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    return scoredEntries.map((e) => [e.catName, e.sortedRooms] as [string, RoomPlanRoom[]]);
+  }, [
+    orderedFilteredRooms,
+    prioritizeActive,
+    daysList,
+    startDate,
+    endDate,
+    filteredUnassignedBlocks,
+    overdueRoomIdSet,
+    activeInPeriodRoomIdSet,
+  ]);
+
+  // Bucket unassigned reservations into their matching room category (and keep any unmatched as fallback)
+  const { unassignedByCategory, orphanUnassignedBlocks } = useMemo(() => {
+    const byCat = new Map<string, RoomPlanBlock[]>();
+    const orphans: RoomPlanBlock[] = [];
+    if (filteredUnassignedBlocks.length === 0) {
+      return { unassignedByCategory: byCat, orphanUnassignedBlocks: orphans };
+    }
+
+    const catByRoomTypeId = new Map<string, string>();
+    const knownCats = new Set<string>();
+    for (const [catName, catRooms] of roomsByCategory) {
+      knownCats.add(catName);
+      for (const r of catRooms) {
+        if (r.roomTypeId && !catByRoomTypeId.has(r.roomTypeId)) {
+          catByRoomTypeId.set(r.roomTypeId, catName);
+        }
+      }
+    }
+
+    for (const block of filteredUnassignedBlocks) {
+      const matchedCat =
+        (block.roomTypeId ? catByRoomTypeId.get(block.roomTypeId) : undefined) ||
+        (block.roomTypeName && knownCats.has(block.roomTypeName)
+          ? block.roomTypeName
+          : undefined);
+
+      if (matchedCat) {
+        const list = byCat.get(matchedCat);
+        if (list) {
+          list.push(block);
+        } else {
+          byCat.set(matchedCat, [block]);
+        }
+      } else {
+        orphans.push(block);
+      }
+    }
+
+    return { unassignedByCategory: byCat, orphanUnassignedBlocks: orphans };
+  }, [filteredUnassignedBlocks, roomsByCategory]);
 
   // Auto-scroll to first matching room when searching by booking code or guest
   useEffect(() => {
@@ -3062,6 +3333,21 @@ export function TapeChartView({
       setCollapsedCategories(next);
     }
   }, [allCollapsed, roomsByCategory]);
+
+  const expandActiveCategoriesOnly = useCallback(() => {
+    const firstDay = daysList[0]?.ymd || startDate;
+    const lastDay = daysList[daysList.length - 1]?.ymd || endDate;
+    const next: Record<string, boolean> = {};
+    roomsByCategory.forEach(([cat, catRooms]) => {
+      const hasActiveRoom = catRooms.some((r) => activeInPeriodRoomIdSet.has(r.id));
+      const catUnassigned = unassignedByCategory.get(cat) || [];
+      const hasVisibleUnassigned = catUnassigned.some(
+        (b) => b.endDate > firstDay && b.startDate <= lastDay,
+      );
+      next[cat] = !(hasActiveRoom || hasVisibleUnassigned);
+    });
+    setCollapsedCategories(next);
+  }, [roomsByCategory, activeInPeriodRoomIdSet, unassignedByCategory, daysList, startDate, endDate]);
 
   // Dnd-kit sensors with distance constraint so click actions on cells/buttons are never blocked
   const sensors = useSensors(
@@ -3260,23 +3546,6 @@ export function TapeChartView({
     return () => clearTimeout(timer);
   }, [pendingOverdueTarget, startDate, isPlanFetching, daysList]);
 
-  // Date picker ref and trigger handler to allow clicking to jump to any date
-  const dateInputRef = useRef<HTMLInputElement>(null);
-
-  const handleOpenDatePicker = useCallback(() => {
-    if (dateInputRef.current) {
-      if (typeof dateInputRef.current.showPicker === "function") {
-        try {
-          dateInputRef.current.showPicker();
-          return;
-        } catch {
-          // Fallback if browser security denies showPicker
-        }
-      }
-      dateInputRef.current.focus();
-    }
-  }, []);
-
   // Room occupancy stats (Công suất phòng toàn khách sạn theo từng ngày và trung bình cả kỳ)
   const periodOccupancyStats = useMemo(() => {
     const roomsToCount = orderedFilteredRooms.length > 0 ? orderedFilteredRooms : allRooms;
@@ -3290,13 +3559,20 @@ export function TapeChartView({
     let todayPercent = 0;
 
     const daily = daysList.map((day) => {
-      const occupied = roomsToCount.reduce(
+      const assignedOccupied = roomsToCount.reduce(
         (acc, room) => acc + (occupiedRoomDaySet.has(`${room.id}:${day.ymd}`) ? 1 : 0),
         0,
       );
+      const unassignedOccupied = unassignedBlocks.reduce((acc, b) => {
+        if (b.status === "CANCELLED") return acc;
+        if (selectedCategory !== "all" && b.roomTypeName !== selectedCategory) return acc;
+        if (b.startDate <= day.ymd && b.endDate > day.ymd) return acc + 1;
+        return acc;
+      }, 0);
+      const occupied = assignedOccupied + unassignedOccupied;
 
-      const percent = Math.round((occupied / totalRooms) * 100);
-      totalOccupiedSum += occupied;
+      const percent = Math.min(100, Math.round((occupied / totalRooms) * 100));
+      totalOccupiedSum += Math.min(totalRooms, occupied);
 
       if (day.isToday) {
         todayOccupied = occupied;
@@ -3309,6 +3585,7 @@ export function TapeChartView({
         dateNum: day.dateNum,
         isToday: day.isToday,
         occupied,
+        unassigned: unassignedOccupied,
         available: Math.max(0, totalRooms - occupied),
         percent,
       };
@@ -3317,17 +3594,87 @@ export function TapeChartView({
     const avgPercent = Math.round(totalOccupiedSum / (totalRooms * daysList.length) * 100);
 
     return { daily, avgPercent, todayPercent, todayOccupied, totalRooms };
-  }, [allRooms, orderedFilteredRooms, occupiedRoomDaySet, daysList]);
+  }, [allRooms, orderedFilteredRooms, occupiedRoomDaySet, unassignedBlocks, selectedCategory, daysList]);
 
-  // Navigation handlers with 1-day overlap as requested by user
-  // When viewMode is week (7 days), stepping is 6 days so the last day of the previous view
-  // (e.g. 20/10) becomes the first day of the next view, maintaining continuity.
+  // Navigation handlers with 1-day overlap (keeps current range length when stepping)
+  const shiftTimelineBy = useCallback(
+    (delta: number) => {
+      setStartDate((prev) => addDaysYmd(prev, delta));
+      setCustomEndDate((prev) => (prev ? addDaysYmd(prev, delta) : prev));
+    },
+    [],
+  );
   const stepDays = Math.max(1, numDays - 1);
-  const handlePrevStep = useCallback(() => setStartDate((prev) => addDaysYmd(prev, -stepDays)), [stepDays]);
-  const handleNextStep = useCallback(() => setStartDate((prev) => addDaysYmd(prev, stepDays)), [stepDays]);
-  const handlePrevDay = useCallback(() => setStartDate((prev) => addDaysYmd(prev, -1)), []);
-  const handleNextDay = useCallback(() => setStartDate((prev) => addDaysYmd(prev, 1)), []);
-  const handleGoToday = useCallback(() => setStartDate(todayYmd), [todayYmd]);
+  const handlePrevStep = useCallback(() => shiftTimelineBy(-stepDays), [shiftTimelineBy, stepDays]);
+  const handleNextStep = useCallback(() => shiftTimelineBy(stepDays), [shiftTimelineBy, stepDays]);
+  const handlePrevDay = useCallback(() => shiftTimelineBy(-1), [shiftTimelineBy]);
+  const handleNextDay = useCallback(() => shiftTimelineBy(1), [shiftTimelineBy]);
+  const handleGoToday = useCallback(() => {
+    setStartDate(todayYmd);
+    if (viewMode === "custom") {
+      setCustomEndDate(addDaysYmd(todayYmd, numDays - 1));
+    }
+  }, [todayYmd, viewMode, numDays]);
+
+  const handleSelectStartDate = useCallback(
+    (nextStart: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextStart)) return;
+      if (viewMode === "custom") {
+        const currentEnd = endDate;
+        if (nextStart > currentEnd) {
+          setStartDate(nextStart);
+          setCustomEndDate(nextStart);
+          return;
+        }
+        const span = diffDaysYmd(nextStart, currentEnd) + 1;
+        if (span > 31) {
+          setStartDate(nextStart);
+          setCustomEndDate(addDaysYmd(nextStart, 30));
+          void showErrorAlert(
+            "Giới hạn tối đa 31 ngày",
+            "Kế hoạch phòng hiển thị tối đa 31 ngày mỗi lần rà soát. Hệ thống đã tự động điều chỉnh ngày kết thúc.",
+          );
+          return;
+        }
+        setStartDate(nextStart);
+        setCustomEndDate(currentEnd);
+      } else {
+        setStartDate(nextStart);
+      }
+    },
+    [viewMode, endDate],
+  );
+
+  const handleSelectEndDate = useCallback(
+    (nextEnd: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(nextEnd)) return;
+      if (nextEnd < startDate) {
+        setStartDate(nextEnd);
+        setCustomEndDate(nextEnd);
+        setViewMode("custom");
+        return;
+      }
+      const span = diffDaysYmd(startDate, nextEnd) + 1;
+      if (span > 31) {
+        const clampedEnd = addDaysYmd(startDate, 30);
+        setCustomEndDate(clampedEnd);
+        setViewMode("custom");
+        void showErrorAlert(
+          "Giới hạn tối đa 31 ngày",
+          "Kế hoạch phòng hiển thị tối đa 31 ngày mỗi lần rà soát. Hệ thống đã tự động điều chỉnh đến ngày.",
+        );
+        return;
+      }
+      setCustomEndDate(nextEnd);
+      setViewMode("custom");
+    },
+    [startDate],
+  );
+
+  const handleSelectPresetMode = useCallback((mode: "week" | "biweek") => {
+    setViewMode(mode);
+    setCustomEndDate(null);
+  }, []);
 
   // Keyboard navigation shortcuts (ArrowLeft / ArrowRight to step days, 'T' for today, 'W' for week/biweek)
   useEffect(() => {
@@ -3543,8 +3890,9 @@ export function TapeChartView({
     const payload: DraggedReservationPayload = {
       blockId: block.id,
       reservationId: effectiveResId,
-      fromRoomId: block.roomId,
-      fromRoomNumber: block.roomNumber,
+      fromRoomId: block.roomId || "",
+      fromRoomNumber: block.roomNumber || "",
+      isUnassigned: !block.roomId,
       roomTypeId: block.roomTypeId,
       roomTypeName: block.roomTypeName,
       guestName: block.guestName,
@@ -3628,13 +3976,16 @@ export function TapeChartView({
       return;
     }
 
-    if (payload.fromRoomId === targetRoom.id) return;
+    const isUnassigned = Boolean(payload.isUnassigned || !payload.fromRoomId);
+    if (!isUnassigned && payload.fromRoomId === targetRoom.id) return;
 
-    // Không cho phép di chuyển hoặc đổi phòng cho đơn đã kết thúc trong quá khứ
+    // Không cho phép di chuyển hoặc gán phòng cho đơn đã kết thúc trong quá khứ
     if (payload.endDate <= todayYmd) {
       void showErrorAlert(
         "Đơn đặt phòng trong quá khứ",
-        "Không thể đổi phòng cho lượt lưu trú đã kết thúc.",
+        isUnassigned
+          ? "Không thể gán phòng cho đơn đặt phòng đã kết thúc."
+          : "Không thể đổi phòng cho lượt lưu trú đã kết thúc.",
       );
       return;
     }
@@ -3657,8 +4008,10 @@ export function TapeChartView({
     const targetTypeId = targetRoom.roomTypeId;
     if (sourceTypeId && targetTypeId && sourceTypeId !== targetTypeId) {
       void showErrorAlert(
-        "Không thể chuyển phòng khác loại",
-        `Đơn đặt phòng chỉ có thể chuyển giữa các phòng cùng loại (${payload.roomTypeName || "Hạng phòng"}).`,
+        isUnassigned ? "Không thể gán phòng khác loại" : "Không thể chuyển phòng khác loại",
+        isUnassigned
+          ? `Đơn đặt phòng thuộc hạng ${payload.roomTypeName || "khác"}, chỉ có thể gán vào phòng cùng hạng.`
+          : `Đơn đặt phòng chỉ có thể chuyển giữa các phòng cùng loại (${payload.roomTypeName || "Hạng phòng"}).`,
       );
       return;
     }
@@ -3674,6 +4027,14 @@ export function TapeChartView({
         void showErrorAlert(
           "Phòng đang có lịch khóa",
           `Phòng ${targetRoom.roomNumber} có lịch khóa từ ${conflictBlock.startDate} đến ${conflictBlock.endDate}.`,
+        );
+        return;
+      }
+
+      if (isUnassigned) {
+        void showErrorAlert(
+          "Phòng đã có lịch",
+          `Phòng ${targetRoom.roomNumber} đã có lịch từ ${conflictBlock.startDate} đến ${conflictBlock.endDate}. Vui lòng kéo thả vào phòng trống khác.`,
         );
         return;
       }
@@ -3716,7 +4077,7 @@ export function TapeChartView({
       return;
     }
 
-    // Simple Move with dirty room warning (only when check-in is today or earlier)
+    // Simple Move / Assign with dirty room warning (only when check-in is today or earlier)
     const isTodayOrPastMove = payload.startDate <= todayYmd;
     const isDirtyOrCleaning =
       isTodayOrPastMove &&
@@ -3731,6 +4092,36 @@ export function TapeChartView({
       CLEANING: "đang dọn dẹp",
       INSPECTION: "chờ kiểm tra",
     };
+
+    if (isUnassigned) {
+      const assignRes = await showConfirmDialog({
+        title: isDirtyOrCleaning
+          ? `Gán vào P.${targetRoom.roomNumber} chờ dọn?`
+          : `Gán phòng P.${targetRoom.roomNumber}?`,
+        html: formatRoomMoveConfirmHtml({
+          guestName: payload.guestName,
+          fromRoom: "Chưa gán",
+          toRoom: targetRoom.roomNumber,
+          startDate: payload.startDate,
+          endDate: payload.endDate,
+          roomTypeName: payload.roomTypeName || targetRoom.roomTypeName,
+          isDirtyOrCleaning,
+          dirtyStatusLabel: dirtyStatusLabels[targetRoom.status] || "chờ dọn dẹp",
+        }),
+        confirmText: isDirtyOrCleaning ? "Vẫn gán phòng" : "Xác nhận gán",
+        cancelText: "Hủy bỏ",
+      });
+
+      if (assignRes.isConfirmed) {
+        assignRoomMutation.mutate({
+          reservationId: payload.reservationId,
+          roomId: targetRoom.id,
+          expectedUpdatedAt: payload.expectedUpdatedAt,
+          expectedRoomId: null,
+        });
+      }
+      return;
+    }
 
     const moveRes = await showConfirmDialog({
       title: isDirtyOrCleaning
@@ -4851,17 +5242,52 @@ export function TapeChartView({
   }, [selectedBlock, blocksByRoomId]);
 
   const timelineViewActions = (
-    <div className="flex shrink-0 items-center gap-1.5 ml-auto">
+    <div className="flex shrink-0 items-center gap-1 ml-auto">
+      <button
+        type="button"
+        onClick={toggleCompactMode}
+        aria-pressed={compactMode}
+        className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+          compactMode
+            ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-bold"
+            : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+        }`}
+        title={compactMode ? "Đang hiển thị mật độ gọn (nhấn để về chuẩn)" : "Thu gọn chiều cao dòng để xem được nhiều phòng hơn"}
+      >
+        Gọn
+      </button>
+      <button
+        type="button"
+        onClick={togglePrioritizeActive}
+        aria-pressed={prioritizeActive}
+        className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+          prioritizeActive
+            ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-bold"
+            : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+        }`}
+        title={prioritizeActive ? "Đang đưa phòng quá hạn, chưa gán và có lịch lên đầu" : "Đưa hạng phòng quá hạn, chưa gán phòng và có lịch lên trên cùng"}
+      >
+        Ưu tiên
+      </button>
       {roomsByCategory.length > 1 && (
-        <button
-          type="button"
-          onClick={toggleAllCategories}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-          title={allCollapsed ? "Mở rộng tất cả hạng phòng" : "Thu gọn tất cả hạng phòng"}
-        >
-          <VsIcon name={allCollapsed ? "expand_more" : "expand_less"} className="text-sm text-slate-500" />
-          <span>{allCollapsed ? "Mở rộng nhóm" : "Thu gọn nhóm"}</span>
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={expandActiveCategoriesOnly}
+            className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+            title="Thu gọn các hạng phòng trống, chỉ mở nhóm có lịch hoặc đơn chưa gán phòng trong kỳ"
+          >
+            Mở có lịch
+          </button>
+          <button
+            type="button"
+            onClick={toggleAllCategories}
+            className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+            title={allCollapsed ? "Mở rộng tất cả hạng phòng" : "Thu gọn tất cả hạng phòng"}
+          >
+            {allCollapsed ? "Mở rộng" : "Thu gọn"}
+          </button>
+        </>
       )}
       {!sharedToolbar && <button
         type="button"
@@ -4954,34 +5380,30 @@ export function TapeChartView({
 
               <span className="h-4 w-px bg-slate-200/90 mx-0.5" />
 
-              {/* Date Range Display & Jump Picker */}
-              <div className="relative flex items-center">
-                <button
-                  type="button"
-                  onClick={handleOpenDatePicker}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-white hover:bg-emerald-50/50 border border-slate-200/80 hover:border-emerald-600/60 px-2.5 text-xs font-bold text-slate-800 shadow-2xs transition cursor-pointer group whitespace-nowrap"
-                  title="Nhấp để chọn ngày bắt đầu xem trên sơ đồ phòng"
-                >
-                  <VsIcon
-                    name="calendar_today"
-                    className="text-sm text-emerald-800 group-hover:scale-105 transition-transform"
-                  />
-                  <span>{dateRangeDisplay}</span>
-                  <VsIcon
-                    name="expand_more"
-                    className="text-sm text-slate-400 group-hover:text-emerald-800 transition-colors"
-                  />
-                </button>
-                <input
-                  ref={dateInputRef}
-                  type="date"
+              {/* Date Range Inputs: Từ ngày → Đến ngày (hỗ trợ nhập DD/MM/YYYY và chọn lịch) */}
+              <div className="flex flex-wrap items-center gap-1.5 px-1">
+                <ViDateInput
+                  id="tape-chart-start-date"
+                  name="tapeChartStartDate"
+                  ariaLabel="Từ ngày"
                   value={startDate}
-                  onChange={(e) => {
-                    if (e.target.value) setStartDate(e.target.value);
-                  }}
-                  className="absolute inset-0 w-full h-full opacity-0 pointer-events-none"
-                  tabIndex={-1}
-                  aria-label="Chọn ngày bắt đầu xem"
+                  onChange={handleSelectStartDate}
+                  title="Nhập định dạng DD/MM/YYYY hoặc nhấn icon lịch để chọn Từ ngày"
+                  className="h-8 w-[142px] rounded-md bg-white hover:bg-emerald-50/40 border border-slate-200/90 hover:border-emerald-600/60 pr-1 text-xs font-bold text-slate-800 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20"
+                />
+                <span className="text-xs font-bold text-slate-400 select-none" aria-hidden="true">
+                  →
+                </span>
+                <ViDateInput
+                  id="tape-chart-end-date"
+                  name="tapeChartEndDate"
+                  ariaLabel="Đến ngày"
+                  value={endDate}
+                  min={startDate}
+                  max={addDaysYmd(startDate, 30)}
+                  onChange={handleSelectEndDate}
+                  title="Nhập định dạng DD/MM/YYYY hoặc nhấn icon lịch để chọn Đến ngày (tối đa 31 ngày)"
+                  className="h-8 w-[142px] rounded-md bg-white hover:bg-emerald-50/40 border border-slate-200/90 hover:border-emerald-600/60 pr-1 text-xs font-bold text-slate-800 shadow-2xs focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20"
                 />
               </div>
 
@@ -5008,7 +5430,7 @@ export function TapeChartView({
               </button>
             </div>
 
-            {/* Week / Biweek Segmented Toggle */}
+            {/* Week / Biweek / Custom Range Segmented Toggle */}
             <div
               className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-slate-100/80 p-0.5"
               role="group"
@@ -5016,7 +5438,7 @@ export function TapeChartView({
             >
               <button
                 type="button"
-                onClick={() => setViewMode("week")}
+                onClick={() => handleSelectPresetMode("week")}
                 className={`inline-flex h-7 items-center px-2.5 text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
                   viewMode === "week"
                     ? "bg-white text-emerald-950 shadow-2xs font-black"
@@ -5027,7 +5449,7 @@ export function TapeChartView({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("biweek")}
+                onClick={() => handleSelectPresetMode("biweek")}
                 className={`inline-flex h-7 items-center px-2.5 text-xs rounded-md transition cursor-pointer whitespace-nowrap ${
                   viewMode === "biweek"
                     ? "bg-white text-emerald-950 shadow-2xs font-black"
@@ -5036,6 +5458,14 @@ export function TapeChartView({
               >
                 14 ngày
               </button>
+              {viewMode === "custom" && (
+                <span
+                  className="inline-flex h-7 items-center px-2.5 text-xs rounded-md bg-white text-emerald-950 shadow-2xs font-black whitespace-nowrap"
+                  title={`Đang rà soát khoảng ${numDays} ngày (${dateRangeDisplay})`}
+                >
+                  {numDays} ngày
+                </span>
+              )}
             </div>
 
             {isPlanFetching && (
@@ -5089,6 +5519,19 @@ export function TapeChartView({
                 <span className="size-1.5 rounded-full bg-rose-600 animate-pulse shrink-0" />
                 <span>{overdueRooms.length} quá hạn</span>
               </button>
+            )}
+
+            {/* Quick Switch back to Room Grid */}
+            {!sharedToolbar && roomsHref && (
+              <Link
+                href={roomsHref}
+                prefetch={true}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 px-2.5 text-xs font-bold text-slate-700 hover:text-sky-800 shadow-2xs transition cursor-pointer whitespace-nowrap"
+                title="Chuyển sang Sơ đồ phòng & Check-in"
+              >
+                <VsIcon name="grid_view" className="text-sm text-sky-700" />
+                <span>Sơ đồ phòng</span>
+              </Link>
             )}
 
             {/* Primary CTA: Quick Reservation */}
@@ -5225,21 +5668,22 @@ export function TapeChartView({
 
         {/* Tier 2: Smart Filter Bar (Search, Room Type, Floor, Quick Status Pills & View Actions) */}
         {!sharedToolbar && (
-        <div aria-label="Bộ lọc lịch phòng" className="flex flex-nowrap items-center justify-between gap-2 px-2 py-1 bg-slate-50/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div aria-label="Bộ lọc lịch phòng" className="flex flex-nowrap items-center justify-between gap-1.5 px-2 py-1 bg-slate-50/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {/* Left: Search, Dropdowns & Quick Status Pills */}
-          <div className="flex flex-nowrap shrink-0 items-center gap-2">
+          <div className="flex flex-nowrap shrink-0 items-center gap-1.5">
             {/* Smart Search Input */}
-            <div className="relative w-44 shrink-0">
+            <div className="relative w-36 shrink-0">
               <VsIcon
                 name="search"
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+                className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-sm text-slate-400"
               />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm số phòng, tên khách, mã đặt / đoàn..."
-                className={`h-8 w-full rounded-lg border pl-8 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 transition ${
+                placeholder="Tìm phòng, tên..."
+                title="Tìm theo số phòng, tên khách, mã đặt hoặc mã đoàn"
+                className={`h-8 w-full rounded-lg border pl-7 pr-6 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 transition ${
                   searchQuery.trim()
                     ? "border-emerald-600 bg-emerald-50/40 font-semibold"
                     : "border-slate-200 bg-white hover:border-slate-300"
@@ -5261,23 +5705,17 @@ export function TapeChartView({
             {/* Category Filter Dropdown */}
             {categories.length > 0 && (
               <div className="relative inline-flex items-center">
-                <VsIcon
-                  name="bed"
-                  className={`pointer-events-none absolute left-2.5 text-sm ${
-                    selectedCategory !== "all" ? "text-emerald-800" : "text-slate-400"
-                  }`}
-                />
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   aria-label="Lọc theo hạng phòng"
-                  className={`h-8 appearance-none rounded-lg border pl-8 pr-7 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                  className={`h-8 appearance-none rounded-lg border pl-2.5 pr-6 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
                     selectedCategory !== "all"
                       ? "border-emerald-600 bg-emerald-50/70 font-bold text-emerald-950"
                       : "border-slate-200 bg-white font-semibold text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  <option value="all">Tất cả hạng phòng ({categories.length})</option>
+                  <option value="all">Hạng phòng</option>
                   {categories.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -5286,7 +5724,7 @@ export function TapeChartView({
                 </select>
                 <VsIcon
                   name="expand_more"
-                  className="pointer-events-none absolute right-2 text-sm text-slate-400"
+                  className="pointer-events-none absolute right-1.5 text-sm text-slate-400"
                 />
               </div>
             )}
@@ -5294,23 +5732,17 @@ export function TapeChartView({
             {/* Floor Filter Dropdown */}
             {floors.length > 0 && (
               <div className="relative inline-flex items-center">
-                <VsIcon
-                  name="apartment"
-                  className={`pointer-events-none absolute left-2.5 text-sm ${
-                    selectedFloor !== "all" ? "text-emerald-800" : "text-slate-400"
-                  }`}
-                />
                 <select
                   value={selectedFloor}
                   onChange={(e) => setSelectedFloor(e.target.value)}
                   aria-label="Lọc theo tầng"
-                  className={`h-8 appearance-none rounded-lg border pl-8 pr-7 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                  className={`h-8 appearance-none rounded-lg border pl-2.5 pr-6 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
                     selectedFloor !== "all"
                       ? "border-emerald-600 bg-emerald-50/70 font-bold text-emerald-950"
                       : "border-slate-200 bg-white font-semibold text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  <option value="all">Tất cả tầng ({floors.length})</option>
+                  <option value="all">Tầng</option>
                   {floors.map((f) => (
                     <option key={f} value={f}>
                       Tầng {f}
@@ -5319,7 +5751,7 @@ export function TapeChartView({
                 </select>
                 <VsIcon
                   name="expand_more"
-                  className="pointer-events-none absolute right-2 text-sm text-slate-400"
+                  className="pointer-events-none absolute right-1.5 text-sm text-slate-400"
                 />
               </div>
             )}
@@ -5330,27 +5762,19 @@ export function TapeChartView({
             <div
               className="inline-flex shrink-0 flex-nowrap items-center gap-1"
               role="group"
-              aria-label="Lọc nhanh trạng thái phòng hôm nay"
+              aria-label="Lọc nhanh trạng thái phòng"
             >
               <button
                 type="button"
                 onClick={() => setSelectedStatusFilter("all")}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                title={`Hiển thị tất cả ${roomStatusCounts.all} phòng`}
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "all"
                     ? "bg-primary text-on-primary border-primary shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900"
                 }`}
               >
-                <span>Tất cả</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "all"
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
-                  }`}
-                >
-                  {roomStatusCounts.all}
-                </span>
+                Tất cả
               </button>
 
               <button
@@ -5360,30 +5784,14 @@ export function TapeChartView({
                     prev === "available_today" ? "all" : "available_today",
                   )
                 }
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "available_today"
                     ? "bg-emerald-700 text-white border-emerald-700 shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300 hover:text-emerald-900"
                 }`}
-                title="Lọc các phòng đang trống hôm nay"
+                title={`Lọc các phòng đang trống hôm nay (${roomStatusCounts.availableToday} phòng)`}
               >
-                <span
-                  className={`size-2 rounded-full ${
-                    selectedStatusFilter === "available_today"
-                      ? "bg-white"
-                      : "bg-emerald-500"
-                  }`}
-                />
-                <span>Trống hôm nay</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "available_today"
-                      ? "bg-white/20 text-white"
-                      : "bg-emerald-50 text-emerald-800"
-                  }`}
-                >
-                  {roomStatusCounts.availableToday}
-                </span>
+                Trống
               </button>
 
               <button
@@ -5393,28 +5801,31 @@ export function TapeChartView({
                     prev === "occupied_today" ? "all" : "occupied_today",
                   )
                 }
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "occupied_today"
                     ? "bg-sky-700 text-white border-sky-700 shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-sky-300 hover:text-sky-900"
                 }`}
-                title="Lọc các phòng có khách lưu trú hoặc đặt phòng hôm nay"
+                title={`Lọc các phòng có khách lưu trú hoặc đặt phòng hôm nay (${roomStatusCounts.occupiedToday} phòng)`}
               >
-                <span
-                  className={`size-2 rounded-full ${
-                    selectedStatusFilter === "occupied_today" ? "bg-white" : "bg-sky-500"
-                  }`}
-                />
-                <span>Có khách hôm nay</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "occupied_today"
-                      ? "bg-white/20 text-white"
-                      : "bg-sky-50 text-sky-800"
-                  }`}
-                >
-                  {roomStatusCounts.occupiedToday}
-                </span>
+                Có khách
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedStatusFilter((prev) =>
+                    prev === "in_period" ? "all" : "in_period",
+                  )
+                }
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                  selectedStatusFilter === "in_period"
+                    ? "bg-indigo-700 text-white border-indigo-700 shadow-2xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-900"
+                }`}
+                title={`Chỉ hiển thị các phòng có lịch lưu trú, đặt trước hoặc quá hạn trong kỳ (${roomStatusCounts.inPeriod} phòng)`}
+              >
+                Có lịch
               </button>
 
               {roomStatusCounts.cleaning > 0 && (
@@ -5425,28 +5836,14 @@ export function TapeChartView({
                       prev === "cleaning" ? "all" : "cleaning",
                     )
                   }
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                  className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                     selectedStatusFilter === "cleaning"
                       ? "bg-amber-600 text-white border-amber-600 shadow-2xs"
                       : "bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-900"
                   }`}
-                  title="Lọc các phòng đang chờ dọn dẹp"
+                  title={`Lọc các phòng đang chờ dọn dẹp (${roomStatusCounts.cleaning} phòng)`}
                 >
-                  <span
-                    className={`size-2 rounded-full ${
-                      selectedStatusFilter === "cleaning" ? "bg-white" : "bg-amber-500"
-                    }`}
-                  />
-                  <span>Chờ dọn</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                      selectedStatusFilter === "cleaning"
-                        ? "bg-white/20 text-white"
-                        : "bg-amber-50 text-amber-900"
-                    }`}
-                  >
-                    {roomStatusCounts.cleaning}
-                  </span>
+                  Chờ dọn
                 </button>
               )}
             </div>
@@ -5515,7 +5912,7 @@ export function TapeChartView({
               {/* Header Dates Row (Height = 34px) */}
               <div className="flex border-b border-slate-200/80 text-xs font-bold text-slate-700 w-full h-[34px]">
                 {/* Room Column Header */}
-                <div className="sticky left-0 z-40 w-48 min-w-[192px] max-w-[192px] shrink-0 border-r border-slate-200 bg-slate-100/95 px-3 flex items-center justify-between shadow-xs h-[34px]">
+                <div className="sticky left-0 z-40 w-56 min-w-[224px] max-w-[224px] shrink-0 border-r border-slate-200 bg-slate-100/95 px-3 flex items-center justify-between shadow-xs h-[34px]">
                   <button
                     type="button"
                     onClick={toggleAllCategories}
@@ -5598,7 +5995,7 @@ export function TapeChartView({
               {/* Occupancy Summary Row (Hàng Công suất phòng - Height = 30px) */}
               <div className="flex bg-slate-50/95 text-xs font-bold text-slate-700 w-full h-[30px]">
                 {/* Sticky Left: Title & Average */}
-                <div className="sticky left-0 z-40 w-48 min-w-[192px] max-w-[192px] shrink-0 border-r border-slate-200 bg-emerald-50/95 px-3 flex items-center justify-between shadow-xs h-[30px]">
+                <div className="sticky left-0 z-40 w-56 min-w-[224px] max-w-[224px] shrink-0 border-r border-slate-200 bg-emerald-50/95 px-3 flex items-center justify-between shadow-xs h-[30px]">
                   <div className="flex items-center gap-1 text-xs font-black uppercase tracking-wider text-emerald-950">
                     <VsIcon name="trending_up" className="text-sm text-emerald-700 shrink-0" />
                     <span>Công suất</span>
@@ -5621,7 +6018,7 @@ export function TapeChartView({
                           ? "bg-sky-50/90 text-sky-950 font-black"
                           : "bg-slate-50/60 text-slate-700"
                       }`}
-                      title={`Ngày ${stat.dateNum}: Công suất ${stat.percent}% (${stat.occupied}/${periodOccupancyStats.totalRooms} phòng có khách, ${stat.available} phòng trống)`}
+                      title={`Ngày ${stat.dateNum}: Công suất ${stat.percent}% (${stat.occupied}/${periodOccupancyStats.totalRooms} phòng có khách${stat.unassigned > 0 ? `, gồm ${stat.unassigned} chưa gán` : ""}, ${stat.available} phòng trống)`}
                     >
                       <span
                         className={`inline-block px-1.5 py-0.5 rounded text-xs font-black whitespace-nowrap ${
@@ -5659,6 +6056,7 @@ export function TapeChartView({
                   todayYmd={todayYmd}
                   readOnly={isReadOnly}
                   blocksByRoomId={displayedBlocksByRoomId}
+                  unassignedBlocks={unassignedByCategory.get(categoryName) || EMPTY_BLOCKS}
                   isSearchActive={Boolean(searchQuery.trim())}
                   searchQuery={searchQuery}
                   occupiedRoomDaySet={occupiedRoomDaySet}
@@ -5690,9 +6088,26 @@ export function TapeChartView({
                   activeBlockResize={activeBlockResize}
                   onStartBlockResize={isReadOnly ? undefined : handleStartBlockResize}
                   onStartDraftAdjust={isReadOnly ? undefined : handleStartDraftAdjust}
+                  compactMode={compactMode}
                 />
               ))}
             </DndContext>
+
+            {/* Fallback Unassigned Row chỉ hiện khi có đơn chưa thuộc hạng phòng nào đang hiển thị */}
+            {orphanUnassignedBlocks.length > 0 && (
+              <UnassignedReservationsRow
+                blocks={orphanUnassignedBlocks}
+                daysList={daysList}
+                readOnly={isReadOnly}
+                isSearchActive={Boolean(searchQuery.trim())}
+                searchQuery={searchQuery}
+                showRoomTypeChip
+                label="Chưa gán phòng (Khác)"
+                onDragStartBlock={handleDragStart}
+                onDragEndBlock={handleDragEnd}
+                onSelectBlock={handleSelectBlock}
+              />
+            )}
 
             {roomsByCategory.length === 0 && (
               <div className="py-16 text-center text-slate-400">
@@ -5942,6 +6357,7 @@ export function TapeChartView({
               !isReadOnly &&
               (canCheckInStay ?? true) &&
               Boolean(onCheckInReservation || onOpenCheckIn) &&
+              Boolean(selectedBlock.roomId) &&
               selectedBlock.kind === "RESERVATION" &&
               selectedBlock.status !== "CANCELLED" &&
               selectedBlock.status !== "NO_SHOW" &&

@@ -16,6 +16,7 @@ type PageProps = {
   params: Promise<{ hotelId: string }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
   baseRoutePrefix?: string;
+  lockedView?: "grid" | "tape-chart";
 };
 export const dynamic = "force-dynamic";
 
@@ -27,27 +28,40 @@ export default async function StaffRoomsPage({
   params,
   searchParams,
   baseRoutePrefix,
+  lockedView,
 }: PageProps) {
   const { hotelId } = await Promise.resolve(params);
   const resolvedSearchParams = (await searchParams) ?? {};
   const initialFlow = getFirst(resolvedSearchParams.flow);
   const initialBusinessDate = getFirst(resolvedSearchParams.businessDate);
+  const initialBusinessEndDate = getFirst(resolvedSearchParams.businessEndDate);
   const initialArrivalRange = getFirst(resolvedSearchParams.range);
   const initialQuery = getFirst(resolvedSearchParams.q);
   const initialStatus = getFirst(resolvedSearchParams.status);
   const initialViewParam = getFirst(resolvedSearchParams.view) || getFirst(resolvedSearchParams.tab);
   const initialView =
-    initialViewParam === "tape-chart" ||
+    lockedView ??
+    (initialViewParam === "tape-chart" ||
     initialViewParam === "room-plan" ||
     initialViewParam === "plan"
       ? ("tape-chart" as const)
       : initialViewParam === "grid" || initialViewParam === "rooms"
         ? ("grid" as const)
-        : undefined;
+        : ("grid" as const));
+  const effectiveLockedView =
+    lockedView ??
+    (initialViewParam === "tape-chart" ||
+    initialViewParam === "room-plan" ||
+    initialViewParam === "plan"
+      ? undefined
+      : ("grid" as const));
   const initialStartDate = getFirst(resolvedSearchParams.startDate);
   const initialViewMode = getFirst(resolvedSearchParams.viewMode) as "week" | "biweek" | "month" | undefined;
   const routePrefix = (baseRoutePrefix as `/${string}`) ?? "/hotels";
-  const callbackUrl: `/${string}` = `${routePrefix}/${hotelId}/rooms`;
+  const callbackUrl: `/${string}` =
+    lockedView === "tape-chart"
+      ? `${routePrefix}/${hotelId}/room-plan`
+      : `${routePrefix}/${hotelId}/rooms`;
   const session = await auth();
   assertCanAccessHotelOps(session, callbackUrl);
   const tokens = await requireHotelOpsServerTokens(callbackUrl);
@@ -100,6 +114,9 @@ export default async function StaffRoomsPage({
             : {}),
           ...(!isHousekeeping && initialBusinessDate
             ? { businessDate: initialBusinessDate }
+            : {}),
+          ...(!isHousekeeping && initialBusinessDate && initialBusinessEndDate
+            ? { businessEndDate: initialBusinessEndDate }
             : {}),
         },
         accessToken,
@@ -242,10 +259,12 @@ export default async function StaffRoomsPage({
           }
           initialFlow={initialFlow}
           initialBusinessDate={initialBusinessDate}
+          initialBusinessEndDate={initialBusinessEndDate}
           initialArrivalRange={initialArrivalRange}
           initialQuery={initialQuery}
           initialStatus={initialStatus}
           initialView={initialView}
+          lockedView={effectiveLockedView}
           initialStartDate={initialStartDate}
           initialViewMode={initialViewMode}
           isHousekeeping={isHousekeeping}

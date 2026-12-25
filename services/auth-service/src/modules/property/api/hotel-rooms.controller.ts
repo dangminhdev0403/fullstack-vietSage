@@ -227,6 +227,7 @@ export class HotelRoomsController {
   @ApiQuery({ name: "q", required: false, type: String })
   @ApiQuery({ name: "unassignedOnly", required: false, type: Boolean })
   @ApiQuery({ name: "businessDate", required: false, type: String })
+  @ApiQuery({ name: "businessEndDate", required: false, type: String })
   @ApiQuery({ name: "roomTypeId", required: false, type: String })
   @ApiQuery({ name: "qrStatus", required: false, enum: ["ACTIVE", "INACTIVE", "EXPIRED"] })
   @ApiQuery({ name: "sortBy", required: false, enum: ["roomNumber", "type", "price"] })

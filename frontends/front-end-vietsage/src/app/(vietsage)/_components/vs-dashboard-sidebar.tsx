@@ -90,12 +90,12 @@ export function VsDashboardSidebar({
     })).filter((group) => group.items.length > 0);
   }, [navigationItems]);
 
-  const sidebarWidthClass = sidebarWidth === "compact240" ? "w-60" : "w-72 2xl:w-80";
+  const sidebarWidthClass = sidebarWidth === "compact240" ? "w-60" : "w-64";
 
   return (
     <aside
-      className={`fixed left-0 top-0 z-50 hidden h-full flex-col border-r border-[#e8b363]/20 bg-[#17201b] pt-5 text-[#f8f1e6] shadow-[18px_0_50px_rgba(232,179,99,0.22),6px_0_18px_rgba(217,140,50,0.12)] transition-all duration-300 md:flex ${
-        isCollapsed ? "w-20" : sidebarWidthClass
+      className={`hidden md:sticky md:top-0 md:z-50 md:flex md:h-screen md:shrink-0 flex-col border-r border-[#e8b363]/20 bg-[#17201b] pt-3.5 text-[#f8f1e6] shadow-[18px_0_50px_rgba(232,179,99,0.22),6px_0_18px_rgba(217,140,50,0.12)] transition-all duration-300 ${
+        isCollapsed ? "w-16" : sidebarWidthClass
       }`}
     >
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_10%,rgba(232,179,99,0.14),transparent_40%),linear-gradient(180deg,rgba(232,179,99,0.10)_0%,rgba(232,179,99,0.07)_50%,rgba(232,179,99,0.05)_100%),linear-gradient(180deg,rgba(255,255,255,0.05),transparent_25%)]" />
@@ -105,13 +105,13 @@ export function VsDashboardSidebar({
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="group absolute -right-3.5 top-6 z-50 flex h-7 w-7 min-h-[28px] min-w-[28px] before:absolute before:-inset-2.5 before:content-[''] before:min-w-[44px] before:min-h-[44px] items-center justify-center rounded-full border border-[#e8b363]/40 bg-[#17201b] text-[#e8b363] shadow-[0_2px_10px_rgba(0,0,0,0.35),0_0_0_1px_rgba(232,179,99,0.12)] transition-all duration-200 hover:scale-110 hover:border-[#e8b363] hover:bg-[#23352a] hover:text-[#fff8e8] hover:shadow-[0_4px_16px_rgba(232,179,99,0.35)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] focus-visible:ring-offset-2 focus-visible:ring-offset-[#17201b] cursor-pointer"
+          className="group absolute -right-[18px] top-4 z-50 flex h-9 w-9 min-h-[36px] min-w-[36px] before:absolute before:-inset-1 before:content-[''] before:min-w-[44px] before:min-h-[44px] items-center justify-center rounded-full border-2 border-[#e8b363]/80 bg-[#213329] text-[#f5c77e] shadow-[0_4px_14px_rgba(0,0,0,0.42),0_0_0_2px_rgba(23,32,27,0.85)] transition-all duration-200 hover:scale-105 hover:border-[#ffd28a] hover:bg-[#e8b363] hover:text-[#17201b] hover:shadow-[0_4px_18px_rgba(232,179,99,0.45)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] focus-visible:ring-offset-2 focus-visible:ring-offset-[#17201b] cursor-pointer"
           title={isCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
           aria-label={isCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
         >
           <VsIcon
             name="chevron_left"
-            className={`text-sm transition-transform duration-300 ${
+            className={`flex items-center justify-center text-[22px] transition-transform duration-300 ${
               isCollapsed ? "rotate-180" : "rotate-0"
             }`}
           />
@@ -119,32 +119,32 @@ export function VsDashboardSidebar({
       ) : null}
 
       {/* Header section */}
-      <div className={`relative mb-5 transition-all duration-300 ${isCollapsed ? "px-2" : "px-5"}`}>
+      <div className={`relative mb-3 transition-all duration-300 ${isCollapsed ? "px-1.5" : "px-3.5"}`}>
         {isCollapsed ? (
           <div className="flex justify-center">
             <VietSageBrand
               variant="mark"
               priority
-              className="h-11 w-11 rounded-[1.1rem] p-1.5 shadow-[0_16px_36px_rgba(0,0,0,0.18)]"
+              className="h-9 w-9 rounded-xl p-1 shadow-[0_12px_28px_rgba(0,0,0,0.18)]"
               markClassName="h-full w-full"
             />
           </div>
         ) : (
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-3">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5">
               <VietSageBrand
                 variant="mark"
                 priority
-                className="h-11 w-11 shrink-0 rounded-2xl p-1.5 shadow-[0_12px_28px_rgba(0,0,0,0.22)]"
+                className="h-9 w-9 shrink-0 rounded-xl p-1 shadow-[0_10px_24px_rgba(0,0,0,0.22)]"
                 markClassName="h-full w-full"
               />
-              <span className="font-serif text-2xl font-bold leading-none tracking-[-0.03em] text-[#fff8e8]">
+              <span className="font-serif text-xl font-bold leading-none tracking-[-0.03em] text-[#fff8e8]">
                 VietSage
               </span>
             </div>
             {eyebrow ? (
               <div>
-                <span className="inline-block rounded-full border border-[#e8b363]/30 bg-[#e8b363]/10 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-[0.18em] text-[#e8b363] whitespace-nowrap">
+                <span className="inline-block rounded-full border border-[#e8b363]/30 bg-[#e8b363]/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#e8b363] whitespace-nowrap">
                   {eyebrow}
                 </span>
               </div>
@@ -155,25 +155,25 @@ export function VsDashboardSidebar({
 
       {/* Navigation items with vertical scrolling */}
       <nav
-        className={`relative flex-1 space-y-5 overflow-y-auto pb-6 custom-scrollbar transition-all duration-300 ${
-          isCollapsed ? "px-2" : "px-4"
+        className={`relative flex-1 space-y-3 overflow-y-auto pb-4 custom-scrollbar transition-all duration-300 ${
+          isCollapsed ? "px-1.5" : "px-2.5"
         }`}
       >
         {groupedItems.map((group, groupIdx) => (
-          <div key={group.section} className="space-y-1">
+          <div key={group.section} className="space-y-0.5">
             {/* Section Header */}
             {!isCollapsed ? (
-              <div className="px-3 pb-1 pt-2">
-                <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[#e8b363]/80 whitespace-nowrap">
+              <div className="px-2.5 pb-0.5 pt-1">
+                <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#e8b363]/80 whitespace-nowrap">
                   {group.label}
                 </span>
               </div>
             ) : groupIdx > 0 ? (
-              <div className="my-2 mx-auto w-8 border-t border-[#f8f1e6]/10" />
+              <div className="my-1.5 mx-auto w-7 border-t border-[#f8f1e6]/10" />
             ) : null}
 
             {/* Section Items */}
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {group.items.map((item) => {
                 const isActive = isNavItemActive(item.href, activePath, navigationItems);
                 const badgeConfig = resolveSidebarBadge(badgeByKey?.[item.key]);
@@ -196,20 +196,20 @@ export function VsDashboardSidebar({
                       <Link
                         href={item.href}
                         prefetch={true}
-                        className={`flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-200 ${
+                        className={`flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 ${
                           isActive
                             ? "bg-[#f8f1e6] text-[#17201b] shadow-[0_4px_16px_rgba(0,0,0,0.18)]"
                             : "text-[#d7cbb8] hover:bg-white/10 hover:text-[#fff8e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
                         }`}
                       >
                         <span
-                          className={`grid h-8 w-8 place-items-center rounded-lg transition-colors ${
+                          className={`grid h-7 w-7 place-items-center rounded-lg transition-colors ${
                             isActive
                               ? "bg-[#e8b363] text-[#17201b]"
                               : "bg-transparent text-[#e8b363] group-hover:bg-white/10"
                           }`}
                         >
-                          <VsIcon name={item.icon} className="text-[18px]" />
+                          <VsIcon name={item.icon} className="text-[17px]" />
                         </span>
                         {badge > 0 ? (
                           <span
@@ -286,9 +286,9 @@ export function VsDashboardSidebar({
                 }
 
                 return (
-                  <div key={item.key} className="space-y-1">
+                  <div key={item.key} className="space-y-0.5">
                     <div
-                      className={`group flex h-11 items-center rounded-xl transition-all duration-200 ${
+                      className={`group flex h-10 items-center rounded-xl transition-all duration-200 ${
                         isActive
                           ? "bg-[#f8f1e6] text-[#17201b] shadow-[0_4px_16px_rgba(0,0,0,0.18)]"
                           : "text-[#d7cbb8] hover:bg-white/10 hover:text-[#fff8e8]"
@@ -297,6 +297,7 @@ export function VsDashboardSidebar({
                       <Link
                         href={item.href}
                         prefetch={true}
+                        title={item.label}
                         onClick={() => {
                           if (hasSubItems) {
                             setExpandedOverrides((prev) => ({
@@ -305,23 +306,23 @@ export function VsDashboardSidebar({
                             }));
                           }
                         }}
-                        className="flex h-full min-w-0 flex-1 items-center gap-3 rounded-xl pl-3 pr-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
+                        className="flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-xl pl-2.5 pr-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363]"
                       >
                         <span
-                          className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors ${
+                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${
                             isActive
                               ? "bg-[#e8b363] text-[#17201b]"
                               : "bg-white/8 text-[#e8b363] group-hover:bg-white/14"
                           }`}
                         >
-                          <VsIcon name={item.icon} className="text-[18px]" />
+                          <VsIcon name={item.icon} className="text-[17px]" />
                         </span>
                         <span className="min-w-0 flex-1 truncate text-sm font-medium whitespace-nowrap">
                           {item.label}
                         </span>
                         {badge > 0 ? (
                           <span
-                            className={`ml-auto flex h-6 min-w-6 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-bold shadow-sm transition-all whitespace-nowrap ${badgeToneClass} ${badgePulseClass}`}
+                            className={`ml-auto flex h-5 min-w-5 items-center justify-center gap-1 rounded-full px-1.5 text-xs font-bold shadow-sm transition-all whitespace-nowrap ${badgeToneClass} ${badgePulseClass}`}
                             aria-label={`${item.label}, ${badge} ${badgeAriaSuffix}`}
                           >
                             {badgeConfig?.showExclamation ? (
@@ -356,7 +357,7 @@ export function VsDashboardSidebar({
                               ? `Thu gọn mục con của ${item.label}`
                               : `Mở rộng mục con của ${item.label}`
                           }
-                          className={`mr-1.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
+                          className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
                             isActive
                               ? "text-[#17201b]/75 hover:bg-[#17201b]/10 hover:text-[#17201b]"
                               : "text-[#e8b363]/80 hover:bg-white/10 hover:text-[#fff8e8]"
@@ -376,7 +377,7 @@ export function VsDashboardSidebar({
                       <div
                         role="group"
                         aria-label={`Danh mục con của ${item.label}`}
-                        className="ml-4 space-y-1.5 border-l border-[#e8b363]/25 pl-3 py-1"
+                        className="ml-3.5 space-y-0.5 border-l border-[#e8b363]/25 pl-2.5 py-0.5"
                       >
                         {subItems.map((subItem) => {
                           const isSubActive =
@@ -394,8 +395,9 @@ export function VsDashboardSidebar({
                               key={subItem.key}
                               href={subItem.href}
                               prefetch={true}
+                              title={subItem.label}
                               aria-current={isSubActive ? "page" : undefined}
-                              className={`group/sub flex min-h-11 items-center gap-2.5 rounded-xl px-3.5 py-2 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
+                              className={`group/sub flex min-h-9 items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8b363] ${
                                 isSubActive
                                   ? "border border-[#e8b363]/45 bg-[#e8b363]/20 font-semibold text-[#fff8e8] shadow-2xs"
                                   : "text-[#d7cbb8]/90 hover:bg-white/8 hover:text-[#fff8e8]"

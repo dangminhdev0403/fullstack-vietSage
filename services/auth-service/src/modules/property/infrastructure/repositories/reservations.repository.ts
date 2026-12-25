@@ -2503,16 +2503,20 @@ export class ReservationsRepository {
         to: toYmd(input.to, timeZone),
         rooms: [],
         blocks: [],
+        unassignedBlocks: [],
       };
     }
 
     const now = new Date();
+    const hasRoomScope = Boolean(input.roomScopeIds && input.roomScopeIds.length > 0);
 
     const [reservations, stays, currentActiveStays, roomBlocks] = await Promise.all([
       this.prisma.reservation.findMany({
         where: {
           hotelId: input.hotelId,
-          roomId: { in: roomIds },
+          ...(hasRoomScope
+            ? { roomId: { in: roomIds } }
+            : { OR: [{ roomId: { in: roomIds } }, { roomId: null }] }),
           status: { in: ACTIVE_RESERVATION_STATUSES },
           plannedCheckInAt: { lte: input.to },
           plannedCheckOutAt: { gte: input.from },
@@ -2523,6 +2527,7 @@ export class ReservationsRepository {
               roomType: true,
             },
           },
+          roomType: true,
           stay: {
             select: {
               id: true,
@@ -2694,6 +2699,7 @@ export class ReservationsRepository {
       roomTypeId: string | null;
       roomTypeName: string | null;
       reservationCode: string | null;
+      externalBookingCode?: string | null;
       groupCode: string | null;
       guestName: string;
       guestDisplayName: string;
@@ -2731,9 +2737,10 @@ export class ReservationsRepository {
       expectedUpdatedAt: string;
       movable: boolean;
     }> = [];
+    const unassignedBlocks: typeof blocks = [];
 
     for (const r of reservations) {
-      if (r.roomId && !staysByResId.has(r.id)) {
+      if (!staysByResId.has(r.id)) {
         const checkIn = r.plannedCheckInAt;
         const checkOut = r.plannedCheckOutAt;
         const nights = Math.max(1, diffCalendarDays(checkIn, checkOut, timeZone));
@@ -2792,17 +2799,23 @@ export class ReservationsRepository {
           (r.createdByUserId ? userMap.get(r.createdByUserId) : null) ||
           null;
 
-        blocks.push({
+        const blockItem = {
           id: `res-${r.id}`,
-          kind: "RESERVATION",
+          kind: "RESERVATION" as const,
           reservationId: r.id,
           stayId: null,
           guestStayId: null,
-          roomId: r.roomId,
+          roomId: r.roomId ?? "",
           roomNumber: r.room?.roomNumber ?? "",
-          roomTypeId: r.room?.roomTypeId ?? null,
-          roomTypeName: r.room?.roomType?.name ?? r.room?.type ?? null,
+          roomTypeId: r.room?.roomTypeId ?? r.roomTypeId ?? null,
+          roomTypeName:
+            r.room?.roomType?.name ??
+            r.room?.type ??
+            r.roomType?.name ??
+            r.roomTypeSnapshot ??
+            null,
           reservationCode: r.reservationCode,
+          externalBookingCode: r.externalBookingCode ?? null,
           groupCode: r.groupCode || null,
           guestName: r.guestDisplayName,
           guestDisplayName: r.guestDisplayName,
@@ -2834,7 +2847,13 @@ export class ReservationsRepository {
           updatedAt: r.updatedAt.toISOString(),
           expectedUpdatedAt: r.updatedAt.toISOString(),
           movable: ACTIVE_RESERVATION_STATUSES.includes(r.status),
-        });
+        };
+
+        if (r.roomId) {
+          blocks.push(blockItem);
+        } else {
+          unassignedBlocks.push(blockItem);
+        }
       }
     }
 
@@ -3054,6 +3073,7 @@ export class ReservationsRepository {
         };
       }),
       blocks,
+      unassignedBlocks,
     };
   }
 

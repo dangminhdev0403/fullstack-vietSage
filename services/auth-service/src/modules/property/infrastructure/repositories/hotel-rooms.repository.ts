@@ -524,6 +524,7 @@ export class HotelRoomsRepository {
     take: number,
     projectionOptions?: {
       businessDate?: string;
+      businessEndDate?: string;
       timezone?: string;
       filterStatus?: string;
       sortBy?: "roomNumber" | "type" | "price";
@@ -545,10 +546,19 @@ export class HotelRoomsRepository {
         timezone = hotel?.timezone ?? undefined;
       }
 
-      const { start: dateStart, end: dateEnd } = getBusinessDateRange(
+      const effectiveEndDate =
+        projectionOptions.businessEndDate &&
+        projectionOptions.businessEndDate > projectionOptions.businessDate
+          ? projectionOptions.businessEndDate
+          : projectionOptions.businessDate;
+      const { start: dateStart, end: startDayEnd } = getBusinessDateRange(
         projectionOptions.businessDate,
         timezone,
       );
+      const { end: dateEnd } =
+        effectiveEndDate !== projectionOptions.businessDate
+          ? getBusinessDateRange(effectiveEndDate, timezone)
+          : { end: startDayEnd };
       const dayCheckInBoundary = plainDateAtTime(
         projectionOptions.businessDate,
         "14:00:00",
@@ -568,7 +578,7 @@ export class HotelRoomsRepository {
         );
       };
       const now = new Date();
-      const isViewingToday = dateStart <= now && now < dateEnd;
+      const isViewingToday = dateStart <= now && now < startDayEnd;
       const isViewingTodayOrPast = dateStart <= now;
 
       const filterStatus = projectionOptions.filterStatus;

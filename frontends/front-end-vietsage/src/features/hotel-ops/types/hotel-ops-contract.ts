@@ -680,6 +680,7 @@ export type ListHotelRoomsQuery = {
   type?: string;
   vipOnly?: boolean;
   businessDate?: string;
+  businessEndDate?: string;
   page?: number;
   limit?: number;
 };
@@ -882,6 +883,7 @@ export type RoomPlanBlock = {
   reservationId: string | null;
   guestStayId: string | null;
   reservationCode: string | null;
+  externalBookingCode?: string | null;
   groupCode?: string | null;
   guestName: string;
   guestCount?: number | null;
@@ -927,6 +929,7 @@ export type RoomPlanResponse = {
   to: string;
   rooms: RoomPlanRoom[];
   blocks: RoomPlanBlock[];
+  unassignedBlocks?: RoomPlanBlock[];
 };
 
 export type UpdateReservationPlacementInput = {

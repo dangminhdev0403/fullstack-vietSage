@@ -17,6 +17,7 @@ import { useOwnerRequestRealtime } from "@/features/request-realtime/use-owner-r
 import { invalidateHotelRequestRealtimeQueries } from "@/features/hotel-ops/utils/invalidate-hotel-realtime-queries";
 
 import { VsIcon } from "@/app/(vietsage)/_components/vs-icon";
+import { formatVnDateInput } from "@/components/ui/vi-date-input";
 import {
   DataTable,
   type DataTableColumn,
@@ -1381,9 +1382,15 @@ export function RequestQueueClient({
                 </label>
                 <input
                   value={filters.from ?? ""}
-                  onChange={(event) => updateFilter("from", event.target.value)}
+                  onChange={(event) =>
+                    updateFilter(
+                      "from",
+                      formatVnDateInput(event.target.value, filters.from ?? ""),
+                    )
+                  }
                   placeholder="DD/MM/YYYY"
                   inputMode="numeric"
+                  maxLength={10}
                   pattern="\d{2}/\d{2}/\d{4}"
                   className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-[var(--primary)] focus:outline-none"
                 />
@@ -1396,9 +1403,15 @@ export function RequestQueueClient({
                 </label>
                 <input
                   value={filters.to ?? ""}
-                  onChange={(event) => updateFilter("to", event.target.value)}
+                  onChange={(event) =>
+                    updateFilter(
+                      "to",
+                      formatVnDateInput(event.target.value, filters.to ?? ""),
+                    )
+                  }
                   placeholder="DD/MM/YYYY"
                   inputMode="numeric"
+                  maxLength={10}
                   pattern="\d{2}/\d{2}/\d{4}"
                   className="min-h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:border-[var(--primary)] focus:outline-none"
                 />
