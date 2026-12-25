@@ -605,6 +605,7 @@ export class HotelRoomsService {
     const result = query.businessDate
       ? await this.hotelRoomsRepository.listRooms(where, (page - 1) * limit, limit, {
           businessDate: query.businessDate,
+          ...(query.businessEndDate ? { businessEndDate: query.businessEndDate } : {}),
           timezone: scope.hotel?.timezone,
           ...(query.status ? { filterStatus: query.status } : {}),
         })

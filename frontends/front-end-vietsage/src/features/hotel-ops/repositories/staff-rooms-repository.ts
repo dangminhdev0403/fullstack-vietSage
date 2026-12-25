@@ -42,6 +42,7 @@ export type StaffRoomsListInput = Readonly<{
   type?: string;
   vipOnly?: boolean;
   businessDate?: string;
+  businessEndDate?: string;
 }>;
 
 export type { StayFolioContext } from "../types/hotel-ops-contract";
@@ -412,6 +413,7 @@ export const staffRoomsRepository = {
     if (input?.roomTypeId) params.set("roomTypeId", input.roomTypeId);
     if (input?.vipOnly) params.set("vipOnly", "true");
     if (input?.businessDate) params.set("businessDate", input.businessDate);
+    if (input?.businessEndDate) params.set("businessEndDate", input.businessEndDate);
 
     const qs = params.toString();
     const response = await requestInternalApiEnvelope<

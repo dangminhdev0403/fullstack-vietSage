@@ -3,6 +3,7 @@
 /* eslint-disable react-hooks/exhaustive-deps -- room interactions intentionally use stable calendar snapshots. */
 
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -213,12 +214,14 @@ export type StaffRoomsClientProps = {
   canCheckInStay?: boolean;
   initialFlow?: string;
   initialBusinessDate?: string;
+  initialBusinessEndDate?: string;
   initialArrivalRange?: string;
   initialQuery?: string;
   initialStatus?: RoomStatusFilter | string;
   isHousekeeping?: boolean;
   enabledFeatures?: readonly string[];
   initialView?: "grid" | "tape-chart";
+  lockedView?: "grid" | "tape-chart";
   initialStartDate?: string;
   initialViewMode?: "week" | "biweek" | "month";
   baseRoutePrefix?: string;
@@ -474,10 +477,13 @@ function roomCardClass(status: RoomStatusFilter): string {
   return "border-2 border-emerald-500 hover:border-emerald-600 bg-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-emerald-500/15 transition-all cursor-pointer";
 }
 
-function renderRoomAmbientGlow(status: RoomStatusFilter | "occupied_long") {
+function renderRoomAmbientGlow(
+  status: RoomStatusFilter | "occupied_long" | "unassigned_hold",
+) {
   let barClass = "bg-emerald-600";
   if (status === "overdue") barClass = "bg-rose-600";
   else if (status === "reserved") barClass = "bg-violet-600";
+  else if (status === "unassigned_hold") barClass = "bg-indigo-600";
   else if (status === "occupied") barClass = "bg-blue-600";
   else if (status === "occupied_long") barClass = "bg-violet-600";
   else if (status === "processing") barClass = "bg-amber-500";
@@ -794,12 +800,14 @@ export function StaffRoomsClient({
   canCheckInStay = false,
   initialFlow,
   initialBusinessDate,
+  initialBusinessEndDate,
   initialArrivalRange,
   initialQuery,
   initialStatus,
   isHousekeeping = false,
   enabledFeatures,
   initialView,
+  lockedView,
   initialStartDate,
   initialViewMode,
   baseRoutePrefix,
@@ -814,8 +822,19 @@ export function StaffRoomsClient({
   const [businessDate, setBusinessDate] = useState<string>(() =>
     isHousekeeping ? todayYmd : initialBusinessDate || todayYmd,
   );
+  const [businessEndDate, setBusinessEndDate] = useState<string>(() => {
+    if (isHousekeeping) return todayYmd;
+    const start = initialBusinessDate || todayYmd;
+    if (initialBusinessEndDate && initialBusinessEndDate >= start) {
+      return initialBusinessEndDate;
+    }
+    return start;
+  });
+  const isRangeMode =
+    !isHousekeeping && Boolean(businessEndDate && businessEndDate > businessDate);
   const isFutureDate =
-    !isHousekeeping && Boolean(businessDate && businessDate > todayYmd);
+    !isHousekeeping &&
+    (Boolean(businessDate && businessDate > todayYmd) || isRangeMode);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(100);
@@ -948,11 +967,14 @@ export function StaffRoomsClient({
     useRoomViewStore.persist.hasHydrated,
     () => false,
   );
-  const [operationalViewMode, setOperationalViewMode] = useState<"grid" | "tape-chart">(initialView ?? "grid");
+  const [operationalViewMode, setOperationalViewMode] = useState<"grid" | "tape-chart">(
+    lockedView ?? initialView ?? "grid",
+  );
   const [tapeRoomCount, setTapeRoomCount] = useState<number | null>(null);
 
   const handleOperationalViewModeChange = useCallback(
     (mode: "grid" | "tape-chart") => {
+      if (lockedView) return;
       setOperationalViewMode(mode);
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
@@ -965,12 +987,12 @@ export function StaffRoomsClient({
         window.history.replaceState(null, "", url.toString());
       }
     },
-    [],
+    [lockedView],
   );
 
-  // Đồng bộ theo URL (menu cùng route, back/forward): không có `view` => Sơ đồ phòng.
+  // Đồng bộ theo URL (menu cùng route, back/forward): không có `view` => Sơ đồ phòng (trừ khi lockedView).
   const [syncedUrlViewMode, setSyncedUrlViewMode] = useState(urlViewMode);
-  if (syncedUrlViewMode !== urlViewMode) {
+  if (!lockedView && syncedUrlViewMode !== urlViewMode) {
     setSyncedUrlViewMode(urlViewMode);
     setOperationalViewMode(urlViewMode ?? "grid");
   }
@@ -1584,23 +1606,75 @@ export function StaffRoomsClient({
   const [isGroupOperationsOpen, setIsGroupOperationsOpen] = useState(false);
   const [groupOperationsCode, setGroupOperationsCode] = useState<string | null>(null);
 
-  function handleBusinessDateChange(newDate: string) {
-    setBusinessDate(newDate);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (newDate && newDate !== todayYmd) {
-        url.searchParams.set("businessDate", newDate);
-      } else {
-        url.searchParams.delete("businessDate");
-      }
-      window.history.replaceState(null, "", url.toString());
+  function syncBusinessRangeToUrl(startYmd: string, endYmd: string) {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (startYmd && startYmd !== todayYmd) {
+      url.searchParams.set("businessDate", startYmd);
+    } else if (endYmd && endYmd > startYmd) {
+      url.searchParams.set("businessDate", startYmd);
+    } else {
+      url.searchParams.delete("businessDate");
     }
+    if (endYmd && endYmd > startYmd) {
+      url.searchParams.set("businessEndDate", endYmd);
+    } else {
+      url.searchParams.delete("businessEndDate");
+    }
+    window.history.replaceState(null, "", url.toString());
+  }
+
+  function handleBusinessDateChange(newDate: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) return;
+    const currentSpan =
+      businessEndDate && businessEndDate > businessDate
+        ? Math.max(0, Math.round((new Date(`${businessEndDate}T00:00:00Z`).getTime() - new Date(`${businessDate}T00:00:00Z`).getTime()) / 86_400_000))
+        : 0;
+    const nextEnd = currentSpan > 0 ? addDaysYmd(newDate, currentSpan) : newDate;
+    setBusinessDate(newDate);
+    setBusinessEndDate(nextEnd);
+    syncBusinessRangeToUrl(newDate, nextEnd);
+  }
+
+  function handleBusinessRangeStartChange(newStart: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newStart)) return;
+    const nextEnd = businessEndDate && businessEndDate >= newStart ? businessEndDate : newStart;
+    setBusinessDate(newStart);
+    setBusinessEndDate(nextEnd);
+    syncBusinessRangeToUrl(newStart, nextEnd);
+  }
+
+  function handleBusinessRangeEndChange(newEnd: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(newEnd)) return;
+    if (newEnd < businessDate) {
+      setBusinessDate(newEnd);
+      setBusinessEndDate(newEnd);
+      syncBusinessRangeToUrl(newEnd, newEnd);
+      return;
+    }
+    const maxEnd = addDaysYmd(businessDate, 30);
+    const clampedEnd = newEnd > maxEnd ? maxEnd : newEnd;
+    setBusinessEndDate(clampedEnd);
+    syncBusinessRangeToUrl(businessDate, clampedEnd);
+  }
+
+  function handleSelectSingleBusinessDay(dayYmd: string) {
+    setBusinessDate(dayYmd);
+    setBusinessEndDate(dayYmd);
+    syncBusinessRangeToUrl(dayYmd, dayYmd);
   }
 
   function stepBusinessDate(offsetDays: number) {
     const currentDate = businessDate || todayYmd;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(currentDate)) return;
-    handleBusinessDateChange(addDaysYmd(currentDate, offsetDays));
+    const nextStart = addDaysYmd(currentDate, offsetDays);
+    const nextEnd =
+      businessEndDate && businessEndDate > currentDate
+        ? addDaysYmd(businessEndDate, offsetDays)
+        : nextStart;
+    setBusinessDate(nextStart);
+    setBusinessEndDate(nextEnd);
+    syncBusinessRangeToUrl(nextStart, nextEnd);
   }
 
   function openFutureReservationModal(room?: HotelRoomSummary) {
@@ -2009,15 +2083,17 @@ export function StaffRoomsClient({
   }
 
   // Single indexed query returning both overdue active arrivals and upcoming 7-day arrivals
-  const operationalArrivalsInput = useMemo(
-    () => ({
+  const operationalArrivalsInput = useMemo(() => {
+    const defaultTo = addDaysYmd(todayYmd, 7);
+    const targetTo =
+      businessDate && businessDate > defaultTo ? businessDate : defaultTo;
+    return {
       from: todayYmd,
-      to: addDaysYmd(todayYmd, 7),
+      to: targetTo,
       includeOverdue: true,
       limit: 200,
-    }),
-    [todayYmd],
-  );
+    };
+  }, [todayYmd, businessDate]);
   const { data: operationalArrivalsPage } = useQuery({
     ...staffRoomsResource.bind({ hotelId }).queries.arrivals.options(operationalArrivalsInput),
     enabled: !isHousekeeping,
@@ -2254,12 +2330,16 @@ export function StaffRoomsClient({
       page,
       limit: pageSize,
       q: operationalViewMode === "tape-chart" ? undefined : query,
-      status: isFutureDate ? "all" : status,
+      status:
+        isFutureDate || status === "reserved" || status === "available"
+          ? "all"
+          : status,
       floor,
       zone,
       type,
       vipOnly: false,
-      businessDate: isFutureDate ? businessDate : undefined,
+      businessDate: isFutureDate || isRangeMode ? businessDate : undefined,
+      businessEndDate: isRangeMode ? businessEndDate : undefined,
     }),
     refetchInterval: operationalViewMode === "grid" ? 60_000 : false,
     refetchIntervalInBackground: false,
@@ -2272,7 +2352,9 @@ export function StaffRoomsClient({
       floor === "all" &&
       type === "all" &&
       businessDate ===
-        (isHousekeeping ? todayYmd : initialBusinessDate || todayYmd)
+        (isHousekeeping ? todayYmd : initialBusinessDate || todayYmd) &&
+      businessEndDate ===
+        (isHousekeeping ? todayYmd : initialBusinessEndDate || initialBusinessDate || todayYmd)
         ? {
             ...initialRoomsPage,
             items: (initialRoomsPage?.items ?? []).slice(0, 100),
@@ -4839,6 +4921,145 @@ export function StaffRoomsClient({
     };
   }, [arrivalsList, businessDate, todayYmd, priorityClockMs]);
 
+  type UnassignedRoomHoldInfo = {
+    categoryUnassigned: HotelArrival[];
+    holdIndex: number;
+    totalHolds: number;
+    categoryAvailableCount: number;
+    remainingFreeCount: number;
+    isOverbooked: boolean;
+  };
+
+  // Cơ chế chiếm phòng tự động cho các đơn đặt trước chưa gán số phòng theo từng hạng phòng
+  const unassignedHoldByRoomId = useMemo(() => {
+    const holdMap = new Map<string, UnassignedRoomHoldInfo>();
+    if (isHousekeeping || rooms.length === 0 || operationalArrivalsList.length === 0) {
+      return holdMap;
+    }
+
+    const activeTargetDate = businessDate || todayYmd;
+    const roomTypeIdByNormalizedName = new Map<string, string>();
+    for (const room of rooms) {
+      const normName = (room.type || "").trim().toLowerCase();
+      if (normName && room.roomTypeId && !roomTypeIdByNormalizedName.has(normName)) {
+        roomTypeIdByNormalizedName.set(normName, room.roomTypeId);
+      }
+    }
+
+    const resolveRoomCategoryKey = (room: HotelRoomSummary): string => {
+      if (room.roomTypeId) return `id:${room.roomTypeId}`;
+      const normName = (room.type || "").trim().toLowerCase();
+      return normName ? `name:${normName}` : "";
+    };
+
+    const resolveArrivalCategoryKey = (arr: HotelArrival): string => {
+      const directTypeId =
+        arr.roomTypeId ||
+        (arr as { roomType?: { id?: string | null } | null }).roomType?.id ||
+        null;
+      if (directTypeId) return `id:${directTypeId}`;
+      const rawName = (
+        (arr as { roomTypeName?: string | null }).roomTypeName ||
+        (arr as { roomType?: { name?: string | null } | null }).roomType?.name ||
+        arr.room?.type ||
+        ""
+      )
+        .trim()
+        .toLowerCase();
+      if (!rawName) return "";
+      const mappedId = roomTypeIdByNormalizedName.get(rawName);
+      if (mappedId) return `id:${mappedId}`;
+      return `name:${rawName}`;
+    };
+
+    const unassignedByCategory = new Map<string, HotelArrival[]>();
+    for (const arr of operationalArrivalsList) {
+      if (
+        arr.roomId ||
+        arr.status === "CHECKED_IN" ||
+        arr.status === "CANCELLED" ||
+        arr.status === "NO_SHOW"
+      ) {
+        continue;
+      }
+      const checkInYmd = toVietnamYmd(arr.plannedCheckInAt) || "";
+      const checkOutYmd = toVietnamYmd(arr.plannedCheckOutAt) || "";
+      const coversActiveDate = Boolean(
+        checkInYmd &&
+          checkOutYmd &&
+          (checkInYmd === activeTargetDate ||
+            (checkInYmd < activeTargetDate && checkOutYmd > activeTargetDate)),
+      );
+      if (!coversActiveDate) continue;
+
+      const catKey = resolveArrivalCategoryKey(arr);
+      if (!catKey) continue;
+      const bucket = unassignedByCategory.get(catKey);
+      if (bucket) bucket.push(arr);
+      else unassignedByCategory.set(catKey, [arr]);
+    }
+
+    if (unassignedByCategory.size === 0) {
+      return holdMap;
+    }
+
+    const availableRoomsByCategory = new Map<string, HotelRoomSummary[]>();
+    for (const room of rooms) {
+      if (getEffectiveRoomStatus(room, isFutureDate) !== "available") continue;
+      if (
+        room.projectedReservation ||
+        todayArrivalByRoomId.has(room.id) ||
+        (!isFutureDate && overdueArrivalByRoomId.has(room.id))
+      ) {
+        continue;
+      }
+      const catKey = resolveRoomCategoryKey(room);
+      if (!catKey) continue;
+      const bucket = availableRoomsByCategory.get(catKey);
+      if (bucket) bucket.push(room);
+      else availableRoomsByCategory.set(catKey, [room]);
+    }
+
+    for (const [catKey, catUnassigned] of unassignedByCategory.entries()) {
+      const catAvailable = availableRoomsByCategory.get(catKey);
+      if (!catAvailable || catAvailable.length === 0) continue;
+
+      catAvailable.sort((a, b) =>
+        getRoomNumber(a).localeCompare(getRoomNumber(b), undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }),
+      );
+
+      const totalHolds = catUnassigned.length;
+      const allocatedCount = Math.min(totalHolds, catAvailable.length);
+      const remainingFreeCount = Math.max(0, catAvailable.length - totalHolds);
+      const isOverbooked = totalHolds > catAvailable.length;
+
+      for (let idx = 0; idx < allocatedCount; idx += 1) {
+        holdMap.set(catAvailable[idx].id, {
+          categoryUnassigned: catUnassigned,
+          holdIndex: idx,
+          totalHolds,
+          categoryAvailableCount: catAvailable.length,
+          remainingFreeCount,
+          isOverbooked,
+        });
+      }
+    }
+
+    return holdMap;
+  }, [
+    isHousekeeping,
+    rooms,
+    operationalArrivalsList,
+    businessDate,
+    todayYmd,
+    isFutureDate,
+    todayArrivalByRoomId,
+    overdueArrivalByRoomId,
+  ]);
+
   function getRoomReservationDetails(room: HotelRoomSummary) {
     const todayArrival = todayArrivalByRoomId.get(room.id);
     const upcomingArrival = upcomingArrivalByRoomId.get(room.id);
@@ -4911,7 +5132,16 @@ export function StaffRoomsClient({
 
   const rawFilteredRooms =
     status !== "all"
-      ? rooms.filter((r) => getEffectiveRoomStatus(r, isFutureDate) === status)
+      ? rooms.filter((r) => {
+          const eff = getEffectiveRoomStatus(r, isFutureDate);
+          if (status === "available") {
+            return eff === "available" && !unassignedHoldByRoomId.has(r.id);
+          }
+          if (status === "reserved") {
+            return eff === "reserved" || unassignedHoldByRoomId.has(r.id);
+          }
+          return eff === status;
+        })
       : rooms;
 
   const filteredRooms =
@@ -5132,18 +5362,21 @@ export function StaffRoomsClient({
   const currentByStatus = useMemo(() => {
     const reservedFromPage =
       roomsPage?.byStatus?.reserved ?? initialRoomsPage.byStatus?.reserved;
+    const rawAvailable =
+      roomsPage?.byStatus?.available ??
+      initialRoomsPage.byStatus?.available ??
+      0;
+    const rawReserved =
+      reservedFromPage ??
+      rooms.filter((r) => getEffectiveRoomStatus(r, isFutureDate) === "reserved").length;
+    const holdCount = unassignedHoldByRoomId.size;
     return {
-      available:
-        roomsPage?.byStatus?.available ??
-        initialRoomsPage.byStatus?.available ??
-        0,
+      available: Math.max(0, rawAvailable - holdCount),
       occupied:
         roomsPage?.byStatus?.occupied ??
         initialRoomsPage.byStatus?.occupied ??
         0,
-      reserved:
-        reservedFromPage ??
-        rooms.filter((r) => getEffectiveRoomStatus(r, isFutureDate) === "reserved").length,
+      reserved: rawReserved + holdCount,
       processing:
         roomsPage?.byStatus?.processing ??
         initialRoomsPage.byStatus?.processing ??
@@ -5157,7 +5390,13 @@ export function StaffRoomsClient({
         initialRoomsPage.byStatus?.blocked ??
         0,
     };
-  }, [roomsPage?.byStatus, initialRoomsPage.byStatus, rooms, isFutureDate]);
+  }, [
+    roomsPage?.byStatus,
+    initialRoomsPage.byStatus,
+    rooms,
+    isFutureDate,
+    unassignedHoldByRoomId.size,
+  ]);
   const totalRooms =
     currentByStatus.available +
     currentByStatus.occupied +
@@ -6627,8 +6866,11 @@ export function StaffRoomsClient({
       ? calendarStayDays
       : Math.floor(elapsedStayMs / 86_400_000);
 
+    const unassignedHold = unassignedHoldByRoomId.get(room.id) ?? null;
+
     let stateCategory:
       | "available"
+      | "unassigned_hold"
       | "reserved"
       | "occupied"
       | "occupied_long"
@@ -6661,6 +6903,8 @@ export function StaffRoomsClient({
       stateCategory = "processing";
     } else if (isOverdueBooking) {
       stateCategory = "overdue_booking";
+    } else if (unassignedHold) {
+      stateCategory = "unassigned_hold";
     } else {
       stateCategory = "available";
     }
@@ -6669,7 +6913,7 @@ export function StaffRoomsClient({
       effectiveStatus, physicalStatus, stay, isOverdue, isOverdueBooking, isOutToday, isInToday,
       todayArrival, overdueArrival, arrivalCheckInYmd, targetYmd, incomingOta, resDetails,
       incomingGuestName, incomingCheckInAt, bookingCheckInAt, incomingGroupCode, stateCategory,
-      stayDays,
+      stayDays, unassignedHold,
     };
   }
 
@@ -6677,7 +6921,7 @@ export function StaffRoomsClient({
     const {
       effectiveStatus, physicalStatus, stay, isOverdue, isInToday, todayArrival, overdueArrival,
       arrivalCheckInYmd, targetYmd, incomingOta, resDetails, incomingGuestName,
-      incomingCheckInAt, incomingGroupCode, stateCategory, stayDays,
+      incomingCheckInAt, incomingGroupCode, stateCategory, stayDays, unassignedHold,
     } = getRoomCardState(room);
     const isVip = /suite|vip|premium|penthouse/i.test(room.type ?? "");
     const incomingPhone =
@@ -6727,6 +6971,9 @@ export function StaffRoomsClient({
     } else if (stateCategory === "reserved") {
       cardClass =
         "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/80 via-violet-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15";
+    } else if (stateCategory === "unassigned_hold") {
+      cardClass =
+        "border-2 border-dashed border-indigo-400 hover:border-indigo-500 bg-gradient-to-b from-indigo-100/75 via-indigo-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-indigo-500/15";
     } else if (stateCategory === "blocked") {
       cardClass =
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
@@ -6740,7 +6987,7 @@ export function StaffRoomsClient({
       room.maxOccupancy && !/khách/i.test(rawRoomType)
         ? `${rawRoomType} · ${room.maxOccupancy} khách`
         : rawRoomType;
-    const ambientStatus: RoomStatusFilter | "occupied_long" =
+    const ambientStatus: RoomStatusFilter | "occupied_long" | "unassigned_hold" =
       stateCategory === "overdue_checkout" || stateCategory === "overdue_booking"
         ? "overdue"
         : stateCategory === "processing"
@@ -6751,9 +6998,11 @@ export function StaffRoomsClient({
               ? "occupied"
               : stateCategory === "reserved"
                 ? "reserved"
-                : stateCategory === "blocked"
-                  ? "blocked"
-                  : "available";
+                : stateCategory === "unassigned_hold"
+                  ? "unassigned_hold"
+                  : stateCategory === "blocked"
+                    ? "blocked"
+                    : "available";
 
     const stayGuestName =
       cleanGuestDisplayName(stay?.guestDisplayName) || "Khách lưu trú";
@@ -6824,6 +7073,11 @@ export function StaffRoomsClient({
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                   <span className="size-2 rounded-full bg-violet-200" />
                   <span>Đang giữ phòng</span>
+                </div>
+              ) : stateCategory === "unassigned_hold" ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-700 text-white border border-indigo-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-indigo-200" />
+                  <span>Chiếm phòng</span>
                 </div>
               ) : stateCategory === "blocked" ? (
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-700 text-white border border-slate-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
@@ -7016,6 +7270,22 @@ export function StaffRoomsClient({
                   </div>
                 </div>
               )}
+            </div>
+          ) : stateCategory === "unassigned_hold" && unassignedHold ? (
+            <div className="flex items-center gap-3 rounded-xl bg-indigo-50/90 border border-indigo-200/90 p-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                <VsIcon name="event" className="text-xl" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-sm text-indigo-950 truncate">
+                  Giữ suất cho {unassignedHold.totalHolds} đơn chưa gán
+                </p>
+                <p className="text-xs font-medium text-indigo-800/90 truncate mt-0.5">
+                  {unassignedHold.remainingFreeCount > 0
+                    ? `Hạng còn ${unassignedHold.remainingFreeCount} phòng trống · Vẫn nhận khách`
+                    : "Hạng đã hết phòng trống · Vẫn nhận khách"}
+                </p>
+              </div>
             </div>
           ) : stateCategory === "available" ? (
             <div className="flex flex-col justify-center">
@@ -7228,7 +7498,7 @@ export function StaffRoomsClient({
                 <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
               </button>
             )
-          ) : stateCategory === "available" ? (
+          ) : stateCategory === "available" || stateCategory === "unassigned_hold" ? (
             isInToday || effectiveStatus === "reserved" ? (
               isFutureDate ? (
                 <button
@@ -7472,7 +7742,7 @@ export function StaffRoomsClient({
   function renderCompactRoomCard(room: HotelRoomSummary) {
     const {
       effectiveStatus, stay, isOutToday, isInToday, incomingOta, resDetails, incomingCheckInAt,
-      bookingCheckInAt, stateCategory, targetYmd, incomingGuestName, stayDays,
+      bookingCheckInAt, stateCategory, targetYmd, incomingGuestName, stayDays, unassignedHold,
     } = getRoomCardState(room);
     const roomNumber = getRoomNumber(room);
     const clock = (value: string | null | undefined, includeDate = false) => {
@@ -7490,12 +7760,24 @@ export function StaffRoomsClient({
       isOutToday && isInToday
         ? [departure && `Trả ${departure}`, arrival && `Nhận ${arrival}`].filter(Boolean).join(" · ")
         : undefined;
+    const rawRoomType = (room.type ?? "").trim();
+    const shortRoomType = rawRoomType.replace(/phòng\s*/i, "").trim() || "Tiêu chuẩn";
     const status: Record<typeof stateCategory, [string, string, string, string?]> = {
       available: [
         "Trống",
         "border-emerald-500 bg-white text-emerald-950 hover:border-emerald-600 hover:bg-emerald-50/40",
         "bg-emerald-700 text-white border-emerald-800",
         nextArrival ? `Đặt ${nextArrival}` : undefined,
+      ],
+      unassigned_hold: [
+        "Chiếm phòng",
+        "border-indigo-400 border-dashed bg-indigo-50/85 text-indigo-950 hover:border-indigo-500 hover:bg-indigo-100/75",
+        "bg-indigo-700 text-white border-indigo-800",
+        unassignedHold
+          ? unassignedHold.remainingFreeCount > 0
+            ? `${shortRoomType} · Còn ${unassignedHold.remainingFreeCount} trống`
+            : `${shortRoomType} · Hết trống hạng này`
+          : undefined,
       ],
       reserved: [
         "Đang giữ phòng",
@@ -7571,7 +7853,7 @@ export function StaffRoomsClient({
         openRoomContextPanel(room, trigger);
         return;
       }
-      if (stateCategory === "available") {
+      if (stateCategory === "available" || stateCategory === "unassigned_hold") {
         if (isFutureDate) {
           if (canManageReservations) openFutureReservationModal(room);
           else openRoomContextPanel(room, trigger);
@@ -7592,9 +7874,6 @@ export function StaffRoomsClient({
         stay?.guestDisplayName ||
           (isInToday || stateCategory === "overdue_booking" ? incomingGuestName : null),
       ) || "";
-
-    const rawRoomType = (room.type ?? "").trim();
-    const shortRoomType = rawRoomType.replace(/phòng\s*/i, "").trim() || "Tiêu chuẩn";
 
     return (
       <button
@@ -7638,6 +7917,16 @@ export function StaffRoomsClient({
                 title={guestName}
               >
                 {guestName}
+              </span>
+            </>
+          ) : stateCategory === "unassigned_hold" && unassignedHold ? (
+            <>
+              <VsIcon name="event" className="text-sm shrink-0 text-indigo-700" />
+              <span
+                className="truncate text-xs sm:text-sm font-bold text-indigo-950"
+                title={`Giữ suất cho ${unassignedHold.totalHolds} khách đặt trước chưa gán phòng`}
+              >
+                {unassignedHold.totalHolds} đơn chưa gán
               </span>
             </>
           ) : (
@@ -7865,7 +8154,9 @@ export function StaffRoomsClient({
           <div className="flex items-center gap-2 min-w-0">
             <VsIcon name="calendar_today" className="text-base text-sky-700 shrink-0" />
             <p className="text-xs sm:text-sm font-bold text-sky-950 truncate">
-              Sơ đồ dự kiến {formatVnDateStr(businessDate)}
+              {isRangeMode
+                ? `Sơ đồ dự kiến ${formatVnDateStr(businessDate)} → ${formatVnDateStr(businessEndDate)}`
+                : `Sơ đồ dự kiến ${formatVnDateStr(businessDate)}`}
               <span className="font-medium text-sky-800 hidden md:inline">
                 {" "}· Không đổi trạng thái vật lý hiện tại
               </span>
@@ -7873,7 +8164,7 @@ export function StaffRoomsClient({
           </div>
           <button
             type="button"
-            onClick={() => handleBusinessDateChange(todayYmd)}
+            onClick={() => handleSelectSingleBusinessDay(todayYmd)}
             className="shrink-0 inline-flex h-8 items-center justify-center rounded-lg bg-sky-700 hover:bg-sky-800 px-3 text-xs font-bold text-white transition cursor-pointer whitespace-nowrap shadow-2xs"
           >
             Về hôm nay
@@ -7881,6 +8172,8 @@ export function StaffRoomsClient({
         </div>
       ) : null}
 
+      {operationalViewMode !== "tape-chart" ? (
+        <>
       <section
         aria-label="Tổng quan trạng thái phòng và biến động trong ngày"
         className="flex flex-wrap items-center justify-between gap-2"
@@ -8050,11 +8343,11 @@ export function StaffRoomsClient({
       <section aria-label="Điều hành phòng" className="sticky top-0 z-20 -mx-2 rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md md:top-2 space-y-2 transition-shadow hover:shadow-md">
         {!isHousekeeping ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Left: Business date selector */}
+            {/* Left: Business date range selector (Từ ngày → Đến ngày, hỗ trợ nhập DD/MM/YYYY và chọn lịch) */}
             <div className="inline-flex min-h-12 max-w-full flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs transition-all hover:border-slate-300">
               <span
                 className="flex items-center px-2 text-slate-600 select-none"
-                title="Ngày vận hành khách sạn"
+                title="Khoảng ngày rà soát phòng"
                 aria-hidden="true"
               >
                 <VsIcon name="calendar" className="text-xl" />
@@ -8063,9 +8356,9 @@ export function StaffRoomsClient({
               <button
                 type="button"
                 onClick={() => stepBusinessDate(-1)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 transition cursor-pointer"
-                title="Ngày trước"
-                aria-label="Ngày trước"
+                className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 transition cursor-pointer"
+                title="Lùi 1 ngày"
+                aria-label="Lùi 1 ngày"
               >
                 <VsIcon name="chevron_left" className="text-xl" />
               </button>
@@ -8073,19 +8366,35 @@ export function StaffRoomsClient({
               <ViDateInput
                 id="rooms-business-date"
                 name="businessDate"
-                ariaLabel="Chọn ngày vận hành khách sạn"
+                ariaLabel="Từ ngày"
                 value={businessDate}
-                onChange={handleBusinessDateChange}
-                className="h-10 min-w-[172px] rounded-lg bg-slate-50 hover:bg-white px-3 text-base font-bold tabular-nums text-slate-900 border border-slate-200/90 outline-none cursor-pointer hover:border-slate-300 focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-500/20 transition"
-                title="Chọn ngày vận hành khách sạn"
+                onChange={handleBusinessRangeStartChange}
+                className="h-10 w-[144px] rounded-lg bg-slate-50 hover:bg-white px-2.5 text-sm font-bold tabular-nums text-slate-900 border border-slate-200/90 outline-none cursor-pointer hover:border-slate-300 focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-500/20 transition"
+                title="Nhập DD/MM/YYYY hoặc chọn Từ ngày"
+              />
+
+              <span className="text-xs font-bold text-slate-400 px-0.5 select-none" aria-hidden="true">
+                →
+              </span>
+
+              <ViDateInput
+                id="rooms-business-end-date"
+                name="businessEndDate"
+                ariaLabel="Đến ngày"
+                value={businessEndDate}
+                min={businessDate}
+                max={addDaysYmd(businessDate, 30)}
+                onChange={handleBusinessRangeEndChange}
+                className="h-10 w-[144px] rounded-lg bg-slate-50 hover:bg-white px-2.5 text-sm font-bold tabular-nums text-slate-900 border border-slate-200/90 outline-none cursor-pointer hover:border-slate-300 focus-within:border-sky-600 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-500/20 transition"
+                title="Nhập DD/MM/YYYY hoặc chọn Đến ngày (tối đa 31 ngày)"
               />
 
               <button
                 type="button"
                 onClick={() => stepBusinessDate(1)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 transition cursor-pointer"
-                title="Ngày sau"
-                aria-label="Ngày sau"
+                className="inline-flex h-10 w-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 transition cursor-pointer"
+                title="Tiến 1 ngày"
+                aria-label="Tiến 1 ngày"
               >
                 <VsIcon name="chevron_right" className="text-xl" />
               </button>
@@ -8093,10 +8402,10 @@ export function StaffRoomsClient({
               <div className="sm:ml-1 flex h-10 items-center gap-1 rounded-lg bg-slate-100 p-0.5 border border-slate-200/70">
                 <button
                   type="button"
-                  onClick={() => handleBusinessDateChange(todayYmd)}
-                  aria-pressed={businessDate === todayYmd}
-                  className={`h-full whitespace-nowrap rounded-md px-3.5 text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
-                    businessDate === todayYmd
+                  onClick={() => handleSelectSingleBusinessDay(todayYmd)}
+                  aria-pressed={!isRangeMode && businessDate === todayYmd}
+                  className={`h-full whitespace-nowrap rounded-md px-3 text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
+                    !isRangeMode && businessDate === todayYmd
                       ? "bg-sky-600 text-white shadow-xs font-black"
                       : "text-slate-700 hover:text-slate-950 hover:bg-white/80"
                   }`}
@@ -8105,10 +8414,10 @@ export function StaffRoomsClient({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleBusinessDateChange(tomorrowYmd)}
-                  aria-pressed={businessDate === tomorrowYmd}
-                  className={`h-full whitespace-nowrap rounded-md px-3.5 text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
-                    businessDate === tomorrowYmd
+                  onClick={() => handleSelectSingleBusinessDay(tomorrowYmd)}
+                  aria-pressed={!isRangeMode && businessDate === tomorrowYmd}
+                  className={`h-full whitespace-nowrap rounded-md px-3 text-sm font-bold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 ${
+                    !isRangeMode && businessDate === tomorrowYmd
                       ? "bg-sky-600 text-white shadow-xs font-black"
                       : "text-slate-700 hover:text-slate-950 hover:bg-white/80"
                   }`}
@@ -8118,38 +8427,48 @@ export function StaffRoomsClient({
               </div>
             </div>
 
-            {/* Right: View mode + creation actions */}
+            {/* Right: View mode (only when unlocked) + creation actions */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex h-9 items-center rounded-xl border border-slate-300 bg-slate-100 p-0.5 shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => handleOperationalViewModeChange("grid")}
-                  aria-pressed={operationalViewMode === "grid"}
-                  className={`inline-flex h-full items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${
-                    operationalViewMode === "grid"
-                      ? "bg-white text-sky-800 shadow-xs font-black border border-slate-200"
-                      : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60"
-                  }`}
-                  title="Xem dạng Sơ đồ lưới phòng khách sạn"
+              {!lockedView && (
+                <div className="inline-flex h-9 items-center rounded-xl border border-slate-300 bg-slate-100 p-0.5 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => handleOperationalViewModeChange("grid")}
+                    aria-pressed={operationalViewMode === "grid"}
+                    className={`inline-flex h-full items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${
+                      operationalViewMode === "grid"
+                        ? "bg-white text-sky-800 shadow-xs font-black border border-slate-200"
+                        : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60"
+                    }`}
+                    title="Xem dạng Sơ đồ lưới phòng khách sạn"
+                  >
+                    <VsIcon name="grid_view" className="text-sm" />
+                    <span className="whitespace-nowrap">Sơ đồ phòng</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOperationalViewModeChange("tape-chart")}
+                    aria-pressed={false}
+                    className="inline-flex h-full items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-bold text-slate-600 transition hover:bg-white/60 hover:text-slate-900 cursor-pointer"
+                    title="Xem dạng Kế hoạch phòng trực quan theo trục thời gian"
+                  >
+                    <VsIcon name="calendar_view_week" className="text-sm" />
+                    <span className="whitespace-nowrap">Kế hoạch phòng</span>
+                  </button>
+                </div>
+              )}
+
+              {!isHousekeeping && (
+                <Link
+                  href={`${baseRoutePrefix ?? "/hotels"}/${encodeURIComponent(hotelId)}/room-plan`}
+                  prefetch={true}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 hover:border-slate-400 px-3 text-xs sm:text-sm font-bold text-slate-700 hover:text-emerald-800 whitespace-nowrap shadow-2xs transition cursor-pointer"
+                  title="Chuyển sang tab Kế hoạch phòng"
                 >
-                  <VsIcon name="grid_view" className="text-sm" />
-                  <span className="whitespace-nowrap">Sơ đồ phòng</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOperationalViewModeChange("tape-chart")}
-                  aria-pressed={operationalViewMode === "tape-chart"}
-                  className={`inline-flex h-full items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${
-                    (operationalViewMode as string) === "tape-chart"
-                      ? "bg-white text-purple-800 shadow-xs font-black border border-slate-200"
-                      : "border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60"
-                  }`}
-                  title="Xem dạng Kế hoạch phòng trực quan theo trục thời gian"
-                >
-                  <VsIcon name="calendar_view_week" className="text-sm" />
-                  <span className="whitespace-nowrap">Kế hoạch phòng</span>
-                </button>
-              </div>
+                  <VsIcon name="calendar_view_week" className="text-base text-emerald-700" />
+                  <span>Kế hoạch phòng</span>
+                </Link>
+              )}
 
               <button
                 type="button"
@@ -8275,7 +8594,7 @@ export function StaffRoomsClient({
                   {hasActiveFilters ? (
                     <>
                       <strong className="font-black text-sky-900 tabular-nums">
-                        {operationalViewMode === "tape-chart" ? tapeRoomCount ?? filteredRooms.length : filteredRooms.length}
+                        {filteredRooms.length}
                       </strong>
                       /{totalItems} phòng
                     </>
@@ -8331,13 +8650,14 @@ export function StaffRoomsClient({
           onCancelReservation={handleCancelPriorityReservation}
         />
       ) : null}
+        </>
+      ) : null}
 
       {/* Operational Body: Tape Chart View vs Room Grid/Tasklist View */}
       {operationalViewMode === "tape-chart" ? (
         <TapeChartView
           hotelId={hotelId}
-          sharedToolbar
-          visibleRoomIds={floor !== "all" || type !== "all" || zone !== "all" || status !== "all" ? filteredRooms.map((room) => room.id) : undefined}
+          roomsHref={`${baseRoutePrefix ?? "/hotels"}/${encodeURIComponent(hotelId)}/rooms`}
           onFilteredRoomCountChange={setTapeRoomCount}
           deferUrlSync={!roomViewHydrated}
           rooms={rooms}
@@ -8697,7 +9017,14 @@ export function StaffRoomsClient({
             <div className="space-y-3">
               {displayedRoomsByFloor.map(([floorTitle, floorRooms]) => {
                 const availableCount = floorRooms.filter(
-                  (r) => getEffectiveRoomStatus(r, isFutureDate) === "available",
+                  (r) =>
+                    getEffectiveRoomStatus(r, isFutureDate) === "available" &&
+                    !unassignedHoldByRoomId.has(r.id),
+                ).length;
+                const unassignedHoldFloorCount = floorRooms.filter(
+                  (r) =>
+                    getEffectiveRoomStatus(r, isFutureDate) === "available" &&
+                    unassignedHoldByRoomId.has(r.id),
                 ).length;
                 const occupiedCount = floorRooms.filter(
                   (r) => getEffectiveRoomStatus(r, isFutureDate) === "occupied",
@@ -8744,6 +9071,12 @@ export function StaffRoomsClient({
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
                               <span className="size-1.5 rounded-full bg-emerald-500" />
                               {availableCount} sẵn sàng
+                            </span>
+                          )}
+                          {unassignedHoldFloorCount > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                              <span className="size-1.5 rounded-full bg-indigo-500" />
+                              {unassignedHoldFloorCount} chiếm phòng
                             </span>
                           )}
                           {occupiedCount > 0 && (
@@ -11585,6 +11918,41 @@ export function StaffRoomsClient({
                                 Nhận phòng cho khách đặt trước này ngay
                               </span>
                             </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {(() => {
+                    const holdInfo = unassignedHoldByRoomId.get(
+                      availableRoomChoice.id,
+                    );
+                    if (!holdInfo) return null;
+                    const sampleNames = holdInfo.categoryUnassigned
+                      .slice(0, 3)
+                      .map((item) => cleanGuestDisplayName(item.guestDisplayName) || "Khách đặt trước")
+                      .join(", ");
+                    const extraCount = Math.max(0, holdInfo.totalHolds - 3);
+                    return (
+                      <div className="rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/90 p-3.5 text-left shadow-xs mb-3">
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-700 text-white shadow-xs">
+                            <VsIcon name="event" className="text-lg" />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-sm font-black text-indigo-950 text-balance">
+                              Phòng đang giữ suất cho {holdInfo.totalHolds} khách đặt trước chưa gán
+                            </h4>
+                            <p className="mt-0.5 text-xs text-indigo-900/90 text-pretty">
+                              {sampleNames}
+                              {extraCount > 0 ? ` và ${extraCount} khách khác` : ""}
+                              {" · "}
+                              {holdInfo.remainingFreeCount > 0
+                                ? `Hạng phòng còn ${holdInfo.remainingFreeCount} phòng trống khác.`
+                                : "Hạng phòng không còn phòng trống dự phòng."}
+                              {" "}Bạn vẫn có thể nhận phòng bình thường bên dưới.
+                            </p>
                           </div>
                         </div>
                       </div>

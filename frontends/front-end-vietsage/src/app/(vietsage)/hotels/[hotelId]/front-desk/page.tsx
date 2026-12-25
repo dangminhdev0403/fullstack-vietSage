@@ -344,7 +344,7 @@ export default async function FrontDeskPage({ params, searchParams, baseRoutePre
               href={frontDeskHref(hotelId, { tab: "arrivals", range: "upcoming" }, baseRoutePrefix)}
             >
               <VsIcon name="calendar_today" className="h-4 w-4" />
-              <span>Khách hàng đặt phòng</span>
+              <span>Khách đặt phòng</span>
               {isBookingTab && !loadFailed && (groupsPage ?? arrivalsPage) ? (
                 <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800 whitespace-nowrap">
                   {total}

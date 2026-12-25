@@ -2709,6 +2709,97 @@ describe("ReservationsRepository transactional lifecycle", () => {
       expect(knownBlock?.guestCount).toBe(3);
       expect(knownBlock?.groupCode).toBe("OTA-Agoda");
     });
+
+    it("emits unassigned reservations (roomId null) in unassignedBlocks separately from assigned blocks", async () => {
+      const rooms = [
+        {
+          id: "room-1",
+          roomNumber: "101",
+          floor: "1",
+          roomTypeId: "type-1",
+          roomType: { name: "Deluxe" },
+          status: RoomStatus.AVAILABLE,
+          price: new Prisma.Decimal(500000),
+        },
+      ];
+      const reservations = [
+        {
+          id: "res-assigned",
+          roomId: "room-1",
+          roomTypeId: "type-1",
+          reservationCode: "VSH-1001",
+          externalBookingCode: null,
+          groupCode: null,
+          status: ReservationStatus.CONFIRMED,
+          plannedCheckInAt: new Date("2026-10-21T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-10-23T05:00:00.000Z"),
+          guestDisplayName: "Assigned Guest",
+          guestPhone: "0900000001",
+          guestCount: 2,
+          nightlyRateSnapshot: new Prisma.Decimal(500000),
+          updatedAt: new Date("2026-10-21T00:00:00.000Z"),
+          room: {
+            roomNumber: "101",
+            roomTypeId: "type-1",
+            roomType: { name: "Deluxe" },
+          },
+          roomType: { name: "Deluxe" },
+        },
+        {
+          id: "res-unassigned",
+          roomId: null,
+          roomTypeId: "type-1",
+          roomTypeSnapshot: "Deluxe",
+          reservationCode: "VSH-1002",
+          externalBookingCode: "2079306282",
+          bookingChannel: "Agoda",
+          sourceCategory: "OTA",
+          groupCode: null,
+          status: ReservationStatus.CONFIRMED,
+          plannedCheckInAt: new Date("2026-10-22T07:00:00.000Z"),
+          plannedCheckOutAt: new Date("2026-10-25T05:00:00.000Z"),
+          guestDisplayName: "Mamdhooh Naseem",
+          guestPhone: "0900000002",
+          guestCount: 2,
+          nightlyRateSnapshot: new Prisma.Decimal(600000),
+          updatedAt: new Date("2026-10-21T01:00:00.000Z"),
+          room: null,
+          roomType: { name: "Deluxe" },
+        },
+      ];
+
+      const prisma = {
+        room: { findMany: jest.fn().mockResolvedValue(rooms) },
+        reservation: { findMany: jest.fn().mockResolvedValue(reservations) },
+        guestStay: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+      const repository = new ReservationsRepository(prisma as never);
+
+      const result = await repository.getRoomPlan({
+        hotelId: "hotel-1",
+        from: new Date("2026-10-20T00:00:00.000Z"),
+        to: new Date("2026-10-30T00:00:00.000Z"),
+      });
+
+      expect(result.blocks).toHaveLength(1);
+      expect(result.blocks[0]?.reservationId).toBe("res-assigned");
+
+      expect(result.unassignedBlocks).toHaveLength(1);
+      expect(result.unassignedBlocks[0]).toMatchObject({
+        id: "res-res-unassigned",
+        kind: "RESERVATION",
+        reservationId: "res-unassigned",
+        roomId: "",
+        roomNumber: "",
+        roomTypeId: "type-1",
+        roomTypeName: "Deluxe",
+        reservationCode: "VSH-1002",
+        externalBookingCode: "2079306282",
+        guestName: "Mamdhooh Naseem",
+        channel: "Agoda",
+        movable: true,
+      });
+    });
   });
 
   describe("updateReservationDates transactional lifecycle", () => {

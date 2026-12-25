@@ -17,7 +17,7 @@ test("front desk navigation exposes one shared guest entry with BCA capabilities
   const items = [{ key: "staff.front-desk", href: "/owner/hotels/hotel-1/front-desk", label: "Khách lưu trú", icon: "person" }] as const;
   const nav = resolveWorkspaceSubNavigation(items, { permissions: ["hotel.rooms.view", "hotel.reservations.view", "hotel.kbtt.declarations.view"] });
   assert.deepEqual(nav[0].children?.map((item) => item.tabValue), ["in-house", "arrivals"]);
-  assert.equal(nav[0].children?.[1]?.label, "Khách hàng đặt phòng");
+  assert.equal(nav[0].children?.[1]?.label, "Khách đặt phòng");
   const bcaNav = resolveWorkspaceSubNavigation(items, { permissions: ["hotel.kbtt.declarations.view", "hotel.reservations.view"] });
   assert.ok(bcaNav[0].children?.some((item) => item.tabValue === "in-house"));
   assert.equal(bcaNav[0].children?.some((item) => item.tabValue === "kbtt"), false);
@@ -70,6 +70,7 @@ test("buildWorkspaceNavigation produces complete owner navigation structure", ()
     "owner.home",
     "owner.hotel.reports",
     "staff.rooms",
+    "staff.room-plan",
     "staff.front-desk",
     "staff.requests",
     "staff.billing",
@@ -96,6 +97,7 @@ test("buildWorkspaceNavigation produces shift, rooms, requests, messages, checko
     "staff.dashboard",
     "staff.reports",
     "staff.rooms",
+    "staff.room-plan",
     "staff.front-desk",
     "staff.requests",
     "staff.messages",
@@ -132,7 +134,7 @@ test("owner hotel reports highlight VietSage and OTA reconciliation independentl
     })),
     [
       {
-        label: "Kết quả kinh doanh",
+        label: "Báo cáo lãi lỗ",
         tabValue: "overview",
         matchTabValues: ["overview", "pnl"],
         icon: "dashboard",
@@ -259,7 +261,7 @@ test("owner hotel reports include finance tabs and staff reports keep the standa
     const children = reportItem.children ?? [];
     const expectedBase = [
       {
-        label: "Kết quả kinh doanh",
+        label: "Báo cáo lãi lỗ",
         tabValue: "overview",
         matchTabValues: ["overview", "pnl"],
         icon: "dashboard",
@@ -317,9 +319,9 @@ test("owner hotel reports include finance tabs and staff reports keep the standa
         .filter((child) => isSubNavItemActive(child, reportItem.href, path, children))
         .map((child) => child.label);
 
-    assert.deepEqual(activeLabelsFor(reportItem.href), ["Kết quả kinh doanh"]);
-    assert.deepEqual(activeLabelsFor(`${reportItem.href}?tab=overview`), ["Kết quả kinh doanh"]);
-    assert.deepEqual(activeLabelsFor(`${reportItem.href}?tab=pnl`), ["Kết quả kinh doanh"]);
+    assert.deepEqual(activeLabelsFor(reportItem.href), ["Báo cáo lãi lỗ"]);
+    assert.deepEqual(activeLabelsFor(`${reportItem.href}?tab=overview`), ["Báo cáo lãi lỗ"]);
+    assert.deepEqual(activeLabelsFor(`${reportItem.href}?tab=pnl`), ["Báo cáo lãi lỗ"]);
 
     for (const tab of ["book", "daily", "monthly", "staff"]) {
       assert.deepEqual(

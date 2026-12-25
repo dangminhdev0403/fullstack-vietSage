@@ -249,6 +249,11 @@ export const listRoomsQuerySchema = z
       .trim()
       .regex(/^\d{4}-\d{2}-\d{2}$/, "businessDate phải có định dạng YYYY-MM-DD")
       .optional(),
+    businessEndDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "businessEndDate phải có định dạng YYYY-MM-DD")
+      .optional(),
   })
   .strict();
 
