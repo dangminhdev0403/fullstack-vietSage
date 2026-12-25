@@ -168,7 +168,10 @@ function resolveRoomSelection(
   // Handle sales export bracket labels such as:
   // "TuTi Blue Studio [TuTi Blue Studio]" or "[TuTi Grey Studio] - [TuTi Grey Studio]"
   const candidates = new Set<string>();
-  const withoutBrackets = trimmed.replace(/\[[^\]]*\]/g, " ").replace(/[-–—]+/g, " ").trim();
+  const withoutBrackets = trimmed
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/[-–—]+/g, " ")
+    .trim();
   if (withoutBrackets) candidates.add(normalizeHeaderKey(withoutBrackets));
   const firstBracket = /\[([^\]]+)\]/.exec(trimmed)?.[1]?.trim();
   if (firstBracket) candidates.add(normalizeHeaderKey(firstBracket));
@@ -404,13 +407,11 @@ function prepareRow(
 }
 
 function rowMutationError(error: unknown, row: number) {
-  if (
-    !(
-      error instanceof BadRequestException ||
-      error instanceof ConflictException ||
-      error instanceof NotFoundException
-    )
-  ) {
+  if (!(
+    error instanceof BadRequestException ||
+    error instanceof ConflictException ||
+    error instanceof NotFoundException
+  )) {
     throw error;
   }
   const messages: Record<string, string> = {

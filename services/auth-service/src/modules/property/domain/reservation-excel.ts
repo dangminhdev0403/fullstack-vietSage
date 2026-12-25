@@ -625,7 +625,11 @@ export async function readReservationExcel(
 
     const notes = texts[indices.notes];
     // In v4/v3 layouts, row 2 is the single muted example row — skip automatically if untouched.
-    if ((layout.kind === "v4" || layout.kind === "v3") && row === 2 && EXAMPLE_NOTES.includes(notes)) {
+    if (
+      (layout.kind === "v4" || layout.kind === "v3") &&
+      row === 2 &&
+      EXAMPLE_NOTES.includes(notes)
+    ) {
       return;
     }
 
@@ -724,8 +728,16 @@ export async function readReservationExcel(
     }
 
     try {
-      const checkIn = readBookingDate(readCellRawValue(cells[indices.checkIn]), "14:00:00", timeZone);
-      const checkOut = readBookingDate(readCellRawValue(cells[indices.checkOut]), "12:00:00", timeZone);
+      const checkIn = readBookingDate(
+        readCellRawValue(cells[indices.checkIn]),
+        "14:00:00",
+        timeZone,
+      );
+      const checkOut = readBookingDate(
+        readCellRawValue(cells[indices.checkOut]),
+        "12:00:00",
+        timeZone,
+      );
       rows.push({
         ...identity,
         externalBookingCode: externalBookingCode || undefined,
