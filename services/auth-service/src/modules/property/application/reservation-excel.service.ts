@@ -9,8 +9,8 @@ import {
 import { BookingSourceCategory, Prisma } from "@prisma/client";
 import { diffCalendarDays } from "../../../common/time/vietnam-temporal";
 import { PrismaService } from "../../../prisma/prisma.service";
-import { CodesService } from "../../codes/codes-public";
-import { decodeExcelBase64 } from "../domain/report-excel-utils";
+import { CodesService, formatReservationCodeWithOtaPrefix } from "../../codes/codes-public";
+import { decodeExcelBase64, normalizeHeaderKey } from "../domain/report-excel-utils";
 import {
   buildReservationExcelTemplate,
   readReservationExcel,
@@ -50,14 +50,25 @@ const roomSelect = {
   status: true,
   updatedAt: true,
   price: true,
-  roomType: { select: { maxOccupancy: true, basePrice: true } },
+  roomType: { select: { id: true, name: true, maxOccupancy: true, basePrice: true } },
 } satisfies Prisma.RoomSelect;
+const roomTypeSelect = {
+  id: true,
+  name: true,
+  normalizedKey: true,
+  maxOccupancy: true,
+  basePrice: true,
+  updatedAt: true,
+} satisfies Prisma.RoomTypeSelect;
 const reservationSelect = {
   id: true,
   reservationCode: true,
+  externalBookingCode: true,
   status: true,
   updatedAt: true,
   room: { select: roomSelect },
+  roomTypeId: true,
+  roomType: { select: { id: true, name: true, maxOccupancy: true, basePrice: true } },
   guestDisplayName: true,
   guestPhone: true,
   guestCount: true,
@@ -72,12 +83,14 @@ const reservationSelect = {
 } satisfies Prisma.ReservationSelect;
 
 type Room = Prisma.RoomGetPayload<{ select: typeof roomSelect }>;
+type RoomTypeRow = Prisma.RoomTypeGetPayload<{ select: typeof roomTypeSelect }>;
 type Reservation = Prisma.ReservationGetPayload<{ select: typeof reservationSelect }>;
 type PreviewRow = ReservationExcelPreview["rows"][number];
 type PreparedRow = {
   input: ReservationExcelRow;
   existing?: Reservation;
   room: Room | null;
+  roomType: RoomTypeRow | null;
   checkIn: Date;
   checkOut: Date;
   source?: ReservationExcelSource;
@@ -126,23 +139,83 @@ function duplicateCodes(rows: ReservationExcelRow[]) {
   return duplicates;
 }
 
+function resolveRoomSelection(
+  rawValue: string | undefined,
+  rooms: Room[],
+  roomTypes: RoomTypeRow[],
+): { room: Room | null; roomType: RoomTypeRow | null } {
+  const trimmed = rawValue?.trim();
+  if (!trimmed) return { room: null, roomType: null };
+
+  const lower = trimmed.toLowerCase();
+  const exactRoom = rooms.find((item) => item.roomNumber.trim().toLowerCase() === lower);
+  if (exactRoom) return { room: exactRoom, roomType: null };
+
+  // Dropdown format: "<roomNumber> - <roomTypeName>"
+  const dashIndex = trimmed.indexOf(" - ");
+  if (dashIndex > 0) {
+    const prefix = trimmed.slice(0, dashIndex).trim().toLowerCase();
+    const byPrefix = rooms.find((item) => item.roomNumber.trim().toLowerCase() === prefix);
+    if (byPrefix) return { room: byPrefix, roomType: null };
+  }
+
+  const normalized = normalizeHeaderKey(trimmed);
+  const exactRoomType = roomTypes.find(
+    (item) => normalizeHeaderKey(item.name) === normalized || item.normalizedKey === normalized,
+  );
+  if (exactRoomType) return { room: null, roomType: exactRoomType };
+
+  // Handle sales export bracket labels such as:
+  // "TuTi Blue Studio [TuTi Blue Studio]" or "[TuTi Grey Studio] - [TuTi Grey Studio]"
+  const candidates = new Set<string>();
+  const withoutBrackets = trimmed.replace(/\[[^\]]*\]/g, " ").replace(/[-–—]+/g, " ").trim();
+  if (withoutBrackets) candidates.add(normalizeHeaderKey(withoutBrackets));
+  const firstBracket = /\[([^\]]+)\]/.exec(trimmed)?.[1]?.trim();
+  if (firstBracket) candidates.add(normalizeHeaderKey(firstBracket));
+
+  for (const key of candidates) {
+    if (!key) continue;
+    const roomMatch = rooms.find((item) => normalizeHeaderKey(item.roomNumber) === key);
+    if (roomMatch) return { room: roomMatch, roomType: null };
+    const typeMatch = roomTypes.find(
+      (item) => normalizeHeaderKey(item.name) === key || item.normalizedKey === key,
+    );
+    if (typeMatch) return { room: null, roomType: typeMatch };
+  }
+
+  return { room: null, roomType: null };
+}
+
 function detailsFor(
   input: ReservationExcelRow,
   existing: Reservation | undefined,
   room: Room | null,
+  roomType: RoomTypeRow | null,
 ) {
   const formatRate = (rate: number | Prisma.Decimal | null | undefined) =>
     rate == null ? undefined : `${new Intl.NumberFormat("vi-VN").format(Number(rate))} ₫`;
-  const fields = [
+  const defaultRate = room?.price ?? room?.roomType?.basePrice ?? roomType?.basePrice;
+  const fields: Array<[string, string | null | undefined, string | null | undefined]> = [
+    ["Mã đặt phòng OTA", input.externalBookingCode, existing?.externalBookingCode],
     ["Tên khách", input.guestName, existing?.guestDisplayName],
-    ["Số phòng", input.roomNumber, existing?.room?.roomNumber],
+    ...(room
+      ? ([["Số phòng", room.roomNumber, existing?.room?.roomNumber]] as Array<
+          [string, string | null | undefined, string | null | undefined]
+        >)
+      : roomType
+        ? ([
+            [
+              "Hạng phòng",
+              roomType.name,
+              existing?.roomType?.name ?? existing?.room?.roomType?.name,
+            ],
+          ] as Array<[string, string | null | undefined, string | null | undefined]>)
+        : []),
     ["Điện thoại", input.phone, existing?.guestPhone],
     ["Số khách", input.guestCount?.toString(), existing?.guestCount?.toString()],
     [
       "Giá đêm",
-      formatRate(
-        input.nightlyRate ?? (existing ? null : (room?.price ?? room?.roomType?.basePrice)),
-      ),
+      formatRate(input.nightlyRate ?? (existing ? null : defaultRate)),
       formatRate(existing?.nightlyRateSnapshot),
     ],
     ["Ghi chú", input.notes, existing?.notes],
@@ -157,16 +230,26 @@ function detailsFor(
 function prepareRow(
   input: ReservationExcelRow,
   matches: Reservation[],
-  rooms: Map<string, Room>,
+  matchedByExternalCode: boolean,
+  rooms: Room[],
+  roomTypes: RoomTypeRow[],
   partners: ReservationExcelPartner[],
   duplicated: Set<string>,
   timeZone: string,
   now: Date,
-): PreparedRow | PreviewRow {
+): PreparedRow | PreviewRow | null {
+  const activeMatches = matchedByExternalCode
+    ? matches.filter((item) => ACTIVE_RESERVATION_STATUSES.includes(item.status))
+    : matches;
+  const effectiveMatches =
+    matchedByExternalCode && activeMatches.length > 0 ? activeMatches : matches;
+  const existing = effectiveMatches[0];
+  const isUpdate = Boolean(input.reservationCode || (matchedByExternalCode && existing));
+
   const preview: PreviewRow = {
     row: input.row,
-    action: input.reservationCode ? "update" : "create",
-    reservationCode: input.reservationCode,
+    action: isUpdate ? "update" : "create",
+    reservationCode: input.reservationCode ?? existing?.reservationCode,
     guestName: input.guestName,
     roomNumber: input.roomNumber,
     changes: [],
@@ -176,22 +259,23 @@ function prepareRow(
   if (input.reservationCode && duplicated.has(input.reservationCode)) {
     return fail("Mã đặt phòng xuất hiện nhiều lần trong file.");
   }
-  if (matches.length > 1)
-    return fail("Mã đặt phòng khớp nhiều đơn. Hãy kiểm tra mã trong VietSage.");
-  const existing = matches[0];
-  if (input.reservationCode && !existing)
+  if (effectiveMatches.length > 1) {
+    return fail(
+      matchedByExternalCode
+        ? "Mã đặt phòng OTA khớp nhiều đơn. Hãy kiểm tra trong VietSage."
+        : "Mã đặt phòng khớp nhiều đơn. Hãy kiểm tra mã trong VietSage.",
+    );
+  }
+  if (input.reservationCode && !existing) {
     return fail("Không tìm thấy mã đặt phòng tại khách sạn này.");
+  }
   if (existing && !ACTIVE_RESERVATION_STATUSES.includes(existing.status)) {
     return fail("Chỉ cập nhật đơn đã xác nhận hoặc chờ đón khách.");
   }
   const previousSource = currentSourceLabel(existing);
-  if (
-    input.source &&
-    (existing?.bookingChannel === "VIETSAGE_BOOKING" || existing?.groupCode?.startsWith("CHANNEX:"))
-  ) {
-    return fail("Đặt phòng đồng bộ giữ kênh gốc. Để trống cột Kênh đặt phòng khi cập nhật.");
-  }
-  const source = input.source
+  const isSyncedBooking =
+    existing?.bookingChannel === "VIETSAGE_BOOKING" || existing?.groupCode?.startsWith("CHANNEX:");
+  const resolvedSource = input.source
     ? resolveReservationExcelSource(input.source, partners)
     : existing
       ? undefined
@@ -200,22 +284,49 @@ function prepareRow(
           partner: null,
           channel: RESERVATION_EXCEL_SOURCE_LABELS.DIRECT,
         };
-  if (input.source && !source) {
+  if (input.source && !resolvedSource) {
     return fail("Kênh đặt phòng không hợp lệ. Chọn một kênh trong danh sách của file mẫu.");
   }
+  const resolvedSourceLabel = resolvedSource
+    ? (resolvedSource.partner?.name ??
+      resolvedSource.channel ??
+      RESERVATION_EXCEL_SOURCE_LABELS[resolvedSource.category])
+    : previousSource;
+  if (input.source && isSyncedBooking) {
+    const unchangedSyncedSource =
+      matchedByExternalCode &&
+      previousSource &&
+      resolvedSourceLabel &&
+      normalizeHeaderKey(previousSource) === normalizeHeaderKey(resolvedSourceLabel);
+    if (!unchangedSyncedSource) {
+      return fail("Đặt phòng đồng bộ giữ kênh gốc. Để trống cột Kênh đặt phòng khi cập nhật.");
+    }
+  }
+  const source = isSyncedBooking ? undefined : resolvedSource;
   const sourceLabel = source
     ? (source.partner?.name ?? source.channel ?? RESERVATION_EXCEL_SOURCE_LABELS[source.category])
     : previousSource;
+
   if (!existing && (!input.roomNumber || !input.guestName || input.guestName.length < 2)) {
-    return fail("Dòng tạo mới cần số phòng và tên khách từ 2 ký tự.");
+    return fail("Dòng tạo mới cần phòng (hoặc hạng phòng) và tên khách từ 2 ký tự.");
   }
-  const room = input.roomNumber ? rooms.get(input.roomNumber) : existing?.room;
-  if (input.roomNumber && !room) return fail("Không tìm thấy số phòng tại khách sạn này.");
+  const resolved = input.roomNumber
+    ? resolveRoomSelection(input.roomNumber, rooms, roomTypes)
+    : { room: existing?.room ?? null, roomType: null };
+  if (input.roomNumber && !resolved.room && !resolved.roomType) {
+    return fail("Không tìm thấy phòng hoặc hạng phòng tại khách sạn này.");
+  }
+  const room = resolved.room;
+  const roomType = resolved.roomType;
   if (room && NON_SELLABLE_ROOM_STATUSES.includes(room.status)) {
     return fail("Phòng đang khóa hoặc bảo trì.");
   }
   const count = input.guestCount ?? existing?.guestCount;
-  const capacity = room?.roomType?.maxOccupancy;
+  const capacity =
+    room?.roomType?.maxOccupancy ??
+    roomType?.maxOccupancy ??
+    existing?.room?.roomType?.maxOccupancy ??
+    existing?.roomType?.maxOccupancy;
   if (capacity != null && count != null && count > capacity) {
     return fail(`Số khách vượt sức chứa của phòng (${capacity}).`);
   }
@@ -231,7 +342,7 @@ function prepareRow(
   ) {
     return fail("Thời gian lưu trú tối đa 366 đêm mỗi đơn.");
   }
-  const changes = detailsFor(input, existing, room ?? null);
+  const changes = detailsFor(input, existing, room, roomType);
   if (
     source &&
     sourceLabel &&
@@ -252,6 +363,8 @@ function prepareRow(
     (checkIn.getTime() !== existing.plannedCheckInAt.getTime() ||
       checkOut.getTime() !== existing.plannedCheckOutAt.getTime());
   if (existing && !changes.length && !datesChanged) {
+    // When matched by OTA booking code with no changes, clear/skip the duplicate row automatically.
+    if (matchedByExternalCode) return null;
     return fail("Dòng này chưa có thông tin thay đổi.");
   }
   if (datesChanged) {
@@ -268,14 +381,20 @@ function prepareRow(
   return {
     input,
     existing,
-    room: room ?? null,
+    room,
+    roomType,
     checkIn,
     checkOut,
     source,
     preview: {
       ...preview,
+      reservationCode: existing?.reservationCode ?? input.reservationCode,
       guestName: input.guestName ?? existing?.guestDisplayName,
-      roomNumber: room?.roomNumber,
+      roomNumber:
+        room?.roomNumber ??
+        roomType?.name ??
+        existing?.room?.roomNumber ??
+        existing?.roomType?.name,
       checkIn: checkIn.toISOString(),
       checkOut: checkOut.toISOString(),
       bookingSourceLabel: sourceLabel,
@@ -285,11 +404,13 @@ function prepareRow(
 }
 
 function rowMutationError(error: unknown, row: number) {
-  if (!(
-    error instanceof BadRequestException ||
-    error instanceof ConflictException ||
-    error instanceof NotFoundException
-  )) {
+  if (
+    !(
+      error instanceof BadRequestException ||
+      error instanceof ConflictException ||
+      error instanceof NotFoundException
+    )
+  ) {
     throw error;
   }
   const messages: Record<string, string> = {
@@ -317,7 +438,19 @@ export class ReservationExcelService {
 
   async template(userId: string, roleId: string, hotelId: string) {
     const hotel = await this.authorize(userId, roleId, hotelId);
-    return buildReservationExcelTemplate(await this.listActivePartners(this.prisma, hotel.id));
+    const [partners, rooms, roomTypes] = await Promise.all([
+      this.listActivePartners(this.prisma, hotel.id),
+      this.listHotelRooms(this.prisma, hotel.id),
+      this.listHotelRoomTypes(this.prisma, hotel.id),
+    ]);
+    return buildReservationExcelTemplate({
+      partners,
+      rooms: rooms.map((room) => ({
+        roomNumber: room.roomNumber,
+        roomTypeName: room.roomType?.name ?? null,
+      })),
+      roomTypes: roomTypes.map((rt) => ({ name: rt.name })),
+    });
   }
 
   async preview(
@@ -378,9 +511,10 @@ export class ReservationExcelService {
         };
         const codes = await this.codes.generateEntityCodes("RESERVATION", result.created, tx);
         const rooms = new Set<string>();
-        for (const { input: row, existing, room, checkIn, checkOut, source } of ready) {
+        for (const { input: row, existing, room, roomType, checkIn, checkOut, source } of ready) {
           const fields = {
             hotelId,
+            ...(row.externalBookingCode ? { externalBookingCode: row.externalBookingCode } : {}),
             guestPhone: row.phone,
             guestCount: row.guestCount,
             notes: row.notes,
@@ -397,6 +531,7 @@ export class ReservationExcelService {
           };
           try {
             if (existing) {
+              const existingRoomTypeId = existing.roomTypeId ?? existing.room?.roomTypeId ?? null;
               await this.repository.updateReservation(
                 {
                   ...fields,
@@ -406,7 +541,9 @@ export class ReservationExcelService {
                   guestDisplayName: row.guestName,
                   ...(row.roomNumber && room
                     ? { roomId: room.id, roomTypeId: room.roomTypeId }
-                    : {}),
+                    : row.roomNumber && roomType && roomType.id !== existingRoomTypeId
+                      ? { roomTypeId: roomType.id }
+                      : {}),
                   actorUserId: userId,
                 },
                 tx,
@@ -417,11 +554,16 @@ export class ReservationExcelService {
                 reservationCode: existing.reservationCode,
               });
             } else {
+              const reservationCode = formatReservationCodeWithOtaPrefix(codes.shift()!, {
+                isOta: source?.category === BookingSourceCategory.OTA,
+                channelName: source?.channel ?? source?.partner?.name,
+              });
               const reservation = await this.repository.createReservation(
                 {
                   ...fields,
-                  reservationCode: codes.shift()!,
-                  roomId: room!.id,
+                  reservationCode,
+                  roomId: room?.id ?? null,
+                  roomTypeId: room ? room.roomTypeId : (roomType?.id ?? null),
                   guestDisplayName: row.guestName!,
                   createdByUserId: userId,
                 },
@@ -488,6 +630,22 @@ export class ReservationExcelService {
     });
   }
 
+  private listHotelRooms(db: Prisma.TransactionClient, hotelId: string) {
+    return db.room.findMany({
+      where: { hotelId },
+      select: roomSelect,
+      orderBy: { roomNumber: "asc" },
+    });
+  }
+
+  private listHotelRoomTypes(db: Prisma.TransactionClient, hotelId: string) {
+    return db.roomType.findMany({
+      where: { hotelId },
+      select: roomTypeSelect,
+      orderBy: { name: "asc" },
+    });
+  }
+
   private async plan(
     db: Prisma.TransactionClient,
     hotel: HotelDetailRow,
@@ -499,44 +657,84 @@ export class ReservationExcelService {
         inputs.flatMap(({ reservationCode }) => (reservationCode ? [reservationCode] : [])),
       ),
     ];
-    const numbers = [
-      ...new Set(inputs.flatMap(({ roomNumber }) => (roomNumber ? [roomNumber] : []))),
+    const externalCodes = [
+      ...new Set(
+        inputs.flatMap(({ reservationCode, externalBookingCode }) =>
+          !reservationCode && externalBookingCode ? [externalBookingCode] : [],
+        ),
+      ),
     ];
-    const [existing, rooms, partners] = await Promise.all([
+    const hasRoomInputs = inputs.some(({ roomNumber }) => Boolean(roomNumber));
+    const [existingByCode, existingByExternal, rooms, roomTypes, partners] = await Promise.all([
       codes.length
         ? db.reservation.findMany({
             where: { hotelId: hotel.id, reservationCode: { in: codes } },
             select: reservationSelect,
           })
         : [],
-      numbers.length
-        ? db.room.findMany({
-            where: { hotelId: hotel.id, roomNumber: { in: numbers } },
-            select: roomSelect,
+      externalCodes.length
+        ? db.reservation.findMany({
+            where: { hotelId: hotel.id, externalBookingCode: { in: externalCodes } },
+            select: reservationSelect,
           })
         : [],
+      hasRoomInputs ? this.listHotelRooms(db, hotel.id) : [],
+      hasRoomInputs ? this.listHotelRoomTypes(db, hotel.id) : [],
       inputs.some((input) => input.source) ? this.listActivePartners(db, hotel.id) : [],
     ]);
     const bookingsByCode = new Map<string, Reservation[]>();
-    for (const booking of existing) {
+    for (const booking of existingByCode) {
       const matches = bookingsByCode.get(booking.reservationCode) ?? [];
       matches.push(booking);
       bookingsByCode.set(booking.reservationCode, matches);
     }
-    const roomsByNumber = new Map(rooms.map((room: Room) => [room.roomNumber, room] as const));
+    const bookingsByExternal = new Map<string, Reservation[]>();
+    for (const booking of existingByExternal) {
+      if (!booking.externalBookingCode) continue;
+      const key = booking.externalBookingCode.trim().toLowerCase();
+      const matches = bookingsByExternal.get(key) ?? [];
+      matches.push(booking);
+      bookingsByExternal.set(key, matches);
+    }
     const duplicated = duplicateCodes(inputs);
     const now = new Date();
-    const reviewed = inputs.map((input) =>
-      prepareRow(
-        input,
-        bookingsByCode.get(input.reservationCode ?? "") ?? [],
-        roomsByNumber,
-        partners,
-        duplicated,
-        hotel.timezone,
-        now,
-      ),
-    );
+    const reviewed = inputs
+      .map((input) => {
+        if (input.reservationCode) {
+          return prepareRow(
+            input,
+            bookingsByCode.get(input.reservationCode) ?? [],
+            false,
+            rooms,
+            roomTypes,
+            partners,
+            duplicated,
+            hotel.timezone,
+            now,
+          );
+        }
+        const externalKey = input.externalBookingCode?.trim().toLowerCase();
+        const externalMatches = externalKey ? (bookingsByExternal.get(externalKey) ?? []) : [];
+        return prepareRow(
+          input,
+          externalMatches,
+          Boolean(externalKey),
+          rooms,
+          roomTypes,
+          partners,
+          duplicated,
+          hotel.timezone,
+          now,
+        );
+      })
+      .filter((item): item is PreparedRow | PreviewRow => item !== null);
+
+    if (!reviewed.length) {
+      throw new BadRequestException(
+        "Tất cả các dòng trong file đều trùng với đặt phòng đã có và không có thay đổi mới.",
+      );
+    }
+
     // Preserve workbook order within each action and release updated bookings' former slots before creating.
     const ready = reviewed
       .filter((row): row is PreparedRow => "preview" in row)
@@ -550,12 +748,15 @@ export class ReservationExcelService {
             JSON.stringify([
               receiptId,
               hotel.timezone,
-              ready.map(({ existing, room, source }) => [
+              ready.map(({ existing, room, roomType, source }) => [
                 existing?.id,
                 existing?.updatedAt,
                 room?.id,
                 room?.updatedAt,
                 room?.roomType?.basePrice,
+                roomType?.id,
+                roomType?.updatedAt,
+                roomType?.basePrice,
                 source,
               ]),
             ]),

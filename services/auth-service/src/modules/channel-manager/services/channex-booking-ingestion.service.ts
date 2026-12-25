@@ -24,7 +24,7 @@ import { PrismaService } from "../../../prisma/prisma.service";
 import { ChannexApiClient, ChannexRevisionItem } from "./channex-api-client.service";
 import { ChannexAriSyncService } from "./channex-ari-sync.service";
 import { RequestRealtimeEmitter } from "../../../request-realtime.emitter";
-import { CodesService } from "../../codes/codes-public";
+import { CodesService, formatReservationCodeWithOtaPrefix } from "../../codes/codes-public";
 import type {
   ChannexWebhookDto,
   ChannexSimulateBookingDto,
@@ -432,7 +432,10 @@ export class ChannexBookingIngestionService {
                   otaPrepaidTotal = otaPrepaidTotal.add(segmentPrepaidAmount);
                 }
                 const reservationCode = this.codesService
-                  ? await this.codesService.generateEntityCode("RESERVATION", tx)
+                  ? formatReservationCodeWithOtaPrefix(
+                      await this.codesService.generateEntityCode("RESERVATION", tx),
+                      { isOta: true, channelName: attrs.ota_name },
+                    )
                   : `${baseReservationCode.slice(0, 80 - suffix.length)}${suffix}`;
                 const reservationData: any = {
                   hotelId,
