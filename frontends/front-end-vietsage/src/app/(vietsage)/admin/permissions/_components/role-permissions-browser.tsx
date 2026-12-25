@@ -728,13 +728,13 @@ export function RolePermissionsBrowser({
               <h3 className="text-lg font-bold text-gray-900">
                 Chưa có vai trò tùy chỉnh nào
               </h3>
-              <p className="mt-1 max-w-md text-sm text-gray-500">
-                Tạo vai trò tùy chỉnh kế thừa từ vai trò cơ sở để phân bổ quyền hạn phù hợp với mô hình vận hành của bạn.
+              <p className="mt-1 max-w-md text-pretty text-sm text-gray-500">
+                Tạo vai trò tùy chỉnh từ vai trò cơ sở để phân bổ quyền phù hợp.
               </p>
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
-                className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-[#25483f] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#1a352d]"
+                className="mt-5 flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500"
               >
                 <VsIcon name="add" className="text-[18px]" />
                 <span>Tạo vai trò mới</span>
@@ -1118,7 +1118,7 @@ export function RolePermissionsBrowser({
                 <button
                   type="submit"
                   disabled={modalState.submitting || modalState.loadingBasePermissions}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#25483f] px-6 text-sm font-bold text-white shadow-sm transition hover:bg-[#1a352d] disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 text-sm font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500 disabled:opacity-50"
                 >
                   {modalState.submitting && (
                     <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />

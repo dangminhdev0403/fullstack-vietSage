@@ -16,7 +16,7 @@ const FIXED_NOW = new Date("2026-06-01T00:00:00Z");
 test("validateGuestForBca passes complete Vietnamese CCCD with zero errors", () => {
   const result = validateGuestForBca({
     fullName: "NGUYỄN VĂN AN",
-    identityNumber: "034205005951",
+    identityNumber: "034205000001",
     dateOfBirth: "2005-03-04",
     gender: "Nam",
     nationality: "Việt Nam",
@@ -91,7 +91,7 @@ test("validateGuestForBca accepts foreign passport with year-only DOB but reject
 test("validateGuestForBca rejects invalid CCCD province code, length, zero suffix, and birth-year mismatch", () => {
   const invalidProvince = validateGuestForBca({
     fullName: "NGUYỄN VĂN AN",
-    identityNumber: "999205005951",
+    identityNumber: "999205000001",
     dateOfBirth: "2005-03-04",
     nationality: "Việt Nam",
     nationalities: NATIONALITIES,
@@ -124,7 +124,7 @@ test("validateGuestForBca rejects invalid CCCD province code, length, zero suffi
 
   const yearMismatch = validateGuestForBca({
     fullName: "NGUYỄN VĂN AN",
-    identityNumber: "034205005951",
+    identityNumber: "034205000001",
     dateOfBirth: "1998-03-04",
     nationality: "Việt Nam",
     nationalities: NATIONALITIES,
@@ -176,18 +176,18 @@ test("validateGuestForBca respects draft mode unless requireAllForBca is forced"
 test("normalizeIncomingCapture and isSameGuestIdentity normalize and deduplicate reliably", () => {
   const capture = normalizeIncomingCapture({
     guestDisplayName: "  nguyễn   văn an  ",
-    guestIdentityNumber: " 034205005951 ",
+    guestIdentityNumber: " 034205000001 ",
     guestDateOfBirth: " 2005-03-04 ",
     guestNationality: " Việt Nam ",
   });
 
   assert.equal(capture.guestDisplayName, "NGUYỄN VĂN AN");
-  assert.equal(capture.guestIdentityNumber, "034205005951");
+  assert.equal(capture.guestIdentityNumber, "034205000001");
   assert.equal(capture.guestDateOfBirth, "2005-03-04");
 
   assert.equal(
     isSameGuestIdentity(capture, {
-      identityNumber: "034-205-005951",
+      identityNumber: "034-205-000001",
       fullName: "KHÁC TÊN",
     }),
     true,

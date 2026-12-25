@@ -349,8 +349,8 @@ export function TenantOwnersClient({ initialOwners, total, page, limit, search }
               <VsIcon name="file_download" className="text-lg text-[#24473d]" />
               Xuất trang này ({initialOwners.length})
             </button>
-            <button type="button" onClick={openCreateDialog} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#24473d] px-5 py-3 text-sm font-semibold text-[#fff8e8] shadow-md shadow-[#24473d]/20 transition-all hover:bg-[#1a352d] active:scale-98">
-              <VsIcon name="person_add" className="text-lg text-[#e8b363]" />
+            <button type="button" onClick={openCreateDialog} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-emerald-600 px-5 py-3 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-all hover:bg-emerald-500 active:scale-98">
+              <VsIcon name="person_add" className="text-lg" />
               Tạo đối tác mới
             </button>
           </div>
@@ -359,6 +359,7 @@ export function TenantOwnersClient({ initialOwners, total, page, limit, search }
 
       <section className="space-y-2">
         <DataTable
+          onRowClick={(owner) => openEditDialog(owner)}
           columns={[
             {
               key: "owner",
@@ -480,8 +481,8 @@ export function TenantOwnersClient({ initialOwners, total, page, limit, search }
             </div>
 
             <div className="mt-6 flex justify-end gap-3">
-              <button type="button" onClick={closeDialog} disabled={isSaving} className="rounded-xl border border-[var(--outline-variant)] px-4 py-3 text-sm font-semibold text-[var(--on-surface)] disabled:opacity-50">Hủy</button>
-              <button type="submit" disabled={isSaving} className="rounded-xl bg-[var(--primary)] px-4 py-3 text-sm font-semibold text-[var(--on-primary)] disabled:opacity-50">{isSaving ? "Đang lưu..." : "Lưu"}</button>
+              <button type="button" onClick={closeDialog} disabled={isSaving} className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50">Hủy</button>
+              <button type="submit" disabled={isSaving} className="min-h-11 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500 disabled:opacity-50">{isSaving ? "Đang lưu..." : "Lưu"}</button>
             </div>
           </form>
         </div>

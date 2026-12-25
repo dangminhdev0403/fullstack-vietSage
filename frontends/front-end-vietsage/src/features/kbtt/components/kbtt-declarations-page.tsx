@@ -320,7 +320,6 @@ function formatStayDateTimeForForm(
   return `${values.day}/${values.month}/${values.year}`;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function formatNationality(row: KbttDeclarationListItem): string {
   if (row.citizenshipKind === "VIETNAMESE" || row.nationality === "VNM") {
     return "VNM (Việt Nam)";
@@ -579,7 +578,6 @@ function CloudUploadIcon({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function ChevronDownIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg
@@ -1686,10 +1684,28 @@ export function KbttDeclarationsPage({
                 return (
                   <tr
                     key={row.occupantId}
-                    className={`align-middle transition-colors ${isRowChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50/80"}`}
+                    tabIndex={0}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      setSelectedOccupant(row);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        e.preventDefault();
+                        setSelectedOccupant(row);
+                      }
+                    }}
+                    className={`cursor-pointer align-middle transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700 ${isRowChecked ? "bg-emerald-50/50 hover:bg-emerald-50/80" : "hover:bg-slate-50/80"}`}
                   >
                     {canManage ? (
-                      <td className="px-2 py-2 text-center sm:px-3">
+                      <td className="px-2 py-2 text-center sm:px-3" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={`Chọn gửi BCA cho ${row.fullName}`}
@@ -2852,7 +2868,7 @@ export function DeclarationModal({
                           }
                         }}
                         className={fieldControlClass(inputClass, "soGiayTo")}
-                        placeholder="034205005951"
+                        placeholder="001200012345"
                       />
                       {renderFieldError("soGiayTo")}
                     </div>

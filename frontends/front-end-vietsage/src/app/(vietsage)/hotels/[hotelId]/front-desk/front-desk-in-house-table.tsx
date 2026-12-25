@@ -274,7 +274,6 @@ export function FrontDeskInHouseTable({
     ],
   );
 
-  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: rooms,
     columns: IN_HOUSE_COLUMNS,
@@ -342,7 +341,30 @@ export function FrontDeskInHouseTable({
             <tbody className="divide-y divide-slate-100 bg-white">
               {table.getRowModel().rows.map((row) => {
                 return (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    tabIndex={0}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      lastFocusedTriggerRef.current = e.currentTarget;
+                      setSelectedRoom(row.original);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        e.preventDefault();
+                        lastFocusedTriggerRef.current = e.currentTarget;
+                        setSelectedRoom(row.original);
+                      }
+                    }}
+                    className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  >
                     {row.getVisibleCells().map((cell) => {
                       const cellMeta = cell.column.columnDef.meta as InHouseColumnMeta | undefined;
                       return (

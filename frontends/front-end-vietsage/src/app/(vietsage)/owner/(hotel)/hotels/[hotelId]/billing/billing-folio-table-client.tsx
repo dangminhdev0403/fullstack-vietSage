@@ -203,7 +203,28 @@ export function BillingFolioTableClient({
                 const hasDebtor = Boolean(folio.debtor);
 
                 return (
-                  <tr key={folio.id} className="hover:bg-emerald-50/50 dark:hover:bg-slate-800/50">
+                  <tr
+                    key={folio.id}
+                    tabIndex={0}
+                    onClick={(e) => {
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                        return;
+                      }
+                      openFolioDetail(folio);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        e.preventDefault();
+                        openFolioDetail(folio);
+                      }
+                    }}
+                    className="cursor-pointer transition-colors hover:bg-emerald-50/50 dark:hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-emerald-700"
+                  >
                     <td className="px-3 py-3 align-middle sm:px-5">
                       <button
                         type="button"

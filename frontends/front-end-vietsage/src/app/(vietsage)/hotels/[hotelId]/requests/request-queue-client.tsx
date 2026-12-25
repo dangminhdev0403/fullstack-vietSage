@@ -1489,6 +1489,7 @@ export function RequestQueueClient({
           error={externalOrdersQuery.error}
           onRetry={() => void externalOrdersQuery.refetch()}
           getRowKey={(order) => order.id}
+          onRowClick={(order) => openVoucherModal(order)}
           rowClassName={(order) =>
             highlightedOrderId === order.id
               ? "!bg-amber-50/95 ring-2 ring-inset ring-amber-400"

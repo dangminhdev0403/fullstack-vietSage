@@ -5,7 +5,7 @@ import test from "node:test";
 import { inferProvinceCodeFromCccd, resolveScannedIdentityForInsert, validateCccdNumber, validateVietnameseFullName } from "./cccd-validator.ts";
 
 test("validateCccdNumber accepts valid 12-digit CCCD (20th & 21st century and country code)", () => {
-  const res21 = validateCccdNumber("034205005951", {
+  const res21 = validateCccdNumber("034205000001", {
     dateOfBirth: "2005-03-04",
     gender: "Nam",
     currentYear: 2026,
@@ -39,15 +39,15 @@ test("validateCccdNumber accepts valid 12-digit CCCD (20th & 21st century and co
 test("validateCccdNumber rejects nonsense/invalid CCCD numbers", () => {
   assert.equal(validateCccdNumber("000000000000").valid, false);
   assert.equal(validateCccdNumber("123456789012").valid, false);
-  assert.equal(validateCccdNumber("099205005951").valid, false);
+  assert.equal(validateCccdNumber("099205000001").valid, false);
   assert.equal(validateCccdNumber("001450000001", { currentYear: 2026 }).valid, false);
   assert.equal(validateCccdNumber("001203000000", { currentYear: 2026 }).valid, false);
   assert.equal(
-    validateCccdNumber("034205005951", { dateOfBirth: "1995-03-04", currentYear: 2026 }).valid,
+    validateCccdNumber("034205000001", { dateOfBirth: "1995-03-04", currentYear: 2026 }).valid,
     false,
   );
   assert.equal(
-    validateCccdNumber("034205005951", { gender: "Nữ", currentYear: 2026 }).valid,
+    validateCccdNumber("034205000001", { gender: "Nữ", currentYear: 2026 }).valid,
     false,
   );
 });
@@ -78,7 +78,7 @@ test("inferProvinceCodeFromCccd matches both 2-digit and 3-digit BCA province ca
     { code: "38", nameVi: "Tỉnh Thanh Hóa" },
     { code: "79", nameVi: "Thành phố Hồ Chí Minh" },
   ];
-  assert.equal(inferProvinceCodeFromCccd("038205005951", catalog2Digit), "38");
+  assert.equal(inferProvinceCodeFromCccd("038205000001", catalog2Digit), "38");
   assert.equal(inferProvinceCodeFromCccd("079195001234", catalog2Digit), "79");
   assert.equal(inferProvinceCodeFromCccd("001", catalog2Digit), "01");
 });

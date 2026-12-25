@@ -861,7 +861,30 @@ export function OtaBookingsTab({
                         ? { label: "Trả phòng", run: () => void handleCheckOut(booking, "bookingId" in active ? undefined : active) }
                         : null;
                   return (
-                    <tr key={booking.bookingId}>
+                    <tr
+                      key={booking.bookingId}
+                      tabIndex={0}
+                      onClick={(event) => {
+                        const target = event.target as HTMLElement | null;
+                        if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                          return;
+                        }
+                        detailTrigger.current = event.currentTarget;
+                        setSelectedBooking(booking);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          const target = event.target as HTMLElement | null;
+                          if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                            return;
+                          }
+                          event.preventDefault();
+                          detailTrigger.current = event.currentTarget;
+                          setSelectedBooking(booking);
+                        }
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-slate-50/90 focus-visible:outline-2 focus-visible:outline-blue-700"
+                    >
                       <td className="px-2 py-2 align-top sm:px-4">
                         <button
                           type="button"

@@ -194,6 +194,11 @@ export interface ChannexConnectedChannel {
   isActive: boolean;
 }
 
+export interface ChannexOtaProvidersResponse {
+  providers: ChannexChannelProvider[];
+  isConfigured?: boolean;
+}
+
 export interface ChannexChannelCatalog {
   propertyId: string | null;
   providers: ChannexChannelProvider[];
