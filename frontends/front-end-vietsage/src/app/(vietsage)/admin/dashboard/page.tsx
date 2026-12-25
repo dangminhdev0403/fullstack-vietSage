@@ -244,16 +244,16 @@ export default async function AdminDashboardPage({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               href="/admin/hotels"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#24473d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1a382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] focus-visible:ring-offset-2"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
             >
               <VsIcon name="add" className="text-base" />
               <span>Thêm khách sạn</span>
             </Link>
             <Link
               href="/admin/users"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#dfe3e1] bg-white px-4 py-2 text-sm font-semibold text-[#17201b] transition-colors hover:bg-[#f3f5f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] focus-visible:ring-offset-2"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
             >
-              <VsIcon name="person_add" className="text-base text-[#24473d]" />
+              <VsIcon name="person_add" className="text-base text-emerald-700" />
               <span>Thêm chủ sở hữu</span>
             </Link>
           </div>
@@ -502,15 +502,14 @@ export default async function AdminDashboardPage({
               <h2 className="text-sm sm:text-base font-bold text-[#17201b] text-balance">
                 Giám sát dòng tiền &amp; Đối soát cước phí SaaS
               </h2>
-              <p className="text-xs text-[#5f6b63]">
-                Theo dõi các khoản tiền cước nền tảng VietSage từ các cơ sở lưu
-                trú và đối tác doanh nghiệp.
+              <p className="text-pretty text-xs text-slate-600">
+                Theo dõi cước phí nền tảng từ các cơ sở lưu trú và đối tác.
               </p>
             </div>
           </div>
           <Link
             href="/admin/billing"
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-[#24473d] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1a382f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#24473d] focus-visible:ring-offset-2"
+            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs shadow-emerald-600/20 transition-colors hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
           >
             <VsIcon name="receipt" className="text-sm" />
             <span>Mở sổ cái Billing</span>

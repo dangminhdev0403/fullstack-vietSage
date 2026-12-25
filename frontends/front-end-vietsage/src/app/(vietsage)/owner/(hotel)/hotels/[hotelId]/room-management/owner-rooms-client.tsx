@@ -1788,6 +1788,7 @@ export function OwnerRoomsClient({
           columns={roomColumns}
           data={sortedRooms}
           getRowKey={(room) => room.id}
+          onRowClick={(room) => setSelectedDetailRoom(room)}
           emptyMessage="Chưa có phòng phù hợp với bộ lọc hiện tại."
           density="compact"
           loading={isFetching && (isPlaceholderData || !roomsPage)}

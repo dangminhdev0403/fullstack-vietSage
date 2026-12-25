@@ -348,7 +348,7 @@ export function validateVietnameseCccdStructure(
   if (!/^\d{12}$/.test(cccd)) {
     return {
       valid: false,
-      reason: "CCCD / Căn Cước phải có đúng 12 chữ số (VD: 034205005951).",
+      reason: "CCCD / Căn Cước phải có đúng 12 chữ số (VD: 001200012345).",
     };
   }
   const originCode = cccd.slice(0, 3);

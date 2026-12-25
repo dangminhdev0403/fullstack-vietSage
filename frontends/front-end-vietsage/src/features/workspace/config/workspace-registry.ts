@@ -160,20 +160,10 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
     icon: "hotel",
     order: 20,
     section: "OPERATIONS",
-    anyCapabilities: ["platform.hotels.view", "platform.hotels.manage"],
-  },
-  {
-    key: "admin.hotel-reports",
-    personas: ["platform_admin"],
-    href: "/admin/hotel-reports",
-    label: "Báo cáo khách sạn",
-    icon: "analytics",
-    order: 21,
-    section: "OPERATIONS",
     anyCapabilities: [
-      "platform.hotel-reports.view",
       "platform.hotels.view",
       "platform.hotels.manage",
+      "platform.hotel-reports.view",
     ],
   },
   {

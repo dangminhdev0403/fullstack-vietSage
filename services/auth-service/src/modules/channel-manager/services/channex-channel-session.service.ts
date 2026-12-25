@@ -96,6 +96,33 @@ export class ChannexChannelSessionService {
     private readonly client: ChannexApiClient,
   ) {}
 
+  private async fetchAdapterProviders(hotelId?: string, isConfigured = this.client.isConfigured()) {
+    let adapterResponse: ChannexResponse<ChannexChannelAdapterResource[]> = { data: [] };
+
+    if (!isConfigured) {
+      this.logger.warn(
+        `[Channex Hub] Channex API key chưa được cấu hình${hotelId ? ` cho khách sạn ${hotelId}` : ""}`,
+      );
+    } else {
+      try {
+        adapterResponse = (await this.client.getChannelAdapters()) ?? { data: [] };
+      } catch (err: any) {
+        this.logger.warn(`[Channex Hub] Không thể tải danh mục kênh từ Channex: ${err.message}`);
+      }
+    }
+
+    const providers = (adapterResponse?.data ?? [])
+      .map((provider) => this.toAdapterDescriptor(channelAdapterAttributes(provider)))
+      .filter((provider) => provider.code && provider.title)
+      .sort((left, right) => left.title.localeCompare(right.title, "en"));
+
+    return { providers, isConfigured };
+  }
+
+  async getOtaProviders(hotelId: string) {
+    return this.fetchAdapterProviders(hotelId);
+  }
+
   async getCatalog(hotelId: string) {
     const property = await this.prisma.channexMapping.findUnique({
       where: {
@@ -105,30 +132,22 @@ export class ChannexChannelSessionService {
     });
 
     const isConfigured = this.client.isConfigured();
-    let adapterResponse: ChannexResponse<ChannexChannelAdapterResource[]> = { data: [] };
     let channelResponse: ChannexResponse<ChannexChannelConnectionResource[]> = { data: [] };
 
-    if (!isConfigured) {
-      this.logger.warn(`[Channex Hub] Channex API key chưa được cấu hình cho khách sạn ${hotelId}`);
-    } else {
-      try {
-        [adapterResponse, channelResponse] = await Promise.all([
-          this.client.getChannelAdapters(),
-          property
-            ? this.client.getChannels(property.channexId)
-            : Promise.resolve<ChannexResponse<ChannexChannelConnectionResource[]>>({
-                data: [],
-              }),
-        ]);
-      } catch (err: any) {
-        this.logger.warn(`[Channex Hub] Không thể tải danh mục kênh từ Channex: ${err.message}`);
-      }
-    }
-
-    const providers = (adapterResponse.data ?? [])
-      .map((provider) => this.toAdapterDescriptor(channelAdapterAttributes(provider)))
-      .filter((provider) => provider.code && provider.title)
-      .sort((left, right) => left.title.localeCompare(right.title, "en"));
+    const [{ providers }, channelRes] = await Promise.all([
+      this.fetchAdapterProviders(hotelId, isConfigured),
+      isConfigured && property
+        ? this.client.getChannels(property.channexId).catch((err: any) => {
+            this.logger.warn(
+              `[Channex Hub] Không thể tải kênh đã kết nối từ Channex: ${err.message}`,
+            );
+            return { data: [] };
+          })
+        : Promise.resolve<ChannexResponse<ChannexChannelConnectionResource[]>>({
+            data: [],
+          }),
+    ]);
+    channelResponse = channelRes;
 
     const connections = (channelResponse.data ?? []).map((channel) => {
       const attributes = channelConnectionAttributes(channel);

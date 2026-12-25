@@ -136,6 +136,43 @@ function generatePartnerCode(name: string): string {
   return `${prefix}_${suffix}`;
 }
 
+function normalizeOtaPartnerKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
+function resolveOnlineCodePrefix(
+  partnerName?: string | null,
+  sourceCategory?: string,
+): string {
+  const normalized = normalizeOtaPartnerKey(partnerName || "");
+  if (normalized.includes("booking")) return "BK";
+  if (normalized.includes("agoda")) return "AGD";
+  if (normalized.includes("airbnb")) return "ABB";
+  if (normalized.includes("expedia")) return "EXP";
+  if (normalized.includes("traveloka")) return "TVL";
+  if (normalized.includes("tripcom") || normalized.includes("ctrip")) return "TRIP";
+  if (normalized) {
+    return normalized.toUpperCase().slice(0, 6);
+  }
+  if (sourceCategory === "OTA") return "OTA";
+  if (sourceCategory === "TA") return "TA";
+  if (sourceCategory === "CORPORATE") return "CORP";
+  return "ONL";
+}
+
+function generateManualOnlineBookingCode(
+  partnerName?: string | null,
+  sourceCategory?: string,
+): string {
+  const prefix = resolveOnlineCodePrefix(partnerName, sourceCategory);
+  const suffix = Math.floor(100000 + Math.random() * 900000).toString();
+  return `${prefix}-${suffix}`;
+}
+
 function formatVnDateStr(ymd: string): string {
   if (!ymd) return "";
   const parts = ymd.slice(0, 10).split("-");
@@ -1038,6 +1075,18 @@ export function StaffRoomsClient({
     ...staffRoomsResource.bind({ hotelId }).queries.bookingPartners.options(undefined),
     enabled: Boolean(!isHousekeeping && (isReservationOpen || isBulkModalOpen)),
   });
+  const channexOtaProvidersQuery = useQuery({
+    ...channelManagerResource
+      .bind({ hotelId, roleScope: "owner" })
+      .queries.channexOtaProviders.options(undefined as never),
+    enabled: Boolean(
+      !isHousekeeping &&
+        ((isReservationOpen && reservationSourceCategory === "OTA") ||
+          (isBulkModalOpen && bulkSourceCategory === "OTA")),
+    ),
+    staleTime: 10 * 60_000,
+    retry: false,
+  });
   const createBookingPartnerMutation = useMutation(
     staffRoomsResource.bind({ hotelId }).mutations.createBookingPartner.options(),
   );
@@ -1048,6 +1097,126 @@ export function StaffRoomsClient({
   const bookingPartnersList = useMemo<BookingSourcePartnerItem[]>(
     () => (Array.isArray(bookingPartnersQuery.data) ? bookingPartnersQuery.data : []),
     [bookingPartnersQuery.data],
+  );
+
+  const channexProvidersList = useMemo(
+    () => channexOtaProvidersQuery.data?.providers ?? [],
+    [channexOtaProvidersQuery.data?.providers],
+  );
+
+  const otaPartnerOptions = useMemo(() => {
+    const existingOtaPartners = bookingPartnersList.filter(
+      (p) => !p.category || p.category === "OTA",
+    );
+    const seenKeys = new Set<string>();
+    const options: Array<{ value: string; name: string }> = [];
+
+    for (const partner of existingOtaPartners) {
+      const nameKey = normalizeOtaPartnerKey(partner.name);
+      if (nameKey) seenKeys.add(nameKey);
+      if (partner.code) seenKeys.add(normalizeOtaPartnerKey(partner.code));
+      options.push({ value: partner.id, name: partner.name });
+    }
+
+    for (const provider of channexProvidersList) {
+      const titleKey = normalizeOtaPartnerKey(provider.title);
+      const codeKey = normalizeOtaPartnerKey(provider.code);
+      if ((titleKey && seenKeys.has(titleKey)) || (codeKey && seenKeys.has(codeKey))) {
+        continue;
+      }
+      if (titleKey) seenKeys.add(titleKey);
+      if (codeKey) seenKeys.add(codeKey);
+      options.push({
+        value: `CHANNEX::${provider.code}`,
+        name: provider.title,
+      });
+    }
+
+    return options;
+  }, [bookingPartnersList, channexProvidersList]);
+
+  const resolvePartnerDisplayName = useCallback(
+    (
+      sourceCategory: string,
+      sourcePartnerId: string,
+      isAddingNewPartner: boolean,
+      customPartnerName: string,
+    ): string | null => {
+      if (sourceCategory === "DIRECT") return null;
+      if (isAddingNewPartner || sourcePartnerId === "NEW") {
+        return customPartnerName.trim() || null;
+      }
+      if (sourcePartnerId.startsWith("CHANNEX::")) {
+        const code = sourcePartnerId.slice("CHANNEX::".length);
+        return channexProvidersList.find((p) => p.code === code)?.title ?? code;
+      }
+      return bookingPartnersList.find((p) => p.id === sourcePartnerId)?.name ?? null;
+    },
+    [bookingPartnersList, channexProvidersList],
+  );
+
+  const resolveEffectivePartnerId = useCallback(
+    async (params: {
+      sourceCategory: "DIRECT" | "TA" | "OTA" | "CORPORATE" | "OTHER";
+      sourcePartnerId: string;
+      isAddingNewPartner: boolean;
+      customPartnerName: string;
+      notes: string;
+    }): Promise<string | null> => {
+      const {
+        sourceCategory,
+        sourcePartnerId,
+        isAddingNewPartner,
+        customPartnerName,
+        notes,
+      } = params;
+      if (sourceCategory === "DIRECT") return null;
+
+      if ((sourcePartnerId === "NEW" || isAddingNewPartner) && customPartnerName.trim()) {
+        const trimmedName = customPartnerName.trim();
+        const existing = bookingPartnersList.find(
+          (p) => normalizeOtaPartnerKey(p.name) === normalizeOtaPartnerKey(trimmedName),
+        );
+        if (existing) return existing.id;
+        try {
+          const created = await createBookingPartnerMutation.mutateAsync({
+            name: trimmedName,
+            code: generatePartnerCode(trimmedName),
+            category: sourceCategory,
+            notes,
+          });
+          return created.id;
+        } catch {
+          return null;
+        }
+      }
+
+      if (sourcePartnerId.startsWith("CHANNEX::")) {
+        const channexCode = sourcePartnerId.slice("CHANNEX::".length);
+        const provider = channexProvidersList.find((p) => p.code === channexCode);
+        const providerTitle = provider?.title || channexCode;
+        const existing = bookingPartnersList.find(
+          (p) =>
+            normalizeOtaPartnerKey(p.name) === normalizeOtaPartnerKey(providerTitle) ||
+            (p.code && normalizeOtaPartnerKey(p.code) === normalizeOtaPartnerKey(channexCode)),
+        );
+        if (existing) return existing.id;
+        try {
+          const created = await createBookingPartnerMutation.mutateAsync({
+            name: providerTitle,
+            code: generatePartnerCode(providerTitle),
+            category: "OTA",
+            notes: `Kênh OTA Channex (${channexCode})`,
+          });
+          return created.id;
+        } catch {
+          return null;
+        }
+      }
+
+      return sourcePartnerId && sourcePartnerId !== "NEW" ? sourcePartnerId : null;
+    },
+    [bookingPartnersList, channexProvidersList, createBookingPartnerMutation],
   );
 
   const bulkReservationsMutation = useMutation(
@@ -1551,27 +1720,13 @@ export function StaffRoomsClient({
         parseHotelDatetimeToIso(reservationCheckOut) ||
         new Date(reservationCheckOut).toISOString();
 
-      let effectivePartnerId =
-        reservationSourcePartnerId && reservationSourcePartnerId !== "NEW"
-          ? reservationSourcePartnerId
-          : null;
-      if (
-        reservationSourceCategory !== "DIRECT" &&
-        (reservationSourcePartnerId === "NEW" || reservationIsAddingNewPartner) &&
-        reservationCustomPartnerName.trim()
-      ) {
-        try {
-          const createdPartner = await createBookingPartnerMutation.mutateAsync({
-            name: reservationCustomPartnerName.trim(),
-            code: generatePartnerCode(reservationCustomPartnerName.trim()),
-            category: reservationSourceCategory,
-            notes: "Tự động tạo từ đặt phòng trước",
-          });
-          effectivePartnerId = createdPartner.id;
-        } catch (_err) {
-          // Silent swallow fallback
-        }
-      }
+      const effectivePartnerId = await resolveEffectivePartnerId({
+        sourceCategory: reservationSourceCategory,
+        sourcePartnerId: reservationSourcePartnerId,
+        isAddingNewPartner: reservationIsAddingNewPartner,
+        customPartnerName: reservationCustomPartnerName,
+        notes: "Tự động tạo từ đặt phòng trước",
+      });
 
       const chargeLines: Array<{
         lineType: "ROOM_NIGHT" | "EXTRA";
@@ -4240,28 +4395,14 @@ export function StaffRoomsClient({
         parseHotelDatetimeToIso(bulkCheckOutDate.includes("T") ? bulkCheckOutDate : `${bulkCheckOutDate}T12:00:00`) ||
         `${bulkCheckOutDate}T12:00:00+07:00`;
 
-      // Resolve Booking Partner if new partner was typed
-      let effectivePartnerId =
-        bulkSourcePartnerId && bulkSourcePartnerId !== "NEW"
-          ? bulkSourcePartnerId
-          : null;
-      if (
-        bulkSourceCategory !== "DIRECT" &&
-        (bulkSourcePartnerId === "NEW" || bulkIsAddingNewPartner) &&
-        bulkCustomPartnerName.trim()
-      ) {
-        try {
-          const createdPartner = await createBookingPartnerMutation.mutateAsync({
-            name: bulkCustomPartnerName.trim(),
-            code: generatePartnerCode(bulkCustomPartnerName.trim()),
-            category: bulkSourceCategory,
-            notes: "Tự động tạo từ đặt phòng đoàn",
-          });
-          effectivePartnerId = createdPartner.id;
-        } catch (_err) {
-          // Silent swallow fallback
-        }
-      }
+      // Resolve Booking Partner if new partner or Channex OTA was selected
+      const effectivePartnerId = await resolveEffectivePartnerId({
+        sourceCategory: bulkSourceCategory,
+        sourcePartnerId: bulkSourcePartnerId,
+        isAddingNewPartner: bulkIsAddingNewPartner,
+        customPartnerName: bulkCustomPartnerName,
+        notes: "Tự động tạo từ đặt phòng đoàn",
+      });
 
       // Build Charge Lines (Nightly rates & Pre-booked extras)
       const chargeLines: Array<{
@@ -9059,7 +9200,25 @@ export function StaffRoomsClient({
                           return (
                             <tr
                               key={arrival.id}
-                              className="transition-colors hover:bg-blue-50/70"
+                              tabIndex={0}
+                              onClick={(e) => {
+                                const target = e.target as HTMLElement | null;
+                                if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                                  return;
+                                }
+                                setSelectedArrivalForDetail(arrival);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  const target = e.target as HTMLElement | null;
+                                  if (target?.closest("button, a, input, select, textarea, [data-interactive='true']")) {
+                                    return;
+                                  }
+                                  e.preventDefault();
+                                  setSelectedArrivalForDetail(arrival);
+                                }
+                              }}
+                              className="cursor-pointer transition-colors hover:bg-blue-50/70 focus-visible:outline-2 focus-visible:outline-blue-700"
                             >
                               {/* Khách hàng */}
                               <td className="px-4 py-3 align-middle">
@@ -9253,16 +9412,43 @@ export function StaffRoomsClient({
                     </div>
 
                     <div>
-                      <label htmlFor="reservation-external-code" className="block text-sm font-semibold text-slate-800 mb-1.5">
-                        Mã online
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label htmlFor="reservation-external-code" className="block text-sm font-semibold text-slate-800">
+                          Mã online
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const selectedName = resolvePartnerDisplayName(
+                              reservationSourceCategory,
+                              reservationSourcePartnerId,
+                              reservationIsAddingNewPartner,
+                              reservationCustomPartnerName,
+                            );
+                            setReservationExternalBookingCode(
+                              generateManualOnlineBookingCode(selectedName, reservationSourceCategory),
+                            );
+                          }}
+                          className="text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          Tạo mã
+                        </button>
+                      </div>
                       <input
                         id="reservation-external-code"
                         type="text"
                         maxLength={120}
                         value={reservationExternalBookingCode}
                         onChange={(e) => setReservationExternalBookingCode(e.target.value)}
-                        placeholder="Ví dụ: BK-778899"
+                        placeholder={`Ví dụ: ${resolveOnlineCodePrefix(
+                          resolvePartnerDisplayName(
+                            reservationSourceCategory,
+                            reservationSourcePartnerId,
+                            reservationIsAddingNewPartner,
+                            reservationCustomPartnerName,
+                          ),
+                          reservationSourceCategory,
+                        )}-778899`}
                         className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none transition"
                       />
                     </div>
@@ -9783,18 +9969,24 @@ export function StaffRoomsClient({
                           className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none cursor-pointer"
                         >
                           <option value="">-- Chọn công ty / đối tác --</option>
-                          {bookingPartnersList
-                            .filter(
-                              (p) =>
-                                !p.category ||
-                                p.category === reservationSourceCategory ||
-                                (reservationSourceCategory === "TA" && p.category === "TRAVEL_AGENCY"),
-                            )
-                            .map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} {p.code ? `(${p.code})` : ""}
-                              </option>
-                            ))}
+                          {reservationSourceCategory === "OTA"
+                            ? otaPartnerOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.name}
+                                </option>
+                              ))
+                            : bookingPartnersList
+                                .filter(
+                                  (p) =>
+                                    !p.category ||
+                                    p.category === reservationSourceCategory ||
+                                    (reservationSourceCategory === "TA" && p.category === "TRAVEL_AGENCY"),
+                                )
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
                           <option value="NEW">+ Nhập tên công ty / đối tác mới...</option>
                         </select>
                       )}
@@ -10047,19 +10239,46 @@ export function StaffRoomsClient({
                       </div>
 
                       <div>
-                        <label
-                          htmlFor="bulk-external-booking-code"
-                          className="block text-xs font-bold text-slate-700 mb-1.5"
-                        >
-                          Mã online
-                        </label>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label
+                            htmlFor="bulk-external-booking-code"
+                            className="block text-xs font-bold text-slate-700"
+                          >
+                            Mã online
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const selectedName = resolvePartnerDisplayName(
+                                bulkSourceCategory,
+                                bulkSourcePartnerId,
+                                bulkIsAddingNewPartner,
+                                bulkCustomPartnerName,
+                              );
+                              setBulkExternalBookingCode(
+                                generateManualOnlineBookingCode(selectedName, bulkSourceCategory),
+                              );
+                            }}
+                            className="text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline whitespace-nowrap cursor-pointer"
+                          >
+                            Tạo mã
+                          </button>
+                        </div>
                         <input
                           id="bulk-external-booking-code"
                           type="text"
                           maxLength={120}
                           value={bulkExternalBookingCode}
                           onChange={(e) => setBulkExternalBookingCode(e.target.value)}
-                          placeholder="Ví dụ: BK-778899"
+                          placeholder={`Ví dụ: ${resolveOnlineCodePrefix(
+                            resolvePartnerDisplayName(
+                              bulkSourceCategory,
+                              bulkSourcePartnerId,
+                              bulkIsAddingNewPartner,
+                              bulkCustomPartnerName,
+                            ),
+                            bulkSourceCategory,
+                          )}-778899`}
                           className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-purple-600 focus:ring-2 focus:ring-purple-600/20 outline-none transition"
                         />
                       </div>
@@ -10092,7 +10311,9 @@ export function StaffRoomsClient({
 
                         {bulkSourceCategory !== "DIRECT" && (
                           <div className="flex-1 min-w-[180px] max-w-sm">
-                            {bookingPartnersList.filter((p) => p.category === bulkSourceCategory).length > 0 &&
+                            {(bulkSourceCategory === "OTA"
+                              ? otaPartnerOptions.length > 0
+                              : bookingPartnersList.filter((p) => p.category === bulkSourceCategory).length > 0) &&
                             !bulkIsAddingNewPartner ? (
                               <select
                                 value={bulkSourcePartnerId}
@@ -10107,13 +10328,19 @@ export function StaffRoomsClient({
                                 className="w-full h-8.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none cursor-pointer"
                               >
                                 <option value="">-- Chọn đối tác --</option>
-                                {bookingPartnersList
-                                  .filter((p) => p.category === bulkSourceCategory)
-                                  .map((p) => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.name}
-                                    </option>
-                                  ))}
+                                {bulkSourceCategory === "OTA"
+                                  ? otaPartnerOptions.map((opt) => (
+                                      <option key={opt.value} value={opt.value}>
+                                        {opt.name}
+                                      </option>
+                                    ))
+                                  : bookingPartnersList
+                                      .filter((p) => p.category === bulkSourceCategory)
+                                      .map((p) => (
+                                        <option key={p.id} value={p.id}>
+                                          {p.name}
+                                        </option>
+                                      ))}
                                 <option value="NEW">+ Thêm đối tác mới...</option>
                               </select>
                             ) : (
@@ -10125,7 +10352,9 @@ export function StaffRoomsClient({
                                   placeholder="Tên đối tác / công ty..."
                                   className="w-full h-8.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-900 focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none"
                                 />
-                                {bookingPartnersList.filter((p) => p.category === bulkSourceCategory).length > 0 && (
+                                {(bulkSourceCategory === "OTA"
+                                  ? otaPartnerOptions.length > 0
+                                  : bookingPartnersList.filter((p) => p.category === bulkSourceCategory).length > 0) && (
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -11481,10 +11710,9 @@ export function StaffRoomsClient({
                             setAvailableRoomChoice(null);
                             void updateRoomStatus(target, "PROCESSING");
                           }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50/80 hover:bg-amber-100 px-4 py-2.5 text-sm font-bold text-amber-900 transition cursor-pointer whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-300 bg-amber-50/80 hover:bg-amber-100 px-3 py-2.5 text-sm font-bold text-amber-900 transition cursor-pointer whitespace-nowrap"
                         >
-                          <VsIcon name="cleaning_services" className="text-base text-amber-700 shrink-0" />
-                          <span>Chuyển đang dọn</span>
+                          Chuyển đang dọn
                         </button>
                         <button
                           type="button"
@@ -11493,10 +11721,9 @@ export function StaffRoomsClient({
                             setAvailableRoomChoice(null);
                             void handleCreateScheduledRoomBlock(target);
                           }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-4 py-2.5 text-sm font-bold text-slate-900 transition cursor-pointer whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3 py-2.5 text-sm font-bold text-slate-900 transition cursor-pointer whitespace-nowrap"
                         >
-                          <VsIcon name="lock" className="text-base text-slate-700 shrink-0" />
-                          <span>Khóa theo ngày</span>
+                          Khóa theo ngày
                         </button>
                         <button
                           type="button"
@@ -11505,10 +11732,9 @@ export function StaffRoomsClient({
                             setAvailableRoomChoice(null);
                             void toggleRoomBlocked(target);
                           }}
-                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-300 bg-rose-50/80 hover:bg-rose-100 px-4 py-2.5 text-sm font-bold text-rose-800 transition cursor-pointer whitespace-nowrap"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-rose-300 bg-rose-50/80 hover:bg-rose-100 px-3 py-2.5 text-sm font-bold text-rose-800 transition cursor-pointer whitespace-nowrap"
                         >
-                          <VsIcon name="lock" className="text-base text-rose-700 shrink-0" />
-                          <span>Khóa phòng ngay</span>
+                          Khóa phòng ngay
                         </button>
                       </div>
                     </div>

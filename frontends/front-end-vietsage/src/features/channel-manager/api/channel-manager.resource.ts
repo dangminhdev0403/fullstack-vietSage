@@ -18,6 +18,7 @@ import type {
   ChannexChannelPrepareResult,
   ChannexChannelSession,
   ChannexChannelUpdateInput,
+  ChannexOtaProvidersResponse,
   ChannexDoctorReport,
   ChannexMappingItem,
   ChannexPendingModification,
@@ -238,6 +239,19 @@ export const channelManagerResource = createResource<ChannelManagerScope>()({
           input.batchId,
           scope.roleScope,
           signal,
+        ),
+    }),
+    channexOtaProviders: defineQuery({
+      inputKey: () => [],
+      queryFn: ({
+        scope,
+      }: ResourceQueryContext<
+        ChannelManagerScope,
+        void
+      >): Promise<ChannexOtaProvidersResponse> =>
+        channelManagerRepository.getChannexOtaProviders(
+          scope.hotelId,
+          scope.roleScope,
         ),
     }),
     channexChannelCatalog: defineQuery({

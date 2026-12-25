@@ -46,5 +46,7 @@ export function useAdminHotelReportDetail(
     ...queryOptions,
     enabled: Boolean(hotelId),
     staleTime: 30_000,
+    placeholderData: (previousData) =>
+      previousData?.hotel?.id === hotelId ? previousData : undefined,
   });
 }

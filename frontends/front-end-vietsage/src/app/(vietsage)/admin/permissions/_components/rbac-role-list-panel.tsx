@@ -69,7 +69,7 @@ export function RbacRoleListPanel({
             <button
               type="button"
               onClick={onCreateRole}
-              className="flex min-h-9 items-center gap-1 rounded-xl bg-[#25483f] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#1a352d]"
+              className="flex min-h-9 items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500"
               aria-label="Tạo vai trò mới"
             >
               <VsIcon name="add" className="text-[15px]" />
@@ -112,7 +112,7 @@ export function RbacRoleListPanel({
             onClick={() => setStatusFilter("ALL")}
             className={`rounded-lg px-2.5 py-1 font-semibold transition ${
               statusFilter === "ALL"
-                ? "bg-primary text-on-primary"
+                ? "bg-emerald-600 text-white"
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200"
             }`}
           >
@@ -123,7 +123,7 @@ export function RbacRoleListPanel({
             onClick={() => setStatusFilter("HAS_USERS")}
             className={`rounded-lg px-2.5 py-1 font-semibold transition ${
               statusFilter === "HAS_USERS"
-                ? "bg-primary text-on-primary"
+                ? "bg-emerald-600 text-white"
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200"
             }`}
           >
@@ -134,7 +134,7 @@ export function RbacRoleListPanel({
             onClick={() => setStatusFilter("NO_USERS")}
             className={`rounded-lg px-2.5 py-1 font-semibold transition ${
               statusFilter === "NO_USERS"
-                ? "bg-primary text-on-primary"
+                ? "bg-emerald-600 text-white"
                 : "bg-gray-100 text-gray-600 hover:bg-gray-200"
             }`}
           >
@@ -165,7 +165,7 @@ export function RbacRoleListPanel({
                 <button
                   type="button"
                   onClick={onCreateRole}
-                  className="mt-3.5 flex min-h-9 items-center gap-1.5 rounded-xl bg-[#25483f] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#1a352d]"
+                  className="mt-3.5 flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs shadow-emerald-600/20 transition hover:bg-emerald-500"
                 >
                   <VsIcon name="add" className="text-[16px]" />
                   <span>Tạo vai trò</span>

@@ -20,6 +20,7 @@ import type {
   ChannexChannelUpdateInput,
   ChannexDoctorReport,
   ChannexMappingItem,
+  ChannexOtaProvidersResponse,
   ChannexPendingModification,
   ChannelConnection,
   CreateConnectionPayload,
@@ -380,6 +381,17 @@ export const channelManagerRepository = {
     const response = await requestInternalApiEnvelope<ChannexChannelSession>(
       `${basePath(hotelId, scope)}/channex/channel-session`,
       { method: "POST", body: input },
+    );
+    return response.data;
+  },
+
+  async getChannexOtaProviders(
+    hotelId: string,
+    scope: ChannelManagerRoleScope = "owner",
+  ): Promise<ChannexOtaProvidersResponse> {
+    const response = await requestInternalApiEnvelope<ChannexOtaProvidersResponse>(
+      `${basePath(hotelId, scope)}/channex/providers`,
+      { method: "GET" },
     );
     return response.data;
   },

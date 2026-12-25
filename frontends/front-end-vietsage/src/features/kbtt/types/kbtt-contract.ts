@@ -579,7 +579,7 @@ const KBTT_FIELD_EXAMPLES: Record<string, { guidance: string; example: string }>
   },
   soGiayTo: {
     guidance: "Số CCCD phải đủ 12 chữ số hợp lệ (3 số đầu mã tỉnh + số thứ 4 giới tính/thế kỷ + 2 số năm sinh + 6 số cuối), không khoảng trắng.",
-    example: "VD: 034205005951",
+    example: "VD: 001200012345",
   },
   soHoChieu: {
     guidance: "Nhập số hộ chiếu chỉ gồm chữ cái và chữ số, không khoảng trắng hoặc ký tự đặc biệt.",

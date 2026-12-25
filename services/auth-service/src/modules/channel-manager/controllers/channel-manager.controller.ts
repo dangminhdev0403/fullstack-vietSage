@@ -595,6 +595,19 @@ export class ChannelManagerController {
     return this.channexSyncService.getMappings(hotelId);
   }
 
+  @ApiDescript("Lấy danh sách nền tảng OTA được Channex hỗ trợ để chọn nguồn đặt phòng")
+  @RequirePermission(["hotel.reservations.view", "hotel.channels.view", "platform.hotels.view"])
+  @SuccessMessage("Lấy danh sách nền tảng OTA Channex thành công")
+  @Get("hotels/:hotelId/channex/providers")
+  async getChannexOtaProviders(
+    @Req() req: RequestWithRequiredUser,
+    @Param("hotelId") hotelIdParam: string,
+  ) {
+    const hotelId = parseWithZod(hotelIdParamSchema, hotelIdParam);
+    await this.assertAccess(req, hotelId);
+    return this.channexChannelSessionService.getOtaProviders(hotelId);
+  }
+
   @ApiDescript("Lấy toàn bộ catalog nền tảng và các kênh OTA đã kết nối trên Channex")
   @RequirePermission(["hotel.channels.view", "platform.hotels.view"])
   @SuccessMessage("Lấy catalog kênh Channex thành công")
