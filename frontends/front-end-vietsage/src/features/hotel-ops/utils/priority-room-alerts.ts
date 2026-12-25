@@ -37,6 +37,8 @@ export type PriorityRoomAlertItem = {
   guestPhone: string | null;
   guestCount: number | null;
   code: string | null;
+  externalBookingCode?: string | null;
+  bookingChannel?: string | null;
   groupCode: string | null;
   sourceLabel: string | null;
   scheduleText: string;
@@ -60,6 +62,8 @@ type ReservationCandidate = {
   key: string;
   reservationId: string;
   code: string | null;
+  externalBookingCode?: string | null;
+  bookingChannel?: string | null;
   groupCode: string | null;
   guestName: string;
   guestPhone: string | null;
@@ -551,6 +555,8 @@ export function mapBackendPriorityAlerts(
         guestPhone: raw.guestPhone ?? null,
         guestCount: raw.guestCount ?? null,
         code: raw.reservationCode ?? null,
+        externalBookingCode: raw.externalBookingCode ?? null,
+        bookingChannel: raw.bookingChannel ?? null,
         groupCode: raw.groupCode ?? null,
         sourceLabel: matchedOta?.otaName || (raw.groupCode ? "Đoàn khách" : "Đặt trước"),
         scheduleText: describeScheduleRange(raw.plannedCheckInAt, raw.plannedCheckOutAt),
@@ -703,6 +709,8 @@ export function mapBackendPriorityAlerts(
       guestPhone: raw.guestPhone ?? null,
       guestCount: raw.guestCount ?? null,
       code: raw.reservationCode ?? null,
+      externalBookingCode: raw.externalBookingCode ?? null,
+      bookingChannel: raw.bookingChannel ?? null,
       groupCode: raw.groupCode ?? null,
       sourceLabel: matchedOta?.otaName || (raw.groupCode ? "Đoàn khách" : "Đặt trước"),
       scheduleText: describeScheduleRange(raw.plannedCheckInAt, raw.plannedCheckOutAt),

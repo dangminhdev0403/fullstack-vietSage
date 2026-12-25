@@ -721,6 +721,8 @@ export class HotelRoomsService {
       reservationId: string | null;
       stayId: string | null;
       reservationCode: string | null;
+      externalBookingCode?: string | null;
+      bookingChannel?: string | null;
       groupCode: string | null;
       sourceType: "RESERVATION" | "STAY" | "ROOM";
       status: string;
@@ -779,6 +781,8 @@ export class HotelRoomsService {
           reservationId: res.id,
           stayId: null,
           reservationCode: res.reservationCode,
+          externalBookingCode: res.externalBookingCode ?? null,
+          bookingChannel: res.bookingChannel ?? null,
           groupCode: res.groupCode ?? null,
           sourceType: "RESERVATION",
           status: res.status,

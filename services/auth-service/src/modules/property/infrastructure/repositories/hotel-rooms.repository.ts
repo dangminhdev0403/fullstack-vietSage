@@ -1571,6 +1571,7 @@ export class HotelRoomsRepository {
           roomTypeSnapshot: true,
           reservationCode: true,
           externalBookingCode: true,
+          bookingChannel: true,
           groupCode: true,
           guestDisplayName: true,
           guestPhone: true,
