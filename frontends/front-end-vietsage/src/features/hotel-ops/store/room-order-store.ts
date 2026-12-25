@@ -7,15 +7,27 @@ import { safeStorage } from "@/core/storage/safe-storage";
 interface RoomOrderState {
   // Map of hotelId -> array of room IDs representing custom display order
   roomOrderMap: Record<string, string[]>;
+  compactMode: boolean;
+  prioritizeActive: boolean;
   setRoomOrder: (hotelId: string, roomIds: string[]) => void;
   reorderRooms: (hotelId: string, activeId: string, overId: string) => void;
   resetRoomOrder: (hotelId: string) => void;
+  toggleCompactMode: () => void;
+  togglePrioritizeActive: () => void;
 }
 
 export const useRoomOrderStore = create<RoomOrderState>()(
   persist(
     (set, get) => ({
       roomOrderMap: {},
+      compactMode: false,
+      prioritizeActive: false,
+
+      toggleCompactMode: () =>
+        set((state) => ({ compactMode: !state.compactMode })),
+
+      togglePrioritizeActive: () =>
+        set((state) => ({ prioritizeActive: !state.prioritizeActive })),
 
       setRoomOrder: (hotelId, roomIds) =>
         set((state) => ({

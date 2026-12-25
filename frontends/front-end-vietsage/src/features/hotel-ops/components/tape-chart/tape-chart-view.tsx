@@ -363,6 +363,7 @@ interface DraggableRoomRowProps {
   onFocusOverdueRoom?: (room: RoomPlanRoom) => void;
   isSearchActive?: boolean;
   searchQuery?: string;
+  compactMode?: boolean;
 }
 
 const EMPTY_BLOCKS: RoomPlanBlock[] = [];
@@ -402,6 +403,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
   onStartBlockResize,
   onStartDraftAdjust,
   onFocusOverdueRoom,
+  compactMode = false,
 }: DraggableRoomRowProps) {
   const {
     attributes,
@@ -464,7 +466,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
         e.preventDefault();
         void handleDropOnRoom(e, room);
       }}
-      className={`group flex border-b border-slate-100 hover:bg-slate-50/60 transition h-[36px] min-h-[36px] max-h-[36px] select-none relative w-full bg-white ${
+      className={`group flex border-b border-slate-100 hover:bg-slate-50/60 transition select-none relative w-full bg-white ${
+        compactMode
+          ? "h-[28px] min-h-[28px] max-h-[28px]"
+          : "h-[36px] min-h-[36px] max-h-[36px]"
+      } ${
         !readOnly && dragOverCellKey === room.id && !isHardVetoRoom
           ? "bg-emerald-50/20 ring-1 ring-emerald-400/40"
           : ""
@@ -474,7 +480,9 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
       <div
         {...(!readOnly ? attributes : {})}
         {...(!readOnly ? listeners : {})}
-        className={`sticky left-0 z-20 w-56 min-w-[224px] max-w-[224px] shrink-0 border-r border-slate-200 px-2.5 h-[36px] flex items-center justify-between shadow-xs bg-white group-hover:bg-slate-50 ${
+        className={`sticky left-0 z-20 w-56 min-w-[224px] max-w-[224px] shrink-0 border-r border-slate-200 px-2.5 flex items-center justify-between shadow-xs bg-white group-hover:bg-slate-50 ${
+          compactMode ? "h-[28px]" : "h-[36px]"
+        } ${
           !readOnly ? "cursor-grab active:cursor-grabbing" : ""
         }`}
         title={!readOnly ? "Kéo thả để đổi thứ tự phòng" : undefined}
@@ -487,13 +495,19 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                 e.stopPropagation();
                 onSelectRoom(room);
               }}
-              className="font-black text-xs sm:text-sm text-slate-900 truncate hover:text-emerald-700 transition-colors text-left cursor-pointer"
+              className={`font-black text-slate-900 truncate hover:text-emerald-700 transition-colors text-left cursor-pointer ${
+                compactMode ? "text-xs" : "text-xs sm:text-sm"
+              }`}
               title="Nhấn để xem chi tiết phòng"
             >
               P.{room.roomNumber}
             </button>
           ) : (
-            <span className="font-black text-xs sm:text-sm text-slate-900 truncate">
+            <span
+              className={`font-black text-slate-900 truncate ${
+                compactMode ? "text-xs" : "text-xs sm:text-sm"
+              }`}
+            >
               P.{room.roomNumber}
             </span>
           )}
@@ -565,7 +579,11 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
       </div>
 
       {/* Timeline Day Grid with Floating Bookings */}
-      <div className="relative flex flex-1 min-w-0 h-[36px] overflow-x-clip">
+      <div
+        className={`relative flex flex-1 min-w-0 overflow-x-clip ${
+          compactMode ? "h-[28px]" : "h-[36px]"
+        }`}
+      >
         {/* Day Cell Grid Lines */}
         {daysList.map((day) => {
           const isCellOccupied = occupiedRoomDaySet.has(`${room.id}:${day.ymd}`);
@@ -1355,8 +1373,8 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
               style={{
                 left: `calc(${leftPct}% + 4px)`,
                 width: `calc(${widthPct}% - 8px)`,
-                top: "3px",
-                bottom: "3px",
+                top: compactMode ? "2px" : "3px",
+                bottom: compactMode ? "2px" : "3px",
                 ...(isRoomBlock
                   ? {
                       backgroundImage:
@@ -1546,6 +1564,7 @@ interface CategoryRoomTableProps {
   onFocusOverdueRoom?: (room: RoomPlanRoom) => void;
   isSearchActive?: boolean;
   searchQuery?: string;
+  compactMode?: boolean;
 }
 
 const CategoryRoomTable = memo(function CategoryRoomTable({
@@ -1587,6 +1606,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   onStartBlockResize,
   onStartDraftAdjust,
   onFocusOverdueRoom,
+  compactMode = false,
 }: CategoryRoomTableProps) {
   const handleToggleCollapseClick = useCallback(() => {
     onToggleCollapse(cat);
@@ -1627,8 +1647,16 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   return (
     <div className="border-b-2 border-slate-200 w-full">
       {/* Category Header Row */}
-      <div className="flex bg-slate-100/95 border-b border-slate-200 min-h-[34px] font-bold text-xs sticky top-[64px] z-20 w-full items-stretch">
-        <div className="sticky left-0 z-30 w-56 min-w-[224px] max-w-[224px] shrink-0 bg-slate-100/95 px-2.5 py-1.5 flex items-center justify-between gap-1.5 border-r border-slate-200">
+      <div
+        className={`flex bg-slate-100/95 border-b border-slate-200 font-bold text-xs sticky top-[64px] z-20 w-full items-stretch ${
+          compactMode ? "min-h-[28px]" : "min-h-[34px]"
+        }`}
+      >
+        <div
+          className={`sticky left-0 z-30 w-56 min-w-[224px] max-w-[224px] shrink-0 bg-slate-100/95 px-2.5 flex items-center justify-between gap-1.5 border-r border-slate-200 ${
+            compactMode ? "py-0.5" : "py-1.5"
+          }`}
+        >
           <button
             type="button"
             onClick={handleToggleCollapseClick}
@@ -1755,6 +1783,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
               activeBlockResize={activeBlockResize}
               onStartBlockResize={onStartBlockResize}
               onStartDraftAdjust={onStartDraftAdjust}
+              compactMode={compactMode}
             />
           ))}
         </SortableContext>
@@ -2154,7 +2183,7 @@ export function TapeChartView({
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedFloor, setSelectedFloor] = useState<string>("all");
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<
-    "all" | "available_today" | "occupied_today" | "cleaning" | "overdue"
+    "all" | "available_today" | "occupied_today" | "in_period" | "cleaning" | "overdue"
   >("all");
   const [internalSearchQuery, setInternalSearchQuery] = useState<string>("");
   const [showOnlyMatchedBlocks, setShowOnlyMatchedBlocks] = useState<boolean>(true);
@@ -2985,10 +3014,30 @@ export function TapeChartView({
     [overdueRooms],
   );
 
+  // Rooms that have at least one active booking/block overlapping the visible period (or overdue)
+  const activeInPeriodRoomIdSet = useMemo(() => {
+    const set = new Set<string>(overdueRoomIdSet);
+    if (daysList.length === 0) return set;
+    const firstDay = daysList[0].ymd;
+    const lastDay = daysList[daysList.length - 1].ymd;
+    for (const b of allBlocks) {
+      if (b.status === "CANCELLED") continue;
+      const effectiveEnd =
+        b.status === "OVERDUE" && b.endDate <= todayYmd
+          ? addDaysYmd(todayYmd, 1)
+          : b.endDate;
+      if (effectiveEnd > firstDay && b.startDate <= lastDay) {
+        set.add(b.roomId);
+      }
+    }
+    return set;
+  }, [allBlocks, daysList, overdueRoomIdSet, todayYmd]);
+
   // Room status counts for quick-filter pills
   const roomStatusCounts = useMemo(() => {
     let availableToday = 0;
     let occupiedToday = 0;
+    let inPeriod = 0;
     let cleaning = 0;
 
     allRooms.forEach((r) => {
@@ -3012,6 +3061,9 @@ export function TapeChartView({
       if (isCleaning) {
         cleaning += 1;
       }
+      if (activeInPeriodRoomIdSet.has(r.id)) {
+        inPeriod += 1;
+      }
       if (hasActiveBlockToday || r.status === "OCCUPIED") {
         occupiedToday += 1;
       } else if (!isCleaning && !isLocked) {
@@ -3023,10 +3075,11 @@ export function TapeChartView({
       all: allRooms.length,
       availableToday,
       occupiedToday,
+      inPeriod,
       cleaning,
       overdue: overdueRooms.length,
     };
-  }, [allRooms, blocksByRoomId, todayYmd, overdueRooms.length]);
+  }, [allRooms, blocksByRoomId, todayYmd, overdueRooms.length, activeInPeriodRoomIdSet]);
 
   // Filtered rooms
   const visibleRoomIdSet = useMemo(
@@ -3069,6 +3122,10 @@ export function TapeChartView({
           if (!hasActiveBlockToday && r.status !== "OCCUPIED") {
             return false;
           }
+        } else if (selectedStatusFilter === "in_period") {
+          if (!activeInPeriodRoomIdSet.has(r.id)) {
+            return false;
+          }
         } else if (selectedStatusFilter === "cleaning") {
           if (!isCleaning) {
             return false;
@@ -3100,16 +3157,21 @@ export function TapeChartView({
     propRooms,
     todayYmd,
     overdueRoomIdSet,
+    activeInPeriodRoomIdSet,
   ]);
 
   useEffect(() => {
     onFilteredRoomCountChange?.(filteredRooms.length);
   }, [filteredRooms.length, onFilteredRoomCountChange]);
 
-  // Custom room order via Zustand store
+  // Custom room order & display preferences via Zustand store
   const customOrder = useRoomOrderStore((s) => s.roomOrderMap[hotelId]);
   const setRoomOrder = useRoomOrderStore((s) => s.setRoomOrder);
   const resetRoomOrder = useRoomOrderStore((s) => s.resetRoomOrder);
+  const compactMode = useRoomOrderStore((s) => s.compactMode);
+  const prioritizeActive = useRoomOrderStore((s) => s.prioritizeActive);
+  const toggleCompactMode = useRoomOrderStore((s) => s.toggleCompactMode);
+  const togglePrioritizeActive = useRoomOrderStore((s) => s.togglePrioritizeActive);
   const hasCustomOrder = Boolean(customOrder && customOrder.length > 0);
 
   // Ordered filtered rooms based on customOrder if present
@@ -3125,7 +3187,7 @@ export function TapeChartView({
     });
   }, [filteredRooms, customOrder]);
 
-  // Group rooms by category
+  // Group rooms by category (and optionally prioritize active/overdue/unassigned categories & rooms to top)
   const roomsByCategory = useMemo(() => {
     const map = new Map<string, RoomPlanRoom[]>();
     orderedFilteredRooms.forEach((r) => {
@@ -3135,8 +3197,53 @@ export function TapeChartView({
       }
       map.get(cat)!.push(r);
     });
-    return Array.from(map.entries());
-  }, [orderedFilteredRooms]);
+
+    const entries = Array.from(map.entries());
+    if (!prioritizeActive) return entries;
+
+    const firstDay = daysList[0]?.ymd || startDate;
+    const lastDay = daysList[daysList.length - 1]?.ymd || endDate;
+    const unassignedCatKeys = new Set<string>();
+    const unassignedTypeIds = new Set<string>();
+    for (const b of filteredUnassignedBlocks) {
+      if (b.endDate > firstDay && b.startDate <= lastDay) {
+        if (b.roomTypeId) unassignedTypeIds.add(b.roomTypeId);
+        if (b.roomTypeName) unassignedCatKeys.add(b.roomTypeName);
+      }
+    }
+
+    const scoreRoom = (r: RoomPlanRoom) => {
+      if (overdueRoomIdSet.has(r.id)) return 2;
+      if (activeInPeriodRoomIdSet.has(r.id)) return 1;
+      return 0;
+    };
+
+    const scoredEntries = entries.map(([catName, catRooms], idx) => {
+      const sortedRooms = [...catRooms].sort((a, b) => scoreRoom(b) - scoreRoom(a));
+      const overdueCount = sortedRooms.filter((r) => overdueRoomIdSet.has(r.id)).length;
+      const activeCount = sortedRooms.filter((r) => activeInPeriodRoomIdSet.has(r.id)).length;
+      const hasUnassigned =
+        unassignedCatKeys.has(catName) ||
+        sortedRooms.some((r) => r.roomTypeId && unassignedTypeIds.has(r.roomTypeId));
+      const score =
+        (overdueCount > 0 ? 1000 : 0) +
+        (hasUnassigned ? 500 : 0) +
+        (activeCount > 0 ? 100 + activeCount : 0);
+      return { catName, sortedRooms, score, idx };
+    });
+
+    scoredEntries.sort((a, b) => b.score - a.score || a.idx - b.idx);
+    return scoredEntries.map((e) => [e.catName, e.sortedRooms] as [string, RoomPlanRoom[]]);
+  }, [
+    orderedFilteredRooms,
+    prioritizeActive,
+    daysList,
+    startDate,
+    endDate,
+    filteredUnassignedBlocks,
+    overdueRoomIdSet,
+    activeInPeriodRoomIdSet,
+  ]);
 
   // Bucket unassigned reservations into their matching room category (and keep any unmatched as fallback)
   const { unassignedByCategory, orphanUnassignedBlocks } = useMemo(() => {
@@ -3226,6 +3333,21 @@ export function TapeChartView({
       setCollapsedCategories(next);
     }
   }, [allCollapsed, roomsByCategory]);
+
+  const expandActiveCategoriesOnly = useCallback(() => {
+    const firstDay = daysList[0]?.ymd || startDate;
+    const lastDay = daysList[daysList.length - 1]?.ymd || endDate;
+    const next: Record<string, boolean> = {};
+    roomsByCategory.forEach(([cat, catRooms]) => {
+      const hasActiveRoom = catRooms.some((r) => activeInPeriodRoomIdSet.has(r.id));
+      const catUnassigned = unassignedByCategory.get(cat) || [];
+      const hasVisibleUnassigned = catUnassigned.some(
+        (b) => b.endDate > firstDay && b.startDate <= lastDay,
+      );
+      next[cat] = !(hasActiveRoom || hasVisibleUnassigned);
+    });
+    setCollapsedCategories(next);
+  }, [roomsByCategory, activeInPeriodRoomIdSet, unassignedByCategory, daysList, startDate, endDate]);
 
   // Dnd-kit sensors with distance constraint so click actions on cells/buttons are never blocked
   const sensors = useSensors(
@@ -5120,17 +5242,52 @@ export function TapeChartView({
   }, [selectedBlock, blocksByRoomId]);
 
   const timelineViewActions = (
-    <div className="flex shrink-0 items-center gap-1.5 ml-auto">
+    <div className="flex shrink-0 items-center gap-1 ml-auto">
+      <button
+        type="button"
+        onClick={toggleCompactMode}
+        aria-pressed={compactMode}
+        className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+          compactMode
+            ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-bold"
+            : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+        }`}
+        title={compactMode ? "Đang hiển thị mật độ gọn (nhấn để về chuẩn)" : "Thu gọn chiều cao dòng để xem được nhiều phòng hơn"}
+      >
+        Gọn
+      </button>
+      <button
+        type="button"
+        onClick={togglePrioritizeActive}
+        aria-pressed={prioritizeActive}
+        className={`inline-flex h-8 items-center rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
+          prioritizeActive
+            ? "border-emerald-300 bg-emerald-50 text-emerald-800 font-bold"
+            : "border-slate-200 bg-white hover:bg-slate-100 text-slate-700"
+        }`}
+        title={prioritizeActive ? "Đang đưa phòng quá hạn, chưa gán và có lịch lên đầu" : "Đưa hạng phòng quá hạn, chưa gán phòng và có lịch lên trên cùng"}
+      >
+        Ưu tiên
+      </button>
       {roomsByCategory.length > 1 && (
-        <button
-          type="button"
-          onClick={toggleAllCategories}
-          className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
-          title={allCollapsed ? "Mở rộng tất cả hạng phòng" : "Thu gọn tất cả hạng phòng"}
-        >
-          <VsIcon name={allCollapsed ? "expand_more" : "expand_less"} className="text-sm text-slate-500" />
-          <span>{allCollapsed ? "Mở rộng nhóm" : "Thu gọn nhóm"}</span>
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={expandActiveCategoriesOnly}
+            className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+            title="Thu gọn các hạng phòng trống, chỉ mở nhóm có lịch hoặc đơn chưa gán phòng trong kỳ"
+          >
+            Mở có lịch
+          </button>
+          <button
+            type="button"
+            onClick={toggleAllCategories}
+            className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
+            title={allCollapsed ? "Mở rộng tất cả hạng phòng" : "Thu gọn tất cả hạng phòng"}
+          >
+            {allCollapsed ? "Mở rộng" : "Thu gọn"}
+          </button>
+        </>
       )}
       {!sharedToolbar && <button
         type="button"
@@ -5511,21 +5668,22 @@ export function TapeChartView({
 
         {/* Tier 2: Smart Filter Bar (Search, Room Type, Floor, Quick Status Pills & View Actions) */}
         {!sharedToolbar && (
-        <div aria-label="Bộ lọc lịch phòng" className="flex flex-nowrap items-center justify-between gap-2 px-2 py-1 bg-slate-50/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div aria-label="Bộ lọc lịch phòng" className="flex flex-nowrap items-center justify-between gap-1.5 px-2 py-1 bg-slate-50/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {/* Left: Search, Dropdowns & Quick Status Pills */}
-          <div className="flex flex-nowrap shrink-0 items-center gap-2">
+          <div className="flex flex-nowrap shrink-0 items-center gap-1.5">
             {/* Smart Search Input */}
-            <div className="relative w-44 shrink-0">
+            <div className="relative w-36 shrink-0">
               <VsIcon
                 name="search"
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+                className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-sm text-slate-400"
               />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm số phòng, tên khách, mã đặt / đoàn..."
-                className={`h-8 w-full rounded-lg border pl-8 pr-7 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 transition ${
+                placeholder="Tìm phòng, tên..."
+                title="Tìm theo số phòng, tên khách, mã đặt hoặc mã đoàn"
+                className={`h-8 w-full rounded-lg border pl-7 pr-6 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 transition ${
                   searchQuery.trim()
                     ? "border-emerald-600 bg-emerald-50/40 font-semibold"
                     : "border-slate-200 bg-white hover:border-slate-300"
@@ -5547,23 +5705,17 @@ export function TapeChartView({
             {/* Category Filter Dropdown */}
             {categories.length > 0 && (
               <div className="relative inline-flex items-center">
-                <VsIcon
-                  name="bed"
-                  className={`pointer-events-none absolute left-2.5 text-sm ${
-                    selectedCategory !== "all" ? "text-emerald-800" : "text-slate-400"
-                  }`}
-                />
                 <select
                   value={selectedCategory}
                   onChange={(e) => setSelectedCategory(e.target.value)}
                   aria-label="Lọc theo hạng phòng"
-                  className={`h-8 appearance-none rounded-lg border pl-8 pr-7 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                  className={`h-8 appearance-none rounded-lg border pl-2.5 pr-6 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
                     selectedCategory !== "all"
                       ? "border-emerald-600 bg-emerald-50/70 font-bold text-emerald-950"
                       : "border-slate-200 bg-white font-semibold text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  <option value="all">Tất cả hạng phòng ({categories.length})</option>
+                  <option value="all">Hạng phòng</option>
                   {categories.map((c) => (
                     <option key={c} value={c}>
                       {c}
@@ -5572,7 +5724,7 @@ export function TapeChartView({
                 </select>
                 <VsIcon
                   name="expand_more"
-                  className="pointer-events-none absolute right-2 text-sm text-slate-400"
+                  className="pointer-events-none absolute right-1.5 text-sm text-slate-400"
                 />
               </div>
             )}
@@ -5580,23 +5732,17 @@ export function TapeChartView({
             {/* Floor Filter Dropdown */}
             {floors.length > 0 && (
               <div className="relative inline-flex items-center">
-                <VsIcon
-                  name="apartment"
-                  className={`pointer-events-none absolute left-2.5 text-sm ${
-                    selectedFloor !== "all" ? "text-emerald-800" : "text-slate-400"
-                  }`}
-                />
                 <select
                   value={selectedFloor}
                   onChange={(e) => setSelectedFloor(e.target.value)}
                   aria-label="Lọc theo tầng"
-                  className={`h-8 appearance-none rounded-lg border pl-8 pr-7 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
+                  className={`h-8 appearance-none rounded-lg border pl-2.5 pr-6 text-xs transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-700/20 ${
                     selectedFloor !== "all"
                       ? "border-emerald-600 bg-emerald-50/70 font-bold text-emerald-950"
                       : "border-slate-200 bg-white font-semibold text-slate-700 hover:border-slate-300"
                   }`}
                 >
-                  <option value="all">Tất cả tầng ({floors.length})</option>
+                  <option value="all">Tầng</option>
                   {floors.map((f) => (
                     <option key={f} value={f}>
                       Tầng {f}
@@ -5605,7 +5751,7 @@ export function TapeChartView({
                 </select>
                 <VsIcon
                   name="expand_more"
-                  className="pointer-events-none absolute right-2 text-sm text-slate-400"
+                  className="pointer-events-none absolute right-1.5 text-sm text-slate-400"
                 />
               </div>
             )}
@@ -5616,27 +5762,19 @@ export function TapeChartView({
             <div
               className="inline-flex shrink-0 flex-nowrap items-center gap-1"
               role="group"
-              aria-label="Lọc nhanh trạng thái phòng hôm nay"
+              aria-label="Lọc nhanh trạng thái phòng"
             >
               <button
                 type="button"
                 onClick={() => setSelectedStatusFilter("all")}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                title={`Hiển thị tất cả ${roomStatusCounts.all} phòng`}
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "all"
                     ? "bg-primary text-on-primary border-primary shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:text-slate-900"
                 }`}
               >
-                <span>Tất cả</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "all"
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
-                  }`}
-                >
-                  {roomStatusCounts.all}
-                </span>
+                Tất cả
               </button>
 
               <button
@@ -5646,30 +5784,14 @@ export function TapeChartView({
                     prev === "available_today" ? "all" : "available_today",
                   )
                 }
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "available_today"
                     ? "bg-emerald-700 text-white border-emerald-700 shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-emerald-300 hover:text-emerald-900"
                 }`}
-                title="Lọc các phòng đang trống hôm nay"
+                title={`Lọc các phòng đang trống hôm nay (${roomStatusCounts.availableToday} phòng)`}
               >
-                <span
-                  className={`size-2 rounded-full ${
-                    selectedStatusFilter === "available_today"
-                      ? "bg-white"
-                      : "bg-emerald-500"
-                  }`}
-                />
-                <span>Trống hôm nay</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "available_today"
-                      ? "bg-white/20 text-white"
-                      : "bg-emerald-50 text-emerald-800"
-                  }`}
-                >
-                  {roomStatusCounts.availableToday}
-                </span>
+                Trống
               </button>
 
               <button
@@ -5679,28 +5801,31 @@ export function TapeChartView({
                     prev === "occupied_today" ? "all" : "occupied_today",
                   )
                 }
-                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                   selectedStatusFilter === "occupied_today"
                     ? "bg-sky-700 text-white border-sky-700 shadow-2xs"
                     : "bg-white text-slate-600 border-slate-200 hover:border-sky-300 hover:text-sky-900"
                 }`}
-                title="Lọc các phòng có khách lưu trú hoặc đặt phòng hôm nay"
+                title={`Lọc các phòng có khách lưu trú hoặc đặt phòng hôm nay (${roomStatusCounts.occupiedToday} phòng)`}
               >
-                <span
-                  className={`size-2 rounded-full ${
-                    selectedStatusFilter === "occupied_today" ? "bg-white" : "bg-sky-500"
-                  }`}
-                />
-                <span>Có khách hôm nay</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                    selectedStatusFilter === "occupied_today"
-                      ? "bg-white/20 text-white"
-                      : "bg-sky-50 text-sky-800"
-                  }`}
-                >
-                  {roomStatusCounts.occupiedToday}
-                </span>
+                Có khách
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedStatusFilter((prev) =>
+                    prev === "in_period" ? "all" : "in_period",
+                  )
+                }
+                className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                  selectedStatusFilter === "in_period"
+                    ? "bg-indigo-700 text-white border-indigo-700 shadow-2xs"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-indigo-300 hover:text-indigo-900"
+                }`}
+                title={`Chỉ hiển thị các phòng có lịch lưu trú, đặt trước hoặc quá hạn trong kỳ (${roomStatusCounts.inPeriod} phòng)`}
+              >
+                Có lịch
               </button>
 
               {roomStatusCounts.cleaning > 0 && (
@@ -5711,28 +5836,14 @@ export function TapeChartView({
                       prev === "cleaning" ? "all" : "cleaning",
                     )
                   }
-                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
+                  className={`inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-bold transition cursor-pointer whitespace-nowrap border ${
                     selectedStatusFilter === "cleaning"
                       ? "bg-amber-600 text-white border-amber-600 shadow-2xs"
                       : "bg-white text-slate-600 border-slate-200 hover:border-amber-300 hover:text-amber-900"
                   }`}
-                  title="Lọc các phòng đang chờ dọn dẹp"
+                  title={`Lọc các phòng đang chờ dọn dẹp (${roomStatusCounts.cleaning} phòng)`}
                 >
-                  <span
-                    className={`size-2 rounded-full ${
-                      selectedStatusFilter === "cleaning" ? "bg-white" : "bg-amber-500"
-                    }`}
-                  />
-                  <span>Chờ dọn</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-xs font-black leading-none whitespace-nowrap ${
-                      selectedStatusFilter === "cleaning"
-                        ? "bg-white/20 text-white"
-                        : "bg-amber-50 text-amber-900"
-                    }`}
-                  >
-                    {roomStatusCounts.cleaning}
-                  </span>
+                  Chờ dọn
                 </button>
               )}
             </div>
@@ -5977,6 +6088,7 @@ export function TapeChartView({
                   activeBlockResize={activeBlockResize}
                   onStartBlockResize={isReadOnly ? undefined : handleStartBlockResize}
                   onStartDraftAdjust={isReadOnly ? undefined : handleStartDraftAdjust}
+                  compactMode={compactMode}
                 />
               ))}
             </DndContext>
