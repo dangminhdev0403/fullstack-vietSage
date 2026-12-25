@@ -330,29 +330,12 @@ export function WorkspaceShell({
 
   return (
     <div
-      className={`relative min-h-screen overflow-hidden bg-[#f5f1e8] text-[#17201b] ${
+      className={`relative min-h-screen overflow-x-clip bg-[#f5f1e8] text-[#17201b] md:flex print:block ${
         printFriendly ? "owner-shell-print" : ""
       }`}
     >
       <div className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle_at_12%_8%,rgba(191,120,54,0.20),transparent_30%),radial-gradient(circle_at_82%_12%,rgba(38,101,89,0.18),transparent_34%),linear-gradient(135deg,#fffaf0_0%,#f3efe6_45%,#e9f0ea_100%)] print:hidden" />
-      <div className="print:hidden">
-        <VsTopBar
-          title="VietSage"
-          brandLockup="mobile"
-          showLeftControl={false}
-          rightMode="profile"
-          rightLabel={resolvedProfileName ?? definition.profileLabel}
-          subtitle={contextLabel ?? definition.profileLabel}
-          hotelName={resolvedHotelName}
-          extraRightControls={topBarOpsControls}
-          headerClassName={`transition-all duration-300 ${
-            isCollapsed
-              ? "md:left-20 md:w-[calc(100%-5rem)]"
-              : sidebarWidth === "compact240"
-                ? "md:left-60 md:w-[calc(100%-15rem)]"
-                : "md:left-72 2xl:left-80 md:w-[calc(100%-18rem)] 2xl:w-[calc(100%-20rem)]"
-          }`}
-        />
+      <div className="hidden md:block md:shrink-0 print:hidden">
         <VsDashboardSidebar
           activePath={activePath}
           items={effectiveNavItems}
@@ -363,23 +346,34 @@ export function WorkspaceShell({
           sidebarWidth={sidebarWidth}
         />
       </div>
-      <main
-        className={`min-h-screen px-4 ${showMobileNavigation ? "pb-[calc(7rem+env(safe-area-inset-bottom))]" : "pb-6"} pt-20 transition-all duration-300 md:pb-16 print:p-0 ${
-          isCollapsed
-            ? "md:ml-20"
-            : sidebarWidth === "compact240" ? "md:ml-60" : "md:ml-72 2xl:ml-80"
-        } sm:px-6 lg:px-8 print:md:ml-0 ${
-          printFriendly ? "owner-shell-main" : ""
-        }`}
-      >
-        <div
-          className={`w-full ${
-            sidebarWidth === "compact240" ? "space-y-6" : "space-y-8"
-          } ${printFriendly ? "owner-shell-content" : ""}`}
-        >
-          {children}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="print:hidden">
+          <VsTopBar
+            title="VietSage"
+            brandLockup="mobile"
+            showLeftControl={false}
+            rightMode="profile"
+            rightLabel={resolvedProfileName ?? definition.profileLabel}
+            subtitle={contextLabel ?? definition.profileLabel}
+            hotelName={resolvedHotelName}
+            extraRightControls={topBarOpsControls}
+            headerClassName="transition-all duration-300 md:sticky md:top-0 md:left-auto md:w-full"
+          />
         </div>
-      </main>
+        <main
+          className={`flex-1 min-w-0 px-4 ${showMobileNavigation ? "pb-[calc(7rem+env(safe-area-inset-bottom))]" : "pb-6"} pt-20 transition-all duration-300 md:pt-5 md:pb-16 print:p-0 sm:px-6 lg:px-8 print:md:ml-0 ${
+            printFriendly ? "owner-shell-main" : ""
+          }`}
+        >
+          <div
+            className={`w-full ${
+              sidebarWidth === "compact240" ? "space-y-6" : "space-y-8"
+            } ${printFriendly ? "owner-shell-content" : ""}`}
+          >
+            {children}
+          </div>
+        </main>
+      </div>
       {showMobileNavigation && (
       <nav aria-label="Điều hướng" className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-50 flex items-stretch justify-around gap-1 rounded-2xl border border-outline-variant/60 bg-surface-container-lowest/95 p-2 text-on-surface shadow-lg shadow-primary/10 backdrop-blur-xl print:hidden md:hidden">
         {effectiveNavItems.slice(0, effectiveNavItems.length > 4 ? 3 : 4).map((item) => {
