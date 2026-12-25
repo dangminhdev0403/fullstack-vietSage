@@ -26,6 +26,8 @@ import { BrandedRoomQr } from "@/features/hotel-ops/components/branded-room-qr";
 import {
   ViDateInput,
   ViDateTimeInput,
+  formatVnDateInput,
+  formatVnDateTimeInput,
   formatYmdHmToDmyHm,
   formatYmdToDmy,
   parseDmyHmToYmdHm,
@@ -482,8 +484,8 @@ function renderRoomAmbientGlow(
 ) {
   let barClass = "bg-emerald-600";
   if (status === "overdue") barClass = "bg-rose-600";
-  else if (status === "reserved") barClass = "bg-violet-600";
-  else if (status === "unassigned_hold") barClass = "bg-indigo-600";
+  else if (status === "reserved") barClass = "bg-cyan-600";
+  else if (status === "unassigned_hold") barClass = "bg-cyan-600";
   else if (status === "occupied") barClass = "bg-blue-600";
   else if (status === "occupied_long") barClass = "bg-violet-600";
   else if (status === "processing") barClass = "bg-amber-500";
@@ -898,6 +900,7 @@ export function StaffRoomsClient({
   const hasActiveFilters = Boolean(
     inputQuery.trim() ||
     floor !== "all" ||
+    selectedFloorTab !== "all" ||
     type !== "all" ||
     zone !== "all" ||
     status !== defaultStatus,
@@ -5703,24 +5706,54 @@ export function StaffRoomsClient({
         startBtn?.addEventListener("click", () => openPicker(startInput));
         endBtn?.addEventListener("click", () => openPicker(endInput));
 
+        let prevStartDisplay = startDisplay?.value ?? "";
         startDisplay?.addEventListener("input", () => {
-          const parsed = parseDmyToYmd(startDisplay.value);
+          const raw = startDisplay.value;
+          const curPos = startDisplay.selectionStart;
+          const formatted = formatVnDateInput(raw, prevStartDisplay);
+          if (formatted !== raw) {
+            startDisplay.value = formatted;
+            if (curPos !== null) {
+              const nextPos = Math.max(0, curPos + (formatted.length - raw.length));
+              startDisplay.setSelectionRange(nextPos, nextPos);
+            }
+          }
+          prevStartDisplay = formatted;
+          const parsed = parseDmyToYmd(formatted);
           if (parsed && startInput) {
             startInput.value = parsed;
             startInput.dispatchEvent(new Event("change"));
           }
         });
         startDisplay?.addEventListener("blur", () => {
-          if (startInput) startDisplay.value = formatYmdToDmy(startInput.value);
+          if (startInput) {
+            startDisplay.value = formatYmdToDmy(startInput.value);
+            prevStartDisplay = startDisplay.value;
+          }
         });
+        let prevEndDisplay = endDisplay?.value ?? "";
         endDisplay?.addEventListener("input", () => {
-          const parsed = parseDmyToYmd(endDisplay.value);
+          const raw = endDisplay.value;
+          const curPos = endDisplay.selectionStart;
+          const formatted = formatVnDateInput(raw, prevEndDisplay);
+          if (formatted !== raw) {
+            endDisplay.value = formatted;
+            if (curPos !== null) {
+              const nextPos = Math.max(0, curPos + (formatted.length - raw.length));
+              endDisplay.setSelectionRange(nextPos, nextPos);
+            }
+          }
+          prevEndDisplay = formatted;
+          const parsed = parseDmyToYmd(formatted);
           if (parsed && endInput) {
             endInput.value = parsed;
           }
         });
         endDisplay?.addEventListener("blur", () => {
-          if (endInput) endDisplay.value = formatYmdToDmy(endInput.value);
+          if (endInput) {
+            endDisplay.value = formatYmdToDmy(endInput.value);
+            prevEndDisplay = endDisplay.value;
+          }
         });
 
         startInput?.addEventListener("change", () => {
@@ -6160,15 +6193,33 @@ export function StaffRoomsClient({
           picker.focus();
           picker.click();
         });
+        let prevCheckoutDisplay = display?.value ?? "";
         display?.addEventListener("input", () => {
-          const parsed = parseDmyHmToYmdHm(display.value);
+          const raw = display.value;
+          const curPos = display.selectionStart;
+          const formatted = formatVnDateTimeInput(raw, prevCheckoutDisplay);
+          if (formatted !== raw) {
+            display.value = formatted;
+            if (curPos !== null) {
+              const nextPos = Math.max(0, curPos + (formatted.length - raw.length));
+              display.setSelectionRange(nextPos, nextPos);
+            }
+          }
+          prevCheckoutDisplay = formatted;
+          const parsed = parseDmyHmToYmdHm(formatted);
           if (parsed && picker) picker.value = parsed;
         });
         display?.addEventListener("blur", () => {
-          if (picker) display.value = formatYmdHmToDmyHm(picker.value);
+          if (picker) {
+            display.value = formatYmdHmToDmyHm(picker.value);
+            prevCheckoutDisplay = display.value;
+          }
         });
         picker?.addEventListener("change", () => {
-          if (display && picker.value) display.value = formatYmdHmToDmyHm(picker.value);
+          if (display && picker.value) {
+            display.value = formatYmdHmToDmyHm(picker.value);
+            prevCheckoutDisplay = display.value;
+          }
         });
       },
       preConfirm: () => {
@@ -6970,10 +7021,10 @@ export function StaffRoomsClient({
         "border-2 border-amber-500 hover:border-amber-600 bg-gradient-to-b from-amber-100/90 via-amber-50/65 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-amber-500/15";
     } else if (stateCategory === "reserved") {
       cardClass =
-        "border-2 border-violet-400 hover:border-violet-500 bg-gradient-to-b from-violet-100/80 via-violet-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-violet-500/15";
+        "border-2 border-cyan-500 hover:border-cyan-600 bg-gradient-to-b from-cyan-100/80 via-cyan-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-cyan-500/15";
     } else if (stateCategory === "unassigned_hold") {
       cardClass =
-        "border-2 border-dashed border-indigo-400 hover:border-indigo-500 bg-gradient-to-b from-indigo-100/75 via-indigo-50/55 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-indigo-500/15";
+        "border-2 border-dashed border-cyan-500 hover:border-cyan-600 bg-gradient-to-b from-cyan-100/70 via-cyan-50/50 to-white text-slate-950 shadow-xs hover:shadow-md hover:shadow-cyan-500/15";
     } else if (stateCategory === "blocked") {
       cardClass =
         "border-2 border-slate-400 hover:border-slate-500 bg-gradient-to-b from-slate-200/85 via-slate-100/65 to-white text-slate-950 shadow-xs hover:shadow-md";
@@ -7070,13 +7121,13 @@ export function StaffRoomsClient({
                   <span>Chờ dọn</span>
                 </div>
               ) : stateCategory === "reserved" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-violet-700 text-white border border-violet-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-violet-200" />
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-700 text-white border border-cyan-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-cyan-200" />
                   <span>Đang giữ phòng</span>
                 </div>
               ) : stateCategory === "unassigned_hold" ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-700 text-white border border-indigo-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                  <span className="size-2 rounded-full bg-indigo-200" />
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-700 text-white border border-cyan-800 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                  <span className="size-2 rounded-full bg-cyan-200" />
                   <span>Chiếm phòng</span>
                 </div>
               ) : stateCategory === "blocked" ? (
@@ -7211,7 +7262,7 @@ export function StaffRoomsClient({
                     <div className="flex items-center gap-1.5 text-slate-900 min-w-0 flex-1">
                       <VsIcon
                         name="person"
-                        className="text-base text-violet-700 shrink-0"
+                        className="text-base text-cyan-700 shrink-0"
                       />
                       <span
                         title={arrivingGuestName}
@@ -7223,48 +7274,48 @@ export function StaffRoomsClient({
                     {(incomingGroupCode || incomingSource) && (
                       <div className="flex items-center gap-1 shrink-0">
                         {incomingGroupCode && (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-900 bg-violet-100 border border-violet-300 px-2 py-0.5 rounded-md whitespace-nowrap">
-                            <VsIcon name="groups" className="text-xs text-violet-700 shrink-0" />
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-cyan-900 bg-cyan-100 border border-cyan-300 px-2 py-0.5 rounded-md whitespace-nowrap">
+                            <VsIcon name="groups" className="text-xs text-cyan-700 shrink-0" />
                             <span>Khách đoàn</span>
                           </span>
                         )}
                         {incomingSource && (
-                          <span className="text-xs font-bold text-violet-800 whitespace-nowrap bg-violet-100/90 border border-violet-200/80 px-1.5 py-0.5 rounded-md shrink-0">
+                          <span className="text-xs font-bold text-cyan-800 whitespace-nowrap bg-cyan-100/90 border border-cyan-200/80 px-1.5 py-0.5 rounded-md shrink-0">
                             {incomingSource}
                           </span>
                         )}
                       </div>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-violet-50/75 border border-violet-200/80 p-2.5">
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-cyan-50/75 border border-cyan-200/80 p-2.5">
                     <div>
-                      <span className="text-xs font-semibold text-violet-800 block">
+                      <span className="text-xs font-semibold text-cyan-800 block">
                         Dự kiến đến
                       </span>
-                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-cyan-950 whitespace-nowrap">
                         {formatBlockShortDate(incomingCheckInAt) || "-"}
                       </span>
                     </div>
                     <div>
-                      <span className="text-xs font-semibold text-violet-800 block">
+                      <span className="text-xs font-semibold text-cyan-800 block">
                         Dự kiến trả
                       </span>
-                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-violet-950 whitespace-nowrap">
+                      <span className="mt-1 inline-block border border-transparent py-0.5 text-sm font-bold tabular-nums text-cyan-950 whitespace-nowrap">
                         {formatBlockShortDate(incomingCheckOutAt) || "-"}
                       </span>
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-3 rounded-xl bg-violet-50/80 border border-violet-200/80 p-3">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-violet-100 text-violet-700">
+                <div className="flex items-center gap-3 rounded-xl bg-cyan-50/80 border border-cyan-200/80 p-3">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-cyan-100 text-cyan-700">
                     <VsIcon name="event_available" className="text-xl" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-bold text-sm text-violet-950 truncate">
+                    <p className="font-bold text-sm text-cyan-950 truncate">
                       Đang giữ phòng
                     </p>
-                    <p className="text-xs font-medium text-violet-800/85 truncate mt-0.5">
+                    <p className="text-xs font-medium text-cyan-800/85 truncate mt-0.5">
                       {arrivingGuestName}
                     </p>
                   </div>
@@ -7272,15 +7323,15 @@ export function StaffRoomsClient({
               )}
             </div>
           ) : stateCategory === "unassigned_hold" && unassignedHold ? (
-            <div className="flex items-center gap-3 rounded-xl bg-indigo-50/90 border border-indigo-200/90 p-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+            <div className="flex items-center gap-3 rounded-xl bg-cyan-50/90 border border-cyan-200/90 p-3">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-cyan-100 text-cyan-700">
                 <VsIcon name="event" className="text-xl" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="font-bold text-sm text-indigo-950 truncate">
+                <p className="font-bold text-sm text-cyan-950 truncate">
                   Giữ suất cho {unassignedHold.totalHolds} đơn chưa gán
                 </p>
-                <p className="text-xs font-medium text-indigo-800/90 truncate mt-0.5">
+                <p className="text-xs font-medium text-cyan-800/90 truncate mt-0.5">
                   {unassignedHold.remainingFreeCount > 0
                     ? `Hạng còn ${unassignedHold.remainingFreeCount} phòng trống · Vẫn nhận khách`
                     : "Hạng đã hết phòng trống · Vẫn nhận khách"}
@@ -7472,7 +7523,7 @@ export function StaffRoomsClient({
                   e.stopPropagation();
                   openRoomContextPanel(room, e.currentTarget);
                 }}
-                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
                 <span>Xem / Sửa đặt trước</span>
               </button>
@@ -7493,7 +7544,7 @@ export function StaffRoomsClient({
                     openRoomContextPanel(room, e.currentTarget);
                   }
                 }}
-                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                className="flex w-full h-10 items-center justify-center gap-2 rounded-xl bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs sm:text-sm shadow-xs transition active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
                 <span>{incomingGroupCode ? "Check-in cho đoàn" : "Làm thủ tục nhận phòng"}</span>
               </button>
@@ -7771,8 +7822,8 @@ export function StaffRoomsClient({
       ],
       unassigned_hold: [
         "Chiếm phòng",
-        "border-indigo-400 border-dashed bg-indigo-50/85 text-indigo-950 hover:border-indigo-500 hover:bg-indigo-100/75",
-        "bg-indigo-700 text-white border-indigo-800",
+        "border-cyan-500 border-dashed bg-cyan-50/85 text-cyan-950 hover:border-cyan-600 hover:bg-cyan-100/75",
+        "bg-cyan-700 text-white border-cyan-800",
         unassignedHold
           ? unassignedHold.remainingFreeCount > 0
             ? `${shortRoomType} · Còn ${unassignedHold.remainingFreeCount} trống`
@@ -7781,8 +7832,8 @@ export function StaffRoomsClient({
       ],
       reserved: [
         "Đang giữ phòng",
-        "border-violet-400 bg-violet-100/90 text-violet-950 hover:border-violet-500 hover:bg-violet-100",
-        "bg-violet-700 text-white border-violet-800",
+        "border-cyan-500 bg-cyan-100/85 text-cyan-950 hover:border-cyan-600 hover:bg-cyan-100",
+        "bg-cyan-700 text-white border-cyan-800",
         isInToday && arrival
           ? `Đặt ${arrival}`
           : nextArrival
@@ -7921,9 +7972,9 @@ export function StaffRoomsClient({
             </>
           ) : stateCategory === "unassigned_hold" && unassignedHold ? (
             <>
-              <VsIcon name="event" className="text-sm shrink-0 text-indigo-700" />
+              <VsIcon name="event" className="text-sm shrink-0 text-cyan-700" />
               <span
-                className="truncate text-xs sm:text-sm font-bold text-indigo-950"
+                className="truncate text-xs sm:text-sm font-bold text-cyan-950"
                 title={`Giữ suất cho ${unassignedHold.totalHolds} khách đặt trước chưa gán phòng`}
               >
                 {unassignedHold.totalHolds} đơn chưa gán
@@ -8206,10 +8257,10 @@ export function StaffRoomsClient({
               key: "reserved" as RoomStatusFilter,
               label: "Đặt trước",
               value: currentByStatus.reserved,
-              tone: "text-violet-700",
-              dotColor: "bg-violet-500",
+              tone: "text-cyan-700",
+              dotColor: "bg-cyan-600",
               borderActive:
-                "border-violet-600 bg-violet-50 ring-2 ring-violet-500/20 shadow-xs",
+                "border-cyan-600 bg-cyan-50 ring-2 ring-cyan-500/20 shadow-xs",
             },
             {
               key: "processing" as RoomStatusFilter,
@@ -8340,7 +8391,7 @@ export function StaffRoomsClient({
         ) : null}
       </section>
 
-      <section aria-label="Điều hành phòng" className="sticky top-0 z-20 -mx-2 rounded-2xl border border-slate-200/90 bg-white/95 px-3 py-2 shadow-sm backdrop-blur-md md:top-2 space-y-2 transition-shadow hover:shadow-md">
+      <section aria-label="Điều hành phòng" className="rounded-2xl border border-slate-200/90 bg-white px-3 py-2 shadow-2xs space-y-2">
         {!isHousekeeping ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* Left: Business date range selector (Từ ngày → Đến ngày, hỗ trợ nhập DD/MM/YYYY và chọn lịch) */}
@@ -8568,6 +8619,30 @@ export function StaffRoomsClient({
                   </option>
                 ))}
               </select>
+
+              {/* Floor Select */}
+              {roomsByFloor.length > 0 && (
+                <select
+                  id="rooms-floor-filter"
+                  name="floorFilter"
+                  aria-label="Lọc theo tầng"
+                  value={activeFloorTab}
+                  onChange={(event) => {
+                    if (floor !== "all") {
+                      setFloor("all");
+                    }
+                    setSelectedFloorTab(event.target.value);
+                  }}
+                  className="h-9 shrink-0 rounded-xl border border-slate-300 hover:border-slate-400 bg-white px-2.5 text-xs sm:text-sm font-bold text-slate-800 focus:border-sky-600 focus:ring-2 focus:ring-sky-500/20 shadow-2xs min-w-[130px] cursor-pointer transition"
+                >
+                  <option value="all">Tầng: Tất cả</option>
+                  {roomsByFloor.map(([floorTitle, floorRooms]) => (
+                    <option key={floorTitle} value={floorTitle}>
+                      {floorTitle} ({floorRooms.length})
+                    </option>
+                  ))}
+                </select>
+              )}
 
               {/* Reset Filters Button */}
               {hasActiveFilters ? (
@@ -8853,84 +8928,6 @@ export function StaffRoomsClient({
             </div>
           )}
 
-          {/* Floor Navigation & Horizontal Layout Toolbar */}
-          {roomsByFloor.length > 0 && (
-            <div className={`${isCompactRoomGrid ? "mb-2" : "mb-3"} flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/90 bg-white/90 px-3 py-1.5 shadow-2xs backdrop-blur-xs`}>
-              {/* Left: Quick Floor Jump Pills */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="flex items-center gap-1 text-xs font-black text-slate-700 mr-0.5 whitespace-nowrap">
-                  <VsIcon name="apartment" className="text-sm text-sky-600" />
-                  <span>Tầng:</span>
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (floor !== "all") {
-                      setFloor("all");
-                    }
-                    setSelectedFloorTab("all");
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                    activeFloorTab === "all"
-                      ? "bg-primary text-on-primary shadow-xs"
-                      : "bg-slate-100 text-slate-700 hover:bg-slate-200 hover:text-slate-900"
-                  }`}
-                  title="Hiển thị tất cả các tầng"
-                >
-                  <span>Tất cả</span>
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-xs font-black tabular-nums ${
-                      activeFloorTab === "all"
-                        ? "bg-white/20 text-white"
-                        : "bg-slate-200 text-slate-700"
-                    }`}
-                  >
-                    {filteredRooms.length}
-                  </span>
-                </button>
-
-                {roomsByFloor.map(([floorTitle, floorRooms]) => {
-                  const isActive = activeFloorTab === floorTitle;
-                  return (
-                    <button
-                      key={floorTitle}
-                      type="button"
-                      onClick={() => {
-                        if (floor !== "all") {
-                          setFloor("all");
-                        }
-                        setSelectedFloorTab(isActive ? "all" : floorTitle);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold transition-all cursor-pointer whitespace-nowrap shadow-2xs ${
-                        isActive
-                          ? "bg-sky-700 text-white border border-sky-700 shadow-xs"
-                          : "bg-sky-50 text-sky-800 hover:bg-sky-100 border border-sky-200/80"
-                      }`}
-                      title={
-                        isActive
-                          ? `Đang xem: ${floorTitle} (Nhấn để xem tất cả)`
-                          : `Chỉ hiển thị ${floorTitle}`
-                      }
-                    >
-                      <span>{floorTitle}</span>
-                      <span
-                        className={`rounded-full px-1.5 py-0.2 text-xs font-black tabular-nums ${
-                          isActive
-                            ? "bg-white/25 text-white"
-                            : "bg-white text-sky-900 border border-sky-200"
-                        }`}
-                      >
-                        {floorRooms.length}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-            </div>
-          )}
-
           {isHousekeeping && housekeepingViewMode === "tasklist" ? (
             <div className="space-y-6">
               {displayedRoomsByFloor.map(([floorTitle, floorRooms]) => {
@@ -9074,8 +9071,8 @@ export function StaffRoomsClient({
                             </span>
                           )}
                           {unassignedHoldFloorCount > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                              <span className="size-1.5 rounded-full bg-indigo-500" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-300/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                              <span className="size-1.5 rounded-full bg-cyan-600" />
                               {unassignedHoldFloorCount} chiếm phòng
                             </span>
                           )}
@@ -9086,8 +9083,8 @@ export function StaffRoomsClient({
                             </span>
                           )}
                           {reservedCount > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-purple-50 text-purple-800 border border-purple-200/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
-                              <span className="size-1.5 rounded-full bg-purple-500" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 text-cyan-800 border border-cyan-200/80 px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">
+                              <span className="size-1.5 rounded-full bg-cyan-600" />
                               {reservedCount} đặt trước
                             </span>
                           )}
@@ -11935,16 +11932,16 @@ export function StaffRoomsClient({
                       .join(", ");
                     const extraCount = Math.max(0, holdInfo.totalHolds - 3);
                     return (
-                      <div className="rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/90 p-3.5 text-left shadow-xs mb-3">
+                      <div className="rounded-2xl border-2 border-dashed border-cyan-400 bg-cyan-50/90 p-3.5 text-left shadow-xs mb-3">
                         <div className="flex items-start gap-3">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-700 text-white shadow-xs">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-700 text-white shadow-xs">
                             <VsIcon name="event" className="text-lg" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <h4 className="text-sm font-black text-indigo-950 text-balance">
+                            <h4 className="text-sm font-black text-cyan-950 text-balance">
                               Phòng đang giữ suất cho {holdInfo.totalHolds} khách đặt trước chưa gán
                             </h4>
-                            <p className="mt-0.5 text-xs text-indigo-900/90 text-pretty">
+                            <p className="mt-0.5 text-xs text-cyan-900/90 text-pretty">
                               {sampleNames}
                               {extraCount > 0 ? ` và ${extraCount} khách khác` : ""}
                               {" · "}
