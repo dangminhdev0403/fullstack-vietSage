@@ -202,7 +202,6 @@ export function ReservationExcelDialog({
             <span>{reading ? "Đang kiểm tra…" : "Xem trước"}</span>
           </button>
         </div>
-
         <p className="text-pretty text-sm text-slate-600">
           Nhập dữ liệu từ dòng 3 (hoặc ghi đè dòng mẫu). Chọn phòng và kênh đặt trong danh sách của file mẫu.
         </p>
