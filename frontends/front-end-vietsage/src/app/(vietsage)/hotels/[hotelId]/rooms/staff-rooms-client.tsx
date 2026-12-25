@@ -948,6 +948,8 @@ export function StaffRoomsClient({
   const [reservationGuestName, setReservationGuestName] = useState<string>("");
   const [reservationGuestPhone, setReservationGuestPhone] =
     useState<string>("");
+  const [reservationExternalBookingCode, setReservationExternalBookingCode] =
+    useState<string>("");
   const [reservationCheckIn, setReservationCheckIn] = useState<string>(() => {
     const startYmd =
       initialBusinessDate && initialBusinessDate > todayYmd
@@ -995,6 +997,7 @@ export function StaffRoomsClient({
   const [bulkMode, setBulkMode] = useState<"auto" | "manual">("auto");
   const [bulkRoomTypeCounts, setBulkRoomTypeCounts] = useState<Record<string, number>>({});
   const [bulkLeadName, setBulkLeadName] = useState("");
+  const [bulkExternalBookingCode, setBulkExternalBookingCode] = useState("");
   const [bulkCheckInDate, setBulkCheckInDate] = useState("");
   const [bulkCheckOutDate, setBulkCheckOutDate] = useState("");
   const [bulkSelectedRoomIds, setBulkSelectedRoomIds] = useState<Set<string>>(
@@ -1140,6 +1143,7 @@ export function StaffRoomsClient({
     setBulkMode("auto");
     setBulkRoomTypeCounts({});
     setBulkLeadName("");
+    setBulkExternalBookingCode("");
     setBulkCheckInDate(defaultIn);
     setBulkCheckOutDate(defaultOut);
     setBulkSelectedRoomIds(new Set());
@@ -1626,6 +1630,9 @@ export function StaffRoomsClient({
       if (reservationGuestPhone.trim()) {
         payload.guestPhone = reservationGuestPhone.trim();
       }
+      if (reservationExternalBookingCode.trim()) {
+        payload.externalBookingCode = reservationExternalBookingCode.trim();
+      }
       if (reservationRoomId.trim()) {
         payload.roomId = reservationRoomId.trim();
       }
@@ -1669,6 +1676,7 @@ export function StaffRoomsClient({
       setIsReservationOpen(false);
       setReservationGuestName("");
       setReservationGuestPhone("");
+      setReservationExternalBookingCode("");
       setReservationNightlyRate("");
       setReservationRoomId("");
       setReservationSourceCategory("DIRECT");
@@ -4306,6 +4314,7 @@ export function StaffRoomsClient({
             sourceCategory: bulkSourceCategory,
             sourcePartnerId: effectivePartnerId,
             bookingOwnerUserId: currentUser?.id || null,
+            externalBookingCode: bulkExternalBookingCode.trim() || null,
           }
         : {
             leadGuestName: trimmedLeadName,
@@ -4318,6 +4327,7 @@ export function StaffRoomsClient({
             sourceCategory: bulkSourceCategory,
             sourcePartnerId: effectivePartnerId,
             bookingOwnerUserId: currentUser?.id || null,
+            externalBookingCode: bulkExternalBookingCode.trim() || null,
           };
 
       const result = await bulkReservationsMutation.mutateAsync(payload);
@@ -4356,6 +4366,7 @@ export function StaffRoomsClient({
       setBulkRoomTypeCustomPrices({});
       setBulkUniformPrice("");
       setBulkLeadName("");
+      setBulkExternalBookingCode("");
       setBulkSourceCategory("DIRECT");
       setBulkSourcePartnerId("");
       setBulkCustomPartnerName("");
@@ -9210,7 +9221,7 @@ export function StaffRoomsClient({
                       <VsIcon name="arrow_forward" className="text-xs" />
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
                       <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                         Họ và tên khách lưu trú{" "}
@@ -9237,6 +9248,21 @@ export function StaffRoomsClient({
                           setReservationGuestPhone(e.target.value)
                         }
                         placeholder="Ví dụ: 0912 345 678"
+                        className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none transition min-h-[48px]"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="reservation-external-code" className="block text-sm font-semibold text-slate-800 mb-1.5">
+                        Mã online
+                      </label>
+                      <input
+                        id="reservation-external-code"
+                        type="text"
+                        maxLength={120}
+                        value={reservationExternalBookingCode}
+                        onChange={(e) => setReservationExternalBookingCode(e.target.value)}
+                        placeholder="Ví dụ: BK-778899"
                         className="w-full h-12 rounded-xl border border-slate-300 bg-white px-4 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-[var(--primary)] focus:ring-2 focus:ring-[var(--primary)]/20 outline-none transition min-h-[48px]"
                       />
                     </div>
@@ -9978,8 +10004,8 @@ export function StaffRoomsClient({
                 >
                   {/* Top Controls: Lead Name + Dates + Duration + Channel (Full Width Layout) */}
                   <div className="px-5 sm:px-6 pt-3.5 pb-3 border-b border-slate-100 bg-slate-50/70 shrink-0 space-y-2.5">
-                    {/* Row 1: Lead Name and Dates (Spacious 3-Column Grid) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {/* Row 1: Lead name, dates and external booking code */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div>
                         <label
                           htmlFor="bulk-lead-name"
@@ -10033,6 +10059,24 @@ export function StaffRoomsClient({
                           value={bulkCheckOutDate}
                           onChange={setBulkCheckOutDate}
                           className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm text-slate-900 focus-within:border-purple-600 focus-within:ring-1 focus-within:ring-purple-600 outline-none transition"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="bulk-external-booking-code"
+                          className="block text-sm font-bold text-slate-700 mb-1"
+                        >
+                          Mã online
+                        </label>
+                        <input
+                          id="bulk-external-booking-code"
+                          type="text"
+                          maxLength={120}
+                          value={bulkExternalBookingCode}
+                          onChange={(e) => setBulkExternalBookingCode(e.target.value)}
+                          placeholder="Ví dụ: BK-778899"
+                          className="w-full min-h-11 rounded-xl border border-slate-300 px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-purple-600 focus:ring-1 focus:ring-purple-600 outline-none transition"
                         />
                       </div>
                     </div>

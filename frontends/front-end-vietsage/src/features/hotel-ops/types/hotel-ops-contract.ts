@@ -325,6 +325,7 @@ export type HotelReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
@@ -363,6 +364,7 @@ export type BulkReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
