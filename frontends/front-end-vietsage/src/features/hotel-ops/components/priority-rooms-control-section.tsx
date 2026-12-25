@@ -71,7 +71,7 @@ export type PriorityRoomsControlSectionProps = {
 function getPriorityBookingReferences(item: PriorityRoomAlertItem) {
   const { arrival, fallbackReservation, otaBooking } = item;
   return {
-    bookingChannel: arrival?.bookingChannel || otaBooking?.otaName,
+    bookingChannel: arrival?.bookingChannel || otaBooking?.otaName || item.bookingChannel,
     reservationCode:
       arrival?.reservationCode ||
       fallbackReservation?.reservationCode ||
@@ -79,7 +79,9 @@ function getPriorityBookingReferences(item: PriorityRoomAlertItem) {
     channelCode:
       otaBooking?.otaReservationCode?.trim() ||
       getRecordedChannelCode(
-        arrival?.externalBookingCode || fallbackReservation?.externalBookingCode,
+        arrival?.externalBookingCode ||
+          fallbackReservation?.externalBookingCode ||
+          item.externalBookingCode,
         item.groupCode,
       ),
   };

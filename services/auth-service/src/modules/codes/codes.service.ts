@@ -30,7 +30,7 @@ export class CodesService {
     return Array.from({ length: count }, (_, idx) => {
       const seq = startSequence + idx;
       if (normalizedName === "RESERVATION") {
-        return `${seq.toString().padStart(6, "0")}V`;
+        return seq.toString().padStart(6, "0");
       }
       return `VSH_${normalizedName}_${seq.toString().padStart(4, "0")}`;
     });

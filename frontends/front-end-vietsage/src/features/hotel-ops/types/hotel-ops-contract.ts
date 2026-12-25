@@ -325,6 +325,7 @@ export type HotelReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
@@ -363,6 +364,7 @@ export type BulkReservationInput = {
   sourcePartnerId?: string | null;
   bookingOwnerUserId?: string | null;
   reservationCode?: string;
+  externalBookingCode?: string | null;
   groupCode?: string;
 };
 
@@ -1098,6 +1100,8 @@ export type HotelPriorityAlertItem = {
   reservationId: string | null;
   stayId: string | null;
   reservationCode: string | null;
+  externalBookingCode?: string | null;
+  bookingChannel?: string | null;
   groupCode: string | null;
   sourceType: "RESERVATION" | "STAY" | "ROOM";
   status: string;

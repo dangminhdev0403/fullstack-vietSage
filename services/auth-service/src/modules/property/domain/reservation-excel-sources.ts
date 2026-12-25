@@ -127,18 +127,35 @@ export function resolveReservationExcelSource(
   value: string,
   partners: ReservationExcelPartner[],
 ): ReservationExcelSource | undefined {
-  const key = normalizeHeaderKey(value);
-  const category =
-    Object.values(BookingSourceCategory).find(
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "-" || trimmed === "—") return undefined;
+  const key = normalizeHeaderKey(trimmed);
+  const baseKey = normalizeHeaderKey(trimmed.replace(/\([^)]*\)/g, " "));
+  const matchCategory = (candidate: string): BookingSourceCategory | undefined => {
+    if (!candidate) return undefined;
+    const directMatch = Object.values(BookingSourceCategory).find(
       (item) =>
-        normalizeHeaderKey(item) === key ||
-        normalizeHeaderKey(RESERVATION_EXCEL_SOURCE_LABELS[item]) === key,
-    ) ??
-    (key === "ta"
-      ? BookingSourceCategory.TRAVEL_AGENCY
-      : key === "truc tiep"
-        ? BookingSourceCategory.DIRECT
-        : undefined);
+        normalizeHeaderKey(item) === candidate ||
+        normalizeHeaderKey(RESERVATION_EXCEL_SOURCE_LABELS[item]) === candidate,
+    );
+    if (directMatch) return directMatch;
+    if (candidate === "ta" || candidate === "travel agent" || candidate === "travel agency") {
+      return BookingSourceCategory.TRAVEL_AGENCY;
+    }
+    if (
+      candidate === "truc tiep" ||
+      candidate === "walk in" ||
+      candidate === "walkin" ||
+      candidate === "offline"
+    ) {
+      return BookingSourceCategory.DIRECT;
+    }
+    if (candidate === "corp" || candidate === "b2b") {
+      return BookingSourceCategory.CORPORATE;
+    }
+    return undefined;
+  };
+  const category = matchCategory(key) ?? matchCategory(baseKey);
   if (category) {
     return {
       category,
@@ -147,14 +164,19 @@ export function resolveReservationExcelSource(
     };
   }
   const channel =
-    CHANNEX_RESERVATION_EXCEL_CHANNELS.find((name) => normalizeHeaderKey(name) === key) ??
-    OTA_ALIASES.get(key);
+    CHANNEX_RESERVATION_EXCEL_CHANNELS.find(
+      (name) => normalizeHeaderKey(name) === key || normalizeHeaderKey(name) === baseKey,
+    ) ??
+    OTA_ALIASES.get(key) ??
+    OTA_ALIASES.get(baseKey);
   if (channel) return { category: BookingSourceCategory.OTA, partner: null, channel };
-  const suffix = /\[([^\]]+)\]$/.exec(value)?.[1];
-  const code = (suffix ?? value).trim().toUpperCase();
+  const suffix = /\[([^\]]+)\]$/.exec(trimmed)?.[1];
+  const code = (suffix ?? trimmed).trim().toUpperCase();
   const byCode = partners.find((item) => item.code.toUpperCase() === code);
   if (byCode) return { category: byCode.category, partner: byCode, channel: null };
-  const byName = partners.filter((item) => normalizeHeaderKey(item.name) === key);
+  const byName = partners.filter(
+    (item) => normalizeHeaderKey(item.name) === key || normalizeHeaderKey(item.name) === baseKey,
+  );
   return byName.length === 1
     ? { category: byName[0].category, partner: byName[0], channel: null }
     : undefined;

@@ -29,12 +29,19 @@ export function BookingSourceBadge({
   reservationCode,
   className = "",
 }: BookingSourceBadgeProps) {
-  if (bookingChannel === "VIETSAGE_BOOKING") {
+  const normalizedChannel = bookingChannel?.trim().toLowerCase() ?? "";
+  if (
+    bookingChannel === "VIETSAGE_BOOKING" ||
+    normalizedChannel === "vietsage_booking" ||
+    normalizedChannel === "vietsagebooking" ||
+    normalizedChannel === "vietsage booking" ||
+    normalizedChannel === "website"
+  ) {
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-full border border-[#e4c497] bg-[#f5ebe0] px-2.5 py-0.5 text-xs font-bold text-[#473318] whitespace-nowrap ${className}`.trim()}
       >
-        VietSage Booking
+        VietSageBooking
       </span>
     );
   }

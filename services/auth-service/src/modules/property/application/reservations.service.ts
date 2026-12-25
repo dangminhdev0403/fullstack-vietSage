@@ -19,7 +19,7 @@ import {
   STAY_CHECK_IN_EVENT_PUBLISHER,
   type StayCheckInEventPublisher,
 } from "../../../shared/events";
-import { CodesService } from "../../codes/codes-public";
+import { CodesService, formatReservationCodeWithOtaPrefix } from "../../codes/codes-public";
 import type {
   AssignReservationRoomBodyInput,
   CancelReservationBodyInput,
@@ -250,8 +250,11 @@ export class ReservationsService {
       nightlyRateSnapshot,
       roomRates: dto.roomRates,
       idempotencyKey: dto.idempotencyKey?.trim(),
-      generateReservationCode: (tx: Prisma.TransactionClient) =>
-        this.codesService.generateEntityCode("RESERVATION", tx),
+      generateReservationCode: async (tx: Prisma.TransactionClient) =>
+        formatReservationCodeWithOtaPrefix(
+          await this.codesService.generateEntityCode("RESERVATION", tx),
+          { isOta: dto.sourceCategory === "OTA" },
+        ),
       roomAllocationService: this.roomAllocationService,
       allowedRoomId: scope.allowedRoomId,
       assertRoomAccess: (roomId: string) => this.hotelAccessService.assertRoomAccess(scope, roomId),
@@ -291,7 +294,11 @@ export class ReservationsService {
     const plannedCheckInAt = normalizeHotelReservationDate(dto.plannedCheckInAt, "checkIn", tz);
     const plannedCheckOutAt = normalizeHotelReservationDate(dto.plannedCheckOutAt, "checkOut", tz);
     const reservationCode =
-      dto.reservationCode?.trim() || (await this.codesService.generateEntityCode("RESERVATION"));
+      dto.reservationCode?.trim() ||
+      formatReservationCodeWithOtaPrefix(
+        await this.codesService.generateEntityCode("RESERVATION"),
+        { isOta: dto.sourceCategory === "OTA" },
+      );
     const rawRate = dto.rate !== undefined ? dto.rate : dto.nightlyRateSnapshot;
     const nightlyRateSnapshot =
       rawRate !== undefined && rawRate !== null ? new Prisma.Decimal(rawRate).toFixed(2) : null;

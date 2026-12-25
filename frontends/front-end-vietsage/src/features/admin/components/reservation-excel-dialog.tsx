@@ -144,8 +144,8 @@ export function ReservationExcelDialog({
             {reading ? "Đang kiểm tra…" : "Xem trước"}
           </button>
         </div>
-        <p className="text-sm">
-          Nhập dữ liệu từ dòng được đánh dấu trong mẫu. Chọn Tự đặt cho đơn lễ tân nhận trực tiếp.
+        <p className="text-sm text-pretty">
+          Nhập dữ liệu từ dòng 3 (hoặc ghi đè dòng mẫu). Chọn phòng và kênh đặt trong danh sách của file mẫu.
         </p>
         {error ? <p role="alert" className="text-base text-[var(--error)]">{error}</p> : null}
         {completed ? (
