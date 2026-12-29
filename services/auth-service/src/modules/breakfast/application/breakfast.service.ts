@@ -11,7 +11,7 @@ import { HOTEL_BREAKFAST_ORDERING } from "../../../common/config/hotel-features.
 import { I18nService } from "../../../common/i18n/i18n.service";
 import type { SupportedLocale } from "../../../common/i18n/i18n.types";
 import { addDaysYmd, resolveTimeZone, todayYmd } from "../../../common/time/vietnam-temporal";
-import type { GuestSessionContext } from "../../guest-operations/application/guest-os.service";
+import type { GuestSessionContext } from "../../guest-operations/guest-operations-public";
 import {
   HotelAccessService,
   HotelFeatureEntitlementsService,

@@ -5,7 +5,7 @@ import { SuccessMessage } from "../../../shared/decorators/success-message.decor
 import {
   GuestSessionGuard,
   type RequestWithGuestSession,
-} from "../../guest-operations/infrastructure/guards/guest-session.guard";
+} from "../../guest-operations/guest-operations-public";
 import { BreakfastService } from "../application/breakfast.service";
 import {
   guestBreakfastMenuQuerySchema,
