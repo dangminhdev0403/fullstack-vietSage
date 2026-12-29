@@ -4,12 +4,14 @@ export const FRONTDESK_HN2N_CCCD_SCANNER =
 export const FRONTDESK_CAMERA_INTEGRATION =
   "frontdesk.camera_integration" as const;
 export const HOTEL_CHANNEL_MANAGER = "hotel.channel_manager" as const;
+export const HOTEL_BREAKFAST_ORDERING = "hotel.breakfast_ordering" as const;
 
 export const CANONICAL_HOTEL_FEATURE_KEYS = [
   GUEST_AI_FLOATING_CHAT,
   FRONTDESK_HN2N_CCCD_SCANNER,
   FRONTDESK_CAMERA_INTEGRATION,
   HOTEL_CHANNEL_MANAGER,
+  HOTEL_BREAKFAST_ORDERING,
 ] as const;
 
 export type CanonicalHotelFeatureKey =

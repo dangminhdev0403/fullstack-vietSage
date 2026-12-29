@@ -19,12 +19,13 @@ function createMockRepository(overrides: Record<string, jest.Mock> = {}) {
 }
 
 describe("HotelFeatureRegistry", () => {
-  it("defines all 4 canonical feature keys", () => {
+  it("defines all 5 canonical feature keys", () => {
     expect(CANONICAL_HOTEL_FEATURE_KEYS).toEqual([
       "guest.ai_floating_chat",
       "frontdesk.hn2n_cccd_scanner",
       "frontdesk.camera_integration",
       "hotel.channel_manager",
+      "hotel.breakfast_ordering",
     ]);
   });
 
@@ -37,6 +38,7 @@ describe("HotelFeatureRegistry", () => {
     expect(isHotelFeatureKey("frontdesk.hn2n_cccd_scanner")).toBe(true);
     expect(isHotelFeatureKey("frontdesk.camera_integration")).toBe(true);
     expect(isHotelFeatureKey("hotel.channel_manager")).toBe(true);
+    expect(isHotelFeatureKey("hotel.breakfast_ordering")).toBe(true);
     expect(isHotelFeatureKey("ai_chat")).toBe(false);
     expect(isHotelFeatureKey("unknown_feature")).toBe(false);
   });
@@ -49,7 +51,7 @@ describe("HotelFeatureEntitlementsService", () => {
 
     const features = await service.getHotelFeatures("hotel-1");
 
-    expect(features).toHaveLength(4);
+    expect(features).toHaveLength(5);
     expect(features[0]).toEqual({
       key: "guest.ai_floating_chat",
       label: "Trợ lý AI cho khách",
@@ -76,6 +78,13 @@ describe("HotelFeatureEntitlementsService", () => {
         "Bật/tắt tính năng quản lý tồn kho, giá bán và đồng bộ đa kênh OTA (Channex, Booking, Agoda, Airbnb...).",
       status: HotelFeatureStatus.DISABLED,
     });
+    expect(features[4]).toEqual({
+      key: "hotel.breakfast_ordering",
+      label: "Đặt bữa sáng trước",
+      description:
+        "Mở tab Bữa sáng đặt trước cho lễ tân/bếp và cho phép khách quét QR chọn thực đơn sáng theo ngày.",
+      status: HotelFeatureStatus.DISABLED,
+    });
   });
 
   it("merges persisted entitlement status with registry definitions", async () => {
@@ -92,7 +101,7 @@ describe("HotelFeatureEntitlementsService", () => {
 
     const features = await service.getHotelFeatures("hotel-1");
 
-    expect(features).toHaveLength(4);
+    expect(features).toHaveLength(5);
     expect(features.find((f) => f.key === "guest.ai_floating_chat")?.status).toBe(
       HotelFeatureStatus.ENABLED,
     );
@@ -103,6 +112,9 @@ describe("HotelFeatureEntitlementsService", () => {
       HotelFeatureStatus.DISABLED,
     );
     expect(features.find((f) => f.key === "hotel.channel_manager")?.status).toBe(
+      HotelFeatureStatus.DISABLED,
+    );
+    expect(features.find((f) => f.key === "hotel.breakfast_ordering")?.status).toBe(
       HotelFeatureStatus.DISABLED,
     );
   });

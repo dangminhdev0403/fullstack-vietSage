@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useUrlTabState } from "@/core/navigation/use-url-tab-state";
 import { toast } from "sonner";
 import { extractErrorRequestId, SwalVietSage } from "@/libs/swal";
@@ -41,6 +42,10 @@ import {
   useGuestStore,
   useGuestStoreHydrated,
 } from "@/features/guest-os/store/guest-store";
+import {
+  HOTEL_BREAKFAST_ORDERING,
+  hasHotelFeature,
+} from "@/features/hotel-features/hotel-features";
 import type {
   CreateGuestRequestInput,
   GuestPortalRequestPriority,
@@ -161,8 +166,13 @@ function GuestServicesContent() {
   const router = useRouter();
 
   const sessionToken = useGuestStore((state) => state.sessionToken);
+  const hotel = useGuestStore((state) => state.hotel);
   const room = useGuestStore((state) => state.room);
   const isHydrated = useGuestStoreHydrated();
+  const showBreakfastCta = hasHotelFeature(
+    hotel?.enabledFeatures,
+    HOTEL_BREAKFAST_ORDERING,
+  );
 
   // Active top-level tab: 'hotel' | 'external' (giữ qua URL `?tab=` để reload không về tab đầu)
   const [activeTab, setActiveTab] = useUrlTabState<GuestDiscoveryTabKey>({
@@ -465,6 +475,34 @@ function GuestServicesContent() {
           subtitle={pageSubtitle}
           requestsLabel={t("requests.title")}
         />
+
+        {/* Conditional Breakfast Pre-Order Banner (Super Admin feature gated) */}
+        {showBreakfastCta ? (
+          <GuestReveal className="mb-6">
+            <Link
+              href="/g/breakfast"
+              className="flex flex-col justify-between gap-4 rounded-[24px] border border-emerald-200 bg-[#fffdfa] p-5 shadow-[0_14px_34px_rgba(31,61,53,0.08)] transition-colors hover:border-emerald-300 sm:flex-row sm:items-center"
+            >
+              <div className="flex items-start gap-3.5">
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+                  <VsIcon name="restaurant" className="text-2xl" />
+                </span>
+                <div>
+                  <h2 className="text-balance text-base font-bold text-[#18211d]">
+                    {t("breakfast.ctaTitle")}
+                  </h2>
+                  <p className="mt-0.5 text-pretty text-sm text-[#5e6a62]">
+                    {t("breakfast.ctaSubtitle")}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-600 px-5 text-sm font-bold text-white shadow-xs shadow-emerald-600/20">
+                {t("breakfast.ctaAction")}
+                <VsIcon name="chevron_right" className="text-lg" />
+              </span>
+            </Link>
+          </GuestReveal>
+        ) : null}
 
         {/* Unified Service Discovery Controls (Tabs, Search, Categories) */}
         <GuestReveal className="mb-8 space-y-5">

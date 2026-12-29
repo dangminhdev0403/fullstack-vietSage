@@ -17,7 +17,7 @@ function getQrCodeParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-const RESERVED_GUEST_ROUTES = new Set(["home", "language", "requests", "services"]);
+const RESERVED_GUEST_ROUTES = new Set(["home", "language", "requests", "services", "breakfast", "messages", "nearby"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -240,7 +240,7 @@ export default function GuestQrEntryClient() {
       })
       .then((session) => {
         setGuestSession(session);
-        router.replace(language ? "/g/services" : "/g/language");
+        router.replace("/g/home");
       })
       .catch((error: unknown) => {
         if (isSessionSwitchRequired(error)) {
@@ -256,7 +256,7 @@ export default function GuestQrEntryClient() {
         }
         setScanErrorInfo(parseGuestQrError(error));
       });
-  }, [clearSession, language, locale, qrCode, router, sessionToken, setGuestSession]);
+  }, [clearSession, locale, qrCode, router, sessionToken, setGuestSession]);
 
   useEffect(() => {
     if (!isHydrated || !qrCode || hasScannedRef.current) {

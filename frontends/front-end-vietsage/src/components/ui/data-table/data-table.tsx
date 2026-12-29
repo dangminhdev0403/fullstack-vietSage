@@ -250,7 +250,15 @@ export function DataTable<TData>({
             );
           }
 
-          return <div className="min-h-[24px] flex items-center">{headerContent}</div>;
+          const align = resolveAlignment(col.type, col.align);
+          const justifyClass =
+            align === "center"
+              ? "justify-center"
+              : align === "right"
+              ? "justify-end"
+              : "justify-start";
+
+          return <div className={`min-h-[24px] flex items-center ${justifyClass}`}>{headerContent}</div>;
         },
         cell: ({ row }) => col.cell(row.original),
       });
