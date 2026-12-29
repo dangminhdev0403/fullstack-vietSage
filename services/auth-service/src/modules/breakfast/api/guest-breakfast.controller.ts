@@ -25,11 +25,7 @@ export class GuestBreakfastController {
   @Get("menu")
   async getMenu(@Req() request: RequestWithGuestSession, @Query() query: unknown) {
     const parsedQuery = parseWithZod(guestBreakfastMenuQuerySchema, query);
-    return this.breakfastService.getGuestBreakfastMenu(
-      request.guestSession,
-      parsedQuery,
-      request,
-    );
+    return this.breakfastService.getGuestBreakfastMenu(request.guestSession, parsedQuery, request);
   }
 
   @SuccessMessage("common.success")

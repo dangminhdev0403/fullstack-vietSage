@@ -121,13 +121,13 @@ describe("BreakfastService", () => {
     const { service, hotelFeatureEntitlementsService } = createMocks();
     hotelFeatureEntitlementsService.getEnabledFeaturesForHotel.mockResolvedValue([]);
 
-    await expect(
-      service.getHotelSchedule("user-1", "role-1", "hotel-1", {}),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(service.getHotelSchedule("user-1", "role-1", "hotel-1", {})).rejects.toThrow(
+      ForbiddenException,
+    );
 
-    await expect(
-      service.getGuestBreakfastMenu(guestSession, {}),
-    ).rejects.toThrow(ForbiddenException);
+    await expect(service.getGuestBreakfastMenu(guestSession, {})).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it("aggregates kitchen prep counts while excluding CANCELLED/NO_SHOW and lists unordered rooms", async () => {

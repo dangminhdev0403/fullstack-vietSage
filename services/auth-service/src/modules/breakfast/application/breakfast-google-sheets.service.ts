@@ -27,12 +27,7 @@ const LOCALE_ALIASES = [
   { locale: "hi", terms: ["tieng an do", "hindi", "(hi)", "_hi"] },
 ] as const;
 
-const PLACEHOLDER_NAMES = new Set([
-  "nhap ten",
-  "enter name",
-  "ten mon",
-  "ten mon an",
-]);
+const PLACEHOLDER_NAMES = new Set(["nhap ten", "enter name", "ten mon", "ten mon an"]);
 
 function normalizeText(value: string): string {
   return value
@@ -50,13 +45,14 @@ function extractSpreadsheetId(urlOrId: string): string {
   const match = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
   if (match?.[1]) return match[1];
   if (/^[a-zA-Z0-9_-]{20,100}$/.test(trimmed)) return trimmed;
-  throw new BadRequestException(
-    "URL Google Sheets không hợp lệ. Vui lòng kiểm tra lại đường dẫn.",
-  );
+  throw new BadRequestException("URL Google Sheets không hợp lệ. Vui lòng kiểm tra lại đường dẫn.");
 }
 
 function parsePrice(raw: string): number {
-  const cleaned = raw.replace(/[^\d.,-]/g, "").replace(/\./g, "").replace(",", ".");
+  const cleaned = raw
+    .replace(/[^\d.,-]/g, "")
+    .replace(/\./g, "")
+    .replace(",", ".");
   if (!cleaned) return 0;
   const num = Number(cleaned);
   return Number.isFinite(num) && num >= 0 ? num : NaN;
@@ -89,18 +85,13 @@ export class BreakfastGoogleSheetsService {
     private readonly hotelFeatureEntitlementsService: HotelFeatureEntitlementsService,
   ) {}
 
-  private async assertAccessAndFeature(
-    actorUserId: string,
-    activeRoleId: string,
-    hotelId: string,
-  ) {
+  private async assertAccessAndFeature(actorUserId: string, activeRoleId: string, hotelId: string) {
     const hotel = await this.hotelAccessService.assertHotelAccess(
       actorUserId,
       activeRoleId,
       hotelId,
     );
-    const enabled =
-      await this.hotelFeatureEntitlementsService.getEnabledFeaturesForHotel(hotelId);
+    const enabled = await this.hotelFeatureEntitlementsService.getEnabledFeaturesForHotel(hotelId);
     if (!enabled.includes(HOTEL_BREAKFAST_ORDERING)) {
       throw new ForbiddenException({
         code: "HOTEL_FEATURE_DISABLED",
@@ -136,7 +127,17 @@ export class BreakfastGoogleSheetsService {
     const valuesMap = await batchGetSpreadsheetValues(spreadsheetId, [`'${safeTitle}'!A1:Z500`]);
     const firstRange = Object.values(valuesMap)[0];
     const rows: string[][] = Array.isArray(firstRange?.values)
-      ? firstRange.values.map((r) => (Array.isArray(r) ? r.map((c) => String(c ?? "")) : []))
+      ? firstRange.values.map((r) =>
+          Array.isArray(r)
+            ? r.map((c) =>
+                typeof c === "string"
+                  ? c
+                  : typeof c === "number" || typeof c === "boolean"
+                    ? String(c)
+                    : "",
+              )
+            : [],
+        )
       : [];
     const workbookHash = crypto
       .createHash("sha256")
@@ -165,11 +166,15 @@ export class BreakfastGoogleSheetsService {
 
     const nameViCol = findCol(
       (h) =>
-        (h.includes("ten") && (h.includes("tieng viet") || h.includes("mon an") || h === "ten mon")) ||
+        (h.includes("ten") &&
+          (h.includes("tieng viet") || h.includes("mon an") || h === "ten mon")) ||
         h === "ten",
     );
     const descViCol = findCol(
-      (h) => h.includes("mo ta") && (h.includes("tieng viet") || !LOCALE_ALIASES.some((l) => l.terms.some((t) => h.includes(t)))),
+      (h) =>
+        h.includes("mo ta") &&
+        (h.includes("tieng viet") ||
+          !LOCALE_ALIASES.some((l) => l.terms.some((t) => h.includes(t)))),
     );
     const priceCol = findCol((h) => h.includes("gia"));
     const availableCol = findCol(
@@ -220,8 +225,7 @@ export class BreakfastGoogleSheetsService {
         continue;
       }
 
-      const description =
-        descViCol >= 0 ? String(row[descViCol] ?? "").trim() || null : null;
+      const description = descViCol >= 0 ? String(row[descViCol] ?? "").trim() || null : null;
       const isAvailableToday =
         availableCol >= 0 ? parseBooleanCell(String(row[availableCol] ?? ""), true) : true;
       const rawMax = maxQtyCol >= 0 ? Number(row[maxQtyCol] ?? "") : 10;
@@ -270,9 +274,7 @@ export class BreakfastGoogleSheetsService {
       : hotel.googleSheetId;
 
     if (!spreadsheetId) {
-      throw new BadRequestException(
-        "Vui lòng nhập đường dẫn Google Sheets để đồng bộ thực đơn.",
-      );
+      throw new BadRequestException("Vui lòng nhập đường dẫn Google Sheets để đồng bộ thực đơn.");
     }
 
     const { sheetTitle, rows, workbookHash } = await this.fetchBreakfastSheetRows(spreadsheetId);

@@ -93,10 +93,7 @@ export class BreakfastService {
     };
   }
 
-  private serializeMenuItem(
-    item: BreakfastMenuItemWithTranslations,
-    locale?: SupportedLocale,
-  ) {
+  private serializeMenuItem(item: BreakfastMenuItemWithTranslations, locale?: SupportedLocale) {
     const localized = locale ? this.resolveLocalizedMenuText(item, locale) : null;
     const dietaryTags = Array.isArray(item.dietaryTags)
       ? item.dietaryTags.filter((tag): tag is string => typeof tag === "string")
@@ -446,8 +443,7 @@ export class BreakfastService {
       totalEligibleRooms: activeStays.length,
       orderedRooms: orders.filter(
         (o) =>
-          o.status !== BreakfastOrderStatus.CANCELLED &&
-          o.status !== BreakfastOrderStatus.NO_SHOW,
+          o.status !== BreakfastOrderStatus.CANCELLED && o.status !== BreakfastOrderStatus.NO_SHOW,
       ).length,
       unorderedRooms: unorderedStays.length,
       submitted: orders.filter((o) => o.status === BreakfastOrderStatus.SUBMITTED).length,
@@ -524,12 +520,7 @@ export class BreakfastService {
     }
 
     const config = normalizeBreakfastConfig(hotelId, rawConfig);
-    this.validateSlotAndDelivery(
-      config,
-      dto.servingSlot,
-      dto.deliveryMode as BreakfastDeliveryMode,
-      false,
-    );
+    this.validateSlotAndDelivery(config, dto.servingSlot, dto.deliveryMode, false);
 
     const guestCountSnapshot = Math.max(
       stay._count.occupants || stay.reservation?.guestCount || 1,
@@ -542,7 +533,7 @@ export class BreakfastService {
       stayId: stay.id,
       serviceDate: dto.serviceDate,
       servingSlot: dto.servingSlot,
-      deliveryMode: dto.deliveryMode as BreakfastDeliveryMode,
+      deliveryMode: dto.deliveryMode,
       guestCountSnapshot,
       guestNote: dto.guestNote,
       staffNote: dto.staffNote,
@@ -568,7 +559,7 @@ export class BreakfastService {
       hotelId,
       orderId,
       actorUserId,
-      status: dto.status as BreakfastOrderStatus,
+      status: dto.status,
       staffNote: dto.staffNote,
       cancelReason: dto.cancelReason,
     });
@@ -618,7 +609,8 @@ export class BreakfastService {
       eligibleDates[0] ??
       null;
 
-    const selectedServiceDate = selectedDateOption?.serviceDate ?? addDaysYmd(todayYmd(timeZone), 1);
+    const selectedServiceDate =
+      selectedDateOption?.serviceDate ?? addDaysYmd(todayYmd(timeZone), 1);
     const cutoffAt =
       selectedDateOption?.cutoffAt ??
       computeBreakfastCutoffInstant(selectedServiceDate, config, timeZone).toISOString();
@@ -677,10 +669,7 @@ export class BreakfastService {
     };
   }
 
-  async guestUpsertOrder(
-    context: GuestSessionContext,
-    dto: GuestUpsertBreakfastOrderInput,
-  ) {
+  async guestUpsertOrder(context: GuestSessionContext, dto: GuestUpsertBreakfastOrderInput) {
     await this.assertBreakfastFeatureEnabled(context.hotelId);
 
     const [hotel, stay, rawConfig] = await Promise.all([
@@ -720,12 +709,7 @@ export class BreakfastService {
       );
     }
 
-    this.validateSlotAndDelivery(
-      config,
-      dto.servingSlot,
-      dto.deliveryMode as BreakfastDeliveryMode,
-      true,
-    );
+    this.validateSlotAndDelivery(config, dto.servingSlot, dto.deliveryMode, true);
 
     const guestCountSnapshot = Math.max(
       stay._count.occupants || stay.reservation?.guestCount || 1,
@@ -739,7 +723,7 @@ export class BreakfastService {
       sessionId: context.sessionId,
       serviceDate: dto.serviceDate,
       servingSlot: dto.servingSlot,
-      deliveryMode: dto.deliveryMode as BreakfastDeliveryMode,
+      deliveryMode: dto.deliveryMode,
       guestCountSnapshot,
       guestNote: dto.guestNote,
       source: "GUEST_QR",

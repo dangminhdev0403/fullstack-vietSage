@@ -103,7 +103,7 @@ export class BreakfastRepository {
         serviceStartTime: input.serviceStartTime,
         serviceEndTime: input.serviceEndTime,
         timeSlotsJson: input.timeSlots,
-        cutoffMode: input.cutoffMode as BreakfastCutoffMode,
+        cutoffMode: input.cutoffMode,
         cutoffTime: input.cutoffTime,
         allowRestaurantDineIn: input.allowRestaurantDineIn,
         allowRoomDelivery: input.allowRoomDelivery,
@@ -114,7 +114,7 @@ export class BreakfastRepository {
         serviceStartTime: input.serviceStartTime,
         serviceEndTime: input.serviceEndTime,
         timeSlotsJson: input.timeSlots,
-        cutoffMode: input.cutoffMode as BreakfastCutoffMode,
+        cutoffMode: input.cutoffMode,
         cutoffTime: input.cutoffTime,
         allowRestaurantDineIn: input.allowRestaurantDineIn,
         allowRoomDelivery: input.allowRoomDelivery,
@@ -137,9 +137,7 @@ export class BreakfastRepository {
           : query.status
             ? { status: query.status as ServiceCatalogStatus }
             : {}),
-        ...(query.categoryType
-          ? { categoryType: query.categoryType as BreakfastMenuCategoryType }
-          : {}),
+        ...(query.categoryType ? { categoryType: query.categoryType } : {}),
         ...(q
           ? {
               OR: [
@@ -168,7 +166,7 @@ export class BreakfastRepository {
     return this.prisma.hotelBreakfastMenuItem.create({
       data: {
         hotelId,
-        categoryType: input.categoryType as BreakfastMenuCategoryType,
+        categoryType: input.categoryType,
         name: input.name,
         description: input.description?.trim() || null,
         imageUrl: input.imageUrl?.trim() || null,
@@ -227,9 +225,7 @@ export class BreakfastRepository {
       return tx.hotelBreakfastMenuItem.update({
         where: { id: itemId },
         data: {
-          ...(input.categoryType !== undefined
-            ? { categoryType: input.categoryType as BreakfastMenuCategoryType }
-            : {}),
+          ...(input.categoryType !== undefined ? { categoryType: input.categoryType } : {}),
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.description !== undefined
             ? { description: input.description?.trim() || null }
@@ -403,10 +399,7 @@ export class BreakfastRepository {
               "Đơn bữa sáng đã được bếp tiếp nhận chuẩn bị hoặc đã phục vụ, không thể thay đổi",
             );
           }
-          if (
-            input.source === "STAFF" &&
-            existing.status === BreakfastOrderStatus.SERVED
-          ) {
+          if (input.source === "STAFF" && existing.status === BreakfastOrderStatus.SERVED) {
             throw new ConflictException("Đơn bữa sáng đã phục vụ, không thể chỉnh sửa món");
           }
         }
@@ -501,8 +494,14 @@ export class BreakfastRepository {
               servingSlot: input.servingSlot,
               deliveryMode: input.deliveryMode,
               guestCountSnapshot: input.guestCountSnapshot,
-              guestNote: input.guestNote !== undefined ? input.guestNote?.trim() || null : existing.guestNote,
-              staffNote: input.staffNote !== undefined ? input.staffNote?.trim() || null : existing.staffNote,
+              guestNote:
+                input.guestNote !== undefined
+                  ? input.guestNote?.trim() || null
+                  : existing.guestNote,
+              staffNote:
+                input.staffNote !== undefined
+                  ? input.staffNote?.trim() || null
+                  : existing.staffNote,
               status:
                 existing.status === BreakfastOrderStatus.CANCELLED ||
                 existing.status === BreakfastOrderStatus.NO_SHOW
@@ -692,7 +691,7 @@ export class BreakfastRepository {
               input.staffNote !== undefined ? input.staffNote?.trim() || null : existing.staffNote,
             cancelReason:
               input.status === BreakfastOrderStatus.CANCELLED
-                ? (input.cancelReason?.trim() || existing.cancelReason || "Hủy bởi lễ tân")
+                ? input.cancelReason?.trim() || existing.cancelReason || "Hủy bởi lễ tân"
                 : existing.cancelReason,
             confirmedAt:
               input.status === BreakfastOrderStatus.CONFIRMED
@@ -702,8 +701,7 @@ export class BreakfastRepository {
               input.status === BreakfastOrderStatus.PREPARING
                 ? (existing.preparingAt ?? now)
                 : existing.preparingAt,
-            servedAt:
-              input.status === BreakfastOrderStatus.SERVED ? now : existing.servedAt,
+            servedAt: input.status === BreakfastOrderStatus.SERVED ? now : existing.servedAt,
             cancelledAt:
               input.status === BreakfastOrderStatus.CANCELLED ? now : existing.cancelledAt,
             billingPostStatus,
@@ -718,11 +716,7 @@ export class BreakfastRepository {
     );
   }
 
-  async cancelOrderByGuest(input: {
-    stayId: string;
-    orderId: string;
-    reason?: string | null;
-  }) {
+  async cancelOrderByGuest(input: { stayId: string; orderId: string; reason?: string | null }) {
     return this.prisma.guestBreakfastOrder.update({
       where: { id: input.orderId },
       data: {

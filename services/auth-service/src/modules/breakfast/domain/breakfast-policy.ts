@@ -8,11 +8,7 @@ import {
   toYmd,
 } from "../../../common/time/vietnam-temporal";
 
-export const DEFAULT_BREAKFAST_TIME_SLOTS = [
-  "06:30-07:30",
-  "07:30-08:30",
-  "08:30-09:30",
-] as const;
+export const DEFAULT_BREAKFAST_TIME_SLOTS = ["06:30-07:30", "07:30-08:30", "08:30-09:30"] as const;
 
 export interface NormalizedBreakfastConfig {
   hotelId: string;
@@ -190,9 +186,7 @@ export function assertBreakfastOrderStatusTransition(
   if (from === to) return;
   const allowed = ALLOWED_ORDER_STATUS_TRANSITIONS[from] ?? [];
   if (!allowed.includes(to)) {
-    throw new BadRequestException(
-      `Không thể chuyển trạng thái đơn bữa sáng từ ${from} sang ${to}`,
-    );
+    throw new BadRequestException(`Không thể chuyển trạng thái đơn bữa sáng từ ${from} sang ${to}`);
   }
 }
 
