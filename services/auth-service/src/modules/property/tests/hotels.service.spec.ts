@@ -416,6 +416,10 @@ describe("HotelsService", () => {
               featureKey: "hotel.channel_manager",
               status: HotelFeatureStatus.DISABLED,
             },
+            {
+              featureKey: "hotel.breakfast_ordering",
+              status: HotelFeatureStatus.DISABLED,
+            },
           ],
         },
       }),
