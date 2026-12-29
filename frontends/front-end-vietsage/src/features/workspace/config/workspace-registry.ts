@@ -1,6 +1,6 @@
 import type { DashboardNavItem } from "../types/workspace-navigation";
 // @ts-expect-error Node's strip-types runner requires the explicit TypeScript extension.
-import { FRONTDESK_HN2N_CCCD_SCANNER, HOTEL_CHANNEL_MANAGER } from "../../hotel-features/hotel-features.ts";
+import { FRONTDESK_HN2N_CCCD_SCANNER, HOTEL_BREAKFAST_ORDERING, HOTEL_CHANNEL_MANAGER } from "../../hotel-features/hotel-features.ts";
 
 import type {
   WorkspaceDefinition,
@@ -525,6 +525,29 @@ const NAVIGATION: readonly WorkspaceNavigationDefinition[] = [
       "hotel.requests.view",
       "hotel.requests.manage",
       "hotel.requests.execute",
+    ],
+  },
+  {
+    key: "staff.breakfast",
+    personas: ["owner", "manager", "front_desk", "food_beverage"],
+    href: "/hotels/{hotelId}/breakfast",
+    hrefByPersona: {
+      owner: "/owner/hotels/{hotelId}/breakfast",
+    },
+    label: "Bữa sáng đặt trước",
+    icon: "restaurant",
+    order: 32,
+    section: "OPERATIONS",
+    requiresHotel: true,
+    requiresFeature: HOTEL_BREAKFAST_ORDERING,
+    anyCapabilities: [
+      "hotel.requests.view",
+      "hotel.requests.manage",
+      "hotel.requests.execute",
+      "hotel.services.view",
+      "hotel.services.manage",
+      "hotel.stays.view",
+      "hotel.stays.manage",
     ],
   },
   {

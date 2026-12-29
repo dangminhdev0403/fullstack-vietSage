@@ -43,6 +43,7 @@ async function bootstrap() {
     /^\/api\/v1\/channel-manager\/hotels\/[^/]+\/direct-booking\/media$/,
     json({ limit: "22mb" }),
   );
+  app.use(/^\/hotels\/[^/]+\/breakfast\/media\/?$/i, json({ limit: "15mb" }));
   app.use(
     /^\/api\/v1\/hotels\/[^/]+\/reports\/(inventory-ledger|revenue-book)\/import-excel\/(preview|commit)$/,
     json({ limit: "8mb" }),
