@@ -3370,6 +3370,7 @@ export class BillingService {
     folio: {
       openedAt?: Date | string | null;
       createdAt?: Date | string;
+      metadataJson?: unknown;
       room?: { roomNumber?: string | null; price?: Prisma.Decimal | number | null } | null;
       stay?: {
         checkedInAt?: Date | string | null;
@@ -3516,13 +3517,58 @@ export class BillingService {
     const hasDatedSchedule = scheduleByDate.size > 0;
     const hasUndatedSchedule = !hasDatedSchedule && orderedSchedule.length > 0;
 
-    if (!hasNightlyRateSnapshot && !hasDatedSchedule && !hasUndatedSchedule) {
+    const rawSegments: Array<{
+      effectiveFromYmd: string;
+      nightlyRate: number;
+    }> = Array.isArray((folio as any)?.metadataJson?.roomRateSegments)
+      ? (folio as any).metadataJson.roomRateSegments
+          .filter(
+            (seg: any) =>
+              seg &&
+              typeof seg.effectiveFromYmd === "string" &&
+              Number.isFinite(Number(seg.nightlyRate)),
+          )
+          .map((seg: any) => ({
+            effectiveFromYmd: seg.effectiveFromYmd,
+            nightlyRate: Number(seg.nightlyRate),
+          }))
+          .sort((a: { effectiveFromYmd: string }, b: { effectiveFromYmd: string }) =>
+            a.effectiveFromYmd.localeCompare(b.effectiveFromYmd),
+          )
+      : [];
+    const hasRateSegments = rawSegments.length > 0;
+
+    if (!hasNightlyRateSnapshot && !hasDatedSchedule && !hasUndatedSchedule && !hasRateSegments) {
       throw new ConflictException("MISSING_AGREED_ROOM_RATE_SNAPSHOT");
     }
 
     const computeRangeTotal = (nightCount: number, rangeStart: Date): Prisma.Decimal => {
       if (nightCount <= 0) {
         return new Prisma.Decimal(0);
+      }
+
+      if (hasRateSegments) {
+        const rangeStartYmd = toYmd(rangeStart, VIETNAM_TIME_ZONE);
+        let total = new Prisma.Decimal(0);
+        for (let i = 0; i < nightCount; i++) {
+          const nightYmd = addDaysYmd(rangeStartYmd, i);
+          let matchedRate: number | null = null;
+          for (const seg of rawSegments) {
+            if (seg.effectiveFromYmd <= nightYmd) {
+              matchedRate = seg.nightlyRate;
+            } else {
+              break;
+            }
+          }
+          const nightRate =
+            matchedRate !== null
+              ? new Prisma.Decimal(matchedRate)
+              : unitPrice ?? new Prisma.Decimal(rawSegments[0].nightlyRate);
+          total = total.add(
+            isVnd ? nightRate.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP) : nightRate,
+          );
+        }
+        return isVnd ? total.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP) : total;
       }
 
       if (hasDatedSchedule) {
@@ -3598,7 +3644,12 @@ export class BillingService {
       rawBaseRate !== null && rawBaseRate !== undefined ? new Prisma.Decimal(rawBaseRate) : null;
     const baseSubtotal = baseNightlyRate ? baseNightlyRate.mul(nights) : null;
     const totalDifference = baseSubtotal ? subtotal.sub(baseSubtotal) : null;
-    const nightlyDifference = totalDifference && nights > 0 ? totalDifference.div(nights) : null;
+    const nightlyDifference =
+      totalDifference && nights > 0
+        ? isVnd
+          ? totalDifference.div(nights).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP)
+          : totalDifference.div(nights)
+        : null;
     const rateComparison =
       baseNightlyRate && nightlyDifference
         ? {

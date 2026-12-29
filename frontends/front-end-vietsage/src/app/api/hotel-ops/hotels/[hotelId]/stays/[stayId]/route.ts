@@ -28,6 +28,13 @@ const updateSchema = z
       .optional(),
     roomId: z.string().trim().min(1, "Mã phòng đích không hợp lệ").max(64).optional(),
     previousRoomStatus: z.enum(["PROCESSING", "AVAILABLE"]).optional(),
+    roomMovePricingMode: z.enum(["KEEP_CURRENT", "APPLY_FROM_TODAY"]).optional(),
+    newNightlyRate: z.coerce
+      .number()
+      .finite()
+      .nonnegative("Giá phòng không được là số âm")
+      .max(9_999_999_999.99, "Giá phòng vượt quá giới hạn cho phép")
+      .optional(),
     expectedUpdatedAt: z.string().trim().min(1).optional(),
   })
   .strict();

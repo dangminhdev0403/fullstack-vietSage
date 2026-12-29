@@ -427,6 +427,7 @@ export function FrontDeskRoomDetailPanel({
   const [isMoveRoomModalOpen, setIsMoveRoomModalOpen] = useState(false);
   const [moveTargetRoomId, setMoveTargetRoomId] = useState("");
   const [movePreviousRoomStatus, setMovePreviousRoomStatus] = useState<"PROCESSING" | "AVAILABLE">("PROCESSING");
+  const [movePricingMode, setMovePricingMode] = useState<"KEEP_CURRENT" | "APPLY_FROM_TODAY">("KEEP_CURRENT");
   const [isMovingRoom, setIsMovingRoom] = useState(false);
   const [isCheckoutSettlementOpen, setIsCheckoutSettlementOpen] = useState(false);
   const [conflictCheckoutTarget, setConflictCheckoutTarget] = useState<{
@@ -990,8 +991,20 @@ export function FrontDeskRoomDetailPanel({
       return;
     }
 
+    const isHourlyStay = (effectiveStay as { billingMode?: string | null })?.billingMode === "HOURLY";
+    const effectivePricingMode = !isHourlyStay ? movePricingMode : "KEEP_CURRENT";
+    const currentNightlyRate = Number(
+      effectiveStay.nightlyRateSnapshot ?? room?.price ?? room?.basePrice ?? room?.roomType?.basePrice ?? 0,
+    );
+    const targetRoomRate = Number(
+      targetRoom.price ?? targetRoom.basePrice ?? targetRoom.roomType?.basePrice ?? currentNightlyRate,
+    );
     const oldStatusLabel =
       movePreviousRoomStatus === "AVAILABLE" ? "Trống sẵn sàng" : "Chờ dọn";
+    const pricingSummary =
+      effectivePricingMode === "APPLY_FROM_TODAY"
+        ? `Giữ tiền các ngày đã ở P.${roomNumberDisplay}; từ hôm nay tính ${formatVnd(targetRoomRate)}/đêm (dịch vụ giữ nguyên)`
+        : "Giữ nguyên đơn giá, số đêm và dịch vụ đã ghi";
     const confirmation = await showConfirmDialog({
       icon: "question",
       title: `Xác nhận đổi phòng ${roomNumberDisplay} → ${targetRoom.roomNumber}?`,
@@ -1010,7 +1023,7 @@ export function FrontDeskRoomDetailPanel({
         },
         {
           label: "Chi phí & hóa đơn",
-          value: "Giữ nguyên đơn giá, số đêm và dịch vụ đã ghi",
+          value: pricingSummary,
         },
       ],
       confirmText: "Xác nhận đổi phòng",
@@ -1023,12 +1036,17 @@ export function FrontDeskRoomDetailPanel({
       await staffRoomsRepository.updateStay(hotelId, effectiveStay.id, {
         roomId: targetRoom.id,
         previousRoomStatus: movePreviousRoomStatus,
+        roomMovePricingMode: effectivePricingMode,
+        ...(effectivePricingMode === "APPLY_FROM_TODAY"
+          ? { newNightlyRate: targetRoomRate }
+          : {}),
         expectedUpdatedAt: effectiveStay.updatedAt ?? undefined,
       });
       await invalidateHotelRealtimeQueries(queryClient, hotelId);
       setIsMoveRoomModalOpen(false);
       setMoveTargetRoomId("");
       setMovePreviousRoomStatus("PROCESSING");
+      setMovePricingMode("KEEP_CURRENT");
       onClose();
       await showSuccessAlert(
         "Đã đổi phòng",
@@ -2461,6 +2479,23 @@ export function FrontDeskRoomDetailPanel({
           ).toUpperCase();
           const isTargetProcessing =
             selectedTargetStatus === "PROCESSING" || selectedTargetStatus === "DIRTY";
+          const isHourlyMoveStay =
+            (effectiveStay as { billingMode?: string | null })?.billingMode === "HOURLY";
+          const currentStayNightlyRate = Number(
+            effectiveStay.nightlyRateSnapshot ??
+              room?.price ??
+              room?.basePrice ??
+              room?.roomType?.basePrice ??
+              0,
+          );
+          const selectedTargetRate = selectedTargetRoom
+            ? Number(
+                selectedTargetRoom.price ??
+                  selectedTargetRoom.basePrice ??
+                  selectedTargetRoom.roomType?.basePrice ??
+                  currentStayNightlyRate,
+              )
+            : null;
 
           return (
             <div
@@ -2512,7 +2547,7 @@ export function FrontDeskRoomDetailPanel({
                       className="mt-0.5 text-lg text-sky-700 shrink-0"
                     />
                     <p className="text-pretty">
-                      Đơn giá, số đêm, dịch vụ đã ghi và hóa đơn hiện tại được giữ nguyên.
+                      Số đêm đã ở, dịch vụ đã ghi, tiền cọc và hóa đơn hiện tại được chuyển sang phòng mới đầy đủ.
                     </p>
                   </div>
 
@@ -2545,10 +2580,15 @@ export function FrontDeskRoomDetailPanel({
                           physical === "PROCESSING" || physical === "DIRTY"
                             ? " (Chờ dọn)"
                             : "";
+                        const targetPrice =
+                          r.price ?? r.basePrice ?? r.roomType?.basePrice ?? null;
                         const parts = [
                           `Phòng ${r.roomNumber || r.id}`,
                           r.floor ? `Tầng ${r.floor}` : null,
                           r.type || null,
+                          targetPrice !== null && targetPrice !== undefined
+                            ? `${formatVnd(Number(targetPrice))}/đêm`
+                            : null,
                         ].filter(Boolean);
                         return (
                           <option key={r.id} value={r.id}>
@@ -2570,6 +2610,52 @@ export function FrontDeskRoomDetailPanel({
                       </p>
                     )}
                   </div>
+
+                  {!isHourlyMoveStay && (
+                    <div className="space-y-1.5">
+                      <span className="block text-sm font-bold text-slate-800">
+                        Tính tiền phòng từ hôm nay
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={isMovingRoom}
+                          onClick={() => setMovePricingMode("KEEP_CURRENT")}
+                          className={`flex flex-col items-start justify-center rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                            movePricingMode === "KEEP_CURRENT"
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-300"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="text-sm font-bold whitespace-nowrap">
+                            Giữ đơn giá cũ
+                          </span>
+                          <span className="mt-0.5 text-xs text-slate-600">
+                            {formatVnd(currentStayNightlyRate)}/đêm cho cả lượt ở
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isMovingRoom}
+                          onClick={() => setMovePricingMode("APPLY_FROM_TODAY")}
+                          className={`flex flex-col items-start justify-center rounded-xl border px-3.5 py-2.5 text-left transition cursor-pointer ${
+                            movePricingMode === "APPLY_FROM_TODAY"
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-300"
+                              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span className="text-sm font-bold whitespace-nowrap">
+                            Áp giá phòng mới từ hôm nay
+                          </span>
+                          <span className="mt-0.5 text-xs text-slate-600">
+                            {selectedTargetRate !== null
+                              ? `Giữ tiền đã ở; từ hôm nay ${formatVnd(selectedTargetRate)}/đêm`
+                              : "Giữ tiền đã ở; ngày sau tính theo phòng mới"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-1.5">
                     <span className="block text-sm font-bold text-slate-800">
