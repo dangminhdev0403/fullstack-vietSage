@@ -3407,7 +3407,12 @@ export class HotelRoomsRepository {
                     },
                   ];
               const nextSegments = existingSegments
-                .filter((seg) => seg && typeof seg.effectiveFromYmd === "string" && seg.effectiveFromYmd < moveYmd)
+                .filter(
+                  (seg) =>
+                    seg &&
+                    typeof seg.effectiveFromYmd === "string" &&
+                    seg.effectiveFromYmd < moveYmd,
+                )
                 .concat({
                   effectiveFromYmd: moveYmd,
                   nightlyRate: resolvedNewRate,

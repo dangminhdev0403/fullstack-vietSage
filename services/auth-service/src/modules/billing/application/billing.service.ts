@@ -3563,7 +3563,7 @@ export class BillingService {
           const nightRate =
             matchedRate !== null
               ? new Prisma.Decimal(matchedRate)
-              : unitPrice ?? new Prisma.Decimal(rawSegments[0].nightlyRate);
+              : (unitPrice ?? new Prisma.Decimal(rawSegments[0].nightlyRate));
           total = total.add(
             isVnd ? nightRate.toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP) : nightRate,
           );

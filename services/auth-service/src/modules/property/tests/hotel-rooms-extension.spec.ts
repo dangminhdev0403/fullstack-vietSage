@@ -671,7 +671,11 @@ describe("stay extension transaction", () => {
 
     expect(updatedFolioPayloads.length).toBeGreaterThanOrEqual(1);
     const meta = updatedFolioPayloads[0].metadataJson as {
-      roomRateSegments: Array<{ effectiveFromYmd: string; nightlyRate: number; roomNumber?: string }>;
+      roomRateSegments: Array<{
+        effectiveFromYmd: string;
+        nightlyRate: number;
+        roomNumber?: string;
+      }>;
     };
     expect(meta.roomRateSegments).toHaveLength(2);
     expect(meta.roomRateSegments[0].nightlyRate).toBe(1000000);
