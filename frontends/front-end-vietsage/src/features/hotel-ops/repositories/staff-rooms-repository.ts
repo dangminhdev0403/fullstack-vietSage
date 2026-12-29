@@ -374,6 +374,8 @@ export const staffRoomsRepository = {
       nightlyRateSnapshot?: number;
       roomId?: string;
       previousRoomStatus?: "PROCESSING" | "AVAILABLE";
+      roomMovePricingMode?: "KEEP_CURRENT" | "APPLY_FROM_TODAY";
+      newNightlyRate?: number;
       expectedUpdatedAt?: string | null;
     },
     signal?: AbortSignal,

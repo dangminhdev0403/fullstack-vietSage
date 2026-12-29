@@ -17,6 +17,7 @@ export const folioListSelect = {
   openedAt: true,
   checkoutStartedAt: true,
   closedAt: true,
+  metadataJson: true,
   createdAt: true,
   updatedAt: true,
   room: {
@@ -354,6 +355,7 @@ export class BillingRepository {
         discountAmount: true,
         totalAmount: true,
         openedAt: true,
+        metadataJson: true,
         createdAt: true,
         updatedAt: true,
         room: {

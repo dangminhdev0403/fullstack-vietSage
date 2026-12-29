@@ -585,4 +585,102 @@ describe("stay extension transaction", () => {
     ).rejects.toThrow("Không thể gia hạn");
     expect(tx.guestStay.update).not.toHaveBeenCalled();
   });
+
+  it("preserves prior nights rate in folio roomRateSegments and applies target room rate from today on APPLY_FROM_TODAY room move", async () => {
+    const checkInAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    const checkOutAt = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const updatedFolioPayloads: Array<Record<string, unknown>> = [];
+
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      guestStay: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: "stay-move-1",
+            hotelId: "hotel",
+            roomId: "room-101",
+            reservationId: null,
+            status: GuestStayStatus.ACTIVE,
+            billingMode: "NIGHTLY",
+            checkedInAt: checkInAt,
+            checkedOutAt: null,
+            plannedCheckInAt: checkInAt,
+            plannedCheckOutAt: checkOutAt,
+            nightlyRateSnapshot: new Prisma.Decimal(1000000),
+            baseNightlyRateSnapshot: new Prisma.Decimal(1000000),
+            hotel: { tenantId: "tenant", timezone: "Asia/Ho_Chi_Minh" },
+          })
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null),
+        update: jest.fn().mockResolvedValue({
+          id: "stay-move-1",
+          roomId: "room-102",
+          nightlyRateSnapshot: new Prisma.Decimal(1500000),
+          occupants: [],
+        }),
+      },
+      room: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: "room-102",
+            roomNumber: "102",
+            status: "AVAILABLE",
+            roomTypeId: "rt-deluxe",
+            price: new Prisma.Decimal(1500000),
+            roomType: { basePrice: new Prisma.Decimal(1500000) },
+          })
+          .mockResolvedValueOnce({
+            id: "room-102",
+            roomNumber: "102",
+            price: new Prisma.Decimal(1500000),
+            roomType: { basePrice: new Prisma.Decimal(1500000) },
+          })
+          .mockResolvedValueOnce({ roomNumber: "101" }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      reservation: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      roomType: {
+        findFirst: jest.fn().mockResolvedValue({ id: "rt-deluxe", rooms: [{ id: "room-102" }] }),
+      },
+      folio: {
+        findMany: jest.fn().mockResolvedValue([{ id: "folio-move-1", metadataJson: null }]),
+        update: jest.fn().mockImplementation(async (args: { data: Record<string, unknown> }) => {
+          updatedFolioPayloads.push(args.data);
+          return {};
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      invoice: { findFirst: jest.fn().mockResolvedValue(null) },
+      guestRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      guestStayOccupant: { updateMany: jest.fn() },
+    };
+    const repository = new HotelRoomsRepository({
+      $transaction: (fn: (arg: typeof tx) => unknown) => fn(tx),
+    } as never);
+
+    await repository.updateStay("hotel", "stay-move-1", {
+      roomId: "room-102",
+      previousRoomStatus: "PROCESSING",
+      roomMovePricingMode: "APPLY_FROM_TODAY",
+    });
+
+    expect(updatedFolioPayloads.length).toBeGreaterThanOrEqual(1);
+    const meta = updatedFolioPayloads[0].metadataJson as {
+      roomRateSegments: Array<{
+        effectiveFromYmd: string;
+        nightlyRate: number;
+        roomNumber?: string;
+      }>;
+    };
+    expect(meta.roomRateSegments).toHaveLength(2);
+    expect(meta.roomRateSegments[0].nightlyRate).toBe(1000000);
+    expect(meta.roomRateSegments[0].roomNumber).toBe("101");
+    expect(meta.roomRateSegments[1].nightlyRate).toBe(1500000);
+    expect(meta.roomRateSegments[1].roomNumber).toBe("102");
+  });
 });
