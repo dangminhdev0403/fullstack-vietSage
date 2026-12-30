@@ -1,3 +1,4 @@
+import { deliverExport, marker } from './excel.mjs';
 import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fetchRelease } from './bigquery.mjs';
@@ -80,7 +81,8 @@ export async function sendNext(db, channel) {
     [destination],
   );
   if (!msg) return false;
-  const providerId = await channel.send(msg.body);
+  const providerId = msg.body.startsWith(marker)
+    ? await deliverExport(db, channel, msg.body) : await channel.send(msg.body);
   await db.query(
     "UPDATE deliveries SET state='SENT',provider_id=$3,sent_at=now(),body='' " +
       'WHERE channel=$1 AND event_id=$2',

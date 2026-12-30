@@ -95,8 +95,8 @@ test('Telegram advances past ignored updates and only accepts group commands for
   const { channel, requests } = mock(telegram, updates, { username: 'RadarBot' });
   assert.deepEqual(await channel.poll({ startedAt, offset: '1' }), {
     events: [
-      { id: '11', sender: message.from.id, text: 'help' },
-      { id: '13', sender: message.from.id, text: 'stats Hà Nội' },
+      { id: '11', sender: message.from.id, text: '/help' },
+      { id: '13', sender: message.from.id, text: '/stats Hà Nội' },
       { id: '14', sender: message.from.id, text: 'hướng dẫn' },
     ],
     offset: '10',

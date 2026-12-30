@@ -1,3 +1,4 @@
+import { parseExport, prepareExport } from './excel.mjs';
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -290,7 +291,8 @@ export async function exportPage(c, release, after, onlyQualified = false) {
 }
 
 export async function accept(pool, channel, event, actor) {
-  const cmd = parseCommand(event.text);
+  const request = parseExport(event.text);
+  const cmd = request || parseCommand(event.text);
   if (!cmd) return false;
   return transaction(pool, async (c) => {
     const key = [channel, 'msg:' + event.id];
@@ -299,7 +301,9 @@ export async function accept(pool, channel, event, actor) {
       key,
     );
     if (!insert.rowCount) return false;
-    const body = renderReply(cmd, await find(c, cmd, actor), { provider: channel.split(':')[0], input: event.text, actor });
+    const provider = channel.split(':')[0];
+    const body = request ? await prepareExport(c, request, provider)
+      : renderReply(cmd, await find(c, cmd, actor), { provider, input: event.text, actor });
     await c.query('UPDATE deliveries SET body=$3 WHERE channel=$1 AND event_id=$2', [...key, body]);
     return true;
   });

@@ -19,19 +19,29 @@ const entries = [
   ['phuquoc', 'Mới · Phú Quốc', 'moi thang nay phu quoc'],
 ];
 
-export const commands = entries.map(([command, description]) => ({ command, description }));
+export const commands = [
+  {command:'menu',description:'Hướng dẫn xuất Excel'},
+  {command:'all',description:'Excel cả 6 vùng · /all t11'},
+  ...entries.slice(12).map(([command, label]) => ({
+    command, description:label.replace('Mới · ', 'Excel · ') + ' · /' + command + ' t11',
+  })),
+  {command:'thongke',description:'Tổng quan 6 thị trường'},
+  {command:'moi',description:'Xem nhanh hồ sơ mới đã lọc'},
+];
 export function help(prefix) {
   return [
-  'VietRadar · Tra cứu cho Sales',
-  prefix ? 'Gắn thẻ @Bot Vietsage trước mỗi lệnh.' : 'Gõ / để chọn lệnh.',
-  ...entries.slice(1,12).map(([key, label]) => '/' + key + ' · ' + label),
-  'Hồ sơ mới theo vùng',
-  '/hanoi Hà Nội · /hochiminh TP.HCM · /danang Đà Nẵng',
-  '/hoian Hội An · /sapa Sa Pa · /phuquoc Phú Quốc',
-  'Sang trang 2 · ' + prefix + '/hoian 2',
-  'Giữ bộ lọc · ' + prefix + '/dienthoai Hà Nội trang 2',
-  'Gõ tiếng Việt cũng được, như “tìm Hội An trên 50 phòng”.',
-  'Mới tính theo lần đầu GERS ghi nhận trong tháng dữ liệu. Ngày khai trương chưa được xác minh.',
+    'VietRadar · Xuất Excel theo bản quét',
+    prefix ? 'Gắn thẻ @Bot Vietsage trước lệnh.' : 'Gõ / để chọn lệnh.',
+    prefix + '/hoian · Bản gần nhất',
+    prefix + '/hoian t11 · Từ tháng 11 đến bản mới nhất',
+    prefix + '/hoian t11-t11 · Chỉ tháng 11',
+    prefix + '/all t12 · Cả 6 vùng từ tháng 12',
+    prefix + '/hanoi t11 50p · Từ 50 phòng có số liệu',
+    '/hanoi · /hochiminh · /danang · /hoian · /sapa · /phuquoc',
+    'Một danh sách đã gộp mã Overture và loại hồ sơ xác định trùng. Tháng tính theo bản quét.',
+    'Tra nhanh · /thongke · /moi · /tim Hilton · /xem VR001',
+    'Sang trang 2 · ' + prefix + '/hoian 2',
+    'Mới tính theo lần đầu GERS ghi nhận. Ngày khai trương chưa được xác minh.',
   ].join('\n');
 }
 
