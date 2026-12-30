@@ -25,13 +25,15 @@ export async function PATCH(request: Request, context: Params) {
     return guestValidationErrorResponse("orderId is required");
   }
 
-  const body = (await readJsonBody(request)) as { reason?: string } | null;
+  const body = (await readJsonBody(request)) as { expectedUpdatedAt?: string; reason?: string } | null;
+  if (!body?.expectedUpdatedAt) return guestValidationErrorResponse("Vui lòng tải lại đơn.");
 
   try {
     const data = await breakfastBackendService.guestCancelOrder(
       sessionToken,
       orderId.trim(),
-      body?.reason,
+      body.expectedUpdatedAt,
+      body.reason,
       getGuestLocaleCode(request),
     );
     return guestSuccessResponse({ status: 200, error: null, message: "OK", data });

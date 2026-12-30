@@ -1,21 +1,10 @@
 export type BreakfastCutoffMode = "PREVIOUS_DAY" | "SAME_DAY";
 
-export type BreakfastMenuCategoryType =
-  | "COMBO"
-  | "MAIN"
-  | "DRINK"
-  | "SIDE"
-  | "DESSERT";
+export type BreakfastMenuCategoryType = "COMBO" | "MAIN" | "DRINK" | "SIDE" | "DESSERT";
 
 export type BreakfastDeliveryMode = "RESTAURANT" | "ROOM_DELIVERY";
 
-export type BreakfastOrderStatus =
-  | "SUBMITTED"
-  | "CONFIRMED"
-  | "PREPARING"
-  | "SERVED"
-  | "CANCELLED"
-  | "NO_SHOW";
+export type BreakfastOrderStatus = "SUBMITTED" | "CONFIRMED" | "SERVED" | "CANCELLED" | "NO_SHOW";
 
 export type BreakfastTranslationLocale = "en" | "zh" | "ko" | "ru" | "hi";
 
@@ -33,6 +22,9 @@ export type BreakfastConfig = {
   timeSlots: string[];
   cutoffMode: BreakfastCutoffMode;
   cutoffTime: string;
+  preparationMinutes: number;
+  includePerGuest: boolean;
+  includedValue: number;
   allowRestaurantDineIn: boolean;
   allowRoomDelivery: boolean;
   defaultNotice: string | null;
@@ -46,6 +38,9 @@ export type UpdateBreakfastConfigInput = {
   timeSlots: string[];
   cutoffMode: BreakfastCutoffMode;
   cutoffTime: string;
+  preparationMinutes: number;
+  includePerGuest: boolean;
+  includedValue: number;
   allowRestaurantDineIn: boolean;
   allowRoomDelivery: boolean;
   defaultNotice?: string | null;
@@ -134,9 +129,15 @@ export type BreakfastOrder = {
   staffNote: string | null;
   status: BreakfastOrderStatus;
   totalPortions: number;
+  withdrawn: boolean;
+  includedAmount: number;
+  includedPortions: number;
   totalAmount: number;
   currency: string;
-  billingPostStatus: "NONE" | "POSTED" | "FAILED";
+  billingPostStatus: "NONE" | "POSTED" | "FAILED" | "VOIDED";
+  allowance: number;
+  isLocked: boolean;
+  availableSlots: string[];
   billingPostedAt: string | null;
   billingFolioItemId: string | null;
   source: string;
@@ -150,7 +151,15 @@ export type BreakfastOrder = {
   items: BreakfastOrderItem[];
 };
 
+export type BreakfastMutationResult = Omit<
+  BreakfastOrder,
+  "isLocked" | "availableSlots" | "allowance"
+>;
+
 export type BreakfastUnorderedStay = {
+  availableSlots: string[];
+  expectedUpdatedAt?: string | null;
+  allowance: number;
   stayId: string;
   roomId: string;
   roomNumber: string;
@@ -177,6 +186,8 @@ export type BreakfastScheduleResponse = {
   todayDate: string;
   tomorrowDate: string;
   timezone: string;
+  serverNow: string;
+  slotCutoffs: Record<string, string>;
   cutoffAt: string;
   isBeforeCutoff: boolean;
   config: BreakfastConfig;
@@ -205,6 +216,10 @@ export type BreakfastScheduleQuery = {
 };
 
 export type StaffUpsertBreakfastOrderInput = {
+  overrideReason?: string;
+  confirm?: boolean;
+  expectedUpdatedAt: string | null;
+  expectedTotalAmount: number;
   stayId: string;
   serviceDate: string;
   servingSlot: string;
@@ -219,6 +234,7 @@ export type StaffUpsertBreakfastOrderInput = {
 };
 
 export type UpdateBreakfastOrderStatusInput = {
+  expectedUpdatedAt: string;
   status: Exclude<BreakfastOrderStatus, "SUBMITTED">;
   staffNote?: string | null;
   cancelReason?: string | null;
@@ -230,6 +246,7 @@ export type EligibleBreakfastDateOption = {
   serviceDate: string;
   cutoffAt: string;
   canOrder: boolean;
+  slots: string[];
 };
 
 export type GuestBreakfastOrderSummary = {
@@ -242,8 +259,13 @@ export type GuestBreakfastOrderSummary = {
   totalAmount: number;
   currency: string;
   totalPortions: number;
+  withdrawn: boolean;
+  includedAmount: number;
+  includedPortions: number;
   canModify: boolean;
   canCancel: boolean;
+  lockAt: string;
+  cancelReason: string | null;
   createdAt: string;
   updatedAt: string;
   items: BreakfastOrderItem[];
@@ -253,7 +275,10 @@ export type GuestBreakfastMenuResponse = {
   featureEnabled: boolean;
   hotelName: string;
   timezone: string;
+  serverNow: string;
+  slotCutoffs: Record<string, string>;
   stayGuestCount: number;
+  allowance: number;
   config: BreakfastConfig;
   eligibleDates: EligibleBreakfastDateOption[];
   selectedServiceDate: string;
@@ -265,6 +290,8 @@ export type GuestBreakfastMenuResponse = {
 };
 
 export type GuestUpsertBreakfastOrderInput = {
+  expectedUpdatedAt: string | null;
+  expectedTotalAmount: number;
   serviceDate: string;
   servingSlot: string;
   deliveryMode: BreakfastDeliveryMode;

@@ -8,6 +8,7 @@ export type RevenueBookBackendQuery = {
   from?: string;
   to?: string;
   category?: string;
+  serviceCategoryId?: string;
   paymentMethod?: string;
   source?: string;
   settlementStatus?: string;

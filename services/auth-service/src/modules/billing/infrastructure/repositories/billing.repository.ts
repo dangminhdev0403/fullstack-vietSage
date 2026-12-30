@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { FolioStatus, Prisma } from "@prisma/client";
+import { firstOpenBreakfast } from "../../../breakfast/breakfast-stay-public";
 import { PrismaService } from "../../../../prisma/prisma.service";
 
 export const folioListSelect = {
@@ -389,6 +390,7 @@ export class BillingRepository {
             hourlyDurationHours: true,
             baseNightlyRateSnapshot: true,
             nightlyRateSnapshot: true,
+            breakfastOrders: firstOpenBreakfast(hotelId),
             reservationId: true,
             reservation: {
               select: {

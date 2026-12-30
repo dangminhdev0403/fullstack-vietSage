@@ -1,4 +1,11 @@
-import type { RevenueBook, RevenueBookCollection, RevenueBookEntry } from "../types/revenue-book-contract";
+import type {
+  RevenueBook,
+  RevenueBookCollection,
+  RevenueBookEntry,
+  RevenueBookRevenueLine,
+} from "../types/revenue-book-contract";
+
+export const BREAKFAST_REVENUE_ID = "system:breakfast";
 
 export type Revenue = Pick<
   RevenueBookEntry,
@@ -10,7 +17,7 @@ export type Revenue = Pick<
   | "otherServiceRevenue"
   | "serviceCategoryRevenues"
   | "revenueTotal"
->;
+> & Pick<RevenueBookRevenueLine, "breakfastDetails">;
 export type Collection = RevenueBookCollection;
 export type MergedPayment = {
   id: string;
@@ -210,6 +217,9 @@ export function buildActivities(book: RevenueBook): Activity[] {
     for (const line of entry.revenueLines) {
       const group = day(line.date);
       group.hasRevenue = true;
+      if (line.breakfastDetails?.length) {
+        (group.revenue.breakfastDetails ??= []).push(...line.breakfastDetails);
+      }
       group.revenue.roomRevenue = addMoney(group.revenue.roomRevenue, line.roomRevenue);
       group.revenue.channelRevenue = addMoney(group.revenue.channelRevenue, line.channelRevenue);
       group.revenue.minibarRevenue = addMoney(group.revenue.minibarRevenue, line.minibarRevenue);
@@ -398,7 +408,7 @@ function sheetXml(
   const includeChannel = Boolean(overrides?.showChannelRevenue);
   const hiddenCategorySet = new Set(overrides?.hiddenServiceCategoryIds ?? []);
   const visibleServiceCategories = (book.serviceCategories ?? []).filter(
-    (category) => !hiddenCategorySet.has(category.id),
+    (category) => category.id === BREAKFAST_REVENUE_ID || !hiddenCategorySet.has(category.id),
   );
   const visibleCategoryIds = new Set(
     visibleServiceCategories.map((category) => category.id),

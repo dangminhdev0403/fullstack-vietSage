@@ -53,6 +53,16 @@ const serviceCategoryRevenuesProperty = {
   type: "object",
   additionalProperties: { type: "number" },
 };
+const breakfastDetailProperties = {
+  description: { type: "string" },
+  amount: { type: "number" },
+  occurredAt: { type: "string", format: "date-time" },
+  serviceDate: { type: "string", format: "date", nullable: true },
+  servingSlot: { type: "string", nullable: true },
+  deliveryMode: { type: "string", nullable: true },
+  includedPortions: { type: "integer", minimum: 0 },
+  isPrepaid: { type: "boolean" },
+};
 const splitItemProperties = {
   method: { type: "string", enum: ["CASH", "BANK_TRANSFER", "OTHER"] },
   amount: { type: "number", minimum: 0, exclusiveMinimum: true },
@@ -225,6 +235,14 @@ const bookResponse = successEnvelopeSchema(
                 properties: {
                   date: { type: "string", format: "date" },
                   serviceCategoryRevenues: serviceCategoryRevenuesProperty,
+                  breakfastDetails: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      required: Object.keys(breakfastDetailProperties),
+                      properties: breakfastDetailProperties,
+                    },
+                  },
                   ...Object.fromEntries(
                     Object.entries(moneyProperties).filter(
                       ([key]) => !["closingBalance", "balanceAdjustment"].includes(key),
@@ -289,7 +307,7 @@ export class HotelRevenueBookController {
     name: "serviceCategoryId",
     type: String,
     required: false,
-    description: "Lọc theo nhóm dịch vụ đang kích hoạt của khách sạn",
+    description: "Lọc theo nhóm dịch vụ hoặc cột Ăn sáng (system:breakfast)",
   })
   @ApiQuery({
     name: "paymentMethod",

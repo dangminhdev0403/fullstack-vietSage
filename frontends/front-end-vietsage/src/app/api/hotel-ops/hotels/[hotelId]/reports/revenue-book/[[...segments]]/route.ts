@@ -74,6 +74,7 @@ async function forward(request: Request, context: Context) {
             from: url.searchParams.get("from") || undefined,
             to: url.searchParams.get("to") || undefined,
             category: url.searchParams.get("category") || undefined,
+            serviceCategoryId: url.searchParams.get("serviceCategoryId") || undefined,
             paymentMethod: url.searchParams.get("paymentMethod") || undefined,
             source: url.searchParams.get("source") || undefined,
             settlementStatus:

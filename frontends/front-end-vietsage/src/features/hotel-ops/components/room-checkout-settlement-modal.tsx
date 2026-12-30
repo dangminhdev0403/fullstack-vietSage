@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/exhaustive-deps -- settlement calculations use the open folio snapshot. */
 
+import { usePathname } from "next/navigation";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -240,6 +241,9 @@ function CheckoutSettlementForm({
   }, [bookingPayments, hasAuthoritativeEstimatedDeposit, summaryEstimatedDepositRaw]);
 
   const currentInvoice = effectiveFolioContext?.summary?.invoice;
+  const breakfastBase = usePathname().startsWith("/owner/") ? "/owner/hotels" : "/hotels";
+  const breakfast = effectiveFolioContext?.summary?.breakfastCheckout;
+  const breakfastDate = breakfast?.serviceDate.split("-").reverse().join("/");
   const activeServiceRequests = useMemo(
     () =>
       !currentInvoice
@@ -368,6 +372,7 @@ function CheckoutSettlementForm({
     isFolioError ||
     isFolioQueryFetching ||
     folioMissingRoomCharge ||
+    breakfast?.requiresResolution ||
     unresolvedServiceCount > 0;
 
   const stayStartDate = useMemo(() => {
@@ -986,6 +991,48 @@ function CheckoutSettlementForm({
         <div className="p-5 sm:p-6 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Cột trái: Tổng quan KPI, bảng kê chi phí & dịch vụ đang chờ */}
           <div className="lg:col-span-7 space-y-4 min-w-0">
+            {breakfast ? (
+              <div
+                role={breakfast.requiresResolution ? "alert" : "status"}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-base text-amber-950"
+              >
+                <p className="min-w-0 flex-1 basis-60 text-pretty">
+                  {breakfast.requiresResolution ? (
+                    <>
+                      <strong>
+                        Bữa sáng ngày {breakfastDate}, {breakfast.servingSlot} chưa hoàn tất.
+                      </strong>{" "}
+                      <a
+                        href={`${breakfastBase}/${encodeURIComponent(hotelId)}/breakfast?date=${breakfast.serviceDate}&room=${encodeURIComponent(room.roomNumber ?? "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-semibold underline underline-offset-2"
+                      >
+                        Mở đơn ăn sáng
+                      </a>{" "}
+                      để cập nhật kết quả rồi tải lại bảng kê.
+                    </>
+                  ) : (
+                    <>Khi quyết toán, hệ thống sẽ hủy các đơn bữa sáng từ ngày {breakfastDate} vì khách trả phòng sớm.</>
+                  )}
+                </p>
+                {breakfast.requiresResolution ? (
+                  <button
+                    type="button"
+                    className="min-h-11 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-4 text-base font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-60"
+                    disabled={isFolioQueryFetching || isSubmitting}
+                    onClick={async () => {
+                      const result = await refetchStayFolio();
+                      if (result.isError) {
+                        await showErrorAlert("Chưa tải được bảng kê", checkoutErrorMessage(result.error));
+                      }
+                    }}
+                  >
+                    {isFolioQueryFetching ? "Đang tải…" : "Tải lại bảng kê"}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <dl className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3">
               <div className="min-w-0 px-2.5 py-2">
                 <dt className="text-xs sm:text-sm font-semibold text-slate-700">Tổng tiền phòng &amp; dịch vụ</dt>

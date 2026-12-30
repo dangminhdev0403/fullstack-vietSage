@@ -30,6 +30,11 @@ import {
 import { countDistinctGuestDevicesByStay } from "../../../../shared/guest-device-identity";
 import { PrismaService } from "../../../../prisma/prisma.service";
 import { RequestRealtimeEmitter } from "../../../../request-realtime.emitter";
+import {
+  firstOpenBreakfast,
+  moveOpenBreakfastOrders,
+  reconcileBreakfastCheckout,
+} from "../../../breakfast/breakfast-stay-public";
 import { inferCitizenshipKind } from "../../domain/infer-citizenship-kind";
 import { roomListInclude, type RoomListRow } from "./hotel-repository.types";
 import {
@@ -3484,6 +3489,8 @@ export class HotelRoomsRepository {
           });
         }
 
+        await moveOpenBreakfastOrders(tx, hotelId, stayId, input.roomId);
+
         if (typeof (tx as any).guestRequest?.updateMany === "function") {
           await (tx as any).guestRequest.updateMany({
             where: {
@@ -3793,6 +3800,12 @@ export class HotelRoomsRepository {
         throw new ConflictException("Lượt lưu trú đã thay đổi trong lúc check-out");
       }
 
+      const { breakfastOrders, ...stay } = await tx.guestStay.findUniqueOrThrow({
+        where: { id: input.stayId, hotelId: input.hotelId },
+        include: { breakfastOrders: firstOpenBreakfast(input.hotelId) },
+      });
+      await reconcileBreakfastCheckout(tx, input, breakfastOrders?.[0]);
+
       const roomTransition = await tx.room.updateMany({
         where: {
           id: input.roomId,
@@ -3932,7 +3945,7 @@ export class HotelRoomsRepository {
       });
 
       return {
-        stay: await tx.guestStay.findUniqueOrThrow({ where: { id: input.stayId } }),
+        stay,
         housekeepingTask: createdHousekeepingTask,
       };
     });

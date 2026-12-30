@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
-import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { ApiDescript } from "../../../shared/decorators/api-descript.decorator";
@@ -15,6 +15,7 @@ import {
   listBreakfastMenuQuerySchema,
   listBreakfastScheduleQuerySchema,
   menuItemIdParamSchema,
+  breakfastBody,
   orderIdParamSchema,
   previewBreakfastGoogleSheetSchema,
   staffUpsertBreakfastOrderSchema,
@@ -50,6 +51,7 @@ export class HotelBreakfastController {
   @SuccessMessage("Cập nhật cấu hình phục vụ bữa sáng thành công")
   @RequirePermission(["hotel.services.manage", "hotel.requests.manage"])
   @ApiDescript("Cập nhật khung giờ và giờ chốt đặt bữa sáng")
+  @ApiBody({ schema: breakfastBody(updateBreakfastConfigSchema) })
   @Put(":hotelId/breakfast/config")
   async updateConfig(
     @Req() request: RequestWithUser,
@@ -226,7 +228,7 @@ export class HotelBreakfastController {
 
   @SuccessMessage("Lấy lịch phục vụ bữa sáng và tổng hợp bếp thành công")
   @RequirePermission(["hotel.requests.view", "hotel.services.view", "hotel.stays.view"])
-  @ApiDescript("Xem lịch bữa sáng đặt trước, tổng hợp bếp và danh sách phòng chưa đặt")
+  @ApiDescript("Lịch ăn sáng, thời hạn từng ca, tổng món đã duyệt và phòng chưa đặt")
   @Get(":hotelId/breakfast/schedule")
   async getSchedule(
     @Req() request: RequestWithUser,
@@ -246,6 +248,7 @@ export class HotelBreakfastController {
   @SuccessMessage("Lưu đơn đặt bữa sáng cho phòng thành công")
   @RequirePermission(["hotel.requests.manage", "hotel.requests.execute", "hotel.stays.manage"])
   @ApiDescript("Lễ tân đặt hộ hoặc cập nhật đơn bữa sáng cho phòng")
+  @ApiBody({ schema: breakfastBody(staffUpsertBreakfastOrderSchema) })
   @Put(":hotelId/breakfast/orders")
   async upsertOrder(
     @Req() request: RequestWithUser,
@@ -265,6 +268,7 @@ export class HotelBreakfastController {
   @SuccessMessage("Cập nhật trạng thái đơn bữa sáng thành công")
   @RequirePermission(["hotel.requests.manage", "hotel.requests.execute", "hotel.stays.manage"])
   @ApiDescript("Cập nhật trạng thái phục vụ đơn bữa sáng")
+  @ApiBody({ schema: breakfastBody(updateBreakfastOrderStatusSchema) })
   @Patch(":hotelId/breakfast/orders/:orderId/status")
   async updateOrderStatus(
     @Req() request: RequestWithUser,

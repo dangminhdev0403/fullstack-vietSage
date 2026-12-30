@@ -1841,70 +1841,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/hotels/{hotelId}/expenses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["HotelExpenseController_listExpenses"];
-        put?: never;
-        post: operations["HotelExpenseController_createExpense"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/expenses/{expenseId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["HotelExpenseController_updateExpense"];
-        trace?: never;
-    };
-    "/hotels/{hotelId}/expenses/{expenseId}/pay": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["HotelExpenseController_payExpense"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/hotels/{hotelId}/expenses/{expenseId}/void": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["HotelExpenseController_voidExpense"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/hotels/{hotelId}/reservations": {
         parameters: {
             query?: never;
@@ -2603,6 +2539,1206 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["PaymentController_processWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/sepay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SePayWebhookController_receive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingAdminController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["DirectBookingAdminController_configure"];
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingAdminController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/hotels/{hotelId}/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["DirectBookingAdminController_updateHotelPayoutAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/payout-batches/{batchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingAdminController_getPayoutBatchDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/payout-batches/direct-pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingAdminController_directPayHotel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/payout-batches/{batchId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingAdminController_payPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform-billing/booking-deposits/payout-batches/{batchId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingAdminController_cancelPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/hotels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicBookingController_listHotels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/hotels/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicBookingController_getHotelBySlug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicBookingController_getHeroMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicBookingController_getRoomTypeMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicBookingController_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicBookingController_createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicBookingController_lookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/booking/{code}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicBookingController_cancelByCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_getHotelConfig"];
+        put: operations["DirectBookingManagementController_updateHotelConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_listHotelRoomTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["DirectBookingManagementController_updateHotelRoomType"];
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingManagementController_uploadHotelMedia"];
+        delete: operations["DirectBookingManagementController_deleteHotelMedia"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_listHotelDirectBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/deposits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_listHotelDirectBookingDeposits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["DirectBookingManagementController_updateHotelPayoutAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_listHotelPayoutBatches"];
+        put?: never;
+        post: operations["DirectBookingManagementController_createHotelPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches/{batchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_getHotelPayoutBatchDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/payout-batches/{batchId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingManagementController_cancelHotelPayoutBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/admin/direct-booking/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingManagementController_getAdminOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["DirectBookingManagementController_adminPublishHotel"];
+        trace?: never;
+    };
+    "/api/v1/channel-manager/admin/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getAdminOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getConnections"];
+        put?: never;
+        post: operations["ChannelManagerController_createConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["ChannelManagerController_deleteConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_updateRestrictions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_updateAvailability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_bulkUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/ical/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getIcalFeed[0]"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/ical/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getIcalFeed[1]"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_syncNow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/sync-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_syncChannexContent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/push-ari": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_pushChannexAri"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_pollChannexFeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/channex/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_channexWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_recoverChannexBookings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getPendingChannexModifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_resolveChannexModification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/doctor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_runChannexDoctor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getChannexMappings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getChannexOtaProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getChannexChannels"];
+        put?: never;
+        post: operations["ChannelManagerController_createChannexChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_prepareChannexChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_activateChannexChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_deactivateChannexChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getChannexChannel"];
+        put: operations["ChannelManagerController_updateChannexChannel"];
+        post?: never;
+        delete: operations["ChannelManagerController_deleteChannexChannel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_syncChannexChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/channel-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_createChannexChannelSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_simulateBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChannelManagerController_cancelSimulatedBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getSimulatedBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_listOtaBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/hotels/{hotelId}/channex/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ChannelManagerController_getChannexConfig"];
+        put?: never;
+        post: operations["ChannelManagerController_configureChannexProperty"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_createHold[0]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_createHold[1]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/holds/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_confirmHold[0]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/holds/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_confirmHold[1]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/holds/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_confirmHold[2]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/holds/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_confirmHold[3]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_releaseHold[0]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/holds/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_releaseHold[1]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/holds/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_releaseHold[2]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/holds/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_releaseHold[3]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingController_getStatus[0]"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DirectBookingController_getStatus[1]"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/channel-manager/direct-booking/catalog-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_exportCatalog[0]"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channel-manager/direct-booking/catalog-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DirectBookingController_exportCatalog[1]"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5753,966 +6889,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/channel-manager/admin/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getAdminOverview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/connections": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getConnections"];
-        put?: never;
-        post: operations["ChannelManagerController_createConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["ChannelManagerController_deleteConnection"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getInventory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/restrictions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_updateRestrictions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/availability": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_updateAvailability"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/inventory/bulk-update": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_bulkUpdate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/ical/{token}.ics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getIcalFeed[0]"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/ical/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getIcalFeed[1]"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/connections/{id}/sync-now": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_syncNow"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/sync-content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_syncChannexContent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/push-ari": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_pushChannexAri"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/poll-feed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_pollChannexFeed"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/channex/webhook": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_channexWebhook"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/recover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_recoverChannexBookings"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getPendingChannexModifications"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/pending-modifications/{logId}/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_resolveChannexModification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/doctor": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_runChannexDoctor"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/mappings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getChannexMappings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getChannexChannels"];
-        put?: never;
-        post: operations["ChannelManagerController_createChannexChannel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/prepare": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_prepareChannexChannel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/activate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_activateChannexChannel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/deactivate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_deactivateChannexChannel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getChannexChannel"];
-        put: operations["ChannelManagerController_updateChannexChannel"];
-        post?: never;
-        delete: operations["ChannelManagerController_deleteChannexChannel"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channels/{channelId}/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_syncChannexChannel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/channel-session": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_createChannexChannelSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_simulateBooking"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulate-booking/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ChannelManagerController_cancelSimulatedBooking"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/simulated-bookings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getSimulatedBookings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/ota-bookings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_listOtaBookings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/channex/config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ChannelManagerController_getChannexConfig"];
-        put?: never;
-        post: operations["ChannelManagerController_configureChannexProperty"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/holds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_createHold[0]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/holds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_createHold[1]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/holds/{id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_confirmHold[0]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/holds/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_confirmHold[1]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/holds/{id}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_confirmHold[2]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/holds/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_confirmHold[3]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/holds/{id}/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_releaseHold[0]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/holds/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_releaseHold[1]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/holds/{id}/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_releaseHold[2]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/holds/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_releaseHold[3]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingController_getStatus[0]"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingController_getStatus[1]"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/channel-manager/direct-booking/catalog-export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_exportCatalog[0]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/direct-booking/catalog-export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingController_exportCatalog[1]"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/hotels": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["PublicBookingController_listHotels"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/hotels/{slug}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["PublicBookingController_getHotelBySlug"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/media/hotels/{hotelId}/hero/{filename}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["PublicBookingController_getHeroMedia"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/media/hotels/{hotelId}/room-types/{roomTypeId}/{filename}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["PublicBookingController_getRoomTypeMedia"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/quote": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PublicBookingController_quote"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/reservations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PublicBookingController_createReservation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/lookup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PublicBookingController_lookup"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/public/booking/{code}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PublicBookingController_cancelByCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/config": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingManagementController_getHotelConfig"];
-        put: operations["DirectBookingManagementController_updateHotelConfig"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingManagementController_listHotelRoomTypes"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/room-types/{roomTypeId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["DirectBookingManagementController_updateHotelRoomType"];
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/media": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["DirectBookingManagementController_uploadHotelMedia"];
-        delete: operations["DirectBookingManagementController_deleteHotelMedia"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/hotels/{hotelId}/direct-booking/bookings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingManagementController_listHotelDirectBookings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/admin/direct-booking/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DirectBookingManagementController_getAdminOverview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/channel-manager/admin/direct-booking/hotels/{hotelId}/publish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["DirectBookingManagementController_adminPublishHotel"];
-        trace?: never;
-    };
     "/hotels/{hotelId}/housekeeping/scope": {
         parameters: {
             query?: never;
@@ -6919,6 +7095,230 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["HousekeepingController_markNotificationRead"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelBreakfastController_getConfig"];
+        put: operations["HotelBreakfastController_updateConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelBreakfastController_listMenu"];
+        put?: never;
+        post: operations["HotelBreakfastController_createMenuItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelBreakfastController_uploadMenuMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/google-sheets/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelBreakfastController_previewGoogleSheets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/google-sheets/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["HotelBreakfastController_commitGoogleSheets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/menu/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["HotelBreakfastController_deleteMenuItem"];
+        options?: never;
+        head?: never;
+        patch: operations["HotelBreakfastController_updateMenuItem"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/menu/{itemId}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["HotelBreakfastController_toggleMenuItemAvailability"];
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["HotelBreakfastController_getSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["HotelBreakfastController_upsertOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hotels/{hotelId}/breakfast/orders/{orderId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["HotelBreakfastController_updateOrderStatus"];
+        trace?: never;
+    };
+    "/guest/breakfast/menu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GuestBreakfastController_getMenu"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/breakfast/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["GuestBreakfastController_upsertOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/breakfast/orders/{orderId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["GuestBreakfastController_cancelOrder"];
+        trace?: never;
+    };
+    "/breakfast/media/{hotelId}/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["BreakfastMediaController_getBreakfastMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -7346,7 +7746,7 @@ export interface operations {
                                 tenantId: string;
                                 code: string;
                                 name: string;
-                                enabledFeatures: ("guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager")[];
+                                enabledFeatures: ("guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager" | "hotel.breakfast_ordering")[];
                             }[];
                         };
                     };
@@ -9849,7 +10249,7 @@ export interface operations {
                              * @example guest.ai_floating_chat
                              * @enum {string}
                              */
-                            key: "guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager";
+                            key: "guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager" | "hotel.breakfast_ordering";
                             /** @example Trợ lý AI nổi trên GuestOS */
                             label: string;
                             /** @example Hiển thị và cho phép sử dụng trợ lý LocalMate AI trong GuestOS. */
@@ -9901,7 +10301,7 @@ export interface operations {
                              * @example guest.ai_floating_chat
                              * @enum {string}
                              */
-                            key: "guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager";
+                            key: "guest.ai_floating_chat" | "frontdesk.hn2n_cccd_scanner" | "frontdesk.camera_integration" | "hotel.channel_manager" | "hotel.breakfast_ordering";
                             /** @example Trợ lý AI nổi trên GuestOS */
                             label: string;
                             /** @example Hiển thị và cho phép sử dụng trợ lý LocalMate AI trong GuestOS. */
@@ -10051,6 +10451,7 @@ export interface operations {
                 sortBy?: "roomNumber" | "type" | "price";
                 qrStatus?: "ACTIVE" | "INACTIVE" | "EXPIRED";
                 roomTypeId?: string;
+                businessEndDate?: string;
                 businessDate?: string;
                 unassignedOnly?: boolean;
                 q?: string;
@@ -11074,7 +11475,7 @@ export interface operations {
                 source?: "FOLIO" | "MANUAL" | "DEPOSIT" | "RECEIVABLE";
                 /** @description Lọc theo phương thức thanh toán đã thu trong kỳ */
                 paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER";
-                /** @description Lọc theo nhóm dịch vụ đang kích hoạt của khách sạn */
+                /** @description Lọc theo nhóm dịch vụ hoặc cột Ăn sáng (system:breakfast) */
                 serviceCategoryId?: string;
                 /** @description Lọc theo nhóm doanh thu */
                 category?: "ROOM" | "CHANNEL" | "MINIBAR" | "LAUNDRY" | "OTHER";
@@ -11183,6 +11584,18 @@ export interface operations {
                                     serviceCategoryRevenues: {
                                         [key: string]: number;
                                     };
+                                    breakfastDetails?: {
+                                        description: string;
+                                        amount: number;
+                                        /** Format: date-time */
+                                        occurredAt: string;
+                                        /** Format: date */
+                                        serviceDate: string | null;
+                                        servingSlot: string | null;
+                                        deliveryMode: string | null;
+                                        includedPortions: number;
+                                        isPrepaid: boolean;
+                                    }[];
                                     roomRevenue: number;
                                     channelRevenue: number;
                                     minibarRevenue: number;
@@ -12001,345 +12414,6 @@ export interface operations {
             };
         };
     };
-    HotelExpenseController_listExpenses: {
-        parameters: {
-            query?: {
-                limit?: number;
-                page?: number;
-                includeVoided?: boolean;
-                paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
-                category?: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
-                to?: string;
-                from?: string;
-            };
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đã tải sổ chi phí vận hành */
-                        message: string;
-                        data: {
-                            hotelId: string;
-                            hotelName: string;
-                            /** @enum {string} */
-                            currency: "VND";
-                            timeZone: string;
-                            /** Format: date */
-                            from: string;
-                            /** Format: date */
-                            to: string;
-                            page?: number;
-                            limit?: number;
-                            total?: number;
-                            summary: {
-                                totalExpense: number;
-                                paidExpense: number;
-                                unpaidExpense: number;
-                                saasFeeInPeriod: number;
-                                totalWithSaas: number;
-                                entryCount: number;
-                                unpaidCount: number;
-                            };
-                            byCategory: {
-                                /** @enum {string} */
-                                category: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
-                                categoryLabel: string;
-                                amount: number;
-                                paidAmount: number;
-                                unpaidAmount: number;
-                                count: number;
-                                sharePercent: number;
-                            }[];
-                            items: {
-                                /** Format: date */
-                                expenseDate: string;
-                                /** @enum {string} */
-                                category: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
-                                title: string;
-                                vendorName: string | null;
-                                roomId: string | null;
-                                amount: number;
-                                paidAmount: number;
-                                /** @enum {string} */
-                                paymentStatus: "PAID" | "PARTIAL" | "UNPAID";
-                                /** @enum {string|null} */
-                                paymentMethod: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
-                                paymentAccount: string | null;
-                                /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
-                                paidAt: string | null;
-                                documentNumber: string | null;
-                                notes: string | null;
-                                id: string;
-                                categoryLabel: string;
-                                roomNumber: string | null;
-                                unpaidAmount: number;
-                                version: number;
-                                /** Format: date-time */
-                                voidedAt: string | null;
-                                voidReason: string | null;
-                                /** Format: date-time */
-                                createdAt: string;
-                            }[];
-                            rooms: {
-                                id: string;
-                                roomNumber: string;
-                            }[];
-                        };
-                    };
-                };
-            };
-            /** @description Sổ chi phí tạm thời không khả dụng */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    HotelExpenseController_createExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: date */
-                    expenseDate: string;
-                    /** @enum {string} */
-                    category: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
-                    title: string;
-                    vendorName?: string | null;
-                    roomId?: string | null;
-                    /** @description Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn. */
-                    amount: number;
-                    /** @description Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount. */
-                    paidAmount?: number | null;
-                    /**
-                     * @default PAID
-                     * @enum {string}
-                     */
-                    paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
-                    /** @enum {string|null} */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
-                    paymentAccount?: string | null;
-                    /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
-                    paidAt?: string | null;
-                    documentNumber?: string | null;
-                    notes?: string | null;
-                    idempotencyKey: string;
-                };
-            };
-        };
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đã lưu khoản chi phí */
-                        message: string;
-                        data: {
-                            id: string;
-                            version: number;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    HotelExpenseController_updateExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                expenseId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: date */
-                    expenseDate: string;
-                    /** @enum {string} */
-                    category: "PAYROLL" | "UTILITIES" | "SUPPLIES" | "MAINTENANCE" | "MARKETING_OTA" | "RENT_FIXED" | "TAX_FEE" | "OTHER";
-                    title: string;
-                    vendorName?: string | null;
-                    roomId?: string | null;
-                    /** @description Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn. */
-                    amount: number;
-                    /** @description Bỏ trống hoặc null để không chỉ định. PARTIAL yêu cầu lớn hơn 0 và nhỏ hơn amount; các trạng thái khác không được vượt amount. */
-                    paidAmount?: number | null;
-                    /**
-                     * @default PAID
-                     * @enum {string}
-                     */
-                    paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
-                    /** @enum {string|null} */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER" | null;
-                    paymentAccount?: string | null;
-                    /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
-                    paidAt?: string | null;
-                    documentNumber?: string | null;
-                    notes?: string | null;
-                    version: number;
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đã lưu khoản chi phí */
-                        message: string;
-                        data: {
-                            id: string;
-                            version: number;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    HotelExpenseController_payExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                expenseId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    version: number;
-                    /** @default false */
-                    markFull?: boolean;
-                    /** @description Số tiền VND; cũng chấp nhận chuỗi số và áp dụng cùng giới hạn. */
-                    payAmount?: number;
-                    /**
-                     * @default BANK_TRANSFER
-                     * @enum {string}
-                     */
-                    paymentMethod?: "CASH" | "BANK_TRANSFER" | "OTHER";
-                    paymentAccount?: string | null;
-                    /** @description Thời điểm ISO có múi giờ hoặc YYYY-MM-DD; chuỗi rỗng được coi là null. */
-                    paidAt?: string | null;
-                    notes?: string | null;
-                    idempotencyKey?: string;
-                } | unknown | {
-                    /** @enum {unknown} */
-                    markFull: true;
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đã lưu khoản chi phí */
-                        message: string;
-                        data: {
-                            id: string;
-                            version: number;
-                        };
-                    };
-                };
-            };
-        };
-    };
-    HotelExpenseController_voidExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                expenseId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    version: number;
-                    reason: string;
-                };
-            };
-        };
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Đã lưu khoản chi phí */
-                        message: string;
-                        data: {
-                            id: string;
-                            version: number;
-                        };
-                    };
-                };
-            };
-        };
-    };
     ReservationsController_createReservation: {
         parameters: {
             query?: never;
@@ -12387,6 +12461,8 @@ export interface operations {
                     sourceCategory?: "DIRECT" | "OTA" | "TA" | "TRAVEL_AGENCY" | "CORPORATE" | "OTHER";
                     sourcePartnerId?: string | null;
                     bookingOwnerUserId?: string | null;
+                    reservationCode?: string;
+                    externalBookingCode?: string | null;
                 };
             };
         };
@@ -12406,6 +12482,7 @@ export interface operations {
                         notes?: string | null;
                         nightlyRateSnapshot?: string | null;
                         reservationCode: string;
+                        externalBookingCode?: string | null;
                         groupCode?: string | null;
                         stay?: {
                             status?: string;
@@ -12511,6 +12588,7 @@ export interface operations {
                             notes?: string | null;
                             nightlyRateSnapshot?: string | null;
                             reservationCode: string;
+                            externalBookingCode?: string | null;
                             groupCode?: string | null;
                             stay?: {
                                 status?: string;
@@ -12570,6 +12648,7 @@ export interface operations {
                         notes?: string | null;
                         nightlyRateSnapshot?: string | null;
                         reservationCode: string;
+                        externalBookingCode?: string | null;
                         groupCode?: string | null;
                         stay?: {
                             status?: string;
@@ -12692,6 +12771,7 @@ export interface operations {
                         notes?: string | null;
                         nightlyRateSnapshot?: string | null;
                         reservationCode: string;
+                        externalBookingCode?: string | null;
                         groupCode?: string | null;
                         stay?: {
                             status?: string;
@@ -12746,6 +12826,7 @@ export interface operations {
                         notes?: string | null;
                         nightlyRateSnapshot?: string | null;
                         reservationCode: string;
+                        externalBookingCode?: string | null;
                         groupCode?: string | null;
                         stay?: {
                             status?: string;
@@ -12830,6 +12911,8 @@ export interface operations {
                     sourceCategory?: "DIRECT" | "OTA" | "TA" | "TRAVEL_AGENCY" | "CORPORATE" | "OTHER";
                     sourcePartnerId?: string | null;
                     bookingOwnerUserId?: string | null;
+                    reservationCode?: string;
+                    externalBookingCode?: string | null;
                 } & (({
                     leadGuestName: string;
                 } | {
@@ -12876,6 +12959,7 @@ export interface operations {
                             notes?: string | null;
                             nightlyRateSnapshot?: string | null;
                             reservationCode: string;
+                            externalBookingCode?: string | null;
                             groupCode?: string | null;
                             stay?: {
                                 status?: string;
@@ -13088,6 +13172,8 @@ export interface operations {
                     sourceCategory?: "DIRECT" | "OTA" | "TA" | "TRAVEL_AGENCY" | "CORPORATE" | "OTHER";
                     sourcePartnerId?: string | null;
                     bookingOwnerUserId?: string | null;
+                    reservationCode?: string;
+                    externalBookingCode?: string | null;
                 } & (({
                     leadGuestName: string;
                 } | {
@@ -13134,6 +13220,7 @@ export interface operations {
                             notes?: string | null;
                             nightlyRateSnapshot?: string | null;
                             reservationCode: string;
+                            externalBookingCode?: string | null;
                             groupCode?: string | null;
                             stay?: {
                                 status?: string;
@@ -13211,6 +13298,7 @@ export interface operations {
                         reservations: {
                             id: string;
                             reservationCode: string;
+                            externalBookingCode?: string | null;
                             roomId?: string | null;
                             roomNumber?: string | null;
                             roomName?: string | null;
@@ -13288,6 +13376,7 @@ export interface operations {
                         reservations: {
                             id: string;
                             reservationCode: string;
+                            externalBookingCode?: string | null;
                             roomId?: string | null;
                             roomNumber?: string | null;
                             roomName?: string | null;
@@ -13968,7 +14057,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Tổng quan hóa đơn lưu trú */
+            /** @description Tổng quan hóa đơn lưu trú. breakfastCheckout cho biết ngày, ca sớm nhất còn mở và yêu cầu đối soát trước khi trả phòng. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14399,6 +14488,1654 @@ export interface operations {
         responses: {
             /** @description Webhook đã xử lý */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SePayWebhookController_receive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-SePay-Timestamp": string;
+                "X-SePay-Signature": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        success?: boolean;
+                    };
+                };
+            };
+        };
+    };
+    DirectBookingAdminController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_configure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_updateHotelPayoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_getPayoutBatchDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_directPayHotel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_payPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingAdminController_cancelPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_listHotels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_getHotelBySlug: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_getHeroMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_getRoomTypeMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_createReservation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    PublicBookingController_cancelByCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_getHotelConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_updateHotelConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_listHotelRoomTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_updateHotelRoomType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_uploadHotelMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_deleteHotelMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_listHotelDirectBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_listHotelDirectBookingDeposits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_updateHotelPayoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_listHotelPayoutBatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_createHotelPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_getHotelPayoutBatchDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_cancelHotelPayoutBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_getAdminOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DirectBookingManagementController_adminPublishHotel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getAdminOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_createConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_deleteConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bảng ARI kèm nguồn readiness Channex duy nhất cho từng hạng phòng */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Lấy bảng tồn kho phòng thành công */
+                        message: string;
+                        data: {
+                            hotelId: string;
+                            /** Format: date */
+                            startDate: string;
+                            /** Format: date */
+                            endDate: string;
+                            roomTypes: {
+                                roomType: string;
+                                totalInventoryRooms: number;
+                                channexMappingBlockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
+                                days: {
+                                    /** Format: date */
+                                    date: string;
+                                    totalRooms: number;
+                                    bookedRooms: number;
+                                    blockedRooms: number;
+                                    availableRooms: number;
+                                    overrideAvailable: number | null;
+                                    rate: number | null;
+                                    ratePlanCode: string;
+                                    minStayArrival: number;
+                                    minStayThrough: number;
+                                    maxStay: number;
+                                    stopSell: boolean;
+                                    closedToArrival: boolean;
+                                    closedToDeparture: boolean;
+                                }[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ChannelManagerController_updateRestrictions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {integer} */
+                        status: 409;
+                        /** @enum {string} */
+                        message: "CHANNEX_MAPPING_REQUIRED";
+                        data: {
+                            /** @enum {string} */
+                            code: "CHANNEX_MAPPING_REQUIRED";
+                            detail: string;
+                            blockedRoomTypes: {
+                                roomType: string;
+                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ChannelManagerController_updateAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {integer} */
+                        status: 409;
+                        /** @enum {string} */
+                        message: "CHANNEX_MAPPING_REQUIRED";
+                        data: {
+                            /** @enum {string} */
+                            code: "CHANNEX_MAPPING_REQUIRED";
+                            detail: string;
+                            blockedRoomTypes: {
+                                roomType: string;
+                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ChannelManagerController_bulkUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Một target bị chặn làm toàn bộ bulk request bị từ chối trước khi ghi */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {integer} */
+                        status: 409;
+                        /** @enum {string} */
+                        message: "CHANNEX_MAPPING_REQUIRED";
+                        data: {
+                            /** @enum {string} */
+                            code: "CHANNEX_MAPPING_REQUIRED";
+                            detail: string;
+                            blockedRoomTypes: {
+                                roomType: string;
+                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    "ChannelManagerController_getIcalFeed[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "ChannelManagerController_getIcalFeed[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_syncNow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_syncChannexContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_pushChannexAri: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ít nhất một hạng phòng chưa sẵn sàng; không gửi dữ liệu sang Channex */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {integer} */
+                        status: 409;
+                        /** @enum {string} */
+                        message: "CHANNEX_MAPPING_REQUIRED";
+                        data: {
+                            /** @enum {string} */
+                            code: "CHANNEX_MAPPING_REQUIRED";
+                            detail: string;
+                            blockedRoomTypes: {
+                                roomType: string;
+                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
+                            }[];
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ChannelManagerController_pollChannexFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_channexWebhook: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Shared secret configured when registering the Channex webhook */
+                "X-Channex-Webhook-Secret": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_recoverChannexBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getPendingChannexModifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_resolveChannexModification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                logId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_runChannexDoctor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getChannexMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getChannexOtaProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getChannexChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_createChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_prepareChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_activateChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_deactivateChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_updateChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_deleteChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_syncChannexChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                channelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_createChannexChannelSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_simulateBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_cancelSimulatedBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_getSimulatedBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_listOtaBookings: {
+        parameters: {
+            query?: {
+                status?: "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
+                paymentCollect?: "OTA";
+                q?: string;
+                channel?: string;
+                limit?: number;
+                page?: number;
+            };
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @example 200 */
+                        status: number;
+                        /** @example null */
+                        error: {
+                            [key: string]: unknown;
+                        } | null;
+                        /** @example Thành công */
+                        message: string;
+                        data: {
+                            page: number;
+                            limit: number;
+                            total: number;
+                            items: {
+                                [key: string]: unknown;
+                            }[];
+                            channels: string[];
+                            stats: {
+                                total: number;
+                                confirmed: number;
+                                checkedIn: number;
+                                cancelled: number;
+                                arrivals: number;
+                                departures: number;
+                                unassigned: number;
+                                revenue: {
+                                    [key: string]: number;
+                                };
+                            };
+                        };
+                    };
+                };
+            };
+        };
+    };
+    ChannelManagerController_getChannexConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ChannelManagerController_configureChannexProperty: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_createHold[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_createHold[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_confirmHold[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_confirmHold[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_confirmHold[2]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_confirmHold[3]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_releaseHold[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_releaseHold[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_releaseHold[2]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_releaseHold[3]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_getStatus[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_getStatus[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_exportCatalog[0]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    "DirectBookingController_exportCatalog[1]": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21107,1373 +22844,6 @@ export interface operations {
             };
         };
     };
-    ChannelManagerController_getAdminOverview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getConnections: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_createConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_deleteConnection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getInventory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bảng ARI kèm nguồn readiness Channex duy nhất cho từng hạng phòng */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Lấy bảng tồn kho phòng thành công */
-                        message: string;
-                        data: {
-                            hotelId: string;
-                            /** Format: date */
-                            startDate: string;
-                            /** Format: date */
-                            endDate: string;
-                            roomTypes: {
-                                roomType: string;
-                                totalInventoryRooms: number;
-                                channexMappingBlockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
-                                days: {
-                                    /** Format: date */
-                                    date: string;
-                                    totalRooms: number;
-                                    bookedRooms: number;
-                                    blockedRooms: number;
-                                    availableRooms: number;
-                                    overrideAvailable: number | null;
-                                    rate: number | null;
-                                    ratePlanCode: string;
-                                    minStayArrival: number;
-                                    minStayThrough: number;
-                                    maxStay: number;
-                                    stopSell: boolean;
-                                    closedToArrival: boolean;
-                                    closedToDeparture: boolean;
-                                }[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ChannelManagerController_updateRestrictions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {integer} */
-                        status: 409;
-                        /** @enum {string} */
-                        message: "CHANNEX_MAPPING_REQUIRED";
-                        data: {
-                            /** @enum {string} */
-                            code: "CHANNEX_MAPPING_REQUIRED";
-                            detail: string;
-                            blockedRoomTypes: {
-                                roomType: string;
-                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ChannelManagerController_updateAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Ít nhất một hạng phòng chưa sẵn sàng cho Channex; không ghi dữ liệu */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {integer} */
-                        status: 409;
-                        /** @enum {string} */
-                        message: "CHANNEX_MAPPING_REQUIRED";
-                        data: {
-                            /** @enum {string} */
-                            code: "CHANNEX_MAPPING_REQUIRED";
-                            detail: string;
-                            blockedRoomTypes: {
-                                roomType: string;
-                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ChannelManagerController_bulkUpdate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Một target bị chặn làm toàn bộ bulk request bị từ chối trước khi ghi */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {integer} */
-                        status: 409;
-                        /** @enum {string} */
-                        message: "CHANNEX_MAPPING_REQUIRED";
-                        data: {
-                            /** @enum {string} */
-                            code: "CHANNEX_MAPPING_REQUIRED";
-                            detail: string;
-                            blockedRoomTypes: {
-                                roomType: string;
-                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    "ChannelManagerController_getIcalFeed[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "ChannelManagerController_getIcalFeed[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_syncNow: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_syncChannexContent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_pushChannexAri: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Ít nhất một hạng phòng chưa sẵn sàng; không gửi dữ liệu sang Channex */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @enum {integer} */
-                        status: 409;
-                        /** @enum {string} */
-                        message: "CHANNEX_MAPPING_REQUIRED";
-                        data: {
-                            /** @enum {string} */
-                            code: "CHANNEX_MAPPING_REQUIRED";
-                            detail: string;
-                            blockedRoomTypes: {
-                                roomType: string;
-                                blockers: ("PROPERTY_MAPPING_MISSING" | "ROOM_TYPE_MAPPING_MISSING" | "RATE_PLAN_MAPPING_MISSING" | "MAPPING_CONFLICT")[];
-                            }[];
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ChannelManagerController_pollChannexFeed: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_channexWebhook: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Shared secret configured when registering the Channex webhook */
-                "X-Channex-Webhook-Secret": string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_recoverChannexBookings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getPendingChannexModifications: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_resolveChannexModification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                logId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_runChannexDoctor: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getChannexMappings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getChannexChannels: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_createChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_prepareChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_activateChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_deactivateChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_updateChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_deleteChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_syncChannexChannel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-                channelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_createChannexChannelSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_simulateBooking: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_cancelSimulatedBooking: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_getSimulatedBookings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_listOtaBookings: {
-        parameters: {
-            query?: {
-                status?: "TODAY_ARRIVALS" | "TODAY_DEPARTURES" | "UNASSIGNED" | "CONFIRMED" | "CHECKED_IN" | "CANCELLED";
-                paymentCollect?: "OTA";
-                q?: string;
-                channel?: string;
-                limit?: number;
-                page?: number;
-            };
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @example 200 */
-                        status: number;
-                        /** @example null */
-                        error: {
-                            [key: string]: unknown;
-                        } | null;
-                        /** @example Thành công */
-                        message: string;
-                        data: {
-                            page: number;
-                            limit: number;
-                            total: number;
-                            items: {
-                                [key: string]: unknown;
-                            }[];
-                            channels: string[];
-                            stats: {
-                                total: number;
-                                confirmed: number;
-                                checkedIn: number;
-                                cancelled: number;
-                                arrivals: number;
-                                departures: number;
-                                unassigned: number;
-                                revenue: {
-                                    [key: string]: number;
-                                };
-                            };
-                        };
-                    };
-                };
-            };
-        };
-    };
-    ChannelManagerController_getChannexConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChannelManagerController_configureChannexProperty: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hotelId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_createHold[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_createHold[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_confirmHold[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_confirmHold[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_confirmHold[2]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_confirmHold[3]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_releaseHold[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_releaseHold[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_releaseHold[2]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_releaseHold[3]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_getStatus[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_getStatus[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_exportCatalog[0]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    "DirectBookingController_exportCatalog[1]": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_listHotels: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_getHotelBySlug: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_getHeroMedia: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_getRoomTypeMedia: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_quote: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_createReservation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_lookup: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublicBookingController_cancelByCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_getHotelConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_updateHotelConfig: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_listHotelRoomTypes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_updateHotelRoomType: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_uploadHotelMedia: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_deleteHotelMedia: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_listHotelDirectBookings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_getAdminOverview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DirectBookingManagementController_adminPublishHotel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     HousekeepingController_getScope: {
         parameters: {
             query?: never;
@@ -22802,6 +23172,416 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Đã đánh dấu thông báo đã đọc */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_getConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cấu hình bữa sáng khách sạn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_updateConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    isActive: boolean;
+                    serviceStartTime: string;
+                    serviceEndTime: string;
+                    timeSlots: string[];
+                    /** @default 30 */
+                    preparationMinutes?: number;
+                    /** @default false */
+                    includePerGuest?: boolean;
+                    /** @default 0 */
+                    includedValue?: number;
+                    /** @enum {string} */
+                    cutoffMode: "PREVIOUS_DAY" | "SAME_DAY";
+                    cutoffTime: string;
+                    allowRestaurantDineIn: boolean;
+                    allowRoomDelivery: boolean;
+                    defaultNotice?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_listMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_createMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_uploadMenuMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_previewGoogleSheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_commitGoogleSheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_deleteMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_updateMenuItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_toggleMenuItemAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_getSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_upsertOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    expectedUpdatedAt: string | null;
+                    expectedTotalAmount: number;
+                    overrideReason?: string;
+                    confirm?: boolean;
+                    stayId: string;
+                    /** Format: date */
+                    serviceDate: string;
+                    servingSlot: string;
+                    /** @enum {string} */
+                    deliveryMode: "RESTAURANT" | "ROOM_DELIVERY";
+                    guestNote?: string | null;
+                    staffNote?: string | null;
+                    items: {
+                        menuItemId: string;
+                        quantity: number;
+                        itemNote?: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    HotelBreakfastController_updateOrderStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    expectedUpdatedAt: string;
+                    /** @enum {string} */
+                    status: "CONFIRMED" | "SERVED" | "CANCELLED" | "NO_SHOW";
+                    staffNote?: string | null;
+                    cancelReason?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GuestBreakfastController_getMenu: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lịch đặt theo giờ khách sạn, thời hạn từng ca, suất bao gồm và phiếu đặt hiện tại */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GuestBreakfastController_upsertOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    expectedUpdatedAt: string | null;
+                    expectedTotalAmount: number;
+                    /** Format: date */
+                    serviceDate: string;
+                    servingSlot: string;
+                    /** @enum {string} */
+                    deliveryMode: "RESTAURANT" | "ROOM_DELIVERY";
+                    guestNote?: string | null;
+                    items: {
+                        menuItemId: string;
+                        quantity: number;
+                        itemNote?: string | null;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Đặt hoặc cập nhật thực đơn ăn sáng cho ngày đã chọn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GuestBreakfastController_cancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    expectedUpdatedAt: string;
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Rút đơn chờ xác nhận trước giờ chốt của ca */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    BreakfastMediaController_getBreakfastMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hotelId: string;
+                filename: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
             200: {
                 headers: {
                     [name: string]: unknown;

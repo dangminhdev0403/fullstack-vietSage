@@ -1407,6 +1407,116 @@ describe("hotel revenue book workflows", () => {
     });
   });
 
+  it("isolates posted breakfasts and prepaid extras by source, including a later reversal", async () => {
+    const { service, tx } = setup();
+    const postedAt = new Date("2026-11-12T17:01:00Z");
+    const voidedAt = new Date("2026-11-13T17:01:00Z");
+    const item = {
+      postedAt,
+      itemType: "SERVICE",
+      nameSnapshot: "Bữa sáng đặt trước",
+      sourceType: "BREAKFAST_ORDER",
+      quantity: 2,
+      descriptionSnapshot: "Phở x2",
+      billingSourceSnapshot: {
+        categoryName: "Ăn sáng",
+        servingSlot: "07:30",
+        serviceDate: "2026-11-13",
+        deliveryMode: "ROOM_DELIVERY",
+        includedPortions: 1,
+      },
+      totalSnapshot: D(80000),
+    };
+    tx.hotelServiceCategory.findMany.mockResolvedValue([
+      { id: "catalog", name: "Ăn sáng", sortOrder: 1 },
+    ]);
+    tx.folio.findMany.mockResolvedValue([{
+      id: "f1",
+      currency: "VND",
+      roomId: "room-1",
+      room: { roomNumber: "101" },
+      openedAt: postedAt,
+      folioNumber: "F1",
+      stay: { guestDisplayName: "Nguyễn Minh", kbttGuestDeclarations: [] },
+      payments: [],
+      bookingPaymentAllocations: [],
+      hotelReceivables: [],
+      items: [
+        { ...item, voidedAt },
+        { ...item, sourceType: "ROOM", billingSourceSnapshot: { breakfastEntitlement: true } },
+        { ...item, sourceType: "MANUAL", totalSnapshot: D(12000) },
+      ],
+    }]);
+    const query = { from: "2026-11-13", to: "2026-11-14", serviceCategoryId: "system:breakfast" };
+    const book = await service.getBook("user-a", "role-a", "hotel-a", query);
+    expect(book.serviceCategories.map((c) => c.name)).toEqual(["Ăn sáng", "Ăn sáng (dịch vụ)"]);
+    expect(book.entries[0].revenueLines).toMatchObject([
+      {
+        date: "2026-11-13",
+        serviceCategoryRevenues: { "system:breakfast": 160000, catalog: 12000 },
+        breakfastDetails: [
+          { description: "Phở x2", servingSlot: "07:30", includedPortions: 1, amount: 80000 },
+          { isPrepaid: true, description: "Bữa sáng đặt trước × 2", amount: 80000 },
+        ],
+        revenueTotal: 172000,
+      },
+      {
+        date: "2026-11-14",
+        serviceCategoryRevenues: { "system:breakfast": -80000 },
+        breakfastDetails: [{ amount: -80000, occurredAt: voidedAt.toISOString() }],
+        revenueTotal: -80000,
+      },
+    ]);
+    expect(book.summary).toMatchObject({
+      otherServiceRevenue: 0,
+      serviceCategoryRevenues: { "system:breakfast": 80000, catalog: 12000 },
+      revenueTotal: 92000,
+      collectedTotal: 0,
+    });
+    const reversals = await service.getBook("user-a", "role-a", "hotel-a", {
+      from: "2026-11-14",
+      to: "2026-11-14",
+      category: "OTHER",
+    });
+    expect(reversals.entries).toHaveLength(0);
+  });
+
+  it("keeps breakfast and other dates untouched when editing other service revenue", async () => {
+    const { service, tx } = setup();
+    const item = {
+      itemType: "SERVICE",
+      postedAt: new Date("2026-11-13T04:00:00Z"),
+      quantity: 1,
+      totalSnapshot: D(12000),
+    };
+    tx.folio.findFirst.mockResolvedValue({
+      id: "folio-1",
+      roomId: "room-1",
+      invoices: [],
+      items: [
+        { ...item, id: "qr", sourceType: "BREAKFAST_ORDER" },
+        { ...item, id: "extra", sourceType: "ROOM", billingSourceSnapshot: { breakfastEntitlement: true } },
+        { ...item, id: "earlier", sourceType: "MANUAL", postedAt: new Date("2026-11-12T01:00:00Z") },
+        { ...item, id: "today", sourceType: "MANUAL" },
+      ],
+    });
+    const folioItem = {
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+    };
+    Object.assign(tx, { folioItem });
+    Object.assign(tx.folio, { update: jest.fn() });
+    await service.editInlineCell("user-owner", "role-owner", "hotel-a", {
+      accountKey: "folio:folio-1",
+      date: "2026-11-13",
+      field: "OTHER_REVENUE",
+      amount: 15000,
+    });
+    expect(folioItem.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "today" } }));
+    expect(folioItem.updateMany).not.toHaveBeenCalled();
+  });
+
   it("aggregates active HotelServiceCategory revenue dynamically and routes inactive/unmatched services to otherServiceRevenue", async () => {
     const { service, tx } = setup();
     const date = new Date("2026-11-13T01:00:00Z");
@@ -1504,6 +1614,7 @@ describe("hotel revenue book workflows", () => {
       to: "2026-11-13",
     });
     expect(fullBook.serviceCategories.map((c) => c.id)).toEqual([
+      "system:breakfast",
       "cat-roomsvc",
       "cat-laundry",
       "cat-drinks",

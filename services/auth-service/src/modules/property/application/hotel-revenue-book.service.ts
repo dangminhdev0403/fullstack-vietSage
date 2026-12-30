@@ -18,7 +18,9 @@ import {
 import { PrismaService } from "../../../prisma/prisma.service";
 import {
   assertBookLimit,
+  BREAKFAST_REVENUE_CATEGORY,
   filterRevenueBookEntries,
+  isBreakfastCharge,
   isSalesChannelBooking,
   normalizeServiceCategoryName,
   projectBookAccount,
@@ -428,14 +430,16 @@ export class HotelRevenueBookService {
             item.serviceItem?.category?.name ??
             item.guestRequest?.serviceItem?.category?.name ??
             jsonText(item.billingSourceSnapshot, "categoryName");
-          const baseCategory = revenueCategory(
-            item.itemType,
-            linkedCategoryName ?? item.nameSnapshot,
-            jsonText(item.metadataSnapshotJson, "reportCategory"),
-          );
+          const baseCategory = isBreakfastCharge(item)
+            ? "BREAKFAST"
+            : revenueCategory(
+                item.itemType,
+                linkedCategoryName ?? item.nameSnapshot,
+                jsonText(item.metadataSnapshotJson, "reportCategory"),
+              );
           const category = isChannelBooking && baseCategory === "ROOM" ? "CHANNEL" : baseCategory;
           const serviceCategoryId =
-            category === "ROOM" || category === "CHANNEL"
+            category === "ROOM" || category === "CHANNEL" || category === "BREAKFAST"
               ? null
               : resolveFolioItemServiceCategoryId(item);
           const amount =
@@ -448,13 +452,27 @@ export class HotelRevenueBookService {
                   .abs()
                   .neg()
               : item.totalSnapshot;
-          charges.push({ date: item.postedAt, amount, category, serviceCategoryId });
+          const snapshot = item.billingSourceSnapshot;
+          const breakfast = category === "BREAKFAST"
+            ? {
+                description: item.sourceType === "ROOM"
+                  ? `${item.nameSnapshot} × ${item.quantity}`
+                  : item.descriptionSnapshot || item.nameSnapshot,
+                isPrepaid: item.sourceType === "ROOM",
+                serviceDate: jsonText(snapshot, "serviceDate"),
+                servingSlot: jsonText(snapshot, "servingSlot"),
+                deliveryMode: jsonText(snapshot, "deliveryMode"),
+                includedPortions: Math.trunc(jsonNumber(snapshot, "includedPortions")),
+              }
+            : undefined;
+          charges.push({ date: item.postedAt, amount, category, serviceCategoryId, breakfast });
           if (item.voidedAt && item.voidedAt < end)
             charges.push({
               date: item.voidedAt,
               amount: amount.neg(),
               category,
               serviceCategoryId,
+              breakfast,
             });
         }
         const collections: MoneyEvent[] = [];
@@ -830,7 +848,14 @@ export class HotelRevenueBookService {
         to,
         entries,
         summary: totalRevenueBook(entries),
-        serviceCategories: data.serviceCategories,
+        serviceCategories: [
+          BREAKFAST_REVENUE_CATEGORY,
+          ...data.serviceCategories.map((category) =>
+            normalizeServiceCategoryName(category.name) === "an sang"
+              ? { ...category, name: `${category.name} (dịch vụ)` }
+              : category,
+          ),
+        ],
         rooms: data.rooms.map((room) => ({ id: room.id, number: room.roomNumber })),
         canManage,
         canOwnerEdit: isOwner || (canManage && allowFrontdeskEdit),
@@ -1821,11 +1846,18 @@ export class HotelRevenueBookService {
 
             if (input.field === "ROOM_REVENUE" || input.field === "OTHER_REVENUE") {
               const isRoom = input.field === "ROOM_REVENUE";
-              const matchingItems = folio.items.filter((item) =>
-                isRoom
-                  ? item.itemType === "ROOM_CHARGE"
-                  : item.itemType !== "ROOM_CHARGE" && !item.serviceItemId,
-              );
+              const matchingItems = folio.items.filter((item) => {
+                if (isBreakfastCharge(item)) return false;
+                if (isRoom) return item.itemType === "ROOM_CHARGE";
+                return (
+                  item.itemType !== "ROOM_CHARGE" &&
+                  !item.serviceItemId &&
+                  (!input.date || toYmd(item.postedAt, timeZone) === input.date)
+                );
+              });
+              if (!isRoom && !input.date && matchingItems.length > 1) {
+                throw new BadRequestException("Vui lòng chọn ngày điều chỉnh dịch vụ khác.");
+              }
               const beforeTotal = matchingItems.reduce(
                 (sum, item) => sum.add(item.totalSnapshot),
                 new Prisma.Decimal(0),
@@ -1904,7 +1936,10 @@ export class HotelRevenueBookService {
                       source: "revenue_book_owner_edit",
                       roomNumber: folio.room?.roomNumber ?? null,
                     },
-                    postedAt: folio.closedAt ?? folio.openedAt,
+                    postedAt:
+                      !isRoom && input.date
+                        ? startOfPlainDate(input.date, timeZone)
+                        : (folio.closedAt ?? folio.openedAt),
                     postedByUserId: userId,
                   },
                 });

@@ -731,6 +731,29 @@ describe("HotelRevenueBookExcelService", () => {
     expect(preview.summary.totalUnpaidToAdd).toBe(0);
   });
 
+  it("never turns breakfast folio rows or later reversals into manual revenue", async () => {
+    const { prisma, createdEntries } = createRevenuePrismaMock();
+    const service = new HotelRevenueBookExcelService(
+      prisma as never,
+      buildAccessMock({ isSuperAdmin: true, isTenantOwner: false }) as never,
+    );
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("So doanh thu");
+    ws.getRow(5).values = ["TT", "Ngày/Tháng", "Số phòng", "Số chứng từ", "Diễn giải"];
+    ws.getRow(6).values = ["", "", "", "", "", "Doanh thu Tiền phòng", "Ăn sáng", "Doanh thu Dịch vụ khác"];
+    ws.getRow(9).values = [1, "10/11/2026", "101", "F-1", "Phòng 101", 500000, 80000, 0];
+    ws.getRow(10).values = [2, "11/11/2026", "101", "F-1", "Phòng 101", 0, -80000, 12000];
+    ws.getRow(11).values = [3, "11/11/2026", "201", "M-1", "Phòng 201", 0, 0, 42000];
+
+    const result = await service.commitImport(USER_ID, ROLE_ID, HOTEL_ID, {
+      fileName: "so-doanh-thu.xlsx",
+      fileBase64: await workbookToBase64(wb),
+    });
+
+    expect(result.summary).toMatchObject({ skipped: 2, create: 1, totalRevenueToAdd: 42000 });
+    expect(createdEntries).toHaveLength(1);
+  });
+
   it("rejects non-zip/corrupted base64 files cleanly", async () => {
     const { prisma } = createRevenuePrismaMock();
     const service = new HotelRevenueBookExcelService(

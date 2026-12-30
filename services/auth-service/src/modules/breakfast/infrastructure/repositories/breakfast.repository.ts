@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
-  BreakfastCutoffMode,
   BreakfastDeliveryMode,
   BreakfastMenuCategoryType,
   BreakfastOrderStatus,
@@ -18,10 +17,15 @@ import {
   ServiceCatalogStatus,
 } from "@prisma/client";
 import { PrismaService } from "../../../../prisma/prisma.service";
-import { startOfPlainDate } from "../../../../common/time/vietnam-temporal";
+import { startOfPlainDate, todayYmd } from "../../../../common/time/vietnam-temporal";
 import {
   assertBreakfastOrderStatusTransition,
   canGuestModifyBreakfastOrder,
+  availableStaySlots,
+  breakfastAllowance,
+  breakfastCredit,
+  normalizeBreakfastConfig,
+  slotLock,
 } from "../../domain/breakfast-policy";
 import type {
   CreateBreakfastMenuItemInput,
@@ -31,6 +35,7 @@ import type {
 } from "../../domain/schemas/breakfast.schema";
 
 const orderDetailInclude = {
+  billingFolioItem: { select: { voidedAt: true } },
   items: {
     orderBy: { createdAt: "asc" as const },
   },
@@ -71,9 +76,136 @@ export type BreakfastMenuItemWithTranslations = Prisma.HotelBreakfastMenuItemGet
   include: { translations: true };
 }>;
 
+const stayBenefits = {
+  where: {
+    sourceType: FolioItemSourceType.ROOM,
+    voidedAt: null,
+    billingSourceSnapshot: { path: ["breakfastEntitlement"], equals: true },
+  },
+  select: { quantity: true, billingSourceSnapshot: true },
+} satisfies Prisma.FolioItemFindManyArgs;
+
+function checkVersion(row: { updatedAt: Date } | null, version: string | null) {
+  if ((row?.updatedAt.toISOString() ?? null) !== version) {
+    throw new ConflictException(
+      "Đơn đã thay đổi trên thiết bị khác. Vui lòng tải lại để kiểm tra.",
+    );
+  }
+}
+
+type AuditOrder = Pick<
+  BreakfastOrderWithRelations,
+  | "id"
+  | "roomId"
+  | "serviceDate"
+  | "guestNote"
+  | "staffNote"
+  | "status"
+  | "servingSlot"
+  | "deliveryMode"
+  | "totalAmount"
+  | "items"
+  | "cancelReason"
+  | "withdrawnAt"
+>;
+
+function auditSnapshot(order: AuditOrder) {
+  return {
+    roomId: order.roomId,
+    serviceDate: order.serviceDate,
+    guestNote: order.guestNote,
+    staffNote: order.staffNote,
+    status: order.status,
+    slot: order.servingSlot,
+    delivery: order.deliveryMode,
+    amount: order.totalAmount.toString(),
+    reason: order.cancelReason,
+    withdrawn: !!order.withdrawnAt,
+    items: order.items.map((item) => ({
+      id: item.menuItemId,
+      name: item.itemNameSnapshot,
+      quantity: item.quantity,
+      price: item.unitPriceSnapshot.toString(),
+    })),
+  };
+}
+
+async function trackOrder(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  actorId: string | null,
+  before: AuditOrder | null,
+  after: AuditOrder,
+  reason?: string,
+  sessionId?: string | null,
+) {
+  await tx.auditLog.create({
+    data: {
+      tenantId,
+      actorId,
+      action: "BREAKFAST_ORDER_UPDATED",
+      entityType: "GuestBreakfastOrder",
+      entityId: after.id,
+      metadata: {
+        before: before ? auditSnapshot(before) : null,
+        after: auditSnapshot(after),
+        overrideReason: reason ?? null,
+        sessionId: sessionId ?? null,
+      },
+    },
+  });
+}
+
+async function lockStay(
+  tx: Prisma.TransactionClient,
+  hotelId: string,
+  stayId: string,
+  closing = false,
+) {
+  await tx.$queryRaw`SELECT id FROM "GuestStay" WHERE id = ${stayId} AND "hotelId" = ${hotelId} FOR UPDATE`;
+  const stay = await tx.guestStay.findFirst({
+    where: {
+      id: stayId,
+      hotelId,
+      checkedOutAt: null,
+      status: {
+        in: closing ? ["ACTIVE", "CHECKED_IN", "CHECKOUT_PENDING"] : ["ACTIVE", "CHECKED_IN"],
+      },
+    },
+    select: {
+      roomId: true,
+      checkedInAt: true,
+      plannedCheckInAt: true,
+      plannedCheckOutAt: true,
+      hotel: { select: { tenantId: true, timezone: true, breakfastConfig: true } },
+      reservation: { select: { guestCount: true } },
+      _count: { select: { occupants: true } },
+      folioItems: stayBenefits,
+    },
+  });
+  if (!stay) throw new ConflictException("Lượt lưu trú đã kết thúc hoặc đang thanh toán.");
+  return stay;
+}
+
 @Injectable()
 export class BreakfastRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  private async writeOrder<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(work, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ["P2034", "P2025", "P2002"].includes(error.code)
+      ) {
+        throw new ConflictException("Đơn vừa thay đổi. Vui lòng tải lại trước khi thao tác.");
+      }
+      throw error;
+    }
+  }
 
   async findHotelMeta(hotelId: string) {
     return this.prisma.hotel.findUnique({
@@ -95,32 +227,66 @@ export class BreakfastRepository {
   }
 
   async upsertConfig(hotelId: string, input: UpdateBreakfastConfigInput) {
-    return this.prisma.hotelBreakfastConfig.upsert({
-      where: { hotelId },
-      create: {
-        hotelId,
-        isActive: input.isActive,
-        serviceStartTime: input.serviceStartTime,
-        serviceEndTime: input.serviceEndTime,
-        timeSlotsJson: input.timeSlots,
-        cutoffMode: input.cutoffMode,
-        cutoffTime: input.cutoffTime,
-        allowRestaurantDineIn: input.allowRestaurantDineIn,
-        allowRoomDelivery: input.allowRoomDelivery,
-        defaultNotice: input.defaultNotice?.trim() || null,
+    return this.prisma.$transaction(
+      async (tx) => {
+        const hotel = await tx.hotel.findUniqueOrThrow({
+          where: { id: hotelId },
+          select: { timezone: true, breakfastConfig: true },
+        });
+        const oldConfig = normalizeBreakfastConfig(hotelId, hotel.breakfastConfig);
+        const { timeSlots, ...columns } = input;
+        const values = {
+          ...columns,
+          timeSlotsJson: timeSlots,
+          defaultNotice: input.defaultNotice?.trim() || null,
+        };
+        const saved = await tx.hotelBreakfastConfig.upsert({
+          where: { hotelId },
+          create: { hotelId, ...values },
+          update: values,
+        });
+        const config = normalizeBreakfastConfig(hotelId, saved);
+        // Keep the earliest promised deadline, even when the hotel later extends its policy.
+        const orders = await tx.guestBreakfastOrder.findMany({
+          where: {
+            hotelId,
+            status: { in: ["SUBMITTED", "CONFIRMED"] },
+            serviceDate: { gte: todayYmd(hotel.timezone) },
+          },
+          select: { id: true, lockAt: true, serviceDate: true, servingSlot: true },
+        });
+        const changes = new Map<number, string[]>();
+        for (const order of orders) {
+          const prior = slotLock(
+            order.serviceDate,
+            order.servingSlot,
+            oldConfig,
+            hotel.timezone,
+            order.lockAt,
+          );
+          const deadline = slotLock(
+            order.serviceDate,
+            order.servingSlot,
+            config,
+            hotel.timezone,
+            prior,
+          ).getTime();
+          if (deadline !== order.lockAt?.getTime()) {
+            const ids = changes.get(deadline) ?? [];
+            ids.push(order.id);
+            changes.set(deadline, ids);
+          }
+        }
+        for (const [deadline, ids] of changes) {
+          await tx.guestBreakfastOrder.updateMany({
+            where: { hotelId, id: { in: ids } },
+            data: { lockAt: new Date(deadline) },
+          });
+        }
+        return saved;
       },
-      update: {
-        isActive: input.isActive,
-        serviceStartTime: input.serviceStartTime,
-        serviceEndTime: input.serviceEndTime,
-        timeSlotsJson: input.timeSlots,
-        cutoffMode: input.cutoffMode,
-        cutoffTime: input.cutoffTime,
-        allowRestaurantDineIn: input.allowRestaurantDineIn,
-        allowRoomDelivery: input.allowRoomDelivery,
-        defaultNotice: input.defaultNotice?.trim() || null,
-      },
-    });
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
   }
 
   async listMenuItems(
@@ -290,6 +456,7 @@ export class BreakfastRepository {
           roomId: true,
           guestDisplayName: true,
           guestPhone: true,
+          folioItems: stayBenefits,
           reservationCode: true,
           checkedInAt: true,
           plannedCheckInAt: true,
@@ -333,6 +500,7 @@ export class BreakfastRepository {
         plannedCheckInAt: true,
         plannedCheckOutAt: true,
         reservation: { select: { guestCount: true } },
+        folioItems: stayBenefits,
         _count: { select: { occupants: true } },
       },
     });
@@ -346,20 +514,6 @@ export class BreakfastRepository {
     });
   }
 
-  async findOrderByIdInHotel(hotelId: string, orderId: string) {
-    return this.prisma.guestBreakfastOrder.findFirst({
-      where: { id: orderId, hotelId },
-      include: orderDetailInclude,
-    });
-  }
-
-  async findOrderForStayById(stayId: string, orderId: string) {
-    return this.prisma.guestBreakfastOrder.findFirst({
-      where: { id: orderId, stayId },
-      include: { items: { orderBy: { createdAt: "asc" } } },
-    });
-  }
-
   async upsertOrderInTransaction(input: {
     hotelId: string;
     roomId: string;
@@ -368,200 +522,206 @@ export class BreakfastRepository {
     serviceDate: string;
     servingSlot: string;
     deliveryMode: BreakfastDeliveryMode;
-    guestCountSnapshot: number;
+    expectedUpdatedAt: string | null;
+    expectedTotalAmount: number;
+    overrideReason?: string;
+    confirm?: boolean;
     guestNote?: string | null;
     staffNote?: string | null;
     source: "GUEST_QR" | "STAFF";
     actorUserId?: string | null;
     items: Array<{ menuItemId: string; quantity: number; itemNote?: string | null }>;
   }): Promise<BreakfastOrderWithRelations> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.guestBreakfastOrder.findUnique({
-          where: {
-            stayId_serviceDate: {
-              stayId: input.stayId,
-              serviceDate: input.serviceDate,
-            },
-          },
-        });
+    return this.writeOrder(async (tx) => {
+      const stay = await lockStay(tx, input.hotelId, input.stayId);
+      const config = normalizeBreakfastConfig(input.hotelId, stay.hotel.breakfastConfig);
+      const tz = stay.hotel.timezone;
+      const isGuest = input.source === "GUEST_QR";
+      const existing = await tx.guestBreakfastOrder.findUnique({
+        where: { stayId_serviceDate: { stayId: input.stayId, serviceDate: input.serviceDate } },
+        include: { items: true },
+      });
+      checkVersion(existing, input.expectedUpdatedAt);
+      if (stay.roomId !== input.roomId || (existing && existing.hotelId !== input.hotelId)) {
+        throw new ConflictException("Phòng đã thay đổi. Vui lòng tải lại.");
+      }
+      const reopening = existing?.status === "CANCELLED";
+      if (existing && !reopening && !canGuestModifyBreakfastOrder(existing.status)) {
+        throw new ConflictException("Không thể thay đổi đơn đã kết thúc hoặc đang được chuẩn bị.");
+      }
+      if (
+        !availableStaySlots(stay, input.serviceDate, config, tz).includes(input.servingSlot) ||
+        (input.deliveryMode === "RESTAURANT"
+          ? !config.allowRestaurantDineIn
+          : !config.allowRoomDelivery)
+      ) {
+        throw new BadRequestException("Ca hoặc hình thức phục vụ không phù hợp với lượt lưu trú.");
+      }
+      const lockAt = slotLock(
+        input.serviceDate,
+        input.servingSlot,
+        config,
+        tz,
+        !reopening && existing?.servingSlot === input.servingSlot ? existing.lockAt : null,
+      );
+      const previousLock =
+        existing && !reopening
+          ? slotLock(existing.serviceDate, existing.servingSlot, config, tz, existing.lockAt)
+          : lockAt;
 
-        if (existing) {
-          if (existing.hotelId !== input.hotelId) {
-            throw new NotFoundException("Không tìm thấy đơn bữa sáng");
+      // Deduplicate & aggregate quantities if the same menuItemId appears multiple times
+      const mergedItemsMap = new Map<
+        string,
+        { menuItemId: string; quantity: number; itemNote: string | null }
+      >();
+      for (const row of input.items) {
+        const prev = mergedItemsMap.get(row.menuItemId);
+        if (prev) {
+          prev.quantity += row.quantity;
+          if (row.itemNote?.trim()) {
+            prev.itemNote = prev.itemNote
+              ? `${prev.itemNote}; ${row.itemNote.trim()}`
+              : row.itemNote.trim();
           }
-          if (
-            input.source === "GUEST_QR" &&
-            existing.status !== BreakfastOrderStatus.CANCELLED &&
-            !canGuestModifyBreakfastOrder(existing.status)
-          ) {
-            throw new ConflictException(
-              "Đơn bữa sáng đã được bếp tiếp nhận chuẩn bị hoặc đã phục vụ, không thể thay đổi",
-            );
-          }
-          if (input.source === "STAFF" && existing.status === BreakfastOrderStatus.SERVED) {
-            throw new ConflictException("Đơn bữa sáng đã phục vụ, không thể chỉnh sửa món");
-          }
+        } else {
+          mergedItemsMap.set(row.menuItemId, {
+            menuItemId: row.menuItemId,
+            quantity: row.quantity,
+            itemNote: row.itemNote?.trim() || null,
+          });
         }
+      }
 
-        // Deduplicate & aggregate quantities if the same menuItemId appears multiple times
-        const mergedItemsMap = new Map<
-          string,
-          { menuItemId: string; quantity: number; itemNote: string | null }
-        >();
-        for (const row of input.items) {
-          const prev = mergedItemsMap.get(row.menuItemId);
-          if (prev) {
-            prev.quantity += row.quantity;
-            if (row.itemNote?.trim()) {
-              prev.itemNote = prev.itemNote
-                ? `${prev.itemNote}; ${row.itemNote.trim()}`
-                : row.itemNote.trim();
-            }
-          } else {
-            mergedItemsMap.set(row.menuItemId, {
-              menuItemId: row.menuItemId,
-              quantity: row.quantity,
-              itemNote: row.itemNote?.trim() || null,
-            });
-          }
-        }
+      const requestedIds = Array.from(mergedItemsMap.keys());
+      const menuItems = await tx.hotelBreakfastMenuItem.findMany({
+        where: {
+          hotelId: input.hotelId,
+          id: { in: requestedIds },
+          status: ServiceCatalogStatus.ACTIVE,
+          isAvailableToday: true,
+        },
+      });
 
-        const requestedIds = Array.from(mergedItemsMap.keys());
-        const menuItems = await tx.hotelBreakfastMenuItem.findMany({
-          where: {
-            hotelId: input.hotelId,
-            id: { in: requestedIds },
-            status: ServiceCatalogStatus.ACTIVE,
-            ...(input.source === "GUEST_QR" ? { isAvailableToday: true } : {}),
-          },
-        });
+      const menuById = new Map(menuItems.map((m) => [m.id, m]));
+      if (menuById.size !== requestedIds.length) {
+        throw new BadRequestException(
+          "Một số món ăn không tồn tại, không thuộc khách sạn này hoặc đã tạm hết",
+        );
+      }
 
-        const menuById = new Map(menuItems.map((m) => [m.id, m]));
-        if (menuById.size !== requestedIds.length) {
+      let totalAmount = new Prisma.Decimal(0);
+      const orderItemCreates: Array<{
+        menuItemId: string;
+        itemNameSnapshot: string;
+        categoryTypeSnapshot: BreakfastMenuCategoryType;
+        unitPriceSnapshot: Prisma.Decimal;
+        quantity: number;
+        lineTotalSnapshot: Prisma.Decimal;
+        itemNote: string | null;
+      }> = [];
+
+      for (const reqItem of mergedItemsMap.values()) {
+        const menu = menuById.get(reqItem.menuItemId)!;
+        if (reqItem.quantity > menu.maxQuantityPerOrder) {
           throw new BadRequestException(
-            "Một số món ăn không tồn tại, không thuộc khách sạn này hoặc đã tạm hết",
+            `Món "${menu.name}" chỉ cho phép tối đa ${menu.maxQuantityPerOrder} suất mỗi đơn`,
           );
         }
-
-        let totalAmount = new Prisma.Decimal(0);
-        let currency = "VND";
-        const orderItemCreates: Array<{
-          menuItemId: string;
-          itemNameSnapshot: string;
-          categoryTypeSnapshot: BreakfastMenuCategoryType;
-          unitPriceSnapshot: Prisma.Decimal;
-          quantity: number;
-          lineTotalSnapshot: Prisma.Decimal;
-          itemNote: string | null;
-        }> = [];
-
-        for (const reqItem of mergedItemsMap.values()) {
-          const menu = menuById.get(reqItem.menuItemId)!;
-          if (reqItem.quantity > menu.maxQuantityPerOrder) {
-            throw new BadRequestException(
-              `Món "${menu.name}" chỉ cho phép tối đa ${menu.maxQuantityPerOrder} suất mỗi đơn`,
-            );
-          }
-          const unitPrice = new Prisma.Decimal(menu.price);
-          const lineTotal = unitPrice.mul(reqItem.quantity);
-          totalAmount = totalAmount.add(lineTotal);
-          currency = menu.currency || currency;
-          orderItemCreates.push({
-            menuItemId: menu.id,
-            itemNameSnapshot: menu.name,
-            categoryTypeSnapshot: menu.categoryType,
-            unitPriceSnapshot: unitPrice,
-            quantity: reqItem.quantity,
-            lineTotalSnapshot: lineTotal,
-            itemNote: reqItem.itemNote,
-          });
+        if ((reqItem.itemNote?.length ?? 0) > 300) {
+          throw new BadRequestException("Ghi chú mỗi món tối đa 300 ký tự.");
         }
+        const unitPrice = new Prisma.Decimal(menu.price);
+        const lineTotal = unitPrice.mul(reqItem.quantity);
+        totalAmount = totalAmount.add(lineTotal);
+        if (menu.currency !== "VND" || !unitPrice.isInteger()) {
+          throw new BadRequestException("Vui lòng kiểm tra giá món bằng đồng Việt Nam.");
+        }
+        orderItemCreates.push({
+          menuItemId: menu.id,
+          itemNameSnapshot: menu.name,
+          categoryTypeSnapshot: menu.categoryType,
+          unitPriceSnapshot: unitPrice,
+          quantity: reqItem.quantity,
+          lineTotalSnapshot: lineTotal,
+          itemNote: reqItem.itemNote,
+        });
+      }
 
-        const nextStatus =
-          input.source === "STAFF"
-            ? BreakfastOrderStatus.CONFIRMED
-            : BreakfastOrderStatus.SUBMITTED;
-        const now = new Date();
-
-        let orderId: string;
-        if (existing) {
-          const updated = await tx.guestBreakfastOrder.update({
-            where: { id: existing.id },
+      const allowance = breakfastAllowance(stay, input.serviceDate, config, tz);
+      const { includedAmount, includedPortions } = breakfastCredit(
+        orderItemCreates,
+        allowance,
+        config.includedValue,
+      );
+      totalAmount = totalAmount.sub(includedAmount);
+      if (!totalAmount.equals(input.expectedTotalAmount)) {
+        throw new ConflictException(
+          "Giá món hoặc quyền lợi đã thay đổi. Vui lòng kiểm tra lại số tiền.",
+        );
+      }
+      const now = new Date();
+      if (input.serviceDate < todayYmd(tz)) throw new ConflictException("Ngày phục vụ đã qua.");
+      if (isGuest && !config.isActive) throw new ConflictException("Đã tạm ngưng nhận đơn.");
+      if (
+        (now >= lockAt || now >= previousLock || !config.isActive) &&
+        (isGuest || !input.overrideReason)
+      ) {
+        throw new ConflictException("Đã chốt thực đơn. Lễ tân cần ghi lý do khi điều chỉnh.");
+      }
+      const status =
+        isGuest || (existing?.status === "SUBMITTED" && !input.confirm)
+          ? BreakfastOrderStatus.SUBMITTED
+          : BreakfastOrderStatus.CONFIRMED;
+      const values = {
+        roomId: stay.roomId,
+        servingSlot: input.servingSlot,
+        deliveryMode: input.deliveryMode,
+        guestCountSnapshot: Math.max(1, stay._count.occupants || stay.reservation?.guestCount || 1),
+        guestNote: input.guestNote?.trim() || null,
+        staffNote: isGuest && !reopening ? existing?.staffNote : input.staffNote?.trim() || null,
+        sessionId: input.sessionId ?? (reopening ? null : existing?.sessionId),
+        status,
+        totalAmount,
+        includedAmount,
+        includedPortions,
+        currency: "VND",
+        lockAt,
+        source: input.source,
+        updatedByUserId: input.actorUserId ?? null,
+        confirmedAt: status === "CONFIRMED" ? now : null,
+        cancelledAt: null,
+        withdrawnAt: null,
+        preparingAt: null,
+        cancelReason: null,
+      };
+      const saved = existing
+        ? await tx.guestBreakfastOrder.update({
+            where: { id: existing.id, updatedAt: existing.updatedAt },
+            data: { ...values, items: { deleteMany: {}, create: orderItemCreates } },
+            include: orderDetailInclude,
+          })
+        : await tx.guestBreakfastOrder.create({
             data: {
-              roomId: input.roomId,
-              sessionId: input.sessionId ?? existing.sessionId,
-              servingSlot: input.servingSlot,
-              deliveryMode: input.deliveryMode,
-              guestCountSnapshot: input.guestCountSnapshot,
-              guestNote:
-                input.guestNote !== undefined
-                  ? input.guestNote?.trim() || null
-                  : existing.guestNote,
-              staffNote:
-                input.staffNote !== undefined
-                  ? input.staffNote?.trim() || null
-                  : existing.staffNote,
-              status:
-                existing.status === BreakfastOrderStatus.CANCELLED ||
-                existing.status === BreakfastOrderStatus.NO_SHOW
-                  ? nextStatus
-                  : input.source === "STAFF" && existing.status === BreakfastOrderStatus.SUBMITTED
-                    ? BreakfastOrderStatus.CONFIRMED
-                    : existing.status,
-              totalAmount,
-              currency,
-              source: input.source,
-              updatedByUserId: input.actorUserId ?? existing.updatedByUserId,
-              confirmedAt:
-                input.source === "STAFF" ? (existing.confirmedAt ?? now) : existing.confirmedAt,
-              cancelledAt: null,
-              cancelReason: null,
-            },
-            select: { id: true },
-          });
-          orderId = updated.id;
-          await tx.guestBreakfastOrderItem.deleteMany({ where: { orderId } });
-        } else {
-          const created = await tx.guestBreakfastOrder.create({
-            data: {
+              ...values,
               hotelId: input.hotelId,
-              roomId: input.roomId,
               stayId: input.stayId,
-              sessionId: input.sessionId ?? null,
               serviceDate: input.serviceDate,
-              servingSlot: input.servingSlot,
-              deliveryMode: input.deliveryMode,
-              guestCountSnapshot: input.guestCountSnapshot,
-              guestNote: input.guestNote?.trim() || null,
-              staffNote: input.staffNote?.trim() || null,
-              status: nextStatus,
-              totalAmount,
-              currency,
-              source: input.source,
               createdByUserId: input.actorUserId ?? null,
-              updatedByUserId: input.actorUserId ?? null,
-              confirmedAt: input.source === "STAFF" ? now : null,
+              items: { create: orderItemCreates },
             },
-            select: { id: true },
+            include: orderDetailInclude,
           });
-          orderId = created.id;
-        }
-
-        await tx.guestBreakfastOrderItem.createMany({
-          data: orderItemCreates.map((item) => ({
-            orderId,
-            ...item,
-          })),
-        });
-
-        return tx.guestBreakfastOrder.findUniqueOrThrow({
-          where: { id: orderId },
-          include: orderDetailInclude,
-        });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+      await trackOrder(
+        tx,
+        stay.hotel.tenantId,
+        input.actorUserId ?? null,
+        existing,
+        saved,
+        input.overrideReason,
+        input.sessionId,
+      );
+      return saved;
+    });
   }
 
   async updateOrderStatusInTransaction(input: {
@@ -569,162 +729,208 @@ export class BreakfastRepository {
     orderId: string;
     actorUserId: string;
     status: BreakfastOrderStatus;
+    expectedUpdatedAt: string;
     staffNote?: string | null;
     cancelReason?: string | null;
   }): Promise<BreakfastOrderWithRelations> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const existing = await tx.guestBreakfastOrder.findFirst({
-          where: { id: input.orderId, hotelId: input.hotelId },
-          include: { items: true },
+    return this.writeOrder(async (tx) => {
+      const existing = await tx.guestBreakfastOrder.findFirst({
+        where: { id: input.orderId, hotelId: input.hotelId },
+        include: { items: true },
+      });
+      if (!existing) {
+        throw new NotFoundException("Không tìm thấy đơn bữa sáng");
+      }
+
+      checkVersion(existing, input.expectedUpdatedAt);
+      assertBreakfastOrderStatusTransition(existing.status, input.status);
+      const ending = input.status === "CANCELLED" || input.status === "NO_SHOW";
+      const stay = await lockStay(tx, input.hotelId, existing.stayId, ending);
+      if (!ending && stay.roomId !== existing.roomId) {
+        throw new ConflictException("Phòng đã thay đổi. Vui lòng kiểm tra đơn trước khi tiếp tục.");
+      }
+      if (ending && !input.cancelReason?.trim())
+        throw new BadRequestException("Vui lòng chọn lý do.");
+      if (input.status === "SERVED" && existing.serviceDate > todayYmd(stay.hotel.timezone)) {
+        throw new ConflictException("Chưa đến ngày dùng bữa.");
+      }
+
+      const now = new Date();
+      let billingPostStatus = existing.billingPostStatus;
+      let billingPostedAt = existing.billingPostedAt;
+      let billingFolioItemId = existing.billingFolioItemId;
+
+      if (
+        input.status === BreakfastOrderStatus.SERVED &&
+        new Prisma.Decimal(existing.totalAmount).gt(0) &&
+        existing.billingPostStatus !== GuestRequestBillingPostStatus.POSTED
+      ) {
+        const folio = await tx.folio.findFirst({
+          where: {
+            hotelId: input.hotelId,
+            stayId: existing.stayId,
+            status: FolioStatus.OPEN,
+          },
+          select: { id: true, currency: true },
         });
-        if (!existing) {
-          throw new NotFoundException("Không tìm thấy đơn bữa sáng");
+
+        if (!folio) {
+          throw new ConflictException(
+            "Không tìm thấy hóa đơn lưu trú đang mở để ghi nhận phụ thu bữa sáng",
+          );
         }
 
-        assertBreakfastOrderStatusTransition(existing.status, input.status);
+        if (folio.currency !== existing.currency) {
+          throw new ConflictException("Đơn vị tiền tệ của bữa sáng không khớp với hóa đơn lưu trú");
+        }
 
-        const now = new Date();
-        let billingPostStatus = existing.billingPostStatus;
-        let billingPostedAt = existing.billingPostedAt;
-        let billingFolioItemId = existing.billingFolioItemId;
+        const existingFolioItem = await tx.folioItem.findFirst({
+          where: {
+            folioId: folio.id,
+            sourceType: FolioItemSourceType.BREAKFAST_ORDER,
+            sourceId: existing.id,
+          },
+          select: { id: true, voidedAt: true, totalSnapshot: true },
+        });
 
-        if (
-          input.status === BreakfastOrderStatus.SERVED &&
-          new Prisma.Decimal(existing.totalAmount).gt(0) &&
-          existing.billingPostStatus !== GuestRequestBillingPostStatus.POSTED
-        ) {
-          const folio = await tx.folio.findFirst({
-            where: {
+        if (existingFolioItem) {
+          if (
+            existingFolioItem.voidedAt ||
+            !existingFolioItem.totalSnapshot.equals(existing.totalAmount)
+          ) {
+            throw new ConflictException(
+              "Khoản ăn sáng đã thay đổi. Vui lòng đối soát hóa đơn phòng.",
+            );
+          }
+          billingFolioItemId = existingFolioItem.id;
+        } else {
+          const totalDecimal = new Prisma.Decimal(existing.totalAmount);
+          const zero = new Prisma.Decimal(0);
+          const itemsSummary = existing.items
+            .map((it) => `${it.itemNameSnapshot} x${it.quantity}`)
+            .join(", ")
+            .slice(0, 950);
+
+          const createdItem = await tx.folioItem.create({
+            data: {
               hotelId: input.hotelId,
-              stayId: existing.stayId,
-              status: FolioStatus.OPEN,
-            },
-            select: { id: true, currency: true },
-          });
-
-          if (!folio) {
-            throw new ConflictException(
-              "Không tìm thấy hóa đơn lưu trú đang mở để ghi nhận phụ thu bữa sáng",
-            );
-          }
-
-          if (folio.currency !== existing.currency) {
-            throw new ConflictException(
-              "Đơn vị tiền tệ của bữa sáng không khớp với hóa đơn lưu trú",
-            );
-          }
-
-          const existingFolioItem = await tx.folioItem.findFirst({
-            where: {
               folioId: folio.id,
+              stayId: existing.stayId,
+              itemType: FolioItemType.SERVICE,
               sourceType: FolioItemSourceType.BREAKFAST_ORDER,
               sourceId: existing.id,
+              roomId: existing.roomId,
+              codeSnapshot: `BREAKFAST_${existing.serviceDate}`,
+              nameSnapshot: `Bữa sáng đặt trước (${existing.serviceDate})`,
+              descriptionSnapshot: itemsSummary || null,
+              quantity: 1,
+              unitPriceSnapshot: totalDecimal,
+              taxRateSnapshot: zero,
+              taxAmountSnapshot: zero,
+              discountAmountSnapshot: zero,
+              subtotalSnapshot: totalDecimal,
+              totalSnapshot: totalDecimal,
+              currency: folio.currency,
+              billingSourceSnapshot: {
+                breakfastOrderId: existing.id,
+                includedAmount: existing.includedAmount.toString(),
+                includedPortions: existing.includedPortions,
+                serviceDate: existing.serviceDate,
+                servingSlot: existing.servingSlot,
+                deliveryMode: existing.deliveryMode,
+                serviceSource: "HOTEL",
+                categoryName: "Bữa sáng đặt trước",
+                items: existing.items.map((it) => ({
+                  menuItemId: it.menuItemId,
+                  name: it.itemNameSnapshot,
+                  quantity: it.quantity,
+                  unitPrice: it.unitPriceSnapshot.toString(),
+                  lineTotal: it.lineTotalSnapshot.toString(),
+                })),
+              },
+              serviceCompletedAt: now,
+              postedAt: now,
+              postedByUserId: input.actorUserId,
             },
             select: { id: true },
           });
-
-          if (existingFolioItem) {
-            billingFolioItemId = existingFolioItem.id;
-          } else {
-            const totalDecimal = new Prisma.Decimal(existing.totalAmount);
-            const zero = new Prisma.Decimal(0);
-            const itemsSummary = existing.items
-              .map((it) => `${it.itemNameSnapshot} x${it.quantity}`)
-              .join(", ")
-              .slice(0, 950);
-
-            const createdItem = await tx.folioItem.create({
-              data: {
-                hotelId: input.hotelId,
-                folioId: folio.id,
-                stayId: existing.stayId,
-                itemType: FolioItemType.SERVICE,
-                sourceType: FolioItemSourceType.BREAKFAST_ORDER,
-                sourceId: existing.id,
-                roomId: existing.roomId,
-                codeSnapshot: `BREAKFAST_${existing.serviceDate}`,
-                nameSnapshot: `Bữa sáng đặt trước (${existing.serviceDate})`,
-                descriptionSnapshot: itemsSummary || null,
-                quantity: 1,
-                unitPriceSnapshot: totalDecimal,
-                taxRateSnapshot: zero,
-                taxAmountSnapshot: zero,
-                discountAmountSnapshot: zero,
-                subtotalSnapshot: totalDecimal,
-                totalSnapshot: totalDecimal,
-                currency: folio.currency,
-                billingSourceSnapshot: {
-                  breakfastOrderId: existing.id,
-                  serviceDate: existing.serviceDate,
-                  servingSlot: existing.servingSlot,
-                  deliveryMode: existing.deliveryMode,
-                  serviceSource: "HOTEL",
-                  categoryName: "Bữa sáng đặt trước",
-                  items: existing.items.map((it) => ({
-                    menuItemId: it.menuItemId,
-                    name: it.itemNameSnapshot,
-                    quantity: it.quantity,
-                    unitPrice: it.unitPriceSnapshot.toString(),
-                    lineTotal: it.lineTotalSnapshot.toString(),
-                  })),
-                },
-                serviceCompletedAt: now,
-                postedAt: now,
-                postedByUserId: input.actorUserId,
-              },
-              select: { id: true },
-            });
-            billingFolioItemId = createdItem.id;
-            await this.recalculateFolioTotals(tx, folio.id);
-          }
-
-          billingPostStatus = GuestRequestBillingPostStatus.POSTED;
-          billingPostedAt = now;
+          billingFolioItemId = createdItem.id;
+          await this.recalculateFolioTotals(tx, folio.id);
         }
 
-        return tx.guestBreakfastOrder.update({
-          where: { id: existing.id },
-          data: {
-            status: input.status,
-            staffNote:
-              input.staffNote !== undefined ? input.staffNote?.trim() || null : existing.staffNote,
-            cancelReason:
-              input.status === BreakfastOrderStatus.CANCELLED
-                ? input.cancelReason?.trim() || existing.cancelReason || "Hủy bởi lễ tân"
-                : existing.cancelReason,
-            confirmedAt:
-              input.status === BreakfastOrderStatus.CONFIRMED
-                ? (existing.confirmedAt ?? now)
-                : existing.confirmedAt,
-            preparingAt:
-              input.status === BreakfastOrderStatus.PREPARING
-                ? (existing.preparingAt ?? now)
-                : existing.preparingAt,
-            servedAt: input.status === BreakfastOrderStatus.SERVED ? now : existing.servedAt,
-            cancelledAt:
-              input.status === BreakfastOrderStatus.CANCELLED ? now : existing.cancelledAt,
-            billingPostStatus,
-            billingPostedAt,
-            billingFolioItemId,
-            updatedByUserId: input.actorUserId,
-          },
-          include: orderDetailInclude,
-        });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+        billingPostStatus = GuestRequestBillingPostStatus.POSTED;
+        billingPostedAt = now;
+      }
+
+      const saved = await tx.guestBreakfastOrder.update({
+        where: { id: existing.id, updatedAt: existing.updatedAt },
+        data: {
+          status: input.status,
+          staffNote:
+            input.staffNote !== undefined ? input.staffNote?.trim() || null : existing.staffNote,
+          cancelReason: ending ? input.cancelReason?.trim() : null,
+          confirmedAt:
+            input.status === BreakfastOrderStatus.CONFIRMED
+              ? (existing.confirmedAt ?? now)
+              : existing.confirmedAt,
+          servedAt: input.status === BreakfastOrderStatus.SERVED ? now : existing.servedAt,
+          cancelledAt: ending ? now : null,
+          billingPostStatus,
+          billingPostedAt,
+          billingFolioItemId,
+          updatedByUserId: input.actorUserId,
+        },
+        include: orderDetailInclude,
+      });
+      await trackOrder(tx, stay.hotel.tenantId, input.actorUserId, existing, saved);
+      return saved;
+    });
   }
 
-  async cancelOrderByGuest(input: { stayId: string; orderId: string; reason?: string | null }) {
-    return this.prisma.guestBreakfastOrder.update({
-      where: { id: input.orderId },
-      data: {
-        status: BreakfastOrderStatus.CANCELLED,
-        cancelledAt: new Date(),
-        cancelReason: input.reason?.trim() || "Khách hủy trước giờ chốt",
-      },
-      include: { items: { orderBy: { createdAt: "asc" } } },
+  async cancelOrderByGuest(input: {
+    hotelId: string;
+    stayId: string;
+    orderId: string;
+    sessionId: string;
+    expectedUpdatedAt: string;
+    reason?: string | null;
+  }) {
+    return this.writeOrder(async (tx) => {
+      const stay = await lockStay(tx, input.hotelId, input.stayId);
+      const existing = await tx.guestBreakfastOrder.findFirst({
+        where: { id: input.orderId, stayId: input.stayId, hotelId: input.hotelId },
+        include: { items: true },
+      });
+      if (!existing) throw new NotFoundException("Không tìm thấy đơn bữa sáng");
+      checkVersion(existing, input.expectedUpdatedAt);
+      const config = normalizeBreakfastConfig(input.hotelId, stay.hotel.breakfastConfig);
+      const now = new Date();
+      if (
+        existing.status !== "SUBMITTED" ||
+        !config.isActive ||
+        now >=
+          slotLock(
+            existing.serviceDate,
+            existing.servingSlot,
+            config,
+            stay.hotel.timezone,
+            existing.lockAt,
+          )
+      ) {
+        throw new ConflictException("Không thể rút đơn này. Vui lòng liên hệ lễ tân.");
+      }
+      const saved = await tx.guestBreakfastOrder.update({
+        where: { id: existing.id, updatedAt: existing.updatedAt, status: "SUBMITTED" },
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          withdrawnAt: now,
+          cancelReason: input.reason?.trim() || "Khách rút đơn",
+        },
+        include: { items: true },
+      });
+      await trackOrder(tx, stay.hotel.tenantId, null, existing, saved, undefined, input.sessionId);
+      return saved;
     });
   }
 

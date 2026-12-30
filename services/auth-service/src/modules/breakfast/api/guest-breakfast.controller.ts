@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Put, Query, Req, UseGuards } from "@nestjs/common";
-import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { parseWithZod } from "../../../common/validation/parse-with-zod";
 import { SuccessMessage } from "../../../shared/decorators/success-message.decorator";
 import {
@@ -11,6 +11,7 @@ import {
   guestBreakfastMenuQuerySchema,
   guestCancelBreakfastOrderSchema,
   guestUpsertBreakfastOrderSchema,
+  breakfastBody,
   orderIdParamSchema,
 } from "../domain/schemas/breakfast.schema";
 
@@ -21,7 +22,10 @@ export class GuestBreakfastController {
   constructor(private readonly breakfastService: BreakfastService) {}
 
   @SuccessMessage("common.success")
-  @ApiOkResponse({ description: "Lấy thực đơn ăn sáng và đơn đặt hiện tại của phòng" })
+  @ApiOkResponse({
+    description:
+      "Lịch đặt theo giờ khách sạn, thời hạn từng ca, suất bao gồm và phiếu đặt hiện tại",
+  })
   @Get("menu")
   async getMenu(@Req() request: RequestWithGuestSession, @Query() query: unknown) {
     const parsedQuery = parseWithZod(guestBreakfastMenuQuerySchema, query);
@@ -30,6 +34,7 @@ export class GuestBreakfastController {
 
   @SuccessMessage("common.success")
   @ApiOkResponse({ description: "Đặt hoặc cập nhật thực đơn ăn sáng cho ngày đã chọn" })
+  @ApiBody({ schema: breakfastBody(guestUpsertBreakfastOrderSchema) })
   @Put("orders")
   async upsertOrder(@Req() request: RequestWithGuestSession, @Body() body: unknown) {
     const dto = parseWithZod(guestUpsertBreakfastOrderSchema, body);
@@ -37,7 +42,8 @@ export class GuestBreakfastController {
   }
 
   @SuccessMessage("common.success")
-  @ApiOkResponse({ description: "Hủy đơn đặt bữa sáng trước giờ chốt" })
+  @ApiOkResponse({ description: "Rút đơn chờ xác nhận trước giờ chốt của ca" })
+  @ApiBody({ schema: breakfastBody(guestCancelBreakfastOrderSchema) })
   @Patch("orders/:orderId/cancel")
   async cancelOrder(
     @Req() request: RequestWithGuestSession,

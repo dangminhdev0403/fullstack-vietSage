@@ -1,12 +1,15 @@
 import { z } from "zod";
 
+export function breakfastBody(schema: z.ZodType): Record<string, unknown> {
+  return z.toJSONSchema(schema, { target: "openapi-3.0", io: "input" });
+}
+
 export const breakfastCutoffModeValues = ["PREVIOUS_DAY", "SAME_DAY"] as const;
 export const breakfastMenuCategoryValues = ["COMBO", "MAIN", "DRINK", "SIDE", "DESSERT"] as const;
 export const breakfastDeliveryModeValues = ["RESTAURANT", "ROOM_DELIVERY"] as const;
 export const breakfastOrderStatusValues = [
   "SUBMITTED",
   "CONFIRMED",
-  "PREPARING",
   "SERVED",
   "CANCELLED",
   "NO_SHOW",
@@ -15,7 +18,6 @@ export const breakfastTranslationLocaleValues = ["en", "zh", "ko", "ru", "hi"] a
 
 const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
 const timeSlotRegex = /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/;
-const ymdRegex = /^\d{4}-\d{2}-\d{2}$/;
 
 export const hotelIdParamSchema = z.string().trim().min(1, "hotelId là bắt buộc");
 export const menuItemIdParamSchema = z.string().trim().min(1, "itemId là bắt buộc");
@@ -30,12 +32,30 @@ export const updateBreakfastConfigSchema = z
       .array(z.string().trim().regex(timeSlotRegex, "Khung giờ phải theo định dạng HH:mm-HH:mm"))
       .min(1, "Cần ít nhất 1 khung giờ phục vụ")
       .max(12, "Tối đa 12 khung giờ phục vụ"),
+    preparationMinutes: z.number().int().min(0).max(240).default(30),
+    includePerGuest: z.boolean().default(false),
+    includedValue: z.number().int().min(0).max(100_000_000).default(0),
     cutoffMode: z.enum(breakfastCutoffModeValues),
     cutoffTime: z.string().trim().regex(hhmmRegex, "Giờ chốt đơn phải theo định dạng HH:mm"),
     allowRestaurantDineIn: z.boolean(),
     allowRoomDelivery: z.boolean(),
     defaultNotice: z.string().trim().max(500).optional().nullable(),
   })
+  .refine(
+    ({ timeSlots, serviceStartTime, serviceEndTime }) => {
+      let previousEnd = serviceStartTime;
+      for (const slot of [...timeSlots].sort()) {
+        const [start, end] = slot.split("-");
+        if (start < previousEnd || start >= end || end > serviceEndTime) return false;
+        previousEnd = end;
+      }
+      return true;
+    },
+    {
+      message: "Các ca phải nằm trong giờ phục vụ, không trùng hoặc chồng lấn.",
+      path: ["timeSlots"],
+    },
+  )
   .refine((val) => val.allowRestaurantDineIn || val.allowRoomDelivery, {
     message: "Phải bật ít nhất một hình thức phục vụ (Nhà hàng hoặc Giao phòng)",
     path: ["allowRestaurantDineIn"],
@@ -61,8 +81,8 @@ export const createBreakfastMenuItemSchema = z.object({
     )
     .optional()
     .nullable(),
-  price: z.coerce.number().min(0, "Giá không được âm").max(100_000_000).default(0),
-  currency: z.string().trim().length(3).default("VND"),
+  price: z.coerce.number().int().min(0, "Giá không được âm").max(100_000_000).default(0),
+  currency: z.literal("VND").default("VND"),
   dietaryTags: z.array(z.string().trim().min(1).max(40)).max(8).optional().default([]),
   maxQuantityPerOrder: z.coerce.number().int().min(1).max(50).default(10),
   sortOrder: z.coerce.number().int().min(0).max(10000).default(0),
@@ -84,7 +104,7 @@ export const listBreakfastMenuQuerySchema = z.object({
 });
 
 export const listBreakfastScheduleQuerySchema = z.object({
-  serviceDate: z.string().trim().regex(ymdRegex, "Ngày phải có định dạng YYYY-MM-DD").optional(),
+  serviceDate: z.iso.date().optional(),
   status: z.enum([...breakfastOrderStatusValues, "UNORDERED"]).optional(),
   servingSlot: z.string().trim().max(32).optional(),
   deliveryMode: z.enum(breakfastDeliveryModeValues).optional(),
@@ -97,9 +117,17 @@ export const breakfastOrderItemInputSchema = z.object({
   itemNote: z.string().trim().max(300).optional().nullable(),
 });
 
+const orderVersion = {
+  expectedUpdatedAt: z.iso.datetime().nullable(),
+  expectedTotalAmount: z.number().nonnegative().max(9_999_999_999.99),
+};
+
 export const staffUpsertBreakfastOrderSchema = z.object({
+  ...orderVersion,
+  overrideReason: z.string().trim().min(1).max(500).optional(),
+  confirm: z.boolean().optional(),
   stayId: z.string().trim().min(1, "stayId là bắt buộc"),
-  serviceDate: z.string().trim().regex(ymdRegex, "Ngày dùng bữa phải có định dạng YYYY-MM-DD"),
+  serviceDate: z.iso.date(),
   servingSlot: z.string().trim().min(1, "Vui lòng chọn khung giờ phục vụ").max(32),
   deliveryMode: z.enum(breakfastDeliveryModeValues),
   guestNote: z.string().trim().max(500).optional().nullable(),
@@ -110,18 +138,25 @@ export const staffUpsertBreakfastOrderSchema = z.object({
     .max(30, "Tối đa 30 món trong một đơn"),
 });
 
-export const updateBreakfastOrderStatusSchema = z.object({
-  status: z.enum(["CONFIRMED", "PREPARING", "SERVED", "CANCELLED", "NO_SHOW"]),
-  staffNote: z.string().trim().max(500).optional().nullable(),
-  cancelReason: z.string().trim().max(500).optional().nullable(),
-});
+export const updateBreakfastOrderStatusSchema = z
+  .object({
+    expectedUpdatedAt: z.iso.datetime(),
+    status: z.enum(["CONFIRMED", "SERVED", "CANCELLED", "NO_SHOW"]),
+    staffNote: z.string().trim().max(500).optional().nullable(),
+    cancelReason: z.string().trim().max(500).optional().nullable(),
+  })
+  .refine(
+    ({ status, cancelReason }) => !["NO_SHOW", "CANCELLED"].includes(status) || !!cancelReason,
+    { message: "Vui lòng chọn lý do.", path: ["cancelReason"] },
+  );
 
 export const guestBreakfastMenuQuerySchema = z.object({
-  serviceDate: z.string().trim().regex(ymdRegex, "Ngày phải có định dạng YYYY-MM-DD").optional(),
+  serviceDate: z.iso.date().optional(),
 });
 
 export const guestUpsertBreakfastOrderSchema = z.object({
-  serviceDate: z.string().trim().regex(ymdRegex, "Ngày dùng bữa phải có định dạng YYYY-MM-DD"),
+  ...orderVersion,
+  serviceDate: z.iso.date(),
   servingSlot: z.string().trim().min(1, "Vui lòng chọn khung giờ phục vụ").max(32),
   deliveryMode: z.enum(breakfastDeliveryModeValues),
   guestNote: z.string().trim().max(500).optional().nullable(),
@@ -132,6 +167,7 @@ export const guestUpsertBreakfastOrderSchema = z.object({
 });
 
 export const guestCancelBreakfastOrderSchema = z.object({
+  expectedUpdatedAt: z.iso.datetime(),
   reason: z.string().trim().max(500).optional().nullable(),
 });
 

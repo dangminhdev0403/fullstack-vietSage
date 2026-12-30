@@ -20,7 +20,11 @@ import {
   canGuestModifyBreakfastOrder,
   computeBreakfastCutoffInstant,
   computeEligibleBreakfastDates,
-  isBeforeBreakfastCutoff,
+  availableStaySlots,
+  breakfastAllowance,
+  normalizedStatus,
+  slotCutoffs,
+  slotLock,
   normalizeBreakfastConfig,
   type NormalizedBreakfastConfig,
 } from "../domain/breakfast-policy";
@@ -125,6 +129,46 @@ export class BreakfastService {
     };
   }
 
+  private guestOrder(
+    ord: Awaited<ReturnType<BreakfastRepository["listOrdersForStay"]>>[number],
+    config: NormalizedBreakfastConfig,
+    timeZone: string,
+    now: Date,
+  ) {
+    const lockAt = slotLock(ord.serviceDate, ord.servingSlot, config, timeZone, ord.lockAt);
+    const open = config.isActive && now < lockAt;
+    return {
+      id: ord.id,
+      serviceDate: ord.serviceDate,
+      servingSlot: ord.servingSlot,
+      deliveryMode: ord.deliveryMode,
+      guestNote: ord.guestNote,
+      status: normalizedStatus(ord.status),
+      totalAmount: Number(ord.totalAmount),
+      currency: ord.currency,
+      includedAmount: Number(ord.includedAmount),
+      includedPortions: ord.includedPortions,
+      totalPortions: ord.items.reduce((sum, it) => sum + it.quantity, 0),
+      canModify: open && canGuestModifyBreakfastOrder(ord.status),
+      canCancel: open && ord.status === "SUBMITTED",
+      lockAt: lockAt.toISOString(),
+      withdrawn: !!ord.withdrawnAt,
+      cancelReason: ord.withdrawnAt ? null : ord.cancelReason,
+      createdAt: ord.createdAt.toISOString(),
+      updatedAt: ord.updatedAt.toISOString(),
+      items: ord.items.map((it) => ({
+        id: it.id,
+        menuItemId: it.menuItemId,
+        itemName: it.itemNameSnapshot,
+        categoryType: it.categoryTypeSnapshot,
+        unitPrice: Number(it.unitPriceSnapshot),
+        quantity: it.quantity,
+        lineTotal: Number(it.lineTotalSnapshot),
+        itemNote: it.itemNote,
+      })),
+    };
+  }
+
   private serializeOrder(order: BreakfastOrderWithRelations) {
     const totalPortions = order.items.reduce((sum, item) => sum + item.quantity, 0);
     return {
@@ -144,11 +188,14 @@ export class BreakfastService {
       deliveryMode: order.deliveryMode,
       guestNote: order.guestNote ?? null,
       staffNote: order.staffNote ?? null,
-      status: order.status,
+      status: normalizedStatus(order.status),
+      withdrawn: !!order.withdrawnAt,
+      includedAmount: Number(order.includedAmount),
+      includedPortions: order.includedPortions,
       totalPortions,
       totalAmount: Number(order.totalAmount),
       currency: order.currency,
-      billingPostStatus: order.billingPostStatus,
+      billingPostStatus: order.billingFolioItem?.voidedAt ? "VOIDED" : order.billingPostStatus,
       billingPostedAt: order.billingPostedAt?.toISOString() ?? null,
       billingFolioItemId: order.billingFolioItemId ?? null,
       source: order.source,
@@ -365,20 +412,29 @@ export class BreakfastService {
     const tomorrow = addDaysYmd(today, 1);
     const serviceDate = query.serviceDate ?? tomorrow;
     const now = new Date();
-    const cutoffAt = computeBreakfastCutoffInstant(serviceDate, config, timeZone);
+    const deadlines = slotCutoffs(serviceDate, config, timeZone);
+    const cutoffAt = new Date(Object.values(deadlines).sort().at(-1)!);
 
-    const { orders, activeStays } = await this.breakfastRepository.listScheduleForDate(
+    const candidates = await this.breakfastRepository.listScheduleForDate(
       hotelId,
       serviceDate,
       timeZone,
     );
 
+    const orders = candidates.orders.filter((o) => !o.withdrawnAt);
+    const activeStays = candidates.activeStays
+      .map((stay) => ({ ...stay, slots: availableStaySlots(stay, serviceDate, config, timeZone) }))
+      .filter((stay) => stay.slots.length > 0);
+    const byStay = new Map(activeStays.map((stay) => [stay.id, stay]));
+    const withdrawnByStay = new Map(
+      candidates.orders.filter((o) => o.withdrawnAt).map((o) => [o.stayId, o.updatedAt]),
+    );
     const activeOrderByStay = new Map<string, BreakfastOrderWithRelations>();
     for (const ord of orders) {
       activeOrderByStay.set(ord.stayId, ord);
     }
 
-    // Kitchen prep summary excludes CANCELLED & NO_SHOW
+    // Only confirmed portions for the selected service slot enter production.
     const prepMap = new Map<
       string,
       {
@@ -393,8 +449,9 @@ export class BreakfastService {
 
     for (const ord of orders) {
       if (
-        ord.status === BreakfastOrderStatus.CANCELLED ||
-        ord.status === BreakfastOrderStatus.NO_SHOW
+        normalizedStatus(ord.status) !== "CONFIRMED" ||
+        (query.servingSlot && ord.servingSlot !== query.servingSlot) ||
+        (query.deliveryMode && ord.deliveryMode !== query.deliveryMode)
       ) {
         continue;
       }
@@ -424,10 +481,13 @@ export class BreakfastService {
     const unorderedStays = activeStays
       .filter((stay) => {
         const ord = activeOrderByStay.get(stay.id);
-        return !ord || ord.status === BreakfastOrderStatus.CANCELLED;
+        return !ord;
       })
       .map((stay) => ({
         stayId: stay.id,
+        expectedUpdatedAt: withdrawnByStay.get(stay.id)?.toISOString() ?? null,
+        availableSlots: stay.slots,
+        allowance: breakfastAllowance(stay, serviceDate, config, timeZone),
         roomId: stay.roomId,
         roomNumber: stay.room.roomNumber,
         roomFloor: stay.room.floor ?? null,
@@ -447,8 +507,8 @@ export class BreakfastService {
       ).length,
       unorderedRooms: unorderedStays.length,
       submitted: orders.filter((o) => o.status === BreakfastOrderStatus.SUBMITTED).length,
-      confirmed: orders.filter((o) => o.status === BreakfastOrderStatus.CONFIRMED).length,
-      preparing: orders.filter((o) => o.status === BreakfastOrderStatus.PREPARING).length,
+      confirmed: orders.filter((o) => normalizedStatus(o.status) === "CONFIRMED").length,
+      preparing: 0,
       served: orders.filter((o) => o.status === BreakfastOrderStatus.SERVED).length,
       cancelled: orders.filter((o) => o.status === BreakfastOrderStatus.CANCELLED).length,
       noShow: orders.filter((o) => o.status === BreakfastOrderStatus.NO_SHOW).length,
@@ -469,7 +529,7 @@ export class BreakfastService {
         ? []
         : orders
             .filter((ord) => {
-              if (query.status && ord.status !== query.status) return false;
+              if (query.status && normalizedStatus(ord.status) !== query.status) return false;
               if (query.servingSlot && ord.servingSlot !== query.servingSlot) return false;
               if (query.deliveryMode && ord.deliveryMode !== query.deliveryMode) return false;
               return matchesSearch(
@@ -478,7 +538,18 @@ export class BreakfastService {
                 ord.stay.reservationCode,
               );
             })
-            .map((ord) => this.serializeOrder(ord));
+            .map((ord) => {
+              const stay = byStay.get(ord.stayId);
+              return {
+                ...this.serializeOrder(ord),
+                availableSlots: stay?.slots ?? [],
+                allowance: stay ? breakfastAllowance(stay, serviceDate, config, timeZone) : 0,
+                isLocked:
+                  !config.isActive ||
+                  !canGuestModifyBreakfastOrder(ord.status) ||
+                  now >= slotLock(serviceDate, ord.servingSlot, config, timeZone, ord.lockAt),
+              };
+            });
 
     const filteredUnordered =
       query.status && query.status !== "UNORDERED"
@@ -489,6 +560,8 @@ export class BreakfastService {
 
     return {
       serviceDate,
+      serverNow: now.toISOString(),
+      slotCutoffs: deadlines,
       todayDate: today,
       tomorrowDate: tomorrow,
       timezone: timeZone,
@@ -522,11 +595,6 @@ export class BreakfastService {
     const config = normalizeBreakfastConfig(hotelId, rawConfig);
     this.validateSlotAndDelivery(config, dto.servingSlot, dto.deliveryMode, false);
 
-    const guestCountSnapshot = Math.max(
-      stay._count.occupants || stay.reservation?.guestCount || 1,
-      1,
-    );
-
     const saved = await this.breakfastRepository.upsertOrderInTransaction({
       hotelId,
       roomId: stay.roomId,
@@ -534,10 +602,13 @@ export class BreakfastService {
       serviceDate: dto.serviceDate,
       servingSlot: dto.servingSlot,
       deliveryMode: dto.deliveryMode,
-      guestCountSnapshot,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
+      expectedTotalAmount: dto.expectedTotalAmount,
       guestNote: dto.guestNote,
       staffNote: dto.staffNote,
       source: "STAFF",
+      confirm: dto.confirm,
+      overrideReason: dto.overrideReason,
       actorUserId,
       items: dto.items,
     });
@@ -560,6 +631,7 @@ export class BreakfastService {
       orderId,
       actorUserId,
       status: dto.status,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
       staffNote: dto.staffNote,
       cancelReason: dto.cancelReason,
     });
@@ -605,6 +677,14 @@ export class BreakfastService {
     const requestedDate = query.serviceDate;
     const selectedDateOption =
       (requestedDate ? eligibleDates.find((d) => d.serviceDate === requestedDate) : undefined) ??
+      eligibleDates.find((day) =>
+        stayOrders.some(
+          (o) =>
+            o.serviceDate === day.serviceDate &&
+            !o.withdrawnAt &&
+            (o.status === "SUBMITTED" || normalizedStatus(o.status) === "CONFIRMED"),
+        ),
+      ) ??
       eligibleDates.find((d) => d.canOrder) ??
       eligibleDates[0] ??
       null;
@@ -619,42 +699,17 @@ export class BreakfastService {
     const currentOrderRow =
       stayOrders.find((ord) => ord.serviceDate === selectedServiceDate) ?? null;
 
-    const serializeGuestOrder = (ord: (typeof stayOrders)[number]) => {
-      const canModifyStatus = canGuestModifyBreakfastOrder(ord.status);
-      const beforeCutoff = isBeforeBreakfastCutoff(now, ord.serviceDate, config, timeZone);
-      return {
-        id: ord.id,
-        serviceDate: ord.serviceDate,
-        servingSlot: ord.servingSlot,
-        deliveryMode: ord.deliveryMode,
-        guestNote: ord.guestNote ?? null,
-        status: ord.status,
-        totalAmount: Number(ord.totalAmount),
-        currency: ord.currency,
-        totalPortions: ord.items.reduce((sum, it) => sum + it.quantity, 0),
-        canModify: config.isActive && beforeCutoff && canModifyStatus,
-        canCancel: config.isActive && beforeCutoff && canModifyStatus,
-        createdAt: ord.createdAt.toISOString(),
-        updatedAt: ord.updatedAt.toISOString(),
-        items: ord.items.map((it) => ({
-          id: it.id,
-          menuItemId: it.menuItemId ?? null,
-          itemName: it.itemNameSnapshot,
-          categoryType: it.categoryTypeSnapshot,
-          unitPrice: Number(it.unitPriceSnapshot),
-          quantity: it.quantity,
-          lineTotal: Number(it.lineTotalSnapshot),
-          itemNote: it.itemNote ?? null,
-        })),
-      };
-    };
-
+    const serializeGuestOrder = (ord: (typeof stayOrders)[number]) =>
+      this.guestOrder(ord, config, timeZone, now);
     const guestCount = Math.max(stay._count.occupants || stay.reservation?.guestCount || 1, 1);
 
     return {
       featureEnabled: true,
       hotelName: hotel.name,
       timezone: timeZone,
+      serverNow: now.toISOString(),
+      slotCutoffs: slotCutoffs(selectedServiceDate, config, timeZone),
+      allowance: breakfastAllowance(stay, selectedServiceDate, config, timeZone),
       stayGuestCount: guestCount,
       config,
       eligibleDates,
@@ -662,7 +717,7 @@ export class BreakfastService {
       cutoffAt,
       canOrderSelectedDate,
       menuItems: menuItems
-        .filter((item) => item.isAvailableToday)
+        .filter((item) => item.isAvailableToday && item.currency === "VND")
         .map((item) => this.serializeMenuItem(item, locale)),
       currentOrder: currentOrderRow ? serializeGuestOrder(currentOrderRow) : null,
       orders: stayOrders.map(serializeGuestOrder),
@@ -703,18 +758,14 @@ export class BreakfastService {
       throw new BadRequestException("Ngày dùng bữa không nằm trong lịch lưu trú của phòng");
     }
 
-    if (!isBeforeBreakfastCutoff(now, dto.serviceDate, config, timeZone)) {
-      throw new ConflictException(
-        `Đã quá giờ chốt đặt thực đơn sáng (${config.cutoffTime}). Vui lòng liên hệ lễ tân để được hỗ trợ.`,
-      );
+    if (
+      !dateOption.slots.includes(dto.servingSlot) ||
+      now >= slotLock(dto.serviceDate, dto.servingSlot, config, timeZone)
+    ) {
+      throw new ConflictException("Ca đã chốt. Vui lòng chọn ca khác hoặc liên hệ lễ tân.");
     }
 
     this.validateSlotAndDelivery(config, dto.servingSlot, dto.deliveryMode, true);
-
-    const guestCountSnapshot = Math.max(
-      stay._count.occupants || stay.reservation?.guestCount || 1,
-      1,
-    );
 
     const saved = await this.breakfastRepository.upsertOrderInTransaction({
       hotelId: context.hotelId,
@@ -724,13 +775,14 @@ export class BreakfastService {
       serviceDate: dto.serviceDate,
       servingSlot: dto.servingSlot,
       deliveryMode: dto.deliveryMode,
-      guestCountSnapshot,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
+      expectedTotalAmount: dto.expectedTotalAmount,
       guestNote: dto.guestNote,
       source: "GUEST_QR",
       items: dto.items,
     });
 
-    return this.serializeOrder(saved);
+    return this.guestOrder(saved, config, timeZone, new Date());
   }
 
   async guestCancelOrder(
@@ -740,33 +792,12 @@ export class BreakfastService {
   ) {
     await this.assertBreakfastFeatureEnabled(context.hotelId);
 
-    const [hotel, rawConfig, existing] = await Promise.all([
-      this.breakfastRepository.findHotelMeta(context.hotelId),
-      this.breakfastRepository.getConfig(context.hotelId),
-      this.breakfastRepository.findOrderForStayById(context.stayId, orderId),
-    ]);
-
-    if (!hotel || !existing || existing.hotelId !== context.hotelId) {
-      throw new NotFoundException("Không tìm thấy đơn bữa sáng");
-    }
-
-    if (!canGuestModifyBreakfastOrder(existing.status)) {
-      throw new ConflictException(
-        "Đơn bữa sáng đang được bếp chuẩn bị hoặc đã hoàn tất, không thể hủy",
-      );
-    }
-
-    const config = normalizeBreakfastConfig(context.hotelId, rawConfig);
-    const timeZone = resolveTimeZone(hotel.timezone);
-    if (!isBeforeBreakfastCutoff(new Date(), existing.serviceDate, config, timeZone)) {
-      throw new ConflictException(
-        `Đã quá giờ chốt hủy thực đơn sáng (${config.cutoffTime}). Vui lòng liên hệ lễ tân.`,
-      );
-    }
-
     const cancelled = await this.breakfastRepository.cancelOrderByGuest({
+      hotelId: context.hotelId,
+      sessionId: context.sessionId,
+      expectedUpdatedAt: dto.expectedUpdatedAt,
       stayId: context.stayId,
-      orderId: existing.id,
+      orderId,
       reason: dto.reason,
     });
 

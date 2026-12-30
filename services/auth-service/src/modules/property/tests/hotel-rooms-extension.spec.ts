@@ -657,6 +657,7 @@ describe("stay extension transaction", () => {
       },
       invoice: { findFirst: jest.fn().mockResolvedValue(null) },
       guestRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      guestBreakfastOrder: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       guestStayOccupant: { updateMany: jest.fn() },
     };
     const repository = new HotelRoomsRepository({
@@ -669,6 +670,14 @@ describe("stay extension transaction", () => {
       roomMovePricingMode: "APPLY_FROM_TODAY",
     });
 
+    expect(tx.guestBreakfastOrder.updateMany).toHaveBeenCalledWith({
+      where: {
+        hotelId: "hotel",
+        stayId: "stay-move-1",
+        status: { in: ["SUBMITTED", "CONFIRMED", "PREPARING"] },
+      },
+      data: { roomId: "room-102" },
+    });
     expect(updatedFolioPayloads.length).toBeGreaterThanOrEqual(1);
     const meta = updatedFolioPayloads[0].metadataJson as {
       roomRateSegments: Array<{

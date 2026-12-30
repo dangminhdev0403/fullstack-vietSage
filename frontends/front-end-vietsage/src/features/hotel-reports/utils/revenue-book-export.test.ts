@@ -626,6 +626,52 @@ test("folds channelRevenue into roomRevenue by default and separates Doanh thu K
   assert.equal(shownTotal.R, 0);
 });
 
+test("keeps breakfast separate in detail, daily and period totals even with saved hidden columns", () => {
+  const serviceCategoryRevenues = { "system:breakfast": 80000 };
+  const breakfastDetails = [{
+    description: "Phở x2",
+    occurredAt: "2026-10-01T00:45:00Z",
+    amount: 80000,
+    serviceDate: "2026-10-01",
+    servingSlot: "07:45",
+    deliveryMode: "RESTAURANT",
+    includedPortions: 0,
+    isPrepaid: false,
+  }];
+  const entry = account({
+    roomRevenue: 500000,
+    serviceCategoryRevenues,
+    otherServiceRevenue: 12000,
+    revenueTotal: 592000,
+    revenueLines: [{
+      date: "2026-10-01",
+      roomRevenue: 500000,
+      channelRevenue: 0,
+      minibarRevenue: 0,
+      laundryRevenue: 0,
+      otherRevenue: 12000,
+      breakfastDetails,
+      serviceCategoryRevenues,
+      otherServiceRevenue: 12000,
+      revenueTotal: 592000,
+    }],
+    collections: [],
+  });
+  const report = book([entry]);
+  report.serviceCategories = [{ id: "system:breakfast", name: "Ăn sáng", sortOrder: 0 }];
+  Object.assign(report.summary, {
+    roomRevenue: 500000, serviceCategoryRevenues, otherServiceRevenue: 12000, revenueTotal: 592000,
+  });
+  assert.deepEqual(buildActivities(report)[0].revenue?.breakfastDetails, breakfastDetails);
+  const rows = rowsOf(report, { hiddenServiceCategoryIds: ["system:breakfast"] });
+  assert.equal(rows[5].G, "Ăn sáng");
+  const amounts = rows.filter((row) =>
+    row.A === 1 || row.A === "Cộng ngày 01/10/2026" || row.A === "TỔNG KỲ",
+  );
+  assert.equal(amounts.length, 3);
+  for (const row of amounts) assert.deepEqual([row.G, row.H, row.I], [80000, 12000, 592000]);
+});
+
 test("renders dynamic active serviceCategories columns in Excel and folds hidden categories into other service revenue", () => {
   const entry = account({
     id: "folio-dynamic",
