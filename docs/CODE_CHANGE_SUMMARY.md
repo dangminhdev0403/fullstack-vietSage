@@ -83,3 +83,4 @@ Chưa chạy test tự động trong môi trường hiện tại vì thiếu cô
 - Áp dụng đồng nhất cho hàng phòng, tiêu đề ngày và hàng tổng quan công suất.
 - Bỏ số lượng phòng lặp lại cạnh tên nhóm để phần tiêu đề gọn hơn.
 - Đã kiểm tra UI gate và lint frontend. Chưa chạy browser visual pass.
+- Cập nhật nhãn tải phòng theo dạng `đã dùng/tổng phòng` để thống nhất với thông tin công suất hiển thị trong Tape Chart.

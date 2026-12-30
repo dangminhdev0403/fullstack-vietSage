@@ -1731,7 +1731,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
                         : "text-slate-700"
                   }`}
                 >
-                  {isOverbooked ? `Vượt ${occupiedCount - catRooms.length}` : `${avail} trống`}
+                  {occupiedCount}/{catRooms.length}
                 </span>
               </div>
             );
