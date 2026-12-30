@@ -112,7 +112,12 @@ export class BreakfastGoogleSheetsService {
       throw new BadRequestException("File Google Sheets không có sheet nào.");
     }
 
+    // Breakfast data lives in the third worksheet. Prefer its exact title, then
+    // the third tab by position so a renamed tab cannot silently fall back to
+    // the first worksheet.
     const targetTitle =
+      titles.find((t) => normalizeText(t) === "danh sach mon an") ??
+      titles[2] ??
       titles.find((t) => {
         const norm = normalizeText(t);
         return (

@@ -152,7 +152,7 @@ export function BreakfastGoogleSheetsModal({
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block space-y-1.5 md:col-span-2">
               <span className="text-sm font-semibold text-slate-700">
-                Link Google Sheets (tab &quot;Danh sách món ăn&quot;)
+                Link Google Sheets · tab 3: &quot;Danh sách món ăn&quot;
               </span>
               <input
                 type="url"

@@ -156,6 +156,25 @@ export const PERMISSION_MODULES: Record<PermissionModuleId, PermissionModuleConf
   },
 };
 
+const BREAKFAST_PERMISSION_LABELS: Record<string, string> = {
+  "food.view": "Xem thực đơn bữa sáng",
+  "food.manage": "Quản lý thực đơn bữa sáng",
+  "food.create": "Thêm món ăn sáng",
+  "food.update": "Cập nhật món ăn sáng",
+  "food.delete": "Xóa món ăn sáng",
+  "food.order.view": "Xem đơn đặt bữa sáng",
+  "food.order.manage": "Xử lý đơn đặt bữa sáng",
+};
+
+export function getBusinessPermissionDescription(description: string): string {
+  const normalized = description.trim().toLowerCase().replace(/\s+/g, " ");
+  if (BREAKFAST_PERMISSION_LABELS[normalized]) return BREAKFAST_PERMISSION_LABELS[normalized];
+  if (normalized.startsWith("food.view")) return "Xem thực đơn bữa sáng";
+  if (normalized.startsWith("food.manage")) return "Quản lý thực đơn bữa sáng";
+  if (normalized.startsWith("food.order")) return "Xử lý đơn đặt bữa sáng";
+  return description;
+}
+
 export function classifyPermissionModule(
   perm: RolePermissionsBrowserPermission,
 ): PermissionModuleId {
@@ -207,6 +226,7 @@ export function classifyPermissionModule(
     text.includes("dịch vụ") ||
     text.includes("thực thi yêu cầu") ||
     text.includes("điều phối") ||
+    text.includes("bữa sáng") ||
     text.includes("request")
   ) {
     return "REQUESTS";
@@ -297,10 +317,14 @@ export function categorizePermissions(
   permissions: RolePermissionsBrowserPermission[],
 ): CategorizedPermission[] {
   return permissions.map((perm) => {
-    const moduleId = classifyPermissionModule(perm);
-    const { actionType, actionLabel } = classifyPermissionAction(perm);
-    return {
+    const businessPermission = {
       ...perm,
+      description: getBusinessPermissionDescription(perm.description),
+    };
+    const moduleId = classifyPermissionModule(businessPermission);
+    const { actionType, actionLabel } = classifyPermissionAction(businessPermission);
+    return {
+      ...businessPermission,
       moduleId,
       actionType,
       actionLabel,
