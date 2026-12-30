@@ -90,3 +90,11 @@ Chưa chạy test tự động trong môi trường hiện tại vì thiếu cô
 - Đổi nhãn mục `staff.billing` từ “Thu chi & Hóa đơn” thành “Thanh toán & Hóa đơn”.
 - Cập nhật assertion tương ứng trong `workspace-registry.test.ts`.
 - Lint và test tập trung cho owner sidebar đạt. Toàn bộ file test còn 2 assertion cũ không liên quan đến diff này.
+
+## 6. Tải thêm danh sách hóa đơn · 31/12/2026
+
+- Billing workspace chuyển danh sách folio sang infinite query, tải thêm khi cuộn gần cuối và tự tải tiếp khi viewport chưa đủ đầy.
+- Bổ sung repository/resource `folio-list`, lọc theo từ khóa và trạng thái, trạng thái đang tải và nút thử lại khi tải trang tiếp theo lỗi.
+- API BFF nhận `page`, `limit`, `q`, `exactStatus` cho danh sách folio, đồng thời giữ các luồng tra cứu theo phòng và đoàn.
+- Bỏ phân trang nút Trước/Sau ở workspace, giữ URL lọc và chi tiết folio.
+- Đã đạt lint, UI gate và diff check. Test routing hiện không tự đăng ký ca nào khi chạy trực tiếp bằng Node nên ghi nhận là `0 tests`, chưa xem là PASS.

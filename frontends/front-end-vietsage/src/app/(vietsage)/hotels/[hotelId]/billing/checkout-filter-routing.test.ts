@@ -66,6 +66,7 @@ function createWorkspaceHarness(options: {
 
   const replaceCalls: Array<{ url: string; opts: unknown }> = [];
   const pushCalls: string[] = [];
+  let fetchNextPageCalls = 0;
   const stateSlots: unknown[] = [];
   let stateCursor = 0;
 
@@ -134,6 +135,16 @@ function createWorkspaceHarness(options: {
           isError: false,
           refetch: async () => {},
         }),
+        useInfiniteQuery: () => ({
+          data: undefined,
+          hasNextPage: true,
+          isFetchingNextPage: false,
+          isError: false,
+          fetchNextPage: async () => {
+            fetchNextPageCalls += 1;
+          },
+          refetch: async () => {},
+        }),
       };
     }
     if (id === "@/libs/swal") {
@@ -158,6 +169,12 @@ function createWorkspaceHarness(options: {
     }
     if (id === "@/features/billing/resources/folio-preview-resource") {
       return { folioPreviewResource: { bind: () => ({ queries: { detail: { options: () => ({}) } } }) } };
+    }
+    if (id === "@/features/billing/resources/folio-list-resource") {
+      return { folioListResource: { bind: () => ({ infiniteQueries: { list: { options: () => ({}) } } }) } };
+    }
+    if (id === "@/features/billing/types/billing-contract") {
+      return { FOLIO_STATUSES: ["OPEN", "CHECKOUT_PENDING", "CLOSED", "VOID"] };
     }
     if (id === "@/features/billing/utils/money") {
       return { formatMoney: (v: unknown) => String(v ?? 0) };
@@ -218,7 +235,7 @@ function createWorkspaceHarness(options: {
     });
   }
 
-  return { render, replaceCalls, pushCalls, getStateSlots: () => stateSlots };
+  return { render, replaceCalls, pushCalls, getStateSlots: () => stateSlots, getFetchNextPageCalls: () => fetchNextPageCalls };
 }
 
 const sampleFolios = [
@@ -252,7 +269,7 @@ const sampleFolios = [
   },
 ];
 
-test("Owner checkout filter, search, pagination, cashbook, and invoice actions preserve owner routes", async () => {
+test("Owner checkout filters, scroll loading, cashbook, and invoice actions preserve owner routes", async () => {
   const harness = createWorkspaceHarness({
     pathname: "/owner/hotels/hotel-1/checkout",
     searchParamsString: "folioStatus=OPEN&folioPage=2",
@@ -293,17 +310,15 @@ test("Owner checkout filter, search, pagination, cashbook, and invoice actions p
     ],
   );
 
-  // Pagination stays on /owner/hotels/hotel-1/checkout
-  const nextPageBtn = findNodes(
+  const listViewport = findNodes(
     tree,
-    (el) => el.type === "button" && getText(el).trim() === "Sau",
+    (el) => typeof el.props.onScroll === "function" && el.props["aria-busy"] === false,
   )[0];
-  assert.ok(nextPageBtn);
-  (nextPageBtn.props.onClick as () => void)();
-  assert.equal(
-    harness.replaceCalls.at(-1)?.url,
-    "/owner/hotels/hotel-1/checkout?folioStatus=OPEN&folioPage=3",
-  );
+  assert.ok(listViewport);
+  (listViewport.props.onScroll as (event: unknown) => void)({
+    currentTarget: { scrollHeight: 1000, scrollTop: 850, clientHeight: 100 },
+  });
+  assert.equal(harness.getFetchNextPageCalls(), 1);
 
   // Search is realtime without a separate "Tìm" submit button
   const submitSearchButtons = findNodes(
@@ -355,7 +370,7 @@ test("Owner checkout filter, search, pagination, cashbook, and invoice actions p
   // Selecting closed folio and clicking invoice detail pushes /owner/hotels/hotel-1/billing/invoices/inv-3
   const closedQueueBtn = findNodes(
     tree,
-    (el) => el.type === "button" && getText(el).includes("FOL-003"),
+    (el) => el.type === "button" && getText(el).includes("Phòng 103"),
   )[0];
   assert.ok(closedQueueBtn);
   (closedQueueBtn.props.onClick as () => void)();
