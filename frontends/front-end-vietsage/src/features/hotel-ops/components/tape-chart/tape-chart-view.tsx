@@ -439,6 +439,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
     room.status === "DIRTY" ||
     room.status === "CLEANING" ||
     room.status === "INSPECTION";
+  const dayColumnMinWidthClass = daysList.length >= 14 ? "min-w-[72px]" : "min-w-[100px]";
 
   return (
     <div
@@ -727,7 +728,7 @@ const DraggableRoomRow = memo(function DraggableRoomRow({
                   onHoverDragDay(room, day.ymd, e.clientY);
                 }
               }}
-              className={`flex-1 min-w-[100px] relative group/cell select-none transition-colors ${
+              className={`flex-1 ${dayColumnMinWidthClass} relative group/cell select-none transition-colors ${
                 isCursorHoveredCell
                   ? "ring-2 ring-inset ring-emerald-600 bg-emerald-100/90 shadow-sm z-20 rounded-md border-r border-emerald-400"
                   : isDraftCell
@@ -1611,6 +1612,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
   const handleToggleCollapseClick = useCallback(() => {
     onToggleCollapse(cat);
   }, [onToggleCollapse, cat]);
+  const dayColumnMinWidthClass = daysList.length >= 14 ? "min-w-[72px]" : "min-w-[100px]";
   // TanStack table instance for headless table model
   const columns = useMemo<ColumnDef<RoomPlanRoom>[]>(
     () => [
@@ -1687,9 +1689,6 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
                 +{visibleUnassignedCount}
               </span>
             )}
-            <span className="rounded-full bg-slate-200 px-1.5 py-0.25 text-xs font-black text-slate-700 whitespace-nowrap">
-              {catRooms.length}
-            </span>
           </div>
         </div>
 
@@ -1718,7 +1717,7 @@ const CategoryRoomTable = memo(function CategoryRoomTable({
             return (
               <div
                 key={day.ymd}
-                className={`flex-1 min-w-[100px] border-r border-slate-200/60 px-1 py-1 text-center text-xs flex items-center justify-center ${
+                className={`flex-1 ${dayColumnMinWidthClass} border-r border-slate-200/60 px-1 py-1 text-center text-xs flex items-center justify-center ${
                   day.isToday ? "bg-sky-50/50" : ""
                 }`}
                 title={`Hạng ${cat} ngày ${day.dateNum}: ${assignedOccupiedCount} đã gán${unassignedOccupiedCount > 0 ? ` + ${unassignedOccupiedCount} chưa gán` : ""}/${catRooms.length} phòng (${occPercent}%), ${isOverbooked ? `vượt công suất ${occupiedCount - catRooms.length} phòng` : `còn ${avail} phòng trống`}`}
@@ -5947,7 +5946,7 @@ export function TapeChartView({
                         key={day.ymd}
                         data-header-day="true"
                         data-day-ymd={day.ymd}
-                        className={`flex-1 min-w-[100px] border-r border-slate-200/60 px-1 text-center transition flex items-center justify-center gap-1.5 h-[34px] ${
+                        className={`flex-1 ${numDays >= 14 ? "min-w-[72px]" : "min-w-[100px]"} border-r border-slate-200/60 px-1 text-center transition flex items-center justify-center gap-1.5 h-[34px] ${
                           isDayInActiveSelection
                             ? "bg-emerald-100/90 text-emerald-950 font-black ring-2 ring-inset ring-emerald-500 shadow-xs border-b-2 border-emerald-600"
                             : day.isToday
@@ -6013,7 +6012,7 @@ export function TapeChartView({
                   {periodOccupancyStats.daily.map((stat) => (
                     <div
                       key={`occ-${stat.ymd}`}
-                      className={`flex-1 min-w-[100px] border-r border-slate-200/60 px-1 h-[30px] text-center flex items-center justify-center gap-1 transition ${
+                      className={`flex-1 ${numDays >= 14 ? "min-w-[72px]" : "min-w-[100px]"} border-r border-slate-200/60 px-1 h-[30px] text-center flex items-center justify-center gap-1 transition ${
                         stat.isToday
                           ? "bg-sky-50/90 text-sky-950 font-black"
                           : "bg-slate-50/60 text-slate-700"

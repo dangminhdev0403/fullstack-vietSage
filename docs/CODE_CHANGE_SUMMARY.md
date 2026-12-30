@@ -76,3 +76,10 @@ Chưa chạy test tự động trong môi trường hiện tại vì thiếu cô
 - Đạt **21/21** kiểm thử Node frontend về tính phụ thu và xuất sổ. Tổng cộng **297** ca không tính trùng các lần chạy lại.
 - Đạt kiểm tra kiểu TypeScript hai phía, ESLint frontend trong phạm vi sửa và backend module ăn sáng, kiểm tra UI tĩnh, kiểm tra 452 đường dẫn OpenAPI, `prisma validate`, `prisma generate` và `git diff --check`. Prisma có cảnh báo sẵn có về quan hệ bắt buộc dùng `SetNull`.
 - Chưa chạy trình duyệt liên thông, migration thực, kiểm thử cạnh tranh trên PostgreSQL hoặc quy trình deploy. Các test giao dịch dùng dữ liệu giả lập. Không đổi package hoặc lockfile.
+
+## 4. Tối ưu mật độ Tape Chart · 31/12/2026
+
+- Khi hiển thị từ 14 ngày trở lên, cột ngày của Tape Chart dùng bề rộng tối thiểu `72px` để giảm cuộn ngang. Các khoảng thời gian ngắn hơn vẫn giữ `100px`.
+- Áp dụng đồng nhất cho hàng phòng, tiêu đề ngày và hàng tổng quan công suất.
+- Bỏ số lượng phòng lặp lại cạnh tên nhóm để phần tiêu đề gọn hơn.
+- Đã kiểm tra UI gate và lint frontend. Chưa chạy browser visual pass.
