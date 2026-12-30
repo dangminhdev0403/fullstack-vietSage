@@ -84,3 +84,9 @@ Chưa chạy test tự động trong môi trường hiện tại vì thiếu cô
 - Bỏ số lượng phòng lặp lại cạnh tên nhóm để phần tiêu đề gọn hơn.
 - Đã kiểm tra UI gate và lint frontend. Chưa chạy browser visual pass.
 - Cập nhật nhãn tải phòng theo dạng `đã dùng/tổng phòng` để thống nhất với thông tin công suất hiển thị trong Tape Chart.
+
+## 5. Cập nhật nhãn điều hướng · 31/12/2026
+
+- Đổi nhãn mục `staff.billing` từ “Thu chi & Hóa đơn” thành “Thanh toán & Hóa đơn”.
+- Cập nhật assertion tương ứng trong `workspace-registry.test.ts`.
+- Lint và test tập trung cho owner sidebar đạt. Toàn bộ file test còn 2 assertion cũ không liên quan đến diff này.

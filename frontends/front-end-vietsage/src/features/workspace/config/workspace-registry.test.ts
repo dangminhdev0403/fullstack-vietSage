@@ -191,7 +191,7 @@ test("builds owner sidebar with operational modules and hotel settings", () => {
       {
         key: "staff.billing",
         href: "/owner/hotels/hotel-1/checkout",
-        label: "Thu chi & Hóa đơn",
+        label: "Thanh toán & Hóa đơn",
       },
       {
         key: "owner.hotel.profile",
